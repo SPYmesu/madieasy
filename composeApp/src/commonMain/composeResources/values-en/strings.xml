@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MadiEasy</string>
+    <string name="group_selection_title">Select Group</string>
+    <string name="search_group_hint">Search group...</string>
+    <string name="schedule_title">Schedule</string>
+    <string name="numerator">Numerator</string>
+    <string name="denominator">Denominator</string>
+    <string name="refresh">Refresh</string>
+    <string name="change_group">Change group</string>
+    <string name="retry">Retry</string>
+    <string name="cached_data">Cached data</string>
+    <string name="loading_error">Loading error</string>
+    <string name="lecture">Lecture</string>
+    <string name="practice">Practice</string>
+    <string name="lab">Lab</string>
+    <string name="weekly">Weekly</string>
+</resources>

@@ -1,0 +1,1512 @@
+package su.spyme.madieasy.ui.schedule
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import su.spyme.madieasy.shareText
+import androidx.compose.material3.*
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.datetime.*
+import su.spyme.madieasy.data.model.*
+import su.spyme.madieasy.ui.strings.LocalStrings
+import su.spyme.madieasy.ui.strings.Strings
+import androidx.compose.ui.graphics.Color
+
+private const val TOTAL_PAGES = 10001 // large enough for "infinite" scroll
+private const val CENTER_PAGE = 5000
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScheduleScreen(
+    viewModel: ScheduleViewModel,
+    onOpenSettings: () -> Unit,
+    onSetupCalendar: () -> Unit,
+    onFindTeacher: (String) -> Unit = {}
+) {
+    val s = LocalStrings.current
+    val schedule by viewModel.schedule.collectAsState()
+    val weekType by viewModel.weekType.collectAsState()
+    val weekCalendarEntries by viewModel.weekCalendar.collectAsState()
+    val selectedGroup by viewModel.selectedGroup.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+    val error by viewModel.error.collectAsState()
+    val calendar by viewModel.academicCalendar.collectAsState()
+    val yearPrompt by viewModel.yearTransitionPrompt.collectAsState()
+    val examState by viewModel.examState.collectAsState()
+    val lessonPins by viewModel.lessonPins.collectAsState()
+    val lessonNotes by viewModel.lessonNotes.collectAsState()
+
+    // Note dialog state
+    var noteDialogLesson by remember { mutableStateOf<Lesson?>(null) }
+    var noteDialogDayIso by remember { mutableIntStateOf(0) }
+
+    noteDialogLesson?.let { lesson ->
+        val existingNote = lessonNotes.firstOrNull {
+            it.subject == lesson.subject && it.dayOfWeek == noteDialogDayIso
+        }
+        NoteDialog(
+            subject = lesson.subject,
+            initialText = existingNote?.text ?: "",
+            strings = s,
+            onSave = { text ->
+                viewModel.saveNote(lesson.subject, noteDialogDayIso, text)
+                noteDialogLesson = null
+            },
+            onDelete = if (existingNote != null) {
+                {
+                    viewModel.deleteNote(lesson.subject, noteDialogDayIso)
+                    noteDialogLesson = null
+                }
+            } else null,
+            onDismiss = { noteDialogLesson = null }
+        )
+    }
+
+    // Bottom sheet state
+    var sheetLesson by remember { mutableStateOf<Lesson?>(null) }
+    var sheetConflicts by remember { mutableStateOf<List<Lesson>>(emptyList()) }
+    var sheetDate by remember { mutableStateOf<LocalDate?>(null) }
+
+
+    val pagerState = rememberPagerState(initialPage = CENTER_PAGE) { TOTAL_PAGES }
+    val coroutineScope = rememberCoroutineScope()
+
+    var currentTime by remember { mutableStateOf(Clock.System.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            currentTime = Clock.System.now()
+        }
+    }
+
+    // Derive today from currentTime so it updates after midnight / returning from bg
+    val today = remember(currentTime) {
+        currentTime.toLocalDateTime(TimeZone.currentSystemDefault()).date
+    }
+
+    // Week type for the currently displayed page (alternates per week)
+    val currentPageDate = remember(pagerState.currentPage, today) {
+        dateForPage(today, pagerState.currentPage)
+    }
+    val displayedWeekType = remember(weekType, today, currentPageDate, weekCalendarEntries) {
+        weekTypeForDate(today, currentPageDate, weekType, weekCalendarEntries)
+    }
+
+    if (sheetLesson != null && sheetDate != null) {
+        LessonBottomSheet(
+            lesson = sheetLesson!!,
+            conflicts = sheetConflicts,
+            date = sheetDate!!,
+            pins = lessonPins,
+            strings = s,
+            onPin = { pin -> viewModel.pinLesson(pin); sheetLesson = null },
+            onUnpin = { ws, d, t -> viewModel.unpinLesson(ws, d, t); sheetLesson = null },
+            onFindTeacher = { name -> sheetLesson = null; onFindTeacher(name) },
+            onNote = {
+                noteDialogLesson = sheetLesson
+                noteDialogDayIso = sheetDate!!.dayOfWeek.isoDayNumber
+                sheetLesson = null
+            },
+            onDismiss = { sheetLesson = null }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = selectedGroup?.name ?: s.scheduleTitle,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (displayedWeekType != WeekType.UNKNOWN) {
+                            Text(
+                                text = when (displayedWeekType) {
+                                    WeekType.NUMERATOR -> s.numerator
+                                    WeekType.DENOMINATOR -> s.denominator
+                                    WeekType.UNKNOWN -> ""
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                actions = {
+                    if (pagerState.currentPage != CENTER_PAGE) {
+                        IconButton(onClick = {
+                            coroutineScope.launch { pagerState.animateScrollToPage(CENTER_PAGE) }
+                        }) {
+                            Icon(
+                                Icons.Default.Home,
+                                contentDescription = s.today,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    IconButton(onClick = viewModel::refresh) {
+                        Icon(Icons.Default.Refresh, contentDescription = s.refresh)
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = s.settings)
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            // Date tabs row (prev / current / next)
+            DateTabsRow(
+                today = today,
+                currentPage = pagerState.currentPage,
+                onDateSelected = { page ->
+                    coroutineScope.launch { pagerState.animateScrollToPage(page) }
+                }
+            )
+
+            yearPrompt?.let { prompt ->
+                YearTransitionBanner(
+                    prompt = prompt,
+                    strings = s,
+                    onAccept = {
+                        if (prompt is YearTransitionPrompt.NextCourse) {
+                            viewModel.acceptYearTransition(prompt)
+                        } else {
+                            viewModel.dismissYearTransition(prompt)
+                        }
+                    },
+                    onDismiss = { viewModel.dismissYearTransition(prompt) }
+                )
+            }
+
+            if (calendar == null) {
+                CalendarSetupBanner(text = s.calendarSetupBanner, action = s.calendarSetupConfigure, onClick = onSetupCalendar)
+            }
+
+            if (isLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
+
+            when {
+                isLoading && schedule == null -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                error != null && schedule == null -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = error ?: "",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(onClick = viewModel::refresh) {
+                                Text(s.retry)
+                            }
+                        }
+                    }
+                }
+                schedule != null -> {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        val date = dateForPage(today, page)
+                        val dayIndex = dayOfWeekIndex(date) // 0=Mon, 6=Sun
+                        val isToday = date == today
+                        val status = DayStatusResolver.resolve(date, calendar)
+
+                        when (status) {
+                            is DayStatus.Weekend -> SundayPage(date, s)
+                            is DayStatus.Holiday -> StatusPage(
+                                title = s.dayStatusHoliday,
+                                subtitle = status.rangeText,
+                                date = date,
+                                color = MaterialTheme.colorScheme.error,
+                                strings = s
+                            )
+                            is DayStatus.Vacation -> StatusPage(
+                                title = s.dayStatusVacation,
+                                subtitle = status.rawTitle,
+                                date = date,
+                                color = MaterialTheme.colorScheme.secondary,
+                                strings = s
+                            )
+                            is DayStatus.Internship -> StatusPage(
+                                title = s.dayStatusInternship,
+                                subtitle = status.rawTitle,
+                                date = date,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                strings = s
+                            )
+                            DayStatus.ExamSession -> ExamPage(
+                                date = date,
+                                examState = examState,
+                                strings = s,
+                                onNavigateToDate = { target ->
+                                    val offset = target.toEpochDays() - today.toEpochDays()
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(CENTER_PAGE + offset.toInt())
+                                    }
+                                }
+                            )
+                            DayStatus.NotInSemester -> StatusPage(
+                                title = s.dayStatusNotInSemester,
+                                subtitle = null,
+                                date = date,
+                                color = MaterialTheme.colorScheme.outline,
+                                strings = s
+                            )
+                            DayStatus.Regular -> {
+                                val daySchedule = findDaySchedule(schedule!!, dayIndex)
+                                val pageWeekType = weekTypeForDate(today, date, weekType, weekCalendarEntries)
+                                DayPage(
+                                    daySchedule = daySchedule,
+                                    dayName = s.daysFull[dayIndex],
+                                    weekType = pageWeekType,
+                                    isToday = isToday,
+                                    currentTime = currentTime,
+                                    strings = s,
+                                    pins = lessonPins,
+                                    notes = lessonNotes,
+                                    date = date,
+                                    onLessonLongPress = { lesson, conflicts ->
+                                        sheetLesson = lesson
+                                        sheetConflicts = conflicts
+                                        sheetDate = date
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateTabsRow(
+    today: LocalDate,
+    currentPage: Int,
+    onDateSelected: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DateTab(
+            date = dateForPage(today, currentPage - 1),
+            page = currentPage - 1,
+            isCurrent = false,
+            onClick = onDateSelected,
+            modifier = Modifier.weight(1f)
+        )
+        DateTab(
+            date = dateForPage(today, currentPage),
+            page = currentPage,
+            isCurrent = true,
+            onClick = onDateSelected,
+            modifier = Modifier.weight(1.6f)
+        )
+        DateTab(
+            date = dateForPage(today, currentPage + 1),
+            page = currentPage + 1,
+            isCurrent = false,
+            onClick = onDateSelected,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun DateTab(
+    date: LocalDate,
+    page: Int,
+    isCurrent: Boolean,
+    onClick: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalStrings.current
+    val dayIndex = dayOfWeekIndex(date)
+    val isSunday = dayIndex == 6
+    val isToday = page == CENTER_PAGE
+
+    val label = if (isCurrent) {
+        "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}, ${s.daysFull[dayIndex].lowercase()}"
+    } else {
+        "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}, ${s.daysShort[dayIndex]}"
+    }
+
+    Surface(
+        modifier = modifier.clickable { onClick(page) },
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            isCurrent -> MaterialTheme.colorScheme.primary
+            isToday -> MaterialTheme.colorScheme.primaryContainer
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        }
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            fontSize = if (isCurrent) 13.sp else 11.sp,
+            fontWeight = if (isCurrent || isToday) FontWeight.Bold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            color = when {
+                isCurrent -> MaterialTheme.colorScheme.onPrimary
+                isSunday -> MaterialTheme.colorScheme.error
+                isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+    }
+}
+
+@Composable
+private fun YearTransitionBanner(
+    prompt: YearTransitionPrompt,
+    strings: Strings,
+    onAccept: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val title: String
+    val message: String
+    val acceptLabel: String
+    val showDismiss: Boolean
+    when (prompt) {
+        is YearTransitionPrompt.NextCourse -> {
+            title = strings.yearTransitionTitle
+            message = strings.yearTransitionMessage
+                .replace("{old}", prompt.currentGroup.name)
+                .replace("{new}", prompt.nextGroup.name)
+            acceptLabel = strings.yearTransitionAccept
+            showDismiss = true
+        }
+        is YearTransitionPrompt.Graduation -> {
+            title = strings.graduationTitle
+            message = strings.graduationMessage
+                .replace("{old}", prompt.currentGroup.name)
+            acceptLabel = strings.graduationClose
+            showDismiss = false
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                if (showDismiss) {
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            strings.yearTransitionDismiss,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+                TextButton(onClick = onAccept) {
+                    Text(
+                        acceptLabel,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarSetupBanner(text: String, action: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = action,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusPage(
+    title: String,
+    subtitle: String?,
+    date: LocalDate,
+    color: Color,
+    strings: Strings
+) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(32.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = color
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExamPage(
+    date: LocalDate,
+    examState: ExamScheduleState?,
+    strings: Strings,
+    onNavigateToDate: (LocalDate) -> Unit
+) {
+    when (examState) {
+        is ExamScheduleState.Ready -> {
+            val examsToday = examState.exams.filter { it.date == date }
+            if (examsToday.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        Text(
+                            text = strings.dayStatusExamSession,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    items(examsToday.size) { i ->
+                        ExamCard(examsToday[i], strings)
+                    }
+                }
+            } else {
+                val nextExam = examState.exams.firstOrNull { it.date > date }
+                NoExamPage(
+                    date = date,
+                    nextExam = nextExam,
+                    strings = strings,
+                    onNavigateToDate = onNavigateToDate
+                )
+            }
+        }
+        is ExamScheduleState.NotYet -> StatusPage(
+            title = strings.dayStatusExamSession,
+            subtitle = strings.examsAvailableFrom.replace("{date}", formatDate(examState.availableFrom)),
+            date = date,
+            color = MaterialTheme.colorScheme.error,
+            strings = strings
+        )
+        ExamScheduleState.NoData, null -> StatusPage(
+            title = strings.dayStatusExamSession,
+            subtitle = strings.dayStatusExamSessionStub,
+            date = date,
+            color = MaterialTheme.colorScheme.error,
+            strings = strings
+        )
+    }
+}
+
+@Composable
+private fun ExamCard(exam: Exam, strings: Strings) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = formatTime(exam.dateTime.hour, exam.dateTime.minute),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                if (exam.room.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = exam.room,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = exam.subject,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (exam.teacher.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = exam.teacher,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoExamPage(
+    date: LocalDate,
+    nextExam: Exam?,
+    strings: Strings,
+    onNavigateToDate: (LocalDate) -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(32.dp)
+        ) {
+            Text(
+                text = strings.dayStatusExamSession,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = strings.noExamsToday,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (nextExam != null) {
+                Spacer(Modifier.height(20.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigateToDate(nextExam.date) },
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Text(
+                            text = strings.nextExamLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = nextExam.subject,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${nextExam.date.dayOfMonth} ${strings.monthsGenitive[nextExam.date.monthNumber - 1]}, ${formatTime(nextExam.dateTime.hour, nextExam.dateTime.minute)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatTime(hour: Int, minute: Int): String {
+    val h = hour.toString().padStart(2, '0')
+    val m = minute.toString().padStart(2, '0')
+    return "$h:$m"
+}
+
+private fun formatDate(date: LocalDate): String {
+    val d = date.dayOfMonth.toString().padStart(2, '0')
+    val m = date.monthNumber.toString().padStart(2, '0')
+    return "$d.$m.${date.year}"
+}
+
+@Composable
+private fun SundayPage(date: LocalDate, s: Strings) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = s.daySunday,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = s.dayOff,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun DayPage(
+    daySchedule: DaySchedule?,
+    dayName: String,
+    weekType: WeekType,
+    isToday: Boolean,
+    currentTime: Instant,
+    strings: Strings,
+    pins: List<LessonPin> = emptyList(),
+    notes: List<LessonNote> = emptyList(),
+    date: LocalDate? = null,
+    onLessonLongPress: ((Lesson, List<Lesson>) -> Unit)? = null
+) {
+    val freqFiltered = daySchedule?.lessons?.filter { shouldShowLesson(it, weekType) }
+    val filteredLessons = if (freqFiltered != null && date != null) {
+        val weekStart = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
+        val dayIso = date.dayOfWeek.isoDayNumber
+        applyPins(freqFiltered, pins, weekStart, dayIso)
+    } else freqFiltered
+
+    if (filteredLessons.isNullOrEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = dayName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = strings.noLessons,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        return
+    }
+
+    val dayIsActive = isToday && isDayInProgress(filteredLessons, currentTime)
+
+    // Index of the first upcoming lesson (for "starts in" hint)
+    val firstUpcomingIdx = if (isToday) {
+        filteredLessons.indexOfFirst { getLessonState(it.time, currentTime) == LessonState.UPCOMING }
+    } else -1
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        filteredLessons.forEachIndexed { index, lesson ->
+            // Gap indicator between lessons
+            if (index > 0) {
+                val prevEnd = parseTimeRange(filteredLessons[index - 1].time)?.second
+                val curStart = parseTimeRange(lesson.time)?.first
+                if (prevEnd != null && curStart != null) {
+                    val gap = curStart - prevEnd
+                    if (gap >= 30) {
+                        item(key = "gap_$index") {
+                            LessonGap(minutes = gap, strings = strings)
+                        }
+                    }
+                }
+            }
+
+            item(key = "lesson_$index") {
+                val timeHint = if (isToday) computeTimeHint(
+                    lesson = lesson,
+                    isFirstUpcoming = index == firstUpcomingIdx,
+                    currentTime = currentTime,
+                    strings = strings
+                ) else null
+
+                val allAtTime = freqFiltered?.filter { it.time == lesson.time }.orEmpty()
+                val isPinned = if (date != null) {
+                    val ws = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
+                    isLessonPinned(lesson, allAtTime, pins, ws, date.dayOfWeek.isoDayNumber)
+                } else false
+
+                val hasNote = if (date != null) {
+                    notes.any { it.subject == lesson.subject && it.dayOfWeek == date.dayOfWeek.isoDayNumber }
+                } else false
+
+                LessonCard(
+                    lesson = lesson,
+                    showProgress = dayIsActive,
+                    currentTime = currentTime,
+                    strings = strings,
+                    timeHint = timeHint,
+                    isPinned = isPinned,
+                    hasNote = hasNote,
+                    onLongPress = if (onLessonLongPress != null) {
+                        { onLessonLongPress(lesson, allAtTime) }
+                    } else null
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LessonCard(
+    lesson: Lesson,
+    showProgress: Boolean,
+    currentTime: Instant,
+    strings: Strings,
+    timeHint: String? = null,
+    isPinned: Boolean = false,
+    hasNote: Boolean = false,
+    onLongPress: (() -> Unit)? = null
+) {
+    val progress = if (showProgress) calculateLessonProgress(lesson.time, currentTime) else null
+    val lessonState = if (showProgress) getLessonState(lesson.time, currentTime) else LessonState.UPCOMING
+
+    val cardColor = when (lessonState) {
+        LessonState.PAST -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+        LessonState.CURRENT -> MaterialTheme.colorScheme.primaryContainer
+        LessonState.UPCOMING -> MaterialTheme.colorScheme.surfaceVariant
+    }
+
+    val contentAlpha = if (lessonState == LessonState.PAST) 0.5f else 1f
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onLongPress != null) Modifier.combinedClickable(
+                    onClick = {},
+                    onLongClick = onLongPress
+                ) else Modifier
+            ),
+        colors = CardDefaults.cardColors(containerColor = cardColor),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            // Time + hint + Room
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val timeColor = if (lessonState == LessonState.CURRENT) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primary.copy(alpha = contentAlpha)
+                }
+                Text(
+                    text = lesson.time,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = timeColor
+                )
+                if (timeHint != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = timeHint,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (lessonState == LessonState.CURRENT) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (lesson.room.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = lesson.room,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+
+            // Progress bar (only when day is in progress)
+            if (showProgress) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val barProgress = when (lessonState) {
+                    LessonState.PAST -> 1f
+                    LessonState.CURRENT -> progress ?: 0f
+                    LessonState.UPCOMING -> 0f
+                }
+                LessonProgressBar(
+                    progress = barProgress,
+                    isCurrent = lessonState == LessonState.CURRENT
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Subject + note indicator
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = lesson.subject,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
+                )
+                if (hasNote) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(MaterialTheme.colorScheme.tertiary)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Type + Frequency
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LessonTypeChip(type = lesson.type, alpha = contentAlpha, strings = strings)
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isPinned) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = strings.pinnedBadge,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    val freqLabel = frequencyLabel(lesson.frequency, strings)
+                    if (freqLabel.isNotEmpty()) {
+                        Text(
+                            text = freqLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
+                        )
+                    }
+                }
+            }
+
+            // Teacher
+            if (lesson.teacher.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = lesson.teacher,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteDialog(
+    subject: String,
+    initialText: String,
+    strings: Strings,
+    onSave: (String) -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    var text by remember { mutableStateOf(initialText) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(subject, maxLines = 2) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(strings.noteHint) },
+                minLines = 3,
+                maxLines = 6
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank()) {
+                Text(strings.noteSave)
+            }
+        },
+        dismissButton = {
+            if (onDelete != null) {
+                TextButton(onClick = onDelete) {
+                    Text(strings.noteDelete, color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text(strings.colorCancel)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun LessonGap(minutes: Int, strings: Strings) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+        Text(
+            text = "${strings.lessonGap} ${strings.formatDuration(minutes)}",
+            modifier = Modifier.padding(horizontal = 12.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+    }
+}
+
+@Composable
+private fun LessonProgressBar(progress: Float, isCurrent: Boolean) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(durationMillis = 500, easing = LinearEasing)
+    )
+
+    val barColor = when {
+        isCurrent -> MaterialTheme.colorScheme.onPrimaryContainer
+        progress >= 1f -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+    }
+
+    val trackColor = if (isCurrent) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f)
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(trackColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction = animatedProgress.coerceIn(0f, 1f))
+                .clip(RoundedCornerShape(2.dp))
+                .background(barColor)
+        )
+    }
+}
+
+@Composable
+private fun LessonTypeChip(type: LessonType, alpha: Float, strings: Strings) {
+    val (label, color) = when (type) {
+        LessonType.LECTURE -> strings.lecture to MaterialTheme.colorScheme.secondary
+        LessonType.PRACTICE -> strings.practice to MaterialTheme.colorScheme.primary
+        LessonType.LAB -> strings.lab to MaterialTheme.colorScheme.tertiary
+        LessonType.OTHER -> strings.lesson to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = color.copy(alpha = 0.15f * alpha)
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = color.copy(alpha = alpha),
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+// --- Утилиты ---
+
+private enum class LessonState { PAST, CURRENT, UPCOMING }
+
+private fun dateForPage(today: LocalDate, page: Int): LocalDate {
+    val offset = page - CENTER_PAGE
+    return today.plus(offset, DateTimeUnit.DAY)
+}
+
+/**
+ * For time slots with multiple lessons (monthly conflicts),
+ * use a pin to determine which one to show.
+ *
+ * If user pinned lesson A on week W, then:
+ * - Week W (same week): show A
+ * - Week W+2 (next same-type week): show B (rotation)
+ * - Week W+4: show A again
+ *
+ * This works because "1 раз в месяц" lessons alternate
+ * every same-type (числитель/знаменатель) week.
+ */
+private fun applyPins(
+    lessons: List<Lesson>,
+    pins: List<LessonPin>,
+    weekStartEpochDays: Int,
+    dayOfWeekIso: Int
+): List<Lesson> {
+    val byTime = lessons.groupBy { it.time }
+    return byTime.flatMap { (timeSlot, group) ->
+        if (group.size <= 1) return@flatMap group
+        // Find ANY pin for this day+slot (regardless of week)
+        val pin = pins.find {
+            it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot
+        } ?: return@flatMap group
+
+        val weeksDiff = (weekStartEpochDays - pin.weekStartEpochDays) / 7
+        // Only apply when same week type (even weeksDiff)
+        if (weeksDiff % 2 != 0) return@flatMap group
+
+        val pinnedIndex = group.indexOfFirst { it.subject == pin.pinnedSubject }
+        if (pinnedIndex < 0) return@flatMap group
+
+        // Rotate through N lessons every same-type week
+        val sameTypeOffset = weeksDiff / 2
+        val n = group.size
+        val targetIndex = ((pinnedIndex + sameTypeOffset) % n + n) % n
+        listOf(group[targetIndex])
+    }
+}
+
+/** Checks if a specific lesson is the one currently selected by pin rotation. */
+private fun isLessonPinned(
+    lesson: Lesson,
+    allAtTime: List<Lesson>,
+    pins: List<LessonPin>,
+    weekStartEpochDays: Int,
+    dayOfWeekIso: Int
+): Boolean {
+    if (allAtTime.size <= 1) return false
+    val pin = pins.find {
+        it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == lesson.time
+    } ?: return false
+
+    val weeksDiff = (weekStartEpochDays - pin.weekStartEpochDays) / 7
+    if (weeksDiff % 2 != 0) return false
+
+    val pinnedIndex = allAtTime.indexOfFirst { it.subject == pin.pinnedSubject }
+    if (pinnedIndex < 0) return false
+
+    val sameTypeOffset = weeksDiff / 2
+    val n = allAtTime.size
+    val targetIndex = ((pinnedIndex + sameTypeOffset) % n + n) % n
+    return allAtTime[targetIndex].subject == lesson.subject
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LessonBottomSheet(
+    lesson: Lesson,
+    conflicts: List<Lesson>,
+    date: LocalDate,
+    pins: List<LessonPin>,
+    strings: Strings,
+    onPin: (LessonPin) -> Unit,
+    onUnpin: (Int, Int, String) -> Unit,
+    onFindTeacher: (String) -> Unit,
+    onNote: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val weekStart = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
+    val dayIso = date.dayOfWeek.isoDayNumber
+    val existingPin = pins.find {
+        it.dayOfWeekIso == dayIso && it.timeSlot == lesson.time
+    }
+    // Check if THIS lesson is the one shown on THIS week by rotation
+    val isPinnedHere = if (existingPin != null) {
+        isLessonPinned(lesson, conflicts, pins, weekStart, dayIso)
+    } else false
+    val hasConflicts = conflicts.size > 1
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp)
+        ) {
+            Text(
+                text = lesson.subject,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = buildString {
+                    append(lesson.time)
+                    if (lesson.room.isNotEmpty()) append(" · ${lesson.room}")
+                    if (lesson.teacher.isNotEmpty()) append(" · ${lesson.teacher}")
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // Find teacher button
+            if (lesson.teacher.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                TextButton(
+                    onClick = { onFindTeacher(lesson.teacher) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = strings.findTeacher,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            // Note button
+            TextButton(
+                onClick = onNote,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = strings.noteButton,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (hasConflicts) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(8.dp))
+
+                if (existingPin != null && isPinnedHere) {
+                    TextButton(
+                        onClick = { onUnpin(existingPin.weekStartEpochDays, dayIso, lesson.time) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = strings.unpinLesson,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            onPin(LessonPin(weekStart, dayIso, lesson.time, lesson.subject))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = strings.pinLessonForWeek,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun computeTimeHint(
+    lesson: Lesson,
+    isFirstUpcoming: Boolean,
+    currentTime: Instant,
+    strings: Strings
+): String? {
+    val (start, end) = parseTimeRange(lesson.time) ?: return null
+    val now = getCurrentMinutes(currentTime)
+    val state = when {
+        now > end -> LessonState.PAST
+        now in start..end -> LessonState.CURRENT
+        else -> LessonState.UPCOMING
+    }
+    return when {
+        state == LessonState.CURRENT -> {
+            val remaining = end - now
+            if (remaining > 0) "${strings.timeRemaining} ${strings.formatDuration(remaining)}"
+            else null
+        }
+        state == LessonState.UPCOMING && isFirstUpcoming -> {
+            val until = start - now
+            if (until in 1..720) "${strings.timeIn} ${strings.formatDuration(until)}" // <= 12h
+            else null
+        }
+        else -> null
+    }
+}
+
+/**
+ * Determines the week type for [date].
+ * If [weekCalendar] is available, looks up the exact type from the server calendar.
+ * Otherwise falls back to arithmetic alternation from [currentWeekType].
+ */
+private fun weekTypeForDate(
+    today: LocalDate,
+    date: LocalDate,
+    currentWeekType: WeekType,
+    weekCalendar: List<WeekCalendarEntry> = emptyList()
+): WeekType {
+    // Try precise lookup from week calendar
+    if (weekCalendar.isNotEmpty()) {
+        val day = date.dayOfMonth
+        val month = date.monthNumber
+        for (entry in weekCalendar) {
+            if (dateInCalendarEntry(day, month, entry)) return entry.type
+        }
+    }
+    // Fallback: arithmetic alternation
+    if (currentWeekType == WeekType.UNKNOWN) return WeekType.UNKNOWN
+    val todayMonday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+    val dateMonday = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+    val weeksDiff = (dateMonday.toEpochDays() - todayMonday.toEpochDays()) / 7
+    return if (weeksDiff % 2 == 0) currentWeekType
+    else when (currentWeekType) {
+        WeekType.NUMERATOR -> WeekType.DENOMINATOR
+        WeekType.DENOMINATOR -> WeekType.NUMERATOR
+        WeekType.UNKNOWN -> WeekType.UNKNOWN
+    }
+}
+
+private fun dateInCalendarEntry(day: Int, month: Int, e: WeekCalendarEntry): Boolean {
+    if (e.startMonth == e.endMonth) {
+        return month == e.startMonth && day in e.startDay..e.endDay
+    }
+    return (month == e.startMonth && day >= e.startDay) ||
+        (month == e.endMonth && day <= e.endDay)
+}
+
+private fun dayOfWeekIndex(date: LocalDate): Int = date.dayOfWeek.isoDayNumber - 1
+
+private fun findDaySchedule(schedule: WeekSchedule, dayIndex: Int): DaySchedule? {
+    val dayNames = listOf(
+        "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"
+    )
+    if (dayIndex >= dayNames.size) return null
+    val target = dayNames[dayIndex]
+    return schedule.days.find { it.dayOfWeek.lowercase().contains(target) }
+}
+
+private fun parseTimeRange(timeStr: String): Pair<Int, Int>? {
+    val parts = timeStr.split("-", "–", "—").map { it.trim() }
+    if (parts.size != 2) return null
+    fun toMinutes(t: String): Int? {
+        val hm = t.split(":")
+        if (hm.size != 2) return null
+        return (hm[0].trim().toIntOrNull() ?: return null) * 60 +
+                (hm[1].trim().toIntOrNull() ?: return null)
+    }
+    val start = toMinutes(parts[0]) ?: return null
+    val end = toMinutes(parts[1]) ?: return null
+    return start to end
+}
+
+private fun getCurrentMinutes(time: Instant): Int {
+    val local = time.toLocalDateTime(TimeZone.currentSystemDefault())
+    return local.hour * 60 + local.minute
+}
+
+private fun calculateLessonProgress(timeStr: String, currentTime: Instant): Float? {
+    val (start, end) = parseTimeRange(timeStr) ?: return null
+    val now = getCurrentMinutes(currentTime)
+    if (now < start || now > end) return null
+    val total = end - start
+    if (total <= 0) return null
+    return (now - start).toFloat() / total
+}
+
+private fun isDayInProgress(lessons: List<Lesson>, currentTime: Instant): Boolean {
+    val ranges = lessons.mapNotNull { parseTimeRange(it.time) }
+    if (ranges.isEmpty()) return false
+    val firstStart = ranges.minOf { it.first }
+    val lastEnd = ranges.maxOf { it.second }
+    val now = getCurrentMinutes(currentTime)
+    return now in firstStart..lastEnd
+}
+
+private fun getLessonState(timeStr: String, currentTime: Instant): LessonState {
+    val (start, end) = parseTimeRange(timeStr) ?: return LessonState.UPCOMING
+    val now = getCurrentMinutes(currentTime)
+    return when {
+        now > end -> LessonState.PAST
+        now in start..end -> LessonState.CURRENT
+        else -> LessonState.UPCOMING
+    }
+}
+
+private fun shouldShowLesson(lesson: Lesson, weekType: WeekType): Boolean {
+    return when (lesson.frequency) {
+        Frequency.WEEKLY -> true
+        Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY ->
+            weekType == WeekType.NUMERATOR || weekType == WeekType.UNKNOWN
+        Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY ->
+            weekType == WeekType.DENOMINATOR || weekType == WeekType.UNKNOWN
+        Frequency.OTHER -> true
+    }
+}
+
+private fun frequencyLabel(frequency: Frequency, s: Strings): String = when (frequency) {
+    Frequency.WEEKLY -> ""
+    Frequency.NUMERATOR -> s.numerator
+    Frequency.DENOMINATOR -> s.denominator
+    Frequency.NUMERATOR_MONTHLY -> s.numeratorMonthly
+    Frequency.DENOMINATOR_MONTHLY -> s.denominatorMonthly
+    Frequency.OTHER -> ""
+}

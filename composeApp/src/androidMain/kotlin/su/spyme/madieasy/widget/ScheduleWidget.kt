@@ -1,0 +1,195 @@
+package su.spyme.madieasy.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.widget.RemoteViews
+import kotlinx.coroutines.runBlocking
+import su.spyme.madieasy.MainActivity
+import su.spyme.madieasy.R
+import su.spyme.madieasy.di.AppDependencies
+import su.spyme.madieasy.data.model.Frequency
+import su.spyme.madieasy.data.model.Lesson
+import su.spyme.madieasy.data.model.WeekType
+import kotlinx.datetime.*
+
+class ScheduleWidget : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        ids.forEach { id -> updateWidget(context, manager, id) }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, ScheduleWidget::class.java))
+            ids.forEach { id -> updateWidget(context, manager, id) }
+        }
+    }
+
+    private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+        val views = RemoteViews(context.packageName, R.layout.widget_schedule)
+
+        // Tap on widget → open app
+        val openIntent = Intent(context, MainActivity::class.java)
+        val openPi = PendingIntent.getActivity(
+            context, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        views.setOnClickPendingIntent(R.id.widget_root, openPi)
+
+        runBlocking {
+            try {
+                val group = AppDependencies.scheduleRepository.getSelectedGroup()
+                val schedule = AppDependencies.scheduleRepository.getCachedSchedule()?.schedule
+
+                // Week type: prefer calendar, fallback to cached
+                val weekCalendar = AppDependencies.scheduleRepository.getCachedWeekCalendar()
+                val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+                val today = now.date
+
+                val weekType = if (!weekCalendar.isNullOrEmpty()) {
+                    AppDependencies.scheduleRepository.getWeekTypeFromCalendar(today, weekCalendar)
+                } else {
+                    AppDependencies.scheduleRepository.getCachedWeekType()
+                }
+
+                views.setTextViewText(R.id.widget_group, group?.name ?: "MadiEasy")
+                views.setTextViewText(
+                    R.id.widget_week_type,
+                    when (weekType) {
+                        WeekType.NUMERATOR -> "Числ."
+                        WeekType.DENOMINATOR -> "Знам."
+                        WeekType.UNKNOWN -> ""
+                    }
+                )
+
+                if (schedule == null) {
+                    setEmpty(views, "Откройте приложение")
+                    manager.updateAppWidget(widgetId, views)
+                    return@runBlocking
+                }
+
+                val dayIndex = now.dayOfWeek.isoDayNumber - 1 // 0=Mon
+                val currentMin = now.hour * 60 + now.minute
+                val dayNames = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
+
+                if (dayIndex > 5) {
+                    setEmpty(views, "Выходной")
+                    manager.updateAppWidget(widgetId, views)
+                    return@runBlocking
+                }
+
+                val daySchedule = schedule.days.find {
+                    it.dayOfWeek.lowercase().contains(dayNames[dayIndex])
+                }
+
+                val filtered = daySchedule?.lessons?.filter { filterByWeek(it, weekType) }.orEmpty()
+
+                if (filtered.isEmpty()) {
+                    setEmpty(views, "Нет пар сегодня")
+                    manager.updateAppWidget(widgetId, views)
+                    return@runBlocking
+                }
+
+                // Find current or next lesson
+                var currentLesson: Lesson? = null
+                var nextLesson: Lesson? = null
+
+                for (lesson in filtered) {
+                    val range = parseTimeRange(lesson.time) ?: continue
+                    when {
+                        currentMin in range.first..range.second -> {
+                            currentLesson = lesson; break
+                        }
+                        range.first > currentMin && nextLesson == null -> {
+                            nextLesson = lesson
+                        }
+                    }
+                }
+
+                val displayLesson = currentLesson ?: nextLesson
+                if (displayLesson == null) {
+                    setEmpty(views, "Пары закончились")
+                    manager.updateAppWidget(widgetId, views)
+                    return@runBlocking
+                }
+
+                val range = parseTimeRange(displayLesson.time)
+
+                // Countdown text
+                val countdown = if (currentLesson != null && range != null) {
+                    val remaining = range.second - currentMin
+                    "осталось ${formatMin(remaining)}"
+                } else if (nextLesson != null && range != null) {
+                    val until = range.first - currentMin
+                    "через ${formatMin(until)}"
+                } else ""
+
+                views.setTextViewText(R.id.widget_time, displayLesson.time)
+                views.setTextViewText(R.id.widget_countdown, countdown)
+                views.setTextViewText(R.id.widget_subject, displayLesson.subject)
+                views.setTextViewText(R.id.widget_room, displayLesson.room)
+                views.setTextViewText(
+                    R.id.widget_teacher,
+                    displayLesson.teacher.replace(Regex("\\s+"), " ")
+                )
+
+            } catch (_: Exception) {
+                views.setTextViewText(R.id.widget_group, "MadiEasy")
+                setEmpty(views, "Ошибка загрузки")
+            }
+        }
+
+        manager.updateAppWidget(widgetId, views)
+    }
+
+    private fun setEmpty(views: RemoteViews, msg: String) {
+        views.setTextViewText(R.id.widget_subject, msg)
+        views.setTextViewText(R.id.widget_time, "")
+        views.setTextViewText(R.id.widget_countdown, "")
+        views.setTextViewText(R.id.widget_room, "")
+        views.setTextViewText(R.id.widget_teacher, "")
+    }
+
+    private fun filterByWeek(lesson: Lesson, weekType: WeekType): Boolean = when (lesson.frequency) {
+        Frequency.WEEKLY, Frequency.OTHER -> true
+        Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY ->
+            weekType == WeekType.NUMERATOR || weekType == WeekType.UNKNOWN
+        Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY ->
+            weekType == WeekType.DENOMINATOR || weekType == WeekType.UNKNOWN
+    }
+
+    private fun parseTimeRange(time: String): Pair<Int, Int>? {
+        val parts = time.split("-", "–", "—").map { it.trim() }
+        if (parts.size != 2) return null
+        fun toMin(t: String): Int? {
+            val hm = t.split(":")
+            if (hm.size != 2) return null
+            return (hm[0].trim().toIntOrNull() ?: return null) * 60 +
+                (hm[1].trim().toIntOrNull() ?: return null)
+        }
+        return (toMin(parts[0]) ?: return null) to (toMin(parts[1]) ?: return null)
+    }
+
+    private fun formatMin(totalMin: Int): String {
+        val h = totalMin / 60
+        val m = totalMin % 60
+        return if (h > 0) "${h}ч ${m}м" else "${m}м"
+    }
+
+    companion object {
+        const val ACTION_REFRESH = "su.spyme.madieasy.WIDGET_REFRESH"
+
+        fun requestUpdate(context: Context) {
+            val intent = Intent(context, ScheduleWidget::class.java).apply {
+                action = ACTION_REFRESH
+            }
+            context.sendBroadcast(intent)
+        }
+    }
+}

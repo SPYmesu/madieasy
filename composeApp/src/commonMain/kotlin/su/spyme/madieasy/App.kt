@@ -1,0 +1,398 @@
+package su.spyme.madieasy
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import org.jetbrains.compose.resources.painterResource
+import su.spyme.madieasy.resources.Res
+import su.spyme.madieasy.resources.ic_launcher_round
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
+import kotlinx.datetime.toLocalDateTime
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import su.spyme.madieasy.data.model.AppLanguage
+import su.spyme.madieasy.di.AppDependencies
+import su.spyme.madieasy.ui.appearance.AppearanceScreen
+import su.spyme.madieasy.ui.appearance.AppearanceViewModel
+import su.spyme.madieasy.ui.appearance.CustomThemeEditorScreen
+import su.spyme.madieasy.ui.about.PrivacyPolicyScreen
+import su.spyme.madieasy.ui.compare.CompareScreen
+import su.spyme.madieasy.ui.compare.CompareViewModel
+import su.spyme.madieasy.ui.room.RoomSearchScreen
+import su.spyme.madieasy.ui.calendar.CalendarScreen
+import su.spyme.madieasy.ui.calendar.CalendarSetupScreen
+import su.spyme.madieasy.ui.calendar.CalendarViewModel
+import su.spyme.madieasy.ui.curriculum.CurriculumScreen
+import su.spyme.madieasy.ui.curriculum.CurriculumSetupScreen
+import su.spyme.madieasy.ui.curriculum.CurriculumViewModel
+import su.spyme.madieasy.ui.exams.ExamScheduleScreen
+import su.spyme.madieasy.ui.exams.ExamScheduleViewModel
+import su.spyme.madieasy.ui.teacher.TeacherSearchScreen
+import su.spyme.madieasy.ui.teacher.TeacherSearchViewModel
+import su.spyme.madieasy.ui.teacher.TeacherScheduleScreen
+import su.spyme.madieasy.ui.teacher.TeacherScheduleViewModel
+import su.spyme.madieasy.ui.groups.GroupSelectionScreen
+import su.spyme.madieasy.ui.groups.GroupSelectionViewModel
+import su.spyme.madieasy.ui.navigation.AppearanceRoute
+import su.spyme.madieasy.ui.navigation.CalendarRoute
+import su.spyme.madieasy.ui.navigation.CompareScheduleRoute
+import su.spyme.madieasy.ui.navigation.PrivacyPolicyRoute
+import su.spyme.madieasy.ui.navigation.RoomSearchRoute
+import su.spyme.madieasy.ui.navigation.CustomThemeEditorRoute
+import su.spyme.madieasy.ui.navigation.CalendarSetupRoute
+import su.spyme.madieasy.ui.navigation.CurriculumRoute
+import su.spyme.madieasy.ui.navigation.CurriculumSetupRoute
+import su.spyme.madieasy.ui.navigation.ExamScheduleRoute
+import su.spyme.madieasy.ui.navigation.GroupSelectionRoute
+import su.spyme.madieasy.ui.navigation.ScheduleRoute
+import su.spyme.madieasy.ui.navigation.SettingsRoute
+import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
+import su.spyme.madieasy.ui.navigation.TeacherScheduleRoute
+import su.spyme.madieasy.ui.schedule.ScheduleScreen
+import su.spyme.madieasy.ui.schedule.ScheduleViewModel
+import su.spyme.madieasy.ui.settings.SettingsScreen
+import su.spyme.madieasy.ui.settings.SettingsViewModel
+import su.spyme.madieasy.ui.strings.LocalStrings
+import su.spyme.madieasy.ui.strings.stringsFor
+import su.spyme.madieasy.ui.theme.MadiEasyTheme
+
+@Composable
+fun App() {
+    val settings by AppDependencies.settingsRepository.settings.collectAsState(
+        initial = su.spyme.madieasy.data.model.AppSettings()
+    )
+    val customColors by AppDependencies.settingsRepository.customColorsFlow.collectAsState(
+        initial = su.spyme.madieasy.data.model.CustomThemeColors()
+    )
+
+    val strings = stringsFor(settings.language)
+    val layoutDirection = if (settings.language == AppLanguage.AR) {
+        LayoutDirection.Rtl
+    } else {
+        LayoutDirection.Ltr
+    }
+
+    MadiEasyTheme(themeMode = settings.themeMode, customColors = customColors) {
+        CompositionLocalProvider(
+            LocalStrings provides strings,
+            LocalLayoutDirection provides layoutDirection
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                val navController = rememberNavController()
+                val appScope = rememberCoroutineScope()
+
+                val scheduleViewModel = viewModel {
+                    ScheduleViewModel(
+                        AppDependencies.scheduleRepository,
+                        AppDependencies.calendarRepository,
+                        AppDependencies.settingsRepository,
+                        AppDependencies.curriculumRepository,
+                        AppDependencies.pinRepository,
+                        AppDependencies.noteRepository
+                    )
+                }
+                val isReady by scheduleViewModel.isReady.collectAsState()
+                val selectedGroup by scheduleViewModel.selectedGroup.collectAsState()
+
+                if (!isReady) {
+                    SplashScreen()
+                    return@Surface
+                }
+
+                val startDestination: Any = if (selectedGroup != null) ScheduleRoute else GroupSelectionRoute
+
+                NavHost(
+                    navController = navController,
+                    startDestination = startDestination
+                ) {
+                    composable<GroupSelectionRoute> {
+                        val groupViewModel = viewModel {
+                            GroupSelectionViewModel(AppDependencies.scheduleRepository)
+                        }
+                        GroupSelectionScreen(
+                            viewModel = groupViewModel,
+                            onGroupSelected = {
+                                navController.navigate(ScheduleRoute) {
+                                    popUpTo(GroupSelectionRoute) { inclusive = true }
+                                    popUpTo(SettingsRoute) { inclusive = true }
+                                }
+                            }
+                        )
+                    }
+
+                    composable<ScheduleRoute> {
+                        ScheduleScreen(
+                            viewModel = scheduleViewModel,
+                            onOpenSettings = {
+                                navController.navigate(SettingsRoute)
+                            },
+                            onSetupCalendar = {
+                                navController.navigate(CalendarSetupRoute)
+                            },
+                            onFindTeacher = { teacherName ->
+                                appScope.launch {
+                                    val teachers = AppDependencies.teacherRepository.getTeachers()
+                                    val clean = teacherName.trim().replace(Regex("\\s+"), " ")
+                                    val teacher = teachers.firstOrNull { it.name == clean }
+                                    if (teacher != null) {
+                                        navController.navigate(TeacherScheduleRoute(teacher.id, teacher.name))
+                                    } else {
+                                        navController.navigate(TeacherSearchRoute(query = teacherName))
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    composable<SettingsRoute> {
+                        val settingsViewModel = viewModel {
+                            SettingsViewModel(
+                                AppDependencies.settingsRepository,
+                                AppDependencies.scheduleRepository,
+                                AppDependencies.calendarRepository,
+                                AppDependencies.curriculumRepository
+                            )
+                        }
+                        SettingsScreen(
+                            viewModel = settingsViewModel,
+                            onBack = { navController.popBackStack() },
+                            onChangeGroup = {
+                                navController.navigate(GroupSelectionRoute)
+                            },
+                            onOpenCalendar = {
+                                navController.navigate(CalendarRoute)
+                            },
+                            onOpenExamSchedule = {
+                                navController.navigate(ExamScheduleRoute)
+                            },
+                            onOpenCurriculum = {
+                                navController.navigate(CurriculumRoute)
+                            },
+                            onOpenTeacherSchedule = {
+                                navController.navigate(TeacherSearchRoute())
+                            },
+                            onOpenAppearance = {
+                                navController.navigate(AppearanceRoute)
+                            },
+                            onOpenCompare = {
+                                navController.navigate(CompareScheduleRoute)
+                            },
+                            onOpenRoomSearch = {
+                                navController.navigate(RoomSearchRoute)
+                            },
+                            onOpenPrivacyPolicy = {
+                                navController.navigate(PrivacyPolicyRoute)
+                            },
+                            onExportSchedule = {
+                                val sched = scheduleViewModel.schedule.value ?: return@SettingsScreen
+                                val group = scheduleViewModel.selectedGroup.value ?: return@SettingsScreen
+                                val td = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+                                val monday = td.minus(td.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+                                val ics = su.spyme.madieasy.data.export.IcsExporter.export(sched, monday, group.name)
+                                shareText(ics, "${group.name}.ics")
+                            }
+                        )
+                    }
+
+                    composable<PrivacyPolicyRoute> {
+                        PrivacyPolicyScreen(
+                            language = settings.language,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<RoomSearchRoute> {
+                        val sched by scheduleViewModel.schedule.collectAsState()
+                        RoomSearchScreen(
+                            schedule = sched,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<CompareScheduleRoute> {
+                        val compareVm = viewModel {
+                            CompareViewModel(AppDependencies.scheduleRepository)
+                        }
+                        CompareScreen(
+                            viewModel = compareVm,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<AppearanceRoute> {
+                        val appearanceVm = viewModel {
+                            AppearanceViewModel(AppDependencies.settingsRepository)
+                        }
+                        AppearanceScreen(
+                            viewModel = appearanceVm,
+                            onBack = { navController.popBackStack() },
+                            onOpenThemeEditor = {
+                                navController.navigate(CustomThemeEditorRoute)
+                            }
+                        )
+                    }
+
+                    composable<CustomThemeEditorRoute> {
+                        val appearanceVm = viewModel {
+                            AppearanceViewModel(AppDependencies.settingsRepository)
+                        }
+                        CustomThemeEditorScreen(
+                            viewModel = appearanceVm,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<ExamScheduleRoute> {
+                        val examViewModel = viewModel {
+                            ExamScheduleViewModel(AppDependencies.scheduleRepository)
+                        }
+                        ExamScheduleScreen(
+                            viewModel = examViewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<CurriculumRoute> {
+                        val curriculumViewModel = viewModel {
+                            CurriculumViewModel(AppDependencies.curriculumRepository)
+                        }
+                        CurriculumScreen(
+                            viewModel = curriculumViewModel,
+                            onBack = { navController.popBackStack() },
+                            onEdit = { navController.navigate(CurriculumSetupRoute) }
+                        )
+                    }
+
+                    composable<CurriculumSetupRoute> {
+                        val curriculumViewModel = viewModel {
+                            CurriculumViewModel(AppDependencies.curriculumRepository)
+                        }
+                        CurriculumSetupScreen(
+                            viewModel = curriculumViewModel,
+                            onBack = { navController.popBackStack() },
+                            onFinished = {
+                                navController.popBackStack(CurriculumSetupRoute, inclusive = true)
+                            }
+                        )
+                    }
+
+                    composable<CalendarRoute> {
+                        val calendarViewModel = viewModel {
+                            CalendarViewModel(AppDependencies.calendarRepository)
+                        }
+                        CalendarScreen(
+                            viewModel = calendarViewModel,
+                            onBack = { navController.popBackStack() },
+                            onEdit = { navController.navigate(CalendarSetupRoute) }
+                        )
+                    }
+
+                    composable<CalendarSetupRoute> {
+                        val calendarViewModel = viewModel {
+                            CalendarViewModel(AppDependencies.calendarRepository)
+                        }
+                        CalendarSetupScreen(
+                            viewModel = calendarViewModel,
+                            onBack = { navController.popBackStack() },
+                            onFinished = {
+                                navController.popBackStack(CalendarSetupRoute, inclusive = true)
+                            }
+                        )
+                    }
+
+                    composable<TeacherSearchRoute> { backStackEntry ->
+                        val route = backStackEntry.toRoute<TeacherSearchRoute>()
+                        val searchVm = viewModel {
+                            TeacherSearchViewModel(
+                                AppDependencies.teacherRepository,
+                                AppDependencies.favoriteTeacherRepository,
+                                initialQuery = route.query
+                            )
+                        }
+                        TeacherSearchScreen(
+                            viewModel = searchVm,
+                            onBack = { navController.popBackStack() },
+                            onTeacherSelected = { teacher ->
+                                navController.navigate(
+                                    TeacherScheduleRoute(prId = teacher.id, prName = teacher.name)
+                                )
+                            }
+                        )
+                    }
+
+                    composable<TeacherScheduleRoute> { backStackEntry ->
+                        val route = backStackEntry.toRoute<TeacherScheduleRoute>()
+                        val schedVm = viewModel {
+                            TeacherScheduleViewModel(
+                                AppDependencies.teacherRepository,
+                                AppDependencies.favoriteTeacherRepository,
+                                prId = route.prId,
+                                prName = route.prName
+                            )
+                        }
+                        TeacherScheduleScreen(
+                            viewModel = schedVm,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SplashScreen() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Image(
+                painter = painterResource(Res.drawable.ic_launcher_round),
+                contentDescription = "MadiEasy",
+                modifier = Modifier.size(96.dp)
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(32.dp),
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 3.dp
+            )
+        }
+    }
+}
