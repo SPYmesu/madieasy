@@ -47,6 +47,13 @@ actual fun getAppVersion(): String = BuildInfo.VERSION_NAME
 
 actual fun getAppBuildNumber(): String = BuildInfo.BUILD_NUMBER
 
+actual fun isNetworkAvailable(): Boolean {
+    val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+
 actual fun openUrl(url: String) {
     val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
     intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)

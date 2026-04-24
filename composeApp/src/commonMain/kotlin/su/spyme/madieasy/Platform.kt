@@ -18,3 +18,5 @@ expect fun openUrl(url: String)
 
 expect fun getAppVersion(): String
 expect fun getAppBuildNumber(): String
+
+expect fun isNetworkAvailable(): Boolean

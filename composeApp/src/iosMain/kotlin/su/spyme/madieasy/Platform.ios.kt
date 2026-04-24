@@ -43,6 +43,12 @@ actual fun getAppVersion(): String = BuildInfo.VERSION_NAME
 
 actual fun getAppBuildNumber(): String = BuildInfo.BUILD_NUMBER
 
+actual fun isNetworkAvailable(): Boolean {
+    // Simple check — try to resolve a known host
+    // For a more robust implementation, use NWPathMonitor
+    return true // Fallback: assume network is available, let Ktor handle errors
+}
+
 actual fun openUrl(url: String) {
     val nsUrl = platform.Foundation.NSURL.URLWithString(url) ?: return
     platform.UIKit.UIApplication.sharedApplication.openURL(nsUrl)

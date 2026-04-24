@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -70,9 +71,6 @@ fun TeacherScheduleScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    IconButton(onClick = viewModel::load) {
-                        Icon(Icons.Default.Refresh, contentDescription = s.refresh)
-                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -80,19 +78,13 @@ fun TeacherScheduleScreen(
             )
         }
     ) { padding ->
-        Column(
+        PullToRefreshBox(
+            isRefreshing = isLoading,
+            onRefresh = viewModel::load,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (isLoading) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            }
-
             when {
                 isLoading && schedule == null -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -110,7 +102,6 @@ fun TeacherScheduleScreen(
                 }
                 schedule != null -> {
                     if (showExams) {
-                        // Exam view
                         when (val es = examState) {
                             is su.spyme.madieasy.data.model.ExamScheduleState.Ready -> {
                                 LazyColumn(
@@ -138,7 +129,6 @@ fun TeacherScheduleScreen(
                             }
                         }
                     } else {
-                        // Schedule view
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),

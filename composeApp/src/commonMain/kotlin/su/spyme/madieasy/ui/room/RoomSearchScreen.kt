@@ -26,28 +26,17 @@ data class RoomSlot(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomSearchScreen(
+    viewModel: RoomSearchViewModel,
     schedule: WeekSchedule?,
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
-    var query by remember { mutableStateOf("") }
+    val query by viewModel.query.collectAsState()
+    val allRooms by viewModel.allRooms.collectAsState()
+    val filteredRooms by viewModel.filteredRoomKeys.collectAsState()
 
-    val allRooms: Map<String, List<RoomSlot>> = remember(schedule) {
-        val result = mutableMapOf<String, MutableList<RoomSlot>>()
-        schedule?.days?.forEach { day ->
-            day.lessons.filter { it.room.isNotEmpty() }.forEach { lesson ->
-                val slot = RoomSlot(day.dayOfWeek, lesson.time, lesson.subject, lesson.teacher)
-                result.getOrPut(lesson.room) { mutableListOf() }.add(slot)
-            }
-        }
-        result.toSortedMap()
-    }
-
-    val uniqueRooms = remember(allRooms) { allRooms.keys.toList() }
-
-    val filteredRooms = remember(query, uniqueRooms) {
-        if (query.isBlank()) uniqueRooms
-        else uniqueRooms.filter { it.contains(query, ignoreCase = true) }
+    LaunchedEffect(schedule) {
+        viewModel.setSchedule(schedule)
     }
 
     Scaffold(
@@ -70,7 +59,7 @@ fun RoomSearchScreen(
         ) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = viewModel::onQueryChanged,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),

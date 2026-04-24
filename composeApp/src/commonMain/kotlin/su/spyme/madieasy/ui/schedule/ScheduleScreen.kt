@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import su.spyme.madieasy.shareText
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -172,9 +173,6 @@ fun ScheduleScreen(
                             )
                         }
                     }
-                    IconButton(onClick = viewModel::refresh) {
-                        Icon(Icons.Default.Refresh, contentDescription = s.refresh)
-                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = s.settings)
                     }
@@ -182,10 +180,15 @@ fun ScheduleScreen(
             )
         }
     ) { padding ->
-        Column(
+        PullToRefreshBox(
+            isRefreshing = isLoading,
+            onRefresh = viewModel::refresh,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+        ) {
+        Column(
+            modifier = Modifier.fillMaxSize()
         ) {
             // Date tabs row (prev / current / next)
             DateTabsRow(
@@ -213,14 +216,6 @@ fun ScheduleScreen(
 
             if (calendar == null) {
                 CalendarSetupBanner(text = s.calendarSetupBanner, action = s.calendarSetupConfigure, onClick = onSetupCalendar)
-            }
-
-            if (isLoading) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
             }
 
             when {
@@ -325,6 +320,7 @@ fun ScheduleScreen(
                     }
                 }
             }
+        }
         }
     }
 }

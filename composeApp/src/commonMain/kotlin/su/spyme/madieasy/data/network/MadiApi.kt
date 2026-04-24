@@ -6,17 +6,27 @@ import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 
+class MadiApiException(message: String, val statusCode: Int? = null) : Exception(message)
+
 class MadiApi(private val client: HttpClient) {
 
     companion object {
         private const val BASE_URL = "https://raspisanie.madi.ru/tplan"
     }
 
+    private suspend fun HttpResponse.requireOk(): String {
+        val body = bodyAsText()
+        if (status.value !in 200..299) {
+            throw MadiApiException("HTTP ${status.value}: ${status.description}", status.value)
+        }
+        return body
+    }
+
     suspend fun getWeekType(): String {
         val response = client.post("$BASE_URL/calendar.php") {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     suspend fun getGroupsHtml(): String {
@@ -29,7 +39,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     suspend fun getScheduleHtml(groupId: Int): String {
@@ -42,7 +52,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     suspend fun getExamScheduleHtml(groupId: Int): String {
@@ -55,7 +65,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     // ----- task=2: Academic process schedule -----
@@ -70,7 +80,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     suspend fun getCalendarSelectorsHtml(levelId: Int): String {
@@ -84,7 +94,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     suspend fun getCalendarHtml(
@@ -107,7 +117,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     // ----- task=4: Teacher exam schedule -----
@@ -130,7 +140,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     // ----- task=14: Week type calendar -----
@@ -145,7 +155,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     // ----- task=8: Teacher schedule -----
@@ -160,7 +170,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     suspend fun getTeacherScheduleHtml(
@@ -181,7 +191,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     // ----- task=1: Curriculum (Рабочий учебный план) -----
@@ -196,7 +206,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     suspend fun getCurriculumSelectorsHtml(levelId: Int): String {
@@ -210,7 +220,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 
     suspend fun getCurriculumHtml(
@@ -235,6 +245,6 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.bodyAsText()
+        return response.requireOk()
     }
 }

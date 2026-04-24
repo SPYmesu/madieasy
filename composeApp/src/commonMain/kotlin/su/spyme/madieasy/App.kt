@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import org.jetbrains.compose.resources.painterResource
 import su.spyme.madieasy.resources.Res
@@ -25,11 +27,20 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -47,6 +58,7 @@ import su.spyme.madieasy.ui.about.PrivacyPolicyScreen
 import su.spyme.madieasy.ui.compare.CompareScreen
 import su.spyme.madieasy.ui.compare.CompareViewModel
 import su.spyme.madieasy.ui.room.RoomSearchScreen
+import su.spyme.madieasy.ui.room.RoomSearchViewModel
 import su.spyme.madieasy.ui.calendar.CalendarScreen
 import su.spyme.madieasy.ui.calendar.CalendarSetupScreen
 import su.spyme.madieasy.ui.calendar.CalendarViewModel
@@ -112,6 +124,14 @@ fun App() {
                 val navController = rememberNavController()
                 val appScope = rememberCoroutineScope()
 
+                var isOffline by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        isOffline = !isNetworkAvailable()
+                        delay(5000)
+                    }
+                }
+
                 val scheduleViewModel = viewModel {
                     ScheduleViewModel(
                         AppDependencies.scheduleRepository,
@@ -132,9 +152,38 @@ fun App() {
 
                 val startDestination: Any = if (selectedGroup != null) ScheduleRoute else GroupSelectionRoute
 
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (isOffline) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.errorContainer
+                        ) {
+                            Text(
+                                text = strings.offlineBanner,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+
                 NavHost(
+                    modifier = Modifier.weight(1f),
                     navController = navController,
-                    startDestination = startDestination
+                    startDestination = startDestination,
+                    enterTransition = {
+                        slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(300)) + fadeIn(tween(300))
+                    },
+                    exitTransition = {
+                        slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(300)) + fadeOut(tween(300))
+                    },
+                    popEnterTransition = {
+                        slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300)) + fadeIn(tween(300))
+                    },
+                    popExitTransition = {
+                        slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300)) + fadeOut(tween(300))
+                    }
                 ) {
                     composable<GroupSelectionRoute> {
                         val groupViewModel = viewModel {
@@ -234,7 +283,9 @@ fun App() {
 
                     composable<RoomSearchRoute> {
                         val sched by scheduleViewModel.schedule.collectAsState()
+                        val roomVm = viewModel { RoomSearchViewModel() }
                         RoomSearchScreen(
+                            viewModel = roomVm,
                             schedule = sched,
                             onBack = { navController.popBackStack() }
                         )
@@ -366,6 +417,7 @@ fun App() {
                             onBack = { navController.popBackStack() }
                         )
                     }
+                }
                 }
             }
         }
