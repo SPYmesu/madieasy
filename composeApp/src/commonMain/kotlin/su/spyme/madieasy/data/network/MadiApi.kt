@@ -223,6 +223,21 @@ class MadiApi(private val client: HttpClient) {
         return response.requireOk()
     }
 
+    // ----- task=17: Distance learning schedule (groups) -----
+
+    suspend fun getZaochScheduleHtml(taskId: Int = 17): String {
+        val response = client.submitForm(
+            url = "$BASE_URL/tasks/zaoch.php",
+            formParameters = parameters {
+                append("task_id", taskId.toString())
+                append("step_no", "1")
+            }
+        ) {
+            header("X-Requested-With", "XMLHttpRequest")
+        }
+        return response.requireOk()
+    }
+
     suspend fun getCurriculumHtml(
         levelId: Int,
         yearId: Int,

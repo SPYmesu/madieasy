@@ -88,6 +88,9 @@ import su.spyme.madieasy.ui.navigation.ScheduleRoute
 import su.spyme.madieasy.ui.navigation.SettingsRoute
 import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
 import su.spyme.madieasy.ui.navigation.TeacherScheduleRoute
+import su.spyme.madieasy.ui.navigation.ZaochRoute
+import su.spyme.madieasy.ui.zaoch.ZaochScreen
+import su.spyme.madieasy.ui.zaoch.ZaochViewModel
 import su.spyme.madieasy.ui.schedule.ScheduleScreen
 import su.spyme.madieasy.ui.schedule.ScheduleViewModel
 import su.spyme.madieasy.ui.settings.SettingsScreen
@@ -263,6 +266,9 @@ fun App() {
                             onOpenPrivacyPolicy = {
                                 navController.navigate(PrivacyPolicyRoute)
                             },
+                            onOpenZaoch = {
+                                navController.navigate(ZaochRoute)
+                            },
                             onExportSchedule = {
                                 val sched = scheduleViewModel.schedule.value ?: return@SettingsScreen
                                 val group = scheduleViewModel.selectedGroup.value ?: return@SettingsScreen
@@ -379,6 +385,16 @@ fun App() {
                             onFinished = {
                                 navController.popBackStack(CalendarSetupRoute, inclusive = true)
                             }
+                        )
+                    }
+
+                    composable<ZaochRoute> {
+                        val zaochVm = viewModel {
+                            ZaochViewModel(AppDependencies.madiApi)
+                        }
+                        ZaochScreen(
+                            viewModel = zaochVm,
+                            onBack = { navController.popBackStack() }
                         )
                     }
 

@@ -42,6 +42,9 @@ object RoomSearchRoute
 object PrivacyPolicyRoute
 
 @Serializable
+object ZaochRoute
+
+@Serializable
 data class TeacherSearchRoute(val query: String = "")
 
 @Serializable

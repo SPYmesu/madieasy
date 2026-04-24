@@ -6,5 +6,6 @@ class MadiEasyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         initAndroid(this)
+        NotificationReceiver.createChannel(this)
     }
 }

@@ -47,6 +47,25 @@ actual fun getAppVersion(): String = BuildInfo.VERSION_NAME
 
 actual fun getAppBuildNumber(): String = BuildInfo.BUILD_NUMBER
 
+actual fun scheduleNotification(id: Int, title: String, body: String, triggerAtMillis: Long) {
+    val intent = android.content.Intent(appContext, NotificationReceiver::class.java).apply {
+        putExtra(NotificationReceiver.EXTRA_ID, id)
+        putExtra(NotificationReceiver.EXTRA_TITLE, title)
+        putExtra(NotificationReceiver.EXTRA_BODY, body)
+    }
+    val pending = android.app.PendingIntent.getBroadcast(
+        appContext, id, intent,
+        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+    )
+    val alarm = appContext.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+    alarm.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+}
+
+actual fun cancelAllNotifications() {
+    val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    manager.cancelAll()
+}
+
 actual fun isNetworkAvailable(): Boolean {
     val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
     val network = cm.activeNetwork ?: return false

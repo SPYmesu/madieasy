@@ -250,6 +250,11 @@ fun ScheduleScreen(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                        Box(modifier = Modifier.widthIn(max = 600.dp).fillMaxSize()) {
                         val date = dateForPage(today, page)
                         val dayIndex = dayOfWeekIndex(date) // 0=Mon, 6=Sun
                         val isToday = date == today
@@ -317,6 +322,8 @@ fun ScheduleScreen(
                                 )
                             }
                         }
+                    }
+                    }
                     }
                 }
             }

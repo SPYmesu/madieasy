@@ -58,6 +58,29 @@ actual fun refreshWidget() {
     // iOS WidgetKit: будет использовать WidgetCenter.shared.reloadAllTimelines(), когда реализуем
 }
 
+actual fun scheduleNotification(id: Int, title: String, body: String, triggerAtMillis: Long) {
+    val center = UNUserNotificationCenter.currentNotificationCenter()
+    val content = platform.UserNotifications.UNMutableNotificationContent().apply {
+        setTitle(title)
+        setBody(body)
+        setSound(platform.UserNotifications.UNNotificationSound.defaultSound)
+    }
+    val nowMillis = platform.Foundation.NSDate().timeIntervalSince1970 * 1000
+    val delaySeconds = ((triggerAtMillis - nowMillis) / 1000.0).coerceAtLeast(1.0)
+    val trigger = platform.UserNotifications.UNTimeIntervalNotificationTrigger.triggerWithTimeInterval(
+        delaySeconds, repeats = false
+    )
+    val request = platform.UserNotifications.UNNotificationRequest.requestWithIdentifier(
+        id.toString(), content, trigger
+    )
+    center.addNotificationRequest(request, withCompletionHandler = null)
+}
+
+actual fun cancelAllNotifications() {
+    UNUserNotificationCenter.currentNotificationCenter()
+        .removeAllPendingNotificationRequests()
+}
+
 actual fun requestNotificationPermission() {
     UNUserNotificationCenter.currentNotificationCenter()
         .requestAuthorizationWithOptions(

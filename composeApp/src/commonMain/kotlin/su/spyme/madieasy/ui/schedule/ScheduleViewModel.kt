@@ -12,6 +12,7 @@ import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.data.model.*
+import su.spyme.madieasy.data.notification.NotificationPlanner
 import su.spyme.madieasy.refreshWidget
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
@@ -121,6 +122,18 @@ class ScheduleViewModel(
     )
 
     init {
+        // Reschedule notifications when settings or schedule change
+        viewModelScope.launch {
+            combine(
+                settingsRepository.notificationSettingsFlow,
+                _schedule,
+                _weekType,
+                _selectedGroup
+            ) { notifSettings, sched, wt, group ->
+                NotificationPlanner.reschedule(sched, wt, notifSettings, group)
+            }.collect {}
+        }
+
         viewModelScope.launch {
             // Read cached week type + calendar
             _weekType.value = repository.getCachedWeekType()

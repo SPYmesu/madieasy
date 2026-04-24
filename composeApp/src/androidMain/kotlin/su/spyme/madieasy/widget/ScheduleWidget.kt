@@ -20,6 +20,7 @@ class ScheduleWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { id -> updateWidget(context, manager, id) }
+        scheduleMidnightRefresh(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -190,6 +191,25 @@ class ScheduleWidget : AppWidgetProvider() {
                 action = ACTION_REFRESH
             }
             context.sendBroadcast(intent)
+        }
+
+        fun scheduleMidnightRefresh(context: Context) {
+            val intent = Intent(context, ScheduleWidget::class.java).apply {
+                action = ACTION_REFRESH
+            }
+            val pi = PendingIntent.getBroadcast(
+                context, 9999, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarm = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+
+            // Schedule for midnight + 1 minute
+            val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+            val tomorrow = now.date.plus(1, DateTimeUnit.DAY)
+            val midnight = LocalDateTime(tomorrow.year, tomorrow.monthNumber, tomorrow.dayOfMonth, 0, 1)
+            val triggerMillis = midnight.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+
+            alarm.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerMillis, pi)
         }
     }
 }
