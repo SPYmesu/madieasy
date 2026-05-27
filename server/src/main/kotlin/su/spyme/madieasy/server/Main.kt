@@ -32,7 +32,7 @@ fun main() {
     val httpClient = HttpClientFactory.create()
     val cache = CacheService()
     val madiApi = MadiApi(httpClient)
-    val service = MadiService(madiApi, cache)
+    val service = MadiService(madiApi, cache, registry)
 
     val bot = config.botToken?.let { token ->
         val telegramBot = TelegramBot(
