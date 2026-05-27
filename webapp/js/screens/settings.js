@@ -4,6 +4,7 @@ import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { api } from '../api.js';
 import { icons } from '../icons.js';
+import { isShareAnalyticsEnabled, setShareAnalytics } from '../analytics.js';
 
 export async function renderSettings() {
     const selectedGroup = appState.selectedGroup.get();
@@ -57,6 +58,26 @@ export async function renderSettings() {
             settingsRow({ icon: icons.eventNote(),     title: t('zaochMenu'),            onClick: () => navigate('#/settings/zaoch') }),
             settingsRow({ icon: icons.calendarMonth(), title: t('academicCalendarMenu'), onClick: () => navigate('#/settings/calendar') }),
             settingsRow({ icon: icons.menuBook(),      title: t('curriculumMenu'),       onClick: () => navigate('#/settings/curriculum') }),
+
+            // Конфиденциальность
+            sectionTitle(t('privacySection')),
+            (() => {
+                const checkbox = el('input', {
+                    type: 'checkbox',
+                    checked: isShareAnalyticsEnabled() ? 'checked' : null,
+                    onChange: (e) => setShareAnalytics(e.target.checked),
+                    class: 'analytics-toggle',
+                });
+                checkbox.checked = isShareAnalyticsEnabled();
+                const row = el('label.card.analytics-row', null,
+                    el('div.settings-row-text', null,
+                        el('div.settings-row-title', null, t('shareAnalyticsTitle')),
+                        el('div.settings-row-sub', null, t('shareAnalyticsDescription')),
+                    ),
+                    checkbox,
+                );
+                return row;
+            })(),
 
             // О приложении
             sectionTitle(t('aboutSection')),
