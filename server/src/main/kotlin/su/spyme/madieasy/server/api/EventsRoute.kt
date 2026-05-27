@@ -123,15 +123,40 @@ fun Route.eventsRoutes(registry: MeterRegistry?) {
                 val obj = raw as? JsonObject ?: continue
                 val processed = processEvent(obj, registry) ?: continue
                 accepted++
-                // Structured log line so Loki can pick it up by kind.
-                val kindLog = processed["kind"]?.jsonPrimitive?.contentOrNull ?: "unknown"
-                log.info("app_event kind={} app={} payload={}",
-                    kindLog,
-                    processed["app"]?.jsonPrimitive?.contentOrNull,
-                    json.encodeToString(JsonObject.serializer(), processed),
-                )
+                logEvent(processed)
             }
             call.respond(mapOf("accepted" to accepted, "received" to array.size))
+        }
+    }
+}
+
+/**
+ * Writes the event with **flat** top-level fields via SLF4J MDC, so the
+ * resulting JSON in Loki has `kind`, `app`, `name`, `errorClass`,
+ * `groupId`, etc. directly addressable from LogQL `| json` — no nested
+ * `extra.groupId` dance required. Cardinality stays bounded because the
+ * fields themselves are already bounded by /api/_events validation.
+ */
+private fun logEvent(payload: JsonObject) {
+    val mdc = mutableMapOf<String, String>()
+    listOf("kind", "app", "appVersion", "screen", "name", "errorClass", "anonymousId")
+        .forEach { key -> payload[key]?.jsonPrimitive?.contentOrNull?.let { mdc[key] = it } }
+    (payload["extra"] as? JsonObject)?.forEach { (k, v) ->
+        (v as? JsonPrimitive)?.contentOrNull?.let { mdc[k] = it }
+    }
+    val previous = HashMap<String, String?>(mdc.size)
+    try {
+        mdc.forEach { (k, v) ->
+            previous[k] = org.slf4j.MDC.get(k)
+            org.slf4j.MDC.put(k, v)
+        }
+        val msg = payload["errorMessage"]?.jsonPrimitive?.contentOrNull
+            ?: payload["name"]?.jsonPrimitive?.contentOrNull
+            ?: "app_event"
+        log.info(msg)
+    } finally {
+        previous.forEach { (k, old) ->
+            if (old == null) org.slf4j.MDC.remove(k) else org.slf4j.MDC.put(k, old)
         }
     }
 }
