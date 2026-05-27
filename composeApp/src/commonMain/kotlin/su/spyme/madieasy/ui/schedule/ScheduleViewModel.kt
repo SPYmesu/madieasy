@@ -185,10 +185,57 @@ class ScheduleViewModel(
             }
             // Refresh week type in background so it doesn't stay stale across weeks
             refreshWeekTypeInBackground()
+            // Auto-setup curriculum + calendar runs on EVERY load (not just
+            // first-launch cache miss). Mirrors webapp/js/screens/schedule.js
+            // loadAll(): if the cache holds an empty MADI placeholder we
+            // need to retry — otherwise the user lives forever with an
+            // empty "учебный план" / academic calendar screen.
+            ensureAutoSetup(groupId)
             return
         }
         // No cache yet — fetch once
         refreshFromNetwork(groupId, autoSetupCalendar = true)
+    }
+
+    /**
+     * Background, fire-and-forget refresh of the auto-detected curriculum /
+     * calendar when the cached version is empty (MADI placeholder) or
+     * missing. Runs on every schedule load. Each step is logged as an
+     * analytics event so the App-usage dashboard shows whether MADI is
+     * actually returning data for our auto-detection paths.
+     */
+    private fun ensureAutoSetup(groupId: Int) {
+        val group = _selectedGroup.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val cachedCal = calendarRepository.getCachedCalendar()
+                if (!hasUsefulCalendar(cachedCal?.calendar)) {
+                    if (cachedCal != null) runCatching { calendarRepository.clearCache() }
+                    val ok = runCatching { calendarRepository.tryAutoSetup(group.name) }.getOrDefault(false)
+                    reportAutoSetup("calendar", ok)
+                }
+            }
+            runCatching {
+                val cachedCur = curriculumRepository.getCachedCurriculum()
+                if (!hasUsefulCurriculum(cachedCur?.curriculum)) {
+                    if (cachedCur != null) runCatching { curriculumRepository.clearCache() }
+                    val ok = runCatching { curriculumRepository.tryAutoSetup(group.name) }.getOrDefault(false)
+                    reportAutoSetup("curriculum", ok)
+                }
+            }
+        }
+    }
+
+    private fun reportAutoSetup(target: String, ok: Boolean) {
+        runCatching {
+            su.spyme.madieasy.di.AppDependencies.analytics.event(
+                name = "auto_setup",
+                extra = mapOf(
+                    "source" to kotlinx.serialization.json.JsonPrimitive(target),
+                    "outcome" to kotlinx.serialization.json.JsonPrimitive(if (ok) "ok" else "failed"),
+                ),
+            )
+        }
     }
 
     /** Silently refresh week type + calendar so parity doesn't stay stale across weeks. */
@@ -266,25 +313,9 @@ class ScheduleViewModel(
         runCatching { refreshWidget() }
 
         if (autoSetupCalendar) {
-            val group = _selectedGroup.value
-            if (group != null) {
-                // Earlier MADI responses sometimes left an *empty placeholder* in the
-                // cache (no semesters / no disciplines, just meta blanks). The old
-                // `getCachedX() == null` check treated those as "configured" and
-                // never re-ran auto-setup — that's the bug we already fixed in
-                // webapp/js/screens/schedule.js (hasUsefulCalendar / Curriculum).
-                // Same fix here.
-                val cachedCal = calendarRepository.getCachedCalendar()
-                if (!hasUsefulCalendar(cachedCal?.calendar)) {
-                    if (cachedCal != null) runCatching { calendarRepository.clearCache() }
-                    runCatching { calendarRepository.tryAutoSetup(group.name) }
-                }
-                val cachedCur = curriculumRepository.getCachedCurriculum()
-                if (!hasUsefulCurriculum(cachedCur?.curriculum)) {
-                    if (cachedCur != null) runCatching { curriculumRepository.clearCache() }
-                    runCatching { curriculumRepository.tryAutoSetup(group.name) }
-                }
-            }
+            // Reuses the same `ensureAutoSetup` path so cache-miss and
+            // cache-present flows share one definition of "empty".
+            ensureAutoSetup(groupId)
         }
     }
 
