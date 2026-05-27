@@ -4,7 +4,14 @@
         <domain includeSubdomains="true">madi.ru</domain>
         <trust-anchors>
             <certificates src="system" />
-            <certificates src="user" />
+            <!-- Корневой -->
+            <certificates src="@raw/isrg_root_x1" />
+            <!-- Активные промежуточные сертификаты Let's Encrypt (МАДИ ротирует между R10..R14). -->
+            <certificates src="@raw/letsencrypt_r10" />
+            <certificates src="@raw/letsencrypt_r11" />
+            <certificates src="@raw/letsencrypt_r12" />
+            <certificates src="@raw/letsencrypt_r13" />
+            <certificates src="@raw/letsencrypt_r14" />
         </trust-anchors>
     </domain-config>
 </network-security-config>
