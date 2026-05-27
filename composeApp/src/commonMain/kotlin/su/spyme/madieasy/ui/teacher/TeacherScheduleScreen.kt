@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.TeacherDaySchedule
 import su.spyme.madieasy.data.model.TeacherLesson
@@ -26,6 +27,7 @@ import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
+import su.spyme.madieasy.ui.strings.resolveErrorText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,9 +94,16 @@ fun TeacherScheduleScreen(
                     }
                 }
                 error != null && schedule == null -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(error ?: "", color = MaterialTheme.colorScheme.error)
+                            Text(
+                                text = s.resolveErrorText(error),
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center
+                            )
                             Spacer(Modifier.height(16.dp))
                             Button(onClick = viewModel::load) { Text(s.retry) }
                         }
