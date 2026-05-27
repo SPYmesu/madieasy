@@ -19,8 +19,6 @@ expect fun openUrl(url: String)
 expect fun getAppVersion(): String
 expect fun getAppBuildNumber(): String
 
-expect fun isNetworkAvailable(): Boolean
-
 expect fun scheduleNotification(id: Int, title: String, body: String, triggerAtMillis: Long)
 
 expect fun cancelAllNotifications()

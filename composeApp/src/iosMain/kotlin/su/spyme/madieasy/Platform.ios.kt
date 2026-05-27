@@ -43,12 +43,6 @@ actual fun getAppVersion(): String = BuildInfo.VERSION_NAME
 
 actual fun getAppBuildNumber(): String = BuildInfo.BUILD_NUMBER
 
-actual fun isNetworkAvailable(): Boolean {
-    // Simple check — try to resolve a known host
-    // For a more robust implementation, use NWPathMonitor
-    return true // Fallback: assume network is available, let Ktor handle errors
-}
-
 actual fun openUrl(url: String) {
     val nsUrl = platform.Foundation.NSURL.URLWithString(url) ?: return
     platform.UIKit.UIApplication.sharedApplication.openURL(nsUrl)
@@ -111,26 +105,6 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
         engine {
             configureRequest {
                 setAllowsCellularAccess(true)
-            }
-            handleChallenge { _, _, challenge, completionHandler ->
-                // Trust madi.ru certificates (same behavior as Android's custom TrustManager)
-                val dominated = challenge.protectionSpace.host.endsWith("madi.ru")
-                if (dominated && challenge.protectionSpace.authenticationMethod ==
-                    platform.Foundation.NSURLAuthenticationMethodServerTrust
-                ) {
-                    val credential = platform.Foundation.NSURLCredential.credentialForTrust(
-                        challenge.protectionSpace.serverTrust!!
-                    )
-                    completionHandler(
-                        platform.Foundation.NSURLSessionAuthChallengeDisposition.NSURLSessionAuthChallengeUseCredential,
-                        credential
-                    )
-                } else {
-                    completionHandler(
-                        platform.Foundation.NSURLSessionAuthChallengeDisposition.NSURLSessionAuthChallengePerformDefaultHandling,
-                        null
-                    )
-                }
             }
         }
         block()

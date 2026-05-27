@@ -7,11 +7,6 @@ import androidx.datastore.preferences.core.Preferences
 import io.ktor.client.*
 import io.ktor.client.engine.okhttp.*
 import okio.Path.Companion.toPath
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 private lateinit var appContext: Context
 
@@ -66,13 +61,6 @@ actual fun cancelAllNotifications() {
     manager.cancelAll()
 }
 
-actual fun isNetworkAvailable(): Boolean {
-    val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-    val network = cm.activeNetwork ?: return false
-    val caps = cm.getNetworkCapabilities(network) ?: return false
-    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-}
-
 actual fun openUrl(url: String) {
     val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
     intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -104,22 +92,7 @@ actual fun shareText(text: String, fileName: String) {
 }
 
 actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
-    val trustAllManager = object : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-        override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-    }
-    val sslContext = SSLContext.getInstance("TLS").apply {
-        init(null, arrayOf<TrustManager>(trustAllManager), SecureRandom())
-    }
-
     return HttpClient(OkHttp) {
-        engine {
-            config {
-                sslSocketFactory(sslContext.socketFactory, trustAllManager)
-                hostnameVerifier { hostname, _ -> hostname.endsWith("madi.ru") }
-            }
-        }
         block()
     }
 }

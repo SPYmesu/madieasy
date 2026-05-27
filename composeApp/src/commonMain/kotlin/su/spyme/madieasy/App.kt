@@ -127,14 +127,6 @@ fun App() {
                 val navController = rememberNavController()
                 val appScope = rememberCoroutineScope()
 
-                var isOffline by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) {
-                    while (true) {
-                        isOffline = !isNetworkAvailable()
-                        delay(5000)
-                    }
-                }
-
                 val scheduleViewModel = viewModel {
                     ScheduleViewModel(
                         AppDependencies.scheduleRepository,
@@ -155,24 +147,8 @@ fun App() {
 
                 val startDestination: Any = if (selectedGroup != null) ScheduleRoute else GroupSelectionRoute
 
-                Column(modifier = Modifier.fillMaxSize()) {
-                    if (isOffline) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.errorContainer
-                        ) {
-                            Text(
-                                text = strings.offlineBanner,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
-                    }
-
                 NavHost(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxSize(),
                     navController = navController,
                     startDestination = startDestination,
                     enterTransition = {
@@ -433,7 +409,6 @@ fun App() {
                             onBack = { navController.popBackStack() }
                         )
                     }
-                }
                 }
             }
         }
