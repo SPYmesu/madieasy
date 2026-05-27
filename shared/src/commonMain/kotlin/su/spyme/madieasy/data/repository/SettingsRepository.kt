@@ -2,8 +2,11 @@ package su.spyme.madieasy.data.repository
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -24,6 +27,8 @@ class SettingsRepository(
         private val YEAR_TRANSITION_SEEN = stringPreferencesKey("year_transition_seen")
         private val CUSTOM_THEME_COLORS = stringPreferencesKey("custom_theme_colors")
         private val NOTIFICATION_SETTINGS = stringPreferencesKey("notification_settings")
+        private val ANONYMOUS_ID = stringPreferencesKey("anonymous_id")
+        private val SHARE_ANALYTICS = booleanPreferencesKey("share_analytics")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -69,5 +74,31 @@ class SettingsRepository(
 
     suspend fun setNotificationSettings(settings: NotificationSettings) {
         dataStore.edit { it[NOTIFICATION_SETTINGS] = json.encodeToString(settings) }
+    }
+
+    /**
+     * Возвращает анонимный id устройства. При первом вызове сам генерит
+     * новый и сохраняет в DataStore. Никаких персональных данных тут
+     * нет — это просто `kotlin.uuid.Uuid.random()`, криптографически
+     * случайный, по нему ничего нельзя сопоставить с пользователем
+     * снаружи устройства.
+     */
+    @OptIn(ExperimentalUuidApi::class)
+    suspend fun getOrCreateAnonymousId(): String {
+        val existing = dataStore.data.first()[ANONYMOUS_ID]
+        if (existing != null) return existing
+        val fresh = Uuid.random().toString()
+        dataStore.edit { it[ANONYMOUS_ID] = fresh }
+        return fresh
+    }
+
+    /** По умолчанию `true` — opt-in. Отключить можно в Настройки → Конфиденциальность. */
+    val shareAnalyticsFlow: Flow<Boolean> = dataStore.data.map { it[SHARE_ANALYTICS] ?: true }
+
+    suspend fun getShareAnalytics(): Boolean =
+        dataStore.data.first()[SHARE_ANALYTICS] ?: true
+
+    suspend fun setShareAnalytics(enabled: Boolean) {
+        dataStore.edit { it[SHARE_ANALYTICS] = enabled }
     }
 }
