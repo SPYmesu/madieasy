@@ -112,11 +112,17 @@ fun App() {
     // "language distribution" panels from the same metric used for DAU
     // (Loki count over `name="app_started"`). Sent on first composition;
     // subsequent re-compositions are no-ops thanks to LaunchedEffect(Unit).
-    val notifSettingsForBoot by AppDependencies.settingsRepository.notificationSettingsFlow.collectAsState(
-        initial = su.spyme.madieasy.data.model.NotificationSettings()
-    )
-    val selectedGroupForBoot by AppDependencies.scheduleRepository.selectedGroupFlow().collectAsState(initial = null)
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        // Pull the real snapshots from DataStore via .first() — using
+        // collectAsState here races the LaunchedEffect: the effect runs on
+        // first composition, while the flow's initial value is still the
+        // default (null group / disabled notifications). That made every
+        // `app_started` ship `groupId=null`, so "Top groups by users" was
+        // empty on the dashboard.
+        val notifs = AppDependencies.settingsRepository.notificationSettingsFlow
+            .first()
+        val group = AppDependencies.scheduleRepository.selectedGroupFlow()
+            .first()
         AppDependencies.analytics.event(
             name = "app_started",
             extra = buildMap<String, kotlinx.serialization.json.JsonElement> {
@@ -129,11 +135,11 @@ fun App() {
                 // groups by users"), notification offset minutes.
                 // True if either notification kind is on — single boolean
                 // is what the dashboard's "Users with notifications" tile uses.
-                put("notifEnabled", kotlinx.serialization.json.JsonPrimitive(notifSettingsForBoot.firstLessonEnabled || notifSettingsForBoot.afterGapEnabled))
-                put("notifFirstLesson", kotlinx.serialization.json.JsonPrimitive(notifSettingsForBoot.firstLessonEnabled))
-                put("notifAfterGap", kotlinx.serialization.json.JsonPrimitive(notifSettingsForBoot.afterGapEnabled))
-                put("notifBefore", kotlinx.serialization.json.JsonPrimitive(notifSettingsForBoot.firstLessonMinutes))
-                selectedGroupForBoot?.id?.let { put("groupId", kotlinx.serialization.json.JsonPrimitive(it)) }
+                put("notifEnabled", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonEnabled || notifs.afterGapEnabled))
+                put("notifFirstLesson", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonEnabled))
+                put("notifAfterGap", kotlinx.serialization.json.JsonPrimitive(notifs.afterGapEnabled))
+                put("notifBefore", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonMinutes))
+                group?.id?.let { put("groupId", kotlinx.serialization.json.JsonPrimitive(it)) }
             },
         )
     }
