@@ -7,6 +7,7 @@ import { initI18n, setLanguage, getLanguage } from './i18n.js';
 import { store } from './cache.js';
 import { atom } from './state.js';
 import { initRouter, navigate, registerScreen } from './router.js';
+import { initAnalytics } from './analytics.js';
 
 import { renderGroupSelection } from './screens/group-selection.js';
 import { renderSchedule }        from './screens/schedule.js';
@@ -127,6 +128,17 @@ async function main() {
 
     dbg.step(`${tgInfo} — bootSettings…`);
     await withTimeout('bootSettings', 8000, bootSettings());
+
+    // Wire telemetry as early as possible so any errors during the rest of
+    // the bootstrap (i18n fetch fail, theme.json broken, …) get captured.
+    // Version comes from /assets/generated/version.json — best-effort.
+    let appVersion, buildNumber;
+    try {
+        const v = await fetch('/assets/generated/version.json').then(r => r.json());
+        appVersion = v?.versionName;
+        buildNumber = v?.buildNumber;
+    } catch {}
+    initAnalytics({ appVersion, buildNumber }).catch(() => {});
 
     dbg.step(`${tgInfo} — i18n…`);
     await withTimeout('initI18n', 8000, initI18n(appState.settings.get().language || 'ru'));
