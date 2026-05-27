@@ -38,7 +38,11 @@ dependencies {
     implementation(libs.ktor.server.call.logging)
     implementation(libs.ktor.server.default.headers)
     implementation(libs.ktor.server.cache.headers)
+    implementation(libs.ktor.server.metrics.micrometer)
     implementation(libs.ktor.serialization.json)
+
+    // Метрики
+    implementation(libs.micrometer.registry.prometheus)
 
     // Ktor client (для MADI + Telegram-бота)
     implementation(libs.ktor.client.core)
