@@ -1,8 +1,10 @@
 package su.spyme.madieasy.ui.strings
 
-import androidx.compose.runtime.compositionLocalOf
+import kotlinx.serialization.Serializable
 import su.spyme.madieasy.data.model.AppLanguage
+import su.spyme.madieasy.data.network.MADI_NETWORK_ERROR_TOKEN
 
+@Serializable
 data class Strings(
     val appName: String,
     // Экран расписания
@@ -15,8 +17,8 @@ data class Strings(
     val noLessons: String,
     val dayOff: String,
     val cachedData: String,
-    val offlineBanner: String,
     val loadingError: String,
+    val networkErrorMessage: String,
     val retry: String,
     // Типы занятий
     val lecture: String,
@@ -244,8 +246,6 @@ data class Strings(
         get() = listOf(dayMondayShort, dayTuesdayShort, dayWednesdayShort, dayThursdayShort, dayFridayShort, daySaturdayShort, daySundayShort)
 }
 
-val LocalStrings = compositionLocalOf { stringsRu() }
-
 fun stringsFor(lang: AppLanguage): Strings = when (lang) {
     AppLanguage.RU -> stringsRu()
     AppLanguage.EN -> stringsEn()
@@ -253,7 +253,7 @@ fun stringsFor(lang: AppLanguage): Strings = when (lang) {
     AppLanguage.FR -> stringsFr()
 }
 
-private fun stringsRu() = Strings(
+fun stringsRu() = Strings(
     appName = "MadiEasy",
     scheduleTitle = "Расписание",
     numerator = "Числитель",
@@ -264,8 +264,8 @@ private fun stringsRu() = Strings(
     noLessons = "Нет занятий",
     dayOff = "Выходной день",
     cachedData = "Данные из кэша",
-    offlineBanner = "Нет подключения к сети",
     loadingError = "Ошибка загрузки",
+    networkErrorMessage = "Не удалось загрузить данные с raspisanie.madi.ru.\n\nПроверьте подключение к интернету и отключите VPN. Возможно, сайт МАДИ сейчас недоступен.",
     retry = "Повторить",
     lecture = "Лекция",
     practice = "Практика",
@@ -437,7 +437,7 @@ private fun stringsRu() = Strings(
     groupColumn = "Группа"
 )
 
-private fun stringsEn() = Strings(
+fun stringsEn() = Strings(
     appName = "MadiEasy",
     scheduleTitle = "Schedule",
     numerator = "Numerator",
@@ -448,8 +448,8 @@ private fun stringsEn() = Strings(
     noLessons = "No lessons",
     dayOff = "Day off",
     cachedData = "Cached data",
-    offlineBanner = "No internet connection",
     loadingError = "Loading error",
+    networkErrorMessage = "Couldn't load data from raspisanie.madi.ru.\n\nCheck your internet connection and disable VPN. The MADI website may be temporarily unavailable.",
     retry = "Retry",
     lecture = "Lecture",
     practice = "Practice",
@@ -621,7 +621,7 @@ private fun stringsEn() = Strings(
     groupColumn = "Group"
 )
 
-private fun stringsAr() = Strings(
+fun stringsAr() = Strings(
     appName = "MadiEasy",
     scheduleTitle = "الجدول",
     numerator = "البسط",
@@ -632,8 +632,8 @@ private fun stringsAr() = Strings(
     noLessons = "لا توجد دروس",
     dayOff = "يوم عطلة",
     cachedData = "بيانات مخزنة",
-    offlineBanner = "لا يوجد اتصال بالإنترنت",
     loadingError = "خطأ في التحميل",
+    networkErrorMessage = "تعذّر تحميل البيانات من raspisanie.madi.ru.\n\nتحقّق من الاتصال بالإنترنت وأوقف VPN. قد يكون موقع MADI غير متاح حالياً.",
     retry = "إعادة المحاولة",
     lecture = "محاضرة",
     practice = "تمرين",
@@ -805,7 +805,7 @@ private fun stringsAr() = Strings(
     groupColumn = "المجموعة"
 )
 
-private fun stringsFr() = Strings(
+fun stringsFr() = Strings(
     appName = "MadiEasy",
     scheduleTitle = "Emploi du temps",
     numerator = "Numérateur",
@@ -816,8 +816,8 @@ private fun stringsFr() = Strings(
     noLessons = "Pas de cours",
     dayOff = "Jour de repos",
     cachedData = "Données en cache",
-    offlineBanner = "Pas de connexion Internet",
     loadingError = "Erreur de chargement",
+    networkErrorMessage = "Impossible de charger les données depuis raspisanie.madi.ru.\n\nVérifiez votre connexion Internet et désactivez le VPN. Le site MADI est peut-être temporairement indisponible.",
     retry = "Réessayer",
     lecture = "Cours",
     practice = "TD",
@@ -988,3 +988,9 @@ private fun stringsFr() = Strings(
     findTeacher = "Trouver l'enseignant",
     groupColumn = "Groupe"
 )
+
+fun Strings.resolveErrorText(raw: String?): String = when {
+    raw.isNullOrBlank() -> loadingError
+    raw == MADI_NETWORK_ERROR_TOKEN -> networkErrorMessage
+    else -> raw
+}
