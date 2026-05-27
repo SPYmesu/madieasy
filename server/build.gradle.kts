@@ -51,8 +51,10 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.client.logging)
 
-    // Logging
+    // Логирование — JSON-line энкодер, чтобы Loki разбирали структурированные поля
+    // без regex. Формат STDOUT переключается по env LOG_FORMAT (text|json).
     implementation(libs.logback.classic)
+    implementation(libs.logstash.logback.encoder)
 
     testImplementation(libs.kotlin.test)
 }

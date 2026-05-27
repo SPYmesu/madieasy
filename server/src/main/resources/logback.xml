@@ -1,9 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
 
+    <!--
+      One JSON object per line on STDOUT — consumed by Loki without
+      regex parsing. Local dev: `docker logs madieasy-bot | jq -c '{level,logger,msg}'`
+      is fine. Switch back to a pattern layout if structured logging ever
+      becomes a problem (replace LogstashEncoder with the PatternLayout block).
+    -->
+
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
-        <encoder>
-            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <includeContext>false</includeContext>
+            <includeMdc>true</includeMdc>
+            <fieldNames>
+                <timestamp>ts</timestamp>
+                <message>msg</message>
+                <thread>thread</thread>
+                <logger>logger</logger>
+                <level>level</level>
+                <stackTrace>stack</stackTrace>
+            </fieldNames>
+            <customFields>{"service":"madieasy-bot"}</customFields>
         </encoder>
     </appender>
 
