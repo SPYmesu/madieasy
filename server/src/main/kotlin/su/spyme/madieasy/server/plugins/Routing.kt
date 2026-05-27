@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory
 import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.server.api.calendarRoutes
 import su.spyme.madieasy.server.api.curriculumRoutes
+import su.spyme.madieasy.server.api.eventsRoutes
 import su.spyme.madieasy.server.api.scheduleRoutes
 import su.spyme.madieasy.server.api.teacherRoutes
 import su.spyme.madieasy.server.api.zaochRoutes
@@ -76,6 +77,7 @@ fun Application.configureRouting(
         curriculumRoutes(service)
         teacherRoutes(service)
         zaochRoutes(service)
+        eventsRoutes(registry)
 
         // Bot webhook
         if (bot != null) {

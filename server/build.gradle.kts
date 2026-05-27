@@ -39,6 +39,7 @@ dependencies {
     implementation(libs.ktor.server.default.headers)
     implementation(libs.ktor.server.cache.headers)
     implementation(libs.ktor.server.metrics.micrometer)
+    implementation(libs.ktor.server.rate.limit)
     implementation(libs.ktor.serialization.json)
 
     // Метрики

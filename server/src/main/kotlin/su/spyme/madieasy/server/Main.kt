@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
+import su.spyme.madieasy.server.api.configureAppEventsRateLimit
 import su.spyme.madieasy.server.plugins.buildMeterRegistry
 import su.spyme.madieasy.server.plugins.configureCommon
 import su.spyme.madieasy.server.plugins.configureCors
@@ -23,10 +24,10 @@ private val log = LoggerFactory.getLogger("Main")
 
 fun main() {
     val config = ServerConfig.fromEnv()
-    log.info("Starting MadiEasy server on ${config.host}:${config.port}")
-    log.info("Webapp dir: ${config.webappDir.absolutePath} (exists=${config.webappDir.isDirectory})")
-    log.info("Bot token: ${if (config.botToken == null) "NOT SET" else "set"}")
-    log.info("Webapp URL: ${config.webappUrl}")
+    log.info("Стартую MadiEasy на ${config.host}:${config.port}")
+    log.info("Папка webapp: ${config.webappDir.absolutePath} (есть=${config.webappDir.isDirectory})")
+    log.info("BOT_TOKEN: ${if (config.botToken == null) "не задан" else "задан"}")
+    log.info("WEBAPP_URL: ${config.webappUrl}")
 
     val registry = buildMeterRegistry()
     val httpClient = HttpClientFactory.create()
@@ -44,10 +45,10 @@ fun main() {
         )
         runBlocking {
             val username = telegramBot.resolveUsername()
-            log.info("Bot username: ${username ?: "unknown"}")
+            log.info("Username бота: ${username ?: "неизвестен"}")
             val webhookUrl = config.webappUrl.trimEnd('/') + config.webhookPath
             val ok = telegramBot.setWebhook(webhookUrl)
-            log.info("Webhook registration: ${if (ok) "ok" else "FAILED"} → $webhookUrl")
+            log.info("Регистрация webhook: ${if (ok) "ok" else "FAILED"} → $webhookUrl")
         }
         telegramBot
     }
@@ -65,6 +66,7 @@ fun Application.module(
 ) {
     configureCommon()
     configureMetrics(registry)
+    configureAppEventsRateLimit()
     configureSerialization()
     configureCors()
     configureStatusPages()
