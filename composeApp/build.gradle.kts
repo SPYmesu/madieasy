@@ -1,8 +1,10 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink
+import java.io.FileInputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.Properties
 
 fun generateBuildNumber(): String {
     val timestamp = SimpleDateFormat("ddMMyyyyHHmm", Locale.US).format(Date())
@@ -80,6 +82,16 @@ kotlin {
     }
 }
 
+// Читаем конфиг подписи релиза из keystore.properties (не хранится в VCS).
+// Откатывается на null, если файла нет — релизные задачи тогда падают явно,
+// а debug-сборки продолжают работать с дефолтным debug-keystore.
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        FileInputStream(keystorePropertiesFile).use { load(it) }
+    }
+}
+
 android {
     namespace = "su.spyme.madieasy"
     compileSdk = 35
@@ -88,11 +100,24 @@ android {
         applicationId = "su.spyme.madieasy"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.7.2-BETA"
+        versionCode = 3
+        versionName = "0.7.3-BETA"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    signingConfigs {
+        create("release") {
+            val storeFilePath = keystoreProperties.getProperty("storeFile")
+            if (storeFilePath != null) {
+                storeFile = rootProject.file(storeFilePath)
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -100,6 +125,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Используем подпись релиза только когда есть keystore.properties.
+            // Без него ./gradlew assembleDebug всё равно работает; bundleRelease упадёт явно.
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
@@ -123,7 +153,7 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
             package su.spyme.madieasy
 
             object BuildInfo {
-                const val VERSION_NAME = "0.7.2-BETA"
+                const val VERSION_NAME = "0.7.3-BETA"
                 const val BUILD_NUMBER = "$buildNumber"
             }
             """.trimIndent()
