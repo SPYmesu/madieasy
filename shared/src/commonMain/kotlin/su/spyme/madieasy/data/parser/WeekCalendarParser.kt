@@ -12,7 +12,8 @@ object WeekCalendarParser {
         val rows = table.select("tr").filter { it.select("td").isNotEmpty() }
 
         val entries = mutableListOf<WeekCalendarEntry>()
-        // Rows come in pairs: dates row, then types row
+        // Строки в таблице идут парами: сначала строка с датами, потом
+        // строка с типами (числитель/знаменатель). Идём по две за раз.
         var i = 0
         while (i + 1 < rows.size) {
             val datesCells = rows[i].select("td")
@@ -50,14 +51,14 @@ object WeekCalendarParser {
 
     private data class DateRangeParsed(val startDay: Int, val startMonth: Int, val endDay: Int, val endMonth: Int)
 
-    // Formats: "01 - 06.09", "29.09 - 04.10", "29.12 - 03.01"
+    // Возможные варианты: «01 - 06.09», «29.09 - 04.10», «29.12 - 03.01».
     private fun parseDateRange(text: String): DateRangeParsed? {
         val parts = text.split("-", "–", "—").map { it.trim() }
         if (parts.size != 2) return null
 
         val end = parseDayMonth(parts[1]) ?: return null
         val start = parseDayMonth(parts[0])
-            ?: // "01" without month — inherit month from end
+            ?: // Если слева просто «01» без месяца — берём месяц справа.
             parts[0].toIntOrNull()?.let { DayMonth(it, end.month) }
             ?: return null
 
@@ -66,7 +67,7 @@ object WeekCalendarParser {
 
     private data class DayMonth(val day: Int, val month: Int)
 
-    // "06.09" or just "06"
+    // Формат «06.09» либо просто «06».
     private fun parseDayMonth(s: String): DayMonth? {
         val dotParts = s.split(".")
         return when (dotParts.size) {

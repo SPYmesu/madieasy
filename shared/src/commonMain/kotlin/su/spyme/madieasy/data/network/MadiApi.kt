@@ -5,8 +5,18 @@ import io.ktor.client.request.*
 import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import kotlinx.coroutines.CancellationException
 
-class MadiApiException(message: String, val statusCode: Int? = null) : Exception(message)
+const val MADI_NETWORK_ERROR_TOKEN = "@@madi_network_unavailable@@"
+
+open class MadiApiException(
+    message: String,
+    val statusCode: Int? = null,
+    cause: Throwable? = null
+) : Exception(message, cause)
+
+class MadiNetworkException(cause: Throwable) :
+    MadiApiException(MADI_NETWORK_ERROR_TOKEN, null, cause)
 
 class MadiApi(private val client: HttpClient) {
 
@@ -22,14 +32,24 @@ class MadiApi(private val client: HttpClient) {
         return body
     }
 
-    suspend fun getWeekType(): String {
+    private suspend fun <T> runRequest(block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: MadiApiException) {
+        throw e
+    } catch (e: Throwable) {
+        throw MadiNetworkException(e)
+    }
+
+    suspend fun getWeekType(): String = runRequest {
         val response = client.post("$BASE_URL/calendar.php") {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    suspend fun getGroupsHtml(): String {
+    suspend fun getGroupsHtml(): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/task3,7_fastview.php",
             formParameters = parameters {
@@ -39,10 +59,10 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    suspend fun getScheduleHtml(groupId: Int): String {
+    suspend fun getScheduleHtml(groupId: Int): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/tableFiller.php",
             formParameters = parameters {
@@ -52,10 +72,10 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    suspend fun getExamScheduleHtml(groupId: Int): String {
+    suspend fun getExamScheduleHtml(groupId: Int): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/tableFiller.php",
             formParameters = parameters {
@@ -65,12 +85,12 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    // ----- task=2: Academic process schedule -----
+    // ----- task=2: календарь учебного процесса -----
 
-    suspend fun getCalendarLevelsHtml(): String {
+    suspend fun getCalendarLevelsHtml(): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/task2_uchplan.php",
             formParameters = parameters {
@@ -80,10 +100,10 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    suspend fun getCalendarSelectorsHtml(levelId: Int): String {
+    suspend fun getCalendarSelectorsHtml(levelId: Int): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/task2_uchplan.php",
             formParameters = parameters {
@@ -94,7 +114,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
     suspend fun getCalendarHtml(
@@ -103,7 +123,7 @@ class MadiApi(private val client: HttpClient) {
         formId: Int,
         specialtyId: Int,
         courseNo: Int
-    ): String {
+    ): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/tableFiller.php",
             formParameters = parameters {
@@ -117,17 +137,17 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    // ----- task=4: Teacher exam schedule -----
+    // ----- task=4: расписание экзаменов преподавателя -----
 
     suspend fun getTeacherExamScheduleHtml(
         prId: Int,
         prName: String,
         yearId: Int,
         semNo: Int
-    ): String {
+    ): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/tableFiller.php",
             formParameters = parameters {
@@ -140,12 +160,12 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    // ----- task=14: Week type calendar -----
+    // ----- task=14: календарь числителя/знаменателя -----
 
-    suspend fun getWeekCalendarHtml(): String {
+    suspend fun getWeekCalendarHtml(): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/print_calendar.php",
             formParameters = parameters {
@@ -155,12 +175,12 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    // ----- task=8: Teacher schedule -----
+    // ----- task=8: расписание преподавателя -----
 
-    suspend fun getTeacherListHtml(): String {
+    suspend fun getTeacherListHtml(): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/task8_prepview.php",
             formParameters = parameters {
@@ -170,7 +190,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
     suspend fun getTeacherScheduleHtml(
@@ -178,7 +198,7 @@ class MadiApi(private val client: HttpClient) {
         prName: String,
         yearId: Int,
         semNo: Int
-    ): String {
+    ): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/tableFiller.php",
             formParameters = parameters {
@@ -191,12 +211,12 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    // ----- task=1: Curriculum (Рабочий учебный план) -----
+    // ----- task=1: рабочий учебный план -----
 
-    suspend fun getCurriculumLevelsHtml(): String {
+    suspend fun getCurriculumLevelsHtml(): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/task1_rabplan.php",
             formParameters = parameters {
@@ -206,10 +226,10 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    suspend fun getCurriculumSelectorsHtml(levelId: Int): String {
+    suspend fun getCurriculumSelectorsHtml(levelId: Int): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/task1_rabplan.php",
             formParameters = parameters {
@@ -220,12 +240,12 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
-    // ----- task=17: Distance learning schedule (groups) -----
+    // ----- task=17: расписание заочников -----
 
-    suspend fun getZaochScheduleHtml(taskId: Int = 17): String {
+    suspend fun getZaochScheduleHtml(taskId: Int = 17): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/zaoch.php",
             formParameters = parameters {
@@ -235,7 +255,7 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 
     suspend fun getCurriculumHtml(
@@ -245,7 +265,7 @@ class MadiApi(private val client: HttpClient) {
         specialtyId: Int,
         crsNo: Int,
         crsSem: String
-    ): String {
+    ): String = runRequest {
         val response = client.submitForm(
             url = "$BASE_URL/tasks/tableFiller.php",
             formParameters = parameters {
@@ -260,6 +280,6 @@ class MadiApi(private val client: HttpClient) {
         ) {
             header("X-Requested-With", "XMLHttpRequest")
         }
-        return response.requireOk()
+        response.requireOk()
     }
 }

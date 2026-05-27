@@ -12,14 +12,15 @@ data class GroupNameInfo(
 
 object GroupNameParser {
     /**
-     * Parses group names like "1бИТСн3", "1ВбАСУн", "3А1", "1мАТО":
-     *  - leading digits → course number
-     *  - optional "В" → evening study form
-     *  - first letter:
-     *      'б' or 'п' → bachelor
-     *      'м'        → master
-     *      uppercase  → specialist
-     *  - the remainder until trailing digits/whitespace is the specialty code
+     * Разбирает имя группы вроде «1бИТСн3», «1ВбАСУн», «3А1», «1мАТО»:
+     *  - первые цифры — номер курса;
+     *  - буква «В» (если есть) — вечерняя форма обучения;
+     *  - первая буква после неё определяет уровень:
+     *      'б' или 'п' → бакалавр,
+     *      'м'         → магистр,
+     *      заглавная   → специалитет;
+     *  - всё, что между уровнем и хвостовыми цифрами/пробелами, — это
+     *    код специальности.
      */
     fun parse(name: String): GroupNameInfo? {
         val trimmed = name.trim()
@@ -40,8 +41,9 @@ object GroupNameParser {
             else -> EducationLevel.SPECIALIST
         }
 
-        // Strip trailing digits and surrounding whitespace, then drop any
-        // internal whitespace from the spacer-padded MADI codes (e.g. "КМ   1").
+        // Срезаем хвостовые цифры и пробелы вокруг, а потом убираем
+        // пробелы и внутри кода — у МАДИ они встречаются как
+        // выравнивание (например, «КМ   1»).
         val code = rest
             .replace(Regex("\\s*\\d*\\s*$"), "")
             .replace(Regex("\\s+"), "")
@@ -53,9 +55,10 @@ object GroupNameParser {
     }
 
     /**
-     * Specialty option text from MADI looks like:
-     *   "Ст. 3++ - бИТСн - Информационные системы и технологии  ... (090302н)"
-     * Returns the bare code ("бИТСн") for matching against parsed group code.
+     * Текст специальности у МАДИ приходит в виде:
+     *   «Ст. 3++ - бИТСн - Информационные системы и технологии ... (090302н)»
+     * Возвращает только код («бИТСн») — его потом сверяем с кодом из
+     * имени группы, чтобы найти подходящий учебный план.
      */
     fun extractSpecialtyCode(specialtyDisplay: String): String? {
         val parts = specialtyDisplay.split(" - ")

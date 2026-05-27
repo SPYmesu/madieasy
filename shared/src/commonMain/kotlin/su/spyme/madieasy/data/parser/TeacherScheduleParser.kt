@@ -72,7 +72,9 @@ object TeacherScheduleParser {
     )
 
     private fun mergeGroups(raw: List<RawTeacherLesson>): List<TeacherLesson> {
-        // Group by (time, subject, type, frequency, room) — merge groups into a list
+        // Склеиваем одинаковые занятия — по (время, предмет, тип, частота,
+        // аудитория), а групп в результате может оказаться несколько.
+        // Например, у преподавателя одновременно лекция у потока из 3 групп.
         data class Key(val time: String, val subject: String, val type: LessonType, val frequency: Frequency, val room: String)
 
         val grouped = linkedMapOf<Key, MutableList<String>>()

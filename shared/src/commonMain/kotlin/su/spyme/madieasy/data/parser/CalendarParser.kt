@@ -104,7 +104,7 @@ object CalendarParser {
     }
 
     private fun parseSemesters(doc: com.fleeksoft.ksoup.nodes.Document): List<SemesterSchedule> {
-        // Find the timetable that is NOT the holidays one
+        // Берём все timetable-таблицы, кроме таблицы каникул.
         val tables = doc.select("table.timetable").filter { it.id() != "holidays" }
         val result = mutableListOf<SemesterSchedule>()
 
@@ -113,7 +113,7 @@ object CalendarParser {
             var currentActivities = mutableListOf<AcademicActivity>()
 
             for (row in table.select("tr")) {
-                // Semester header: <th colspan="3">N Семестр</th>
+                // Заголовок семестра выглядит как <th colspan="3">N Семестр</th>.
                 val semHeader = row.selectFirst("th[colspan]")
                 if (semHeader != null) {
                     val text = semHeader.text().trim()
@@ -126,13 +126,14 @@ object CalendarParser {
                         currentActivities = mutableListOf()
                         continue
                     }
-                    // skip non-semester header (like "Полнодневные...")
+                    // Это другой заголовок («Полнодневные…» и т.п.) — пропускаем.
                     continue
                 }
 
                 val cells = row.select("td")
                 if (cells.size < 3) continue
-                // Skip header rows (cells with <b>)
+                // Подзаголовок столбцов внутри таблицы помечен <b> —
+                // тоже мимо.
                 if (cells[0].select("b").isNotEmpty()) continue
 
                 val startStr = cells[0].text().trim()
@@ -171,7 +172,7 @@ object CalendarParser {
         }
     }
 
-    // "DD-MM-YYYY"
+    // Формат «DD-MM-YYYY».
     private fun parseDate(text: String): LocalDate? {
         val cleaned = text.trim()
         if (cleaned.isEmpty() || cleaned == "--") return null
@@ -183,11 +184,11 @@ object CalendarParser {
         return runCatching { LocalDate(year, month, day) }.getOrNull()
     }
 
-    // "DD-MM-YYYY" или "DD-MM-YYYY - DD-MM-YYYY"
+    // Формат «DD-MM-YYYY» или диапазон «DD-MM-YYYY - DD-MM-YYYY».
     private fun parseDateOrRange(text: String): DateRange? {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return null
-        // Range form: contains " - " (space-dash-space)
+        // Диапазон распознаём по разделителю « - » (с пробелами).
         val rangeParts = cleaned.split(Regex("\\s+-\\s+"))
         return if (rangeParts.size == 2) {
             val start = parseDate(rangeParts[0]) ?: return null

@@ -29,7 +29,7 @@ object ExamScheduleParser {
 
         val exams = mutableListOf<Exam>()
         for (row in table.select("tr")) {
-            // Skip header row (uses <th>)
+            // Строка-заголовок таблицы использует <th> — её пропускаем.
             if (row.select("th").isNotEmpty()) continue
             val cells = row.select("td")
             if (cells.size < 4) continue
@@ -53,7 +53,7 @@ object ExamScheduleParser {
         return runCatching { LocalDate(year, month, day) }.getOrNull()
     }
 
-    // "06-06-2026 10:00"
+    // Формат «06-06-2026 10:00».
     private fun parseDateTime(text: String): LocalDateTime? {
         val parts = text.split(" ").map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.size < 2) return null

@@ -8,7 +8,9 @@ import su.spyme.madieasy.data.model.WeekSchedule
 object IcsExporter {
 
     /**
-     * Generates ICS calendar content for a week of lessons starting from [weekStart] (Monday).
+     * Собирает содержимое ICS-календаря для одной недели занятий,
+     * начиная с [weekStart] (понедельник). Можно положить в файл .ics
+     * и импортировать в Google Calendar / Apple Calendar.
      */
     fun export(
         schedule: WeekSchedule,

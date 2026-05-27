@@ -86,10 +86,10 @@ object CurriculumParser {
         val table = doc.selectFirst("table.timetable") ?: return emptyList()
         val result = mutableListOf<CurriculumDiscipline>()
         for (row in table.select("tr")) {
-            // Skip <th> header rows
+            // Заголовок таблицы на <th> — пропускаем.
             if (row.select("th").isNotEmpty()) continue
             val cells = row.select("td")
-            // Skip the column-name row that uses <td><b>...</b></td>
+            // Подзаголовок с названиями колонок (выделен <b>) — тоже.
             if (cells.isNotEmpty() && cells[0].select("b").isNotEmpty()) continue
             if (cells.size < 11) continue
 

@@ -28,7 +28,7 @@ class PinRepository(
     val pinsFlow: Flow<List<LessonPin>> = dataStore.data.map { prefs ->
         val raw = prefs[LESSON_PINS] ?: return@map emptyList()
         val all = runCatching { json.decodeFromString<List<LessonPin>>(raw) }.getOrDefault(emptyList())
-        val cutoff = currentWeekStartEpochDays() - 7 // keep current + previous week
+        val cutoff = currentWeekStartEpochDays() - 7 // храним пины только за текущую и прошлую недели
         all.filter { it.weekStartEpochDays >= cutoff }
     }
 

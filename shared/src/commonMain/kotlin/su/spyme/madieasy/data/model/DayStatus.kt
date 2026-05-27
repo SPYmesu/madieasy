@@ -19,7 +19,7 @@ object DayStatusResolver {
         if (date.dayOfWeek == DayOfWeek.SUNDAY) return DayStatus.Weekend
         if (calendar == null) return DayStatus.Regular
 
-        // Holidays take priority
+        // Праздники имеют приоритет над всем остальным.
         val holiday = calendar.holidays.firstOrNull { date in it }
         if (holiday != null) {
             val text = if (holiday.start == holiday.end) {
@@ -35,7 +35,7 @@ object DayStatusResolver {
 
         if (activities.isEmpty()) return DayStatus.Regular
 
-        // Find activity covering this date
+        // Ищем учебную активность, в чей интервал попадает наша дата.
         val match = activities.firstOrNull { act ->
             val end = act.end ?: act.start
             date in act.start..end

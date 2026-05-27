@@ -56,7 +56,8 @@ object ScheduleParser {
             }
 
             val cells = row.select("td")
-            // Skip header rows (cells contain <b> tags like "Время занятий")
+            // Пропускаем строки заголовка таблицы — в первой ячейке стоит
+            // <b>, например "Время занятий".
             if (cells.size >= 6 && cells[0].select("b").isNotEmpty()) {
                 continue
             }
