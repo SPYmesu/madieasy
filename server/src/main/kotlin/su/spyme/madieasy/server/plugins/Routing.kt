@@ -1,11 +1,15 @@
 package su.spyme.madieasy.server.plugins
 
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.server.api.calendarRoutes
@@ -22,12 +26,35 @@ fun Application.configureRouting(
     config: ServerConfig,
     service: MadiService,
     bot: TelegramBot?,
+    registry: PrometheusMeterRegistry,
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
     routing {
         // Health
         get("/health") {
             call.respond(mapOf("status" to "ok"))
+        }
+
+        // Prometheus scrape — gated by METRICS_TOKEN to keep it off the public
+        // internet (the host proxy vhost is going to be public-facing). Accepts
+        // the token either as ?token=… or via X-Metrics-Token header so curl
+        // tests and Prometheus scrape configs can both authenticate.
+        get("/metrics") {
+            val expected = config.metricsToken
+            if (expected.isNullOrBlank()) {
+                call.respond(HttpStatusCode.ServiceUnavailable, "metrics disabled")
+                return@get
+            }
+            val provided = call.request.queryParameters["token"]
+                ?: call.request.headers["X-Metrics-Token"]
+            if (provided != expected) {
+                call.respond(HttpStatusCode.Unauthorized)
+                return@get
+            }
+            call.respondText(
+                text = registry.scrape(),
+                contentType = ContentType.parse("text/plain; version=0.0.4; charset=utf-8"),
+            )
         }
 
         // Client-side debug log uploader. The webapp's floating debug panel

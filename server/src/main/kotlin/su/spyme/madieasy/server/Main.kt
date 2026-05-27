@@ -67,5 +67,5 @@ fun Application.module(
     configureSerialization()
     configureCors()
     configureStatusPages()
-    configureRouting(config, service, bot)
+    configureRouting(config, service, bot, registry)
 }

@@ -10,6 +10,8 @@ data class ServerConfig(
     val webhookPath: String,
     val webappDir: File,
     val telegramApiBaseUrl: String,
+    /** Токен для /metrics. Если null — эндпоинт возвращает 503. */
+    val metricsToken: String?,
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -22,13 +24,15 @@ data class ServerConfig(
             val webappDir = if (webappDirEnv != null) {
                 File(webappDirEnv)
             } else {
-                // Default: relative to the running directory (project root in dev)
+                // По умолчанию ищем папку webapp/ относительно текущего
+                // каталога — в dev это корень проекта.
                 File("webapp").takeIf { it.isDirectory }
                     ?: File("../webapp").takeIf { it.isDirectory }
-                    ?: File("webapp") // fallback (will fail loudly when first request hits)
+                    ?: File("webapp") // если папки нет — упадёт на первом же запросе, и это нормально
             }
             val telegramApiBaseUrl = System.getenv("TELEGRAM_API_BASE_URL")
                 ?: "https://api.telegram.org"
+            val metricsToken = System.getenv("METRICS_TOKEN")?.takeIf { it.isNotBlank() }
             return ServerConfig(
                 port = port,
                 host = host,
@@ -37,6 +41,7 @@ data class ServerConfig(
                 webhookPath = webhookPath,
                 webappDir = webappDir,
                 telegramApiBaseUrl = telegramApiBaseUrl,
+                metricsToken = metricsToken,
             )
         }
     }
