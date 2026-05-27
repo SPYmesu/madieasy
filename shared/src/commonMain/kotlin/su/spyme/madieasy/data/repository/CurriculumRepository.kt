@@ -78,23 +78,36 @@ class CurriculumRepository(
      * Returns true on success.
      */
     suspend fun tryAutoSetup(groupName: String): Boolean {
-        val info = GroupNameParser.parse(groupName) ?: return false
+        val info = GroupNameParser.parse(groupName) ?: run {
+            println("MadiAutoSetup[curriculum]: parse_name failed for '$groupName'")
+            return false
+        }
+        println("MadiAutoSetup[curriculum]: parsed level=${info.level.id} form=${info.form} course=${info.course} specialty=${info.specialtyCode}")
 
         val selectorsHtml = api.getCurriculumSelectorsHtml(info.level.id)
         val selectors = CurriculumParser.parseSelectors(selectorsHtml)
+        println("MadiAutoSetup[curriculum]: selectors years=${selectors.years.size} forms=${selectors.forms.size} specs=${selectors.specialties.size} courses=${selectors.courses.size}")
 
-        val yearId = selectors.years.firstOrNull()?.id ?: return false
+        val yearId = selectors.years.firstOrNull()?.id ?: run {
+            println("MadiAutoSetup[curriculum]: no_years")
+            return false
+        }
 
         val formId = selectors.forms.firstOrNull { it == info.form }?.id
             ?: selectors.forms.firstOrNull()?.id
-            ?: return false
+            ?: run {
+                println("MadiAutoSetup[curriculum]: no_form (need=${info.form} have=${selectors.forms})")
+                return false
+            }
 
         val specialty = selectors.specialties.firstOrNull { spec ->
             val code = GroupNameParser.extractSpecialtyCode(spec.displayName)
             code == info.specialtyCode
-        } ?: return false
+        } ?: run {
+            println("MadiAutoSetup[curriculum]: no_specialty (need=${info.specialtyCode} have=${selectors.specialties.map { GroupNameParser.extractSpecialtyCode(it.displayName) }})")
+            return false
+        }
 
-        // Pick autumn/spring depending on current month
         val currentMonth = Clock.System.now()
             .toLocalDateTime(TimeZone.currentSystemDefault()).monthNumber
         val isAutumn = currentMonth in 8..12 || currentMonth == 1
@@ -102,7 +115,10 @@ class CurriculumRepository(
             it.course == info.course && it.isAutumn == isAutumn
         } ?: selectors.courses.firstOrNull { it.course == info.course }
             ?: selectors.courses.firstOrNull()
-            ?: return false
+            ?: run {
+                println("MadiAutoSetup[curriculum]: no_course (need=${info.course} have=${selectors.courses.map { it.course to it.isAutumn }})")
+                return false
+            }
 
         val selection = CurriculumSelection(
             levelId = info.level.id,
@@ -112,7 +128,9 @@ class CurriculumRepository(
             crsNo = course.id,
             crsSem = course.displayName
         )
-        return loadCurriculum(selection) != null
+        val loaded = loadCurriculum(selection) != null
+        println("MadiAutoSetup[curriculum]: load_curriculum -> $loaded for selection=$selection")
+        return loaded
     }
 
     private fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()

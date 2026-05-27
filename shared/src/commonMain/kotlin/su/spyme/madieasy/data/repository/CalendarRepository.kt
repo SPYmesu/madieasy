@@ -74,29 +74,42 @@ class CalendarRepository(
      * Returns true on success.
      */
     suspend fun tryAutoSetup(groupName: String): Boolean {
-        val info = GroupNameParser.parse(groupName) ?: return false
+        val info = GroupNameParser.parse(groupName) ?: run {
+            println("MadiAutoSetup[calendar]: parse_name failed for '$groupName'")
+            return false
+        }
+        println("MadiAutoSetup[calendar]: parsed level=${info.level.id} form=${info.form} course=${info.course} specialty=${info.specialtyCode}")
 
         val selectorsHtml = api.getCalendarSelectorsHtml(info.level.id)
         val selectors = CalendarParser.parseSelectors(selectorsHtml)
+        println("MadiAutoSetup[calendar]: selectors years=${selectors.years.size} forms=${selectors.forms.size} specs=${selectors.specialties.size} courses=${selectors.courses.size}")
 
-        // Pick latest year
-        val yearId = selectors.years.firstOrNull()?.id ?: return false
+        val yearId = selectors.years.firstOrNull()?.id ?: run {
+            println("MadiAutoSetup[calendar]: no_years")
+            return false
+        }
 
-        // Match form (fall back to day if requested form not present)
         val formId = selectors.forms.firstOrNull { it == info.form }?.id
             ?: selectors.forms.firstOrNull()?.id
-            ?: return false
+            ?: run {
+                println("MadiAutoSetup[calendar]: no_form (need=${info.form} have=${selectors.forms})")
+                return false
+            }
 
-        // Find specialty whose extracted code matches our group code
         val specialty = selectors.specialties.firstOrNull { spec ->
             val code = GroupNameParser.extractSpecialtyCode(spec.displayName)
             code == info.specialtyCode
-        } ?: return false
+        } ?: run {
+            println("MadiAutoSetup[calendar]: no_specialty (need=${info.specialtyCode} have=${selectors.specialties.map { GroupNameParser.extractSpecialtyCode(it.displayName) }})")
+            return false
+        }
 
-        // Course is bounded by what selector offers
         val courseNo = selectors.courses.firstOrNull { it == info.course }
             ?: selectors.courses.firstOrNull()
-            ?: return false
+            ?: run {
+                println("MadiAutoSetup[calendar]: no_course (need=${info.course} have=${selectors.courses})")
+                return false
+            }
 
         val selection = CalendarSelection(
             levelId = info.level.id,
@@ -105,6 +118,8 @@ class CalendarRepository(
             specialtyId = specialty.id,
             courseNo = courseNo
         )
-        return loadCalendar(selection) != null
+        val loaded = loadCalendar(selection) != null
+        println("MadiAutoSetup[calendar]: load_calendar -> $loaded for selection=$selection")
+        return loaded
     }
 }
