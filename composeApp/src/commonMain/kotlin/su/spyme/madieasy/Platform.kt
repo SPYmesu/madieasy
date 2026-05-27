@@ -23,26 +23,38 @@ expect fun scheduleNotification(id: Int, title: String, body: String, triggerAtM
 
 expect fun cancelAllNotifications()
 
-/** Short platform tag for analytics labels. Returns `"android"` or `"ios"`. */
+/** Короткая метка платформы для лейблов в аналитике — `"android"` либо `"ios"`. */
 expect fun platformShortName(): String
 
-/** Human-readable platform string, e.g. `"Android 14 (SDK 34)"` / `"iOS 17.5"`. */
+/** Человекочитаемая строка платформы, например `"Android 14 (SDK 34)"` или `"iOS 17.5"`. */
 expect fun getPlatformName(): String
 
 /**
- * Installs a JVM/Native uncaught-exception handler that reports the crash
- * through [su.spyme.madieasy.di.AppDependencies.analytics] before
- * delegating to the platform default (so the OS still surfaces the crash
- * to the user / Play Console). Idempotent.
+ * Ставит обработчик неперехваченных исключений (JVM на Android,
+ * NSException на iOS), который сначала сообщает о падении через
+ * [su.spyme.madieasy.di.AppDependencies.analytics], а потом передаёт
+ * управление дефолтному обработчику ОС — чтобы краш всё равно дошёл
+ * до пользователя / Play Console. Звать можно сколько угодно раз —
+ * повторные вызовы no-op.
  */
 expect fun installAnalyticsCrashHandler()
 
 /**
- * Returns a short label for the device's current network transport — used
- * as an analytics dimension to tell "MADI is slow" apart from "user is on
- * weak 3G". Values: `wifi` / `cellular` / `none` / `unknown`.
+ * Возвращает короткую метку текущего сетевого транспорта. Используется
+ * как ещё одно измерение для аналитики, чтобы отличать «МАДИ тормозит»
+ * от «у пользователя слабый 3G». Значения: `wifi` / `cellular` /
+ * `none` / `unknown`.
  *
- * Implementation is best-effort; iOS falls back to `unknown` because
- * NWPathMonitor is async-only and we don't keep a live monitor.
+ * Реализация — best-effort. На iOS возвращаем `unknown`, потому что
+ * NWPathMonitor работает асинхронно и держать его живым ради одного
+ * чтения дороже, чем оно того стоит.
  */
 expect fun networkType(): String
+
+/**
+ * Сколько миллисекунд прошло с момента старта процесса приложения
+ * (на Android — это Application.onCreate, на iOS — старт приложения).
+ * Кладём это в поле `count` события `app_started`, чтобы в продакшене
+ * мерить cold-start latency.
+ */
+expect fun millisSinceStart(): Long

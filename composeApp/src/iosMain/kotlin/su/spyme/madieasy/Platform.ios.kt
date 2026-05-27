@@ -116,6 +116,17 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
 // всё время жизни приложения — лишняя сложность, которая пока не нужна. Вернуть
 // "unknown" нормально — покрытие на Android уже есть, а webapp может прочитать
 // navigator.connection из JS отдельным проходом позже.
+@OptIn(ExperimentalForeignApi::class)
+actual fun millisSinceStart(): Long {
+    // ProcessInfo.systemUptime возвращает секунды с момента загрузки; нам нужны секунды
+    // с момента старта процесса. У NSProcessInfo нет аксессора "время старта
+    // процесса"; ближайшее — Date() в момент static init, захвачен ниже.
+    val now = platform.Foundation.NSDate().timeIntervalSince1970
+    return ((now - iosLaunchEpochSec) * 1000).toLong().coerceAtLeast(0)
+}
+
+private val iosLaunchEpochSec: Double = platform.Foundation.NSDate().timeIntervalSince1970
+
 actual fun networkType(): String = "unknown"
 
 actual fun platformShortName(): String = "ios"
@@ -131,18 +142,20 @@ actual fun installAnalyticsCrashHandler() {
     if (iosCrashHandlerInstalled) return
     iosCrashHandlerInstalled = true
     // iOS отдаёт нам NSException через NSSetUncaughtExceptionHandler, но
-    // Kotlin/Native runtime ALSO sets one for Kotlin's own crashes. We
-    // install a separate top-level coroutine exception handler via the
-    // existing CoroutineExceptionHandler step, and additionally catch
-    // NSException — Kotlin/Native auto-bridges them to KotlinException.
+    // Kotlin/Native ставит свой обработчик для крашей Kotlin'а. Мы
+    // дополнительно ловим NSException через NSSetUncaughtException
+    // Handler — Kotlin/Native сам пробросит её в KotlinException.
+    // Корутинные ошибки покрываются отдельным CoroutineExceptionHandler
+    // выше по стеку.
     platform.Foundation.NSSetUncaughtExceptionHandler(
         staticCFunction { exception ->
             val name = exception?.name ?: "NSException"
             val reason = exception?.reason ?: ""
             val msg = "$name: $reason"
-            // We cannot do async work from a signal-context-like handler;
-            // best we can do is push into the in-memory queue. The OS
-            // tearing down the process will lose the unflushed batch.
+            // Async-работа из такого обработчика запрещена (он
+            // практически в signal-контексте). Максимум, что можем —
+            // положить событие в in-memory очередь аналитики. Когда
+            // ОС снесёт процесс, не успевший улететь батч потеряется.
             runCatching {
                 su.spyme.madieasy.di.AppDependencies.analytics.error(
                     error = Throwable(msg),

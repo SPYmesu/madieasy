@@ -20,6 +20,7 @@ import {
 import { attachPullRefresh } from '../pull-refresh.js';
 import { icons } from '../icons.js';
 import { tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
+import { event as analyticsEvent } from '../analytics.js';
 
 const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
 const LONG_PRESS_MS = 450;
@@ -293,7 +294,7 @@ export async function renderSchedule() {
         return card;
     }
 
-    /** Renders the content for `date` and returns a DOM node (no side effects). */
+    /** Рендерит содержимое страницы расписания на дату `date`. Возвращает DOM-узел, без побочных эффектов. */
     function renderPageContent(date) {
         const s = currentStrings();
         if (state.loading && !state.schedule) {
@@ -379,7 +380,7 @@ export async function renderSchedule() {
         slotPrev.innerHTML = '';   slotPrev.appendChild(renderPageContent(prevDate));   slotPrev._date = +prevDate;
         slotCenter.innerHTML = ''; slotCenter.appendChild(renderPageContent(pivot));    slotCenter._date = +pivot;
         slotNext.innerHTML = '';   slotNext.appendChild(renderPageContent(nextDate));   slotNext._date = +nextDate;
-        // Reset transform to "show center" with no animation.
+        // Сбрасываем transform на «центральное положение» без анимации.
         pagerTrack.style.transition = 'none';
         pagerTrack.style.transform = 'translateX(-33.3333%)';
         // Включаем переходы обратно на следующем кадре (drag при необходимости сам ставит transition='none').
@@ -389,6 +390,12 @@ export async function renderSchedule() {
     function animateTo(newDate) {
         if (isSameDate(newDate, pivot)) return;
         const direction = newDate > pivot ? 1 : -1;
+        // Телеметрия: помогает ответить "листают ли пользователи дни свайпом и
+        // в какую сторону?". `source` несёт триггер, чтобы переход по кнопке Home
+        // не выглядел в дашборде как обычный свайп.
+        analyticsEvent('day_swipe', '#/schedule', {
+            source: direction > 0 ? 'next' : 'prev',
+        });
         const targetSlot = direction > 0 ? slotNext : slotPrev;
         // Пропускаем перерисовку, если drag-свайпы уже заполнили targetSlot значением newDate.
         if (+targetSlot._date !== +newDate) {
@@ -421,17 +428,21 @@ export async function renderSchedule() {
     }
 
     /**
-     * Atomically: reuse the already-rendered target slot as the new center
-     * (no re-render of the just-displayed page), render the off-screen slot
-     * for the new pivot's other neighbour, and snap transform back to the
-     * default centered position in the same synchronous block so the browser
-     * commits both DOM and transform in one paint — no flicker.
+     * За один кадр перетасовывает три слота пейджера после свайпа:
+     *  - уже отрендеренный таргет-слот переиспользуем как новый центр
+     *    (никакого повторного рендера только что показанной страницы);
+     *  - рендерим только тот слот, который снова за экраном (новый
+     *    «соседний с центром» от противоположной стороны);
+     *  - тем же синхронным блоком возвращаем transform на дефолтное
+     *    центральное положение.
+     * Браузер коммитит DOM и transform в одной отрисовке — мерцания нет.
      */
     function finalizeSwipe(newDate, direction) {
         pivot = newDate;
         pagerTrack.style.transition = 'none';
         if (direction > 0) {
-            // slotNext (already showing newDate) → new center; slotCenter (old pivot) → new prev.
+            // slotNext (где уже отрендерен newDate) становится новым
+            // центром, slotCenter (старый pivot) — новым prev'ом.
             const newCenterNode = slotNext.firstChild;
             const newPrevNode   = slotCenter.firstChild;
             slotCenter.innerHTML = '';
@@ -459,7 +470,7 @@ export async function renderSchedule() {
             slotPrev._date = +prevDate;
         }
         pagerTrack.style.transform = 'translateX(-33.3333%)';
-        void pagerTrack.offsetHeight; // force layout to commit both transform + DOM in one paint
+        void pagerTrack.offsetHeight; // принудительный layout — DOM и transform коммитятся в одну отрисовку
         requestAnimationFrame(() => { pagerTrack.style.transition = ''; });
         renderDateTabs();
         renderBanner();
@@ -482,7 +493,8 @@ export async function renderSchedule() {
             const dx = x - startX;
             const dy = y - startY;
             if (!tracking) {
-                // Only start tracking when horizontal motion dominates.
+                // Включаем трекинг только когда понятно, что движение
+                // именно горизонтальное (иначе ловим обычный скролл).
                 if (Math.abs(dx) < 10) return;
                 if (Math.abs(dy) > Math.abs(dx)) { startX = null; return; }
                 tracking = true;
@@ -661,7 +673,8 @@ export async function renderSchedule() {
 
     attachPagerDrag();
 
-    // Live progress bar tick
+    // Тикер для живой полоски прогресса пары — раз в 30 секунд
+    // перерисовываем текущий слот, если он показывает сегодняшний день.
     const tick = setInterval(() => {
         state.currentMinute = currentMinutes();
         if (isSameDate(pivot, today)) {

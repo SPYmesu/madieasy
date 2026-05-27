@@ -202,6 +202,38 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     });
 
     if (_enabled) scheduleFlushTimer();
+    if (_enabled) reportStartup();
+}
+
+/**
+ * Single-shot `app_started` event with theme/lang/network/cloudstorage
+ * usage. Mirrors mobile App.kt LaunchedEffect — gives "App usage"
+ * dashboard a per-WebApp-session row.
+ */
+async function reportStartup() {
+    try {
+        const tg = window.Telegram?.WebApp;
+        const tgVersion = tg?.version || '';
+        const tgPlatform = tg?.platform || '';
+        const usage = await store.cloudUsage().catch(() => null);
+        // ms from navigation start to first analytics report = cold-start
+        // budget on the WebApp side. `performance.timeOrigin + now()` is
+        // wall-clock since navigation; we want elapsed since navigation.
+        const coldStartMs = Math.round(performance.now());
+        event('app_started', '#/', {
+            source: tgPlatform || 'web',
+            count: coldStartMs,
+        });
+        // CloudStorage size deserves its own event so it's queryable
+        // independently. Telegram per-key limit is 4 KB and per-user
+        // ~1024 keys, so anything > 80% of either deserves attention.
+        if (usage) {
+            event('cloudstorage_size', '#/', {
+                count: usage.bytes,
+                source: 'tg',
+            });
+        }
+    } catch {}
 }
 
 export function setShareAnalytics(enabled) {

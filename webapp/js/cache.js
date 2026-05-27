@@ -1,37 +1,38 @@
 /**
- * User-data persistence. Telegram CloudStorage is preferred (synced across
- * the user's devices) with localStorage as a transparent fallback when the
- * cloud API isn't supported or never responds.
+ * Хранилище пользовательских данных. По умолчанию используем Telegram
+ * CloudStorage — он синхронизируется между устройствами пользователя.
+ * Если облако недоступно (нет API) или просто не отвечает,
+ * прозрачно фолбэчим в localStorage.
  *
- * Observed in the wild: tdesktop 9.6 advertises CloudStorage but
- * `getItem`/`setItem` callbacks sometimes never fire, hanging the entire
- * bootstrap. Every cloud call below is therefore wrapped in a short
- * per-operation timeout — on expiry we transparently fall back to
- * localStorage and remember (for this session) that the cloud is unreliable
- * so we don't keep waiting on every subsequent call.
+ * Из реальных проблем: tdesktop 9.6 рапортует, что CloudStorage есть,
+ * но callback'и `getItem`/`setItem` иногда вообще не вызываются — и
+ * весь бутстрап висит. Поэтому каждый облачный вызов оборачиваем в
+ * жёсткий таймаут. Если он истёк — падаем на localStorage и помечаем
+ * (на сессию), что облако ненадёжно, чтобы не ждать на каждом
+ * следующем вызове.
  *
- * All values are strings — callers JSON.stringify before set.
+ * Все значения — строки. JSON.stringify делают вызывающие.
  */
 
 const TG = () => window.Telegram?.WebApp;
 const cloud = () => TG()?.CloudStorage;
 
-let cloudIsDead = false;        // flipped on first timeout, never reset
+let cloudIsDead = false;        // ставим в true при первом таймауте и больше не снимаем
 const CLOUD_TIMEOUT_MS = 1500;
 
 function cloudUsable() {
     if (cloudIsDead) return false;
     const tg = TG();
     if (!tg?.CloudStorage) return false;
-    // CloudStorage landed in Bot API 6.9.
+    // CloudStorage появился в Bot API 6.9.
     if (typeof tg.isVersionAtLeast === 'function' && !tg.isVersionAtLeast('6.9')) return false;
     return true;
 }
 
 /**
- * Wraps the callback-style CloudStorage call in a Promise with a hard
- * timeout. If the callback never fires (looking at you, tdesktop), the
- * Promise rejects and the caller falls back to localStorage.
+ * Заворачивает callback-стиль вызова CloudStorage в Promise с жёстким
+ * таймаутом. Если callback так и не пришёл (привет, tdesktop) —
+ * Promise отклоняется, и вызывающий честно идёт в localStorage.
  */
 function cloudCall(method, key, value) {
     return new Promise((resolve, reject) => {
@@ -69,7 +70,7 @@ export const store = {
                 const value = await cloudCall('getItem', key);
                 return value || null;
             } catch (e) {
-                // fall through to localStorage
+                // упало — продолжим через localStorage
             }
         }
         try { return localStorage.getItem(key); } catch { return null; }
@@ -82,7 +83,7 @@ export const store = {
                 try { localStorage.setItem(key, value); } catch {}
                 return;
             } catch (e) {
-                // fall through to localStorage
+                // упало — продолжим через localStorage
             }
         }
         try { localStorage.setItem(key, value); } catch {}
@@ -103,5 +104,42 @@ export const store = {
 
     async setJson(key, value) {
         await this.set(key, JSON.stringify(value));
+    },
+
+    /**
+     * Считает занятость CloudStorage: общее количество ключей и
+     * суммарный размер в байтах. Best-effort — если что-то пошло не
+     * так, возвращает `null`. Нужно, чтобы заранее предупредить
+     * пользователя «вы упёрлись в лимит Telegram», пока запись и
+     * чтение не начали тихо ломаться.
+     */
+    async cloudUsage() {
+        if (!cloudUsable() || typeof cloud().getKeys !== 'function') return null;
+        const keys = await new Promise((resolve) => {
+            let done = false;
+            const t = setTimeout(() => { if (!done) { done = true; resolve([]); } }, CLOUD_TIMEOUT_MS);
+            try {
+                cloud().getKeys((err, ks) => {
+                    if (done) return;
+                    done = true; clearTimeout(t);
+                    resolve(err ? [] : (ks || []));
+                });
+            } catch { done = true; clearTimeout(t); resolve([]); }
+        });
+        if (!keys.length) return { keys: 0, bytes: 0 };
+        const items = await new Promise((resolve) => {
+            let done = false;
+            const t = setTimeout(() => { if (!done) { done = true; resolve({}); } }, CLOUD_TIMEOUT_MS);
+            try {
+                cloud().getItems(keys, (err, obj) => {
+                    if (done) return;
+                    done = true; clearTimeout(t);
+                    resolve(err ? {} : (obj || {}));
+                });
+            } catch { done = true; clearTimeout(t); resolve({}); }
+        });
+        let bytes = 0;
+        for (const k of keys) bytes += (items[k] || '').length;
+        return { keys: keys.length, bytes };
     },
 };

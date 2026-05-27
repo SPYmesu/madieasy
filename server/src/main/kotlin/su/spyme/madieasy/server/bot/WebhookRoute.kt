@@ -147,6 +147,22 @@ private suspend fun handleInlineQuery(
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
 
+    // Anonymised shape statistics: length distribution + whether the query
+    // contains digits (probably "find by group number") vs only letters
+    // (probably "find by faculty / chair name"). We never log the actual
+    // text — keeping bot users' search history out of our metrics.
+    if (registry != null) {
+        registry.summary("bot_inline_query_length").record(q.length.toDouble())
+        val shape = when {
+            q.isEmpty() -> "empty"
+            q.any { it.isDigit() } && q.any { it.isLetter() } -> "mixed"
+            q.any { it.isDigit() } -> "numeric"
+            q.any { it.isLetter() } -> "alpha"
+            else -> "other"
+        }
+        registry.counter("bot_inline_query_shape_total", "shape", shape).increment()
+    }
+
     val matches: List<Group> = if (q.isBlank()) emptyList() else {
         runCatching { service.getGroups() }.getOrDefault(emptyList())
             .filter { it.name.contains(q, ignoreCase = true) }

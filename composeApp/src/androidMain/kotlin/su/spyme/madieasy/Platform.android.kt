@@ -109,6 +109,11 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
     }
 }
 
+actual fun millisSinceStart(): Long {
+    val start = MadiEasyApp.startMillis
+    return if (start > 0) System.currentTimeMillis() - start else 0
+}
+
 actual fun networkType(): String {
     val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE)
         as? android.net.ConnectivityManager ?: return "unknown"

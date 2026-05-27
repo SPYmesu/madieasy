@@ -119,6 +119,9 @@ fun App() {
                 "theme" to kotlinx.serialization.json.JsonPrimitive(settings.themeMode.name),
                 "lang" to kotlinx.serialization.json.JsonPrimitive(settings.language.code),
                 "network" to kotlinx.serialization.json.JsonPrimitive(networkType()),
+                // ms from Application.onCreate / iOS launch to first
+                // composition — cold-start budget signal.
+                "count" to kotlinx.serialization.json.JsonPrimitive(millisSinceStart()),
             ),
         )
     }

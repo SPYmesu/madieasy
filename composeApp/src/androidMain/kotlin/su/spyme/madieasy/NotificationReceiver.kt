@@ -48,5 +48,19 @@ class NotificationReceiver : BroadcastReceiver() {
 
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.notify(id, notification)
+
+        // Телеметрия — действительно ли будильник доставлен AlarmManager, или
+        // ОС роняет их после ухода в фон? События `alarm_fired`,
+        // посчитанные в Grafana, дают на это ответ. По возможности; к AppDependencies
+        // безопасно обращаться из BroadcastReceiver, потому что ленивая инициализация
+        // не блокирует дольше одного чтения DataStore.
+        runCatching {
+            su.spyme.madieasy.di.AppDependencies.analytics.event(
+                name = "alarm_fired",
+                extra = mapOf(
+                    "source" to kotlinx.serialization.json.JsonPrimitive("notification"),
+                ),
+            )
+        }
     }
 }
