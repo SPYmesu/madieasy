@@ -9,7 +9,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.notification.NotificationPlanner
@@ -138,11 +143,15 @@ class ScheduleViewModel(
             // Read cached week type + calendar
             _weekType.value = repository.getCachedWeekType()
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
+            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
             // Use week calendar for more precise type if available
             if (_weekCalendar.value.isNotEmpty()) {
-                val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
                 val calType = repository.getWeekTypeFromCalendar(today, _weekCalendar.value)
                 if (calType != WeekType.UNKNOWN) _weekType.value = calType
+            }
+            // Math fallback so the UI never shows both numerator+denominator at the same time
+            if (_weekType.value == WeekType.UNKNOWN) {
+                _weekType.value = fallbackWeekType(today)
             }
             // Cached groups list (used for the year transition prompt)
             _allGroups.value = repository.getCachedGroups().orEmpty()
@@ -211,7 +220,9 @@ class ScheduleViewModel(
         _isLoading.value = true
         _error.value = null
         try {
-            _weekType.value = repository.refreshWeekType()
+            val newType = repository.refreshWeekType()
+            // Don't overwrite a known type with UNKNOWN if the server hiccupped
+            if (newType != WeekType.UNKNOWN) _weekType.value = newType
         } catch (_: Exception) { }
 
         try {
@@ -221,6 +232,12 @@ class ScheduleViewModel(
             val calType = repository.getWeekTypeFromCalendar(today, cal)
             if (calType != WeekType.UNKNOWN) _weekType.value = calType
         } catch (_: Exception) { }
+
+        // If both endpoints failed and we still have UNKNOWN, fall back to a math estimate
+        if (_weekType.value == WeekType.UNKNOWN) {
+            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            _weekType.value = fallbackWeekType(today)
+        }
 
         var scheduleError: Exception? = null
         try {
@@ -280,5 +297,20 @@ class ScheduleViewModel(
         viewModelScope.launch {
             settingsRepository.markYearTransitionSeen(year)
         }
+    }
+
+    /**
+     * Math fallback: 1 September is week 1 (numerator). Counts whole weeks
+     * (Mon-anchored) since that anchor and returns parity. Used when both the
+     * server's week-type endpoint and the week calendar fail or return UNKNOWN —
+     * better than showing every numerator+denominator lesson at once.
+     */
+    private fun fallbackWeekType(date: LocalDate): WeekType {
+        val academicYear = if (date.monthNumber >= 9) date.year else date.year - 1
+        val sep1 = LocalDate(academicYear, 9, 1)
+        val mondayOfSep1 = sep1.minus(sep1.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+        val mondayOfDate = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+        val weeks = mondayOfSep1.daysUntil(mondayOfDate) / 7
+        return if (weeks % 2 == 0) WeekType.NUMERATOR else WeekType.DENOMINATOR
     }
 }
