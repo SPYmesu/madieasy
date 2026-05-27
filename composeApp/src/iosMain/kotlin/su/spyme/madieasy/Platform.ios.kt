@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import io.ktor.client.*
 import io.ktor.client.engine.darwin.*
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.staticCFunction
 import okio.Path.Companion.toPath
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
@@ -109,4 +110,39 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
         }
         block()
     }
+}
+
+actual fun platformShortName(): String = "ios"
+
+actual fun getPlatformName(): String {
+    val device = platform.UIKit.UIDevice.currentDevice
+    return "iOS ${device.systemVersion}"
+}
+
+private var iosCrashHandlerInstalled = false
+
+actual fun installAnalyticsCrashHandler() {
+    if (iosCrashHandlerInstalled) return
+    iosCrashHandlerInstalled = true
+    // iOS отдаёт нам NSException через NSSetUncaughtExceptionHandler, но
+    // Kotlin/Native runtime ALSO sets one for Kotlin's own crashes. We
+    // install a separate top-level coroutine exception handler via the
+    // existing CoroutineExceptionHandler step, and additionally catch
+    // NSException — Kotlin/Native auto-bridges them to KotlinException.
+    platform.Foundation.NSSetUncaughtExceptionHandler(
+        staticCFunction { exception ->
+            val name = exception?.name ?: "NSException"
+            val reason = exception?.reason ?: ""
+            val msg = "$name: $reason"
+            // We cannot do async work from a signal-context-like handler;
+            // best we can do is push into the in-memory queue. The OS
+            // tearing down the process will lose the unflushed batch.
+            runCatching {
+                su.spyme.madieasy.di.AppDependencies.analytics.error(
+                    error = Throwable(msg),
+                    screen = "uncaught:NSException",
+                )
+            }
+        }
+    )
 }

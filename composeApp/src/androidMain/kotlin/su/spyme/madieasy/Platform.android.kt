@@ -108,3 +108,29 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
         block()
     }
 }
+
+actual fun platformShortName(): String = "android"
+
+actual fun getPlatformName(): String =
+    "Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})"
+
+@Volatile private var crashHandlerInstalled = false
+
+actual fun installAnalyticsCrashHandler() {
+    if (crashHandlerInstalled) return
+    crashHandlerInstalled = true
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        // По возможности: ставим запись о краше в очередь и пытаемся отправить, пока
+        // процесс не умер. Не ждём — runBlocking на умирающем приложении —
+        // верный путь к ANR. Попытка flush'а — fire-and-forget.
+        runCatching {
+            su.spyme.madieasy.di.AppDependencies.analytics.error(
+                error = error,
+                screen = "uncaught:${thread.name}",
+            )
+        }
+        previous?.uncaughtException(thread, error)
+            ?: kotlin.system.exitProcess(1)
+    }
+}
