@@ -52,6 +52,11 @@ fun ExamScheduleScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
+                actions = {
+                    IconButton(onClick = viewModel::refresh, enabled = !isLoading) {
+                        Icon(Icons.Default.Refresh, contentDescription = s.refresh)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
