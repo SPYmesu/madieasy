@@ -3,13 +3,16 @@ package su.spyme.madieasy.server
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.application.Application
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
+import su.spyme.madieasy.server.plugins.buildMeterRegistry
 import su.spyme.madieasy.server.plugins.configureCommon
 import su.spyme.madieasy.server.plugins.configureCors
+import su.spyme.madieasy.server.plugins.configureMetrics
 import su.spyme.madieasy.server.plugins.configureRouting
 import su.spyme.madieasy.server.plugins.configureSerialization
 import su.spyme.madieasy.server.plugins.configureStatusPages
@@ -25,6 +28,7 @@ fun main() {
     log.info("Bot token: ${if (config.botToken == null) "NOT SET" else "set"}")
     log.info("Webapp URL: ${config.webappUrl}")
 
+    val registry = buildMeterRegistry()
     val httpClient = HttpClientFactory.create()
     val cache = CacheService()
     val madiApi = MadiApi(httpClient)
@@ -48,12 +52,18 @@ fun main() {
     }
 
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, bot)
+        module(config, service, bot, registry)
     }.start(wait = true)
 }
 
-fun Application.module(config: ServerConfig, service: MadiService, bot: TelegramBot?) {
+fun Application.module(
+    config: ServerConfig,
+    service: MadiService,
+    bot: TelegramBot?,
+    registry: PrometheusMeterRegistry,
+) {
     configureCommon()
+    configureMetrics(registry)
     configureSerialization()
     configureCors()
     configureStatusPages()
