@@ -174,6 +174,9 @@ fun ScheduleScreen(
                             )
                         }
                     }
+                    IconButton(onClick = viewModel::refresh, enabled = !isLoading) {
+                        Icon(Icons.Default.Refresh, contentDescription = s.refresh)
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = s.settings)
                     }
