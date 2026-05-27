@@ -223,6 +223,43 @@ fun SettingsScreen(
                 )
             }
 
+            // Конфиденциальность
+            val shareAnalytics by viewModel.shareAnalytics.collectAsState()
+            SettingsSection(title = s.privacySection) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.setShareAnalytics(!shareAnalytics) }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = s.shareAnalyticsTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = s.shareAnalyticsDescription,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = shareAnalytics,
+                            onCheckedChange = { viewModel.setShareAnalytics(it) }
+                        )
+                    }
+                }
+            }
+
             // О приложении
             SettingsSection(title = s.aboutSection) {
                 // Политика конфиденциальности

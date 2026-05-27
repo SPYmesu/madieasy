@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import su.spyme.madieasy.di.AppDependencies
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.AppSettings
 import su.spyme.madieasy.data.model.CachedCalendar
@@ -66,6 +67,12 @@ class SettingsViewModel(
             initialValue = NotificationSettings()
         )
 
+    val shareAnalytics: StateFlow<Boolean> = settingsRepository.shareAnalyticsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = true,
+    )
+
     fun setNotificationSettings(settings: NotificationSettings) {
         viewModelScope.launch { settingsRepository.setNotificationSettings(settings) }
     }
@@ -76,5 +83,18 @@ class SettingsViewModel(
 
     fun setLanguage(lang: AppLanguage) {
         viewModelScope.launch { settingsRepository.setLanguage(lang) }
+    }
+
+    /**
+     * Privacy toggle. Persists the choice to DataStore AND flips the live
+     * AnalyticsClient — `disable()` flushes pending events to honour the
+     * intent immediately, `enable()` resumes the in-memory queue.
+     */
+    fun setShareAnalytics(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setShareAnalytics(enabled)
+            if (enabled) AppDependencies.analytics.enable()
+            else AppDependencies.analytics.disable()
+        }
     }
 }
