@@ -5,6 +5,8 @@ import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Timer
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
@@ -44,7 +46,12 @@ private val MONTHS_GENITIVE = listOf(
     "июля", "августа", "сентября", "октября", "ноября", "декабря"
 )
 
-fun Route.botRoutes(config: ServerConfig, bot: TelegramBot, service: MadiService) {
+fun Route.botRoutes(
+    config: ServerConfig,
+    bot: TelegramBot,
+    service: MadiService,
+    registry: MeterRegistry? = null,
+) {
     post(config.webhookPath) {
         val raw = call.receiveText()
         call.respond(HttpStatusCode.OK)
@@ -52,7 +59,7 @@ fun Route.botRoutes(config: ServerConfig, bot: TelegramBot, service: MadiService
         call.application.launch {
             runCatching {
                 val update = json.parseToJsonElement(raw).jsonObject
-                handleUpdate(update, bot, service)
+                handleUpdate(update, bot, service, registry)
             }.onFailure {
                 log.warn("Update handler failed: ${it.message}", it)
             }
@@ -60,9 +67,46 @@ fun Route.botRoutes(config: ServerConfig, bot: TelegramBot, service: MadiService
     }
 }
 
-private suspend fun handleUpdate(update: JsonObject, bot: TelegramBot, service: MadiService) {
-    update["message"]?.jsonObject?.let { handleMessage(it, bot); return }
-    update["inline_query"]?.jsonObject?.let { handleInlineQuery(it, bot, service); return }
+private suspend fun handleUpdate(
+    update: JsonObject,
+    bot: TelegramBot,
+    service: MadiService,
+    registry: MeterRegistry?,
+) {
+    val type = when {
+        update["message"] != null -> "message"
+        update["inline_query"] != null -> "inline_query"
+        update["callback_query"] != null -> "callback_query"
+        else -> "unknown"
+    }
+    registry?.counter("bot_updates_total", "type", type)?.increment()
+
+    update["message"]?.jsonObject?.let {
+        timed(registry, "message") { handleMessage(it, bot) }
+        return
+    }
+    update["inline_query"]?.jsonObject?.let {
+        timed(registry, "inline_query") { handleInlineQuery(it, bot, service, registry) }
+        return
+    }
+}
+
+private suspend inline fun timed(
+    registry: MeterRegistry?,
+    handler: String,
+    block: () -> Unit,
+) {
+    val r = registry ?: return run { block() }
+    val sample = Timer.start(r)
+    var outcome = "ok"
+    try {
+        block()
+    } catch (e: Throwable) {
+        outcome = "error"
+        throw e
+    } finally {
+        sample.stop(r.timer("bot_handler_seconds", "handler", handler, "outcome", outcome))
+    }
 }
 
 private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
@@ -90,7 +134,12 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
     }
 }
 
-private suspend fun handleInlineQuery(query: JsonObject, bot: TelegramBot, service: MadiService) {
+private suspend fun handleInlineQuery(
+    query: JsonObject,
+    bot: TelegramBot,
+    service: MadiService,
+    registry: MeterRegistry?,
+) {
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
 
@@ -101,9 +150,12 @@ private suspend fun handleInlineQuery(query: JsonObject, bot: TelegramBot, servi
     }
 
     if (matches.isEmpty()) {
+        registry?.counter("bot_inline_query_results_total", "outcome", "no_match")?.increment()
         bot.answerInlineQuery(queryId, buildJsonArray { /* empty */ }, cacheTimeSec = 5)
         return
     }
+    registry?.counter("bot_inline_query_results_total", "outcome", "match")?.increment()
+    registry?.summary("bot_inline_query_matches")?.record(matches.size.toDouble())
 
     val today = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date
     val tomorrow = today.plus(1, DateTimeUnit.DAY)

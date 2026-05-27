@@ -7,6 +7,8 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Timer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -28,6 +30,7 @@ class TelegramBot(
     private val token: String,
     private val apiBaseUrl: String = "https://api.telegram.org",
     private val webappUrl: String,
+    private val registry: MeterRegistry? = null,
 ) {
     private val log = LoggerFactory.getLogger("TelegramBot")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -82,21 +85,30 @@ class TelegramBot(
     }
 
     private suspend fun postJson(method: String, body: JsonObject): JsonObject? {
-        return try {
+        val r = registry
+        val sample = r?.let { Timer.start(it) }
+        var outcome = "ok"
+        try {
             val response = client.post(endpoint(method)) {
                 contentType(ContentType.Application.Json)
                 setBody(json.encodeToString(JsonObject.serializer(), body))
             }
             val text = response.bodyAsText()
             val parsed = json.parseToJsonElement(text).jsonObject
-            if ((parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) parsed
-            else {
+            return if ((parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
+                parsed
+            } else {
                 log.warn("Telegram API $method failed: $text")
+                outcome = "api_error"
                 null
             }
         } catch (e: Throwable) {
             log.warn("Telegram API $method exception: ${e.message}")
-            null
+            outcome = "exception"
+            return null
+        } finally {
+            r?.counter("bot_send_total", "method", method, "outcome", outcome)?.increment()
+            sample?.stop(r?.timer("bot_send_seconds", "method", method, "outcome", outcome))
         }
     }
 

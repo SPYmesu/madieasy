@@ -74,7 +74,7 @@ fun Application.configureRouting(
 
         // Bot webhook
         if (bot != null) {
-            botRoutes(config, bot, service)
+            botRoutes(config, bot, service, registry)
         }
 
         // Static webapp (MUST be last so /api/* wins over SPA fallback)

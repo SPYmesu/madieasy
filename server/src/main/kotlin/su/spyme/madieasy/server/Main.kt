@@ -40,6 +40,7 @@ fun main() {
             token = token,
             apiBaseUrl = config.telegramApiBaseUrl,
             webappUrl = config.webappUrl,
+            registry = registry,
         )
         runBlocking {
             val username = telegramBot.resolveUsername()
