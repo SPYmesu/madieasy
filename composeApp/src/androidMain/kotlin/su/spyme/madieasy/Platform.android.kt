@@ -53,7 +53,19 @@ actual fun scheduleNotification(id: Int, title: String, body: String, triggerAtM
         android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
     )
     val alarm = appContext.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-    alarm.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+    val canExact = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
+        alarm.canScheduleExactAlarms()
+    try {
+        if (canExact) {
+            alarm.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+        } else {
+            alarm.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+        }
+    } catch (_: SecurityException) {
+        runCatching {
+            alarm.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+        }
+    }
 }
 
 actual fun cancelAllNotifications() {
