@@ -25,3 +25,5 @@ local.properties
 # Google Play tooling — downloadable, do not check in
 /docs/bundletool.jar
 /docs/pepk.jar
+
+*.htpasswd
