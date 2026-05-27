@@ -157,11 +157,17 @@ class AnalyticsClient(
             }
             out
         }
-        runCatching {
-            httpClient.post(endpoint) {
+        // Temporary verbose debug print so logcat exposes why analytics
+        // events aren't reaching the server. Drop once we're sure delivery
+        // is reliable.
+        try {
+            val resp = httpClient.post(endpoint) {
                 contentType(ContentType.Application.Json)
                 setBody(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(AnalyticsEvent.serializer()), batch))
             }
+            println("MadiAnalytics: POST $endpoint -> ${resp.status} batch=${batch.size}")
+        } catch (e: Throwable) {
+            println("MadiAnalytics: POST $endpoint FAILED batch=${batch.size} -- ${e::class.simpleName}: ${e.message}")
         }
     }
 
