@@ -242,6 +242,19 @@
 .lesson-card.lesson-current .lesson-time {
     color: var(--md-on-primary-container);
 }
+.lesson-time-hint {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--md-on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.lesson-card.lesson-current .lesson-time-hint {
+    color: var(--md-on-primary-container);
+}
 .lesson-room {
     padding: 2px 8px;
     border-radius: 6px;

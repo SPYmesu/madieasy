@@ -1,6 +1,6 @@
 import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
 import { api, ApiError } from '../api.js';
-import { t, currentStrings } from '../i18n.js';
+import { t, currentStrings, formatDuration } from '../i18n.js';
 import { appState } from '../main.js';
 import { navigate } from '../router.js';
 import {
@@ -220,7 +220,7 @@ export async function renderSchedule() {
     }
 
     function renderLessonCard(lesson, date, opts) {
-        const { dayMinutesNow, isLessonToday, conflicts, isPinned, hasNote } = opts;
+        const { dayMinutesNow, isLessonToday, isFirstUpcoming, conflicts, isPinned, hasNote } = opts;
         const s = currentStrings();
         const range = parseTimeRange(lesson.time);
         let stateOfLesson = 'UPCOMING';
@@ -230,6 +230,16 @@ export async function renderSchedule() {
             else if (dayMinutesNow >= range.start) {
                 stateOfLesson = 'CURRENT';
                 progress = (dayMinutesNow - range.start) / (range.end - range.start);
+            }
+        }
+        let timeHint = null;
+        if (range && isLessonToday) {
+            if (stateOfLesson === 'CURRENT') {
+                const remaining = range.end - dayMinutesNow;
+                if (remaining > 0) timeHint = `${s.timeRemaining} ${formatDuration(remaining)}`;
+            } else if (stateOfLesson === 'UPCOMING' && isFirstUpcoming) {
+                const until = range.start - dayMinutesNow;
+                if (until >= 1 && until <= 720) timeHint = `${s.timeIn} ${formatDuration(until)}`;
             }
         }
         const cardClass = `lesson-card lesson-${stateOfLesson.toLowerCase()}`;
@@ -251,6 +261,7 @@ export async function renderSchedule() {
         const card = el(`div.${cardClass}`, null,
             el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
+                timeHint ? el('span.lesson-time-hint', null, timeHint) : null,
                 lesson.room ? el('span.lesson-room', null, lesson.room) : null,
             ),
             isLessonToday && stateOfLesson !== 'UPCOMING'
@@ -329,9 +340,16 @@ export async function renderSchedule() {
         const notes = notesAtom.get() || [];
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
+        // Как в мобилке: подсказку "Через N" получает только первая ещё не начавшаяся пара.
+        const firstUpcomingIdx = isToday
+            ? lessons.findIndex(l => {
+                const r = parseTimeRange(l.time);
+                return r && dayMinutesNow < r.start;
+            })
+            : -1;
         const list = el('div.lesson-list');
         let prevEnd = null;
-        for (const lesson of lessons) {
+        lessons.forEach((lesson, index) => {
             const range = parseTimeRange(lesson.time);
             if (range && prevEnd != null && range.start - prevEnd >= 30) {
                 list.appendChild(
@@ -344,10 +362,13 @@ export async function renderSchedule() {
             const isPinned = isLessonPinned(lesson, conflicts, pins, weekStart, dayIso);
             const hasNote = notes.some(n => n.subject === lesson.subject && n.dayOfWeek === dayIso);
             list.appendChild(renderLessonCard(lesson, date, {
-                dayMinutesNow, isLessonToday: isToday, conflicts, isPinned, hasNote,
+                dayMinutesNow,
+                isLessonToday: isToday,
+                isFirstUpcoming: index === firstUpcomingIdx,
+                conflicts, isPinned, hasNote,
             }));
             if (range) prevEnd = range.end;
-        }
+        });
         return list;
     }
 
