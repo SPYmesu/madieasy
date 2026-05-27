@@ -214,7 +214,20 @@ class ScheduleWidget : AppWidgetProvider() {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        // requestUpdate дёргается из нескольких мест за один пользова-
+        // тельский экшен: refreshWeekTypeInBackground, конец
+        // refreshFromNetwork, любой ручной refresh. Виджету хватает
+        // одной перерисовки — поэтому схлопываем пачку вызовов в один
+        // broadcast не чаще раза в 5 секунд. И logcat не будет
+        // забит WIDGET_REFRESH-спамом, и домашний экран не станет
+        // перерисовываться 10 раз в секунду.
+        @Volatile private var lastBroadcastMs: Long = 0L
+        private const val THROTTLE_MS = 5_000L
+
         fun requestUpdate(context: Context) {
+            val now = System.currentTimeMillis()
+            if (now - lastBroadcastMs < THROTTLE_MS) return
+            lastBroadcastMs = now
             val intent = Intent(context, ScheduleWidget::class.java).apply {
                 action = ACTION_REFRESH
             }

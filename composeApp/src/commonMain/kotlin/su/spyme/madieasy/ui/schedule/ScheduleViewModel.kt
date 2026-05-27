@@ -268,15 +268,31 @@ class ScheduleViewModel(
         if (autoSetupCalendar) {
             val group = _selectedGroup.value
             if (group != null) {
-                if (calendarRepository.getCachedCalendar() == null) {
+                // Earlier MADI responses sometimes left an *empty placeholder* in the
+                // cache (no semesters / no disciplines, just meta blanks). The old
+                // `getCachedX() == null` check treated those as "configured" and
+                // never re-ran auto-setup — that's the bug we already fixed in
+                // webapp/js/screens/schedule.js (hasUsefulCalendar / Curriculum).
+                // Same fix here.
+                val cachedCal = calendarRepository.getCachedCalendar()
+                if (!hasUsefulCalendar(cachedCal?.calendar)) {
+                    if (cachedCal != null) runCatching { calendarRepository.clearCache() }
                     runCatching { calendarRepository.tryAutoSetup(group.name) }
                 }
-                if (curriculumRepository.getCachedCurriculum() == null) {
+                val cachedCur = curriculumRepository.getCachedCurriculum()
+                if (!hasUsefulCurriculum(cachedCur?.curriculum)) {
+                    if (cachedCur != null) runCatching { curriculumRepository.clearCache() }
                     runCatching { curriculumRepository.tryAutoSetup(group.name) }
                 }
             }
         }
     }
+
+    private fun hasUsefulCalendar(c: AcademicCalendar?): Boolean =
+        c != null && (c.semesters.isNotEmpty() || c.meta.standard.isNotEmpty())
+
+    private fun hasUsefulCurriculum(c: Curriculum?): Boolean =
+        c != null && (c.disciplines.isNotEmpty() || c.meta.standard.isNotEmpty())
 
     /** Accept the suggestion and switch to the next-course group. */
     fun acceptYearTransition(prompt: YearTransitionPrompt.NextCourse) {
