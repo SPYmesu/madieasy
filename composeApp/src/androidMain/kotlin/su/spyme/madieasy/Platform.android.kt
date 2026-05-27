@@ -109,6 +109,19 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
     }
 }
 
+actual fun networkType(): String {
+    val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE)
+        as? android.net.ConnectivityManager ?: return "unknown"
+    val network = cm.activeNetwork ?: return "none"
+    val caps = cm.getNetworkCapabilities(network) ?: return "unknown"
+    return when {
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+        else -> "unknown"
+    }
+}
+
 actual fun platformShortName(): String = "android"
 
 actual fun getPlatformName(): String =

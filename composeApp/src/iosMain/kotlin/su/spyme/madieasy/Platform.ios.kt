@@ -112,6 +112,12 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
     }
 }
 
+// NWPathMonitor из iOS Network framework только асинхронный; держать живой монитор
+// всё время жизни приложения — лишняя сложность, которая пока не нужна. Вернуть
+// "unknown" нормально — покрытие на Android уже есть, а webapp может прочитать
+// navigator.connection из JS отдельным проходом позже.
+actual fun networkType(): String = "unknown"
+
 actual fun platformShortName(): String = "ios"
 
 actual fun getPlatformName(): String {

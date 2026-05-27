@@ -108,6 +108,21 @@ fun App() {
         initial = su.spyme.madieasy.data.model.CustomThemeColors()
     )
 
+    // Fire-once startup event so we can build "theme distribution" and
+    // "language distribution" panels from the same metric used for DAU
+    // (Loki count over `name="app_started"`). Sent on first composition;
+    // subsequent re-compositions are no-ops thanks to LaunchedEffect(Unit).
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        AppDependencies.analytics.event(
+            name = "app_started",
+            extra = mapOf(
+                "theme" to kotlinx.serialization.json.JsonPrimitive(settings.themeMode.name),
+                "lang" to kotlinx.serialization.json.JsonPrimitive(settings.language.code),
+                "network" to kotlinx.serialization.json.JsonPrimitive(networkType()),
+            ),
+        )
+    }
+
     val strings = stringsFor(settings.language)
     val layoutDirection = if (settings.language == AppLanguage.AR) {
         LayoutDirection.Rtl

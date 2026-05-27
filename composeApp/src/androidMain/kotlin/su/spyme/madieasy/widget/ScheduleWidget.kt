@@ -27,6 +27,7 @@ class ScheduleWidget : AppWidgetProvider() {
             try {
                 ids.forEach { id -> updateWidget(context, manager, id) }
                 runCatching { scheduleMidnightRefresh(context) }
+                reportWidgetUpdate(trigger = "onUpdate", outcome = "ok", count = ids.size)
             } finally {
                 pendingResult.finish()
             }
@@ -42,10 +43,24 @@ class ScheduleWidget : AppWidgetProvider() {
                     val manager = AppWidgetManager.getInstance(context)
                     val ids = manager.getAppWidgetIds(ComponentName(context, ScheduleWidget::class.java))
                     ids.forEach { id -> updateWidget(context, manager, id) }
+                    reportWidgetUpdate(trigger = "manual", outcome = "ok", count = ids.size)
                 } finally {
                     pendingResult.finish()
                 }
             }
+        }
+    }
+
+    private fun reportWidgetUpdate(trigger: String, outcome: String, count: Int) {
+        runCatching {
+            su.spyme.madieasy.di.AppDependencies.analytics.event(
+                name = "widget_updated",
+                extra = mapOf(
+                    "trigger" to kotlinx.serialization.json.JsonPrimitive(trigger),
+                    "outcome" to kotlinx.serialization.json.JsonPrimitive(outcome),
+                    "count" to kotlinx.serialization.json.JsonPrimitive(count),
+                ),
+            )
         }
     }
 

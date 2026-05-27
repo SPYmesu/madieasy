@@ -54,6 +54,10 @@ fun Application.configureRouting(
                 ?: call.request.headers["X-Metrics-Token"]
                 ?: call.request.queryParameters["token"]
             if (provided != expected) {
+                // Security signal: drive-by scanners hitting /metrics show up here.
+                // `reason=missing` distinguishes "didn't try" from "tried with wrong value".
+                val reason = if (provided.isNullOrBlank()) "missing" else "wrong"
+                registry.counter("metrics_auth_failed_total", "reason", reason).increment()
                 call.respond(HttpStatusCode.Unauthorized)
                 return@get
             }

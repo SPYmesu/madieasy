@@ -35,6 +35,7 @@ private const val MAX_EXTRA_BYTES = 1024
 private val EXTRA_WHITELIST = setOf(
     "groupId", "teacherId", "source", "count", "lang",
     "screen", "from", "to", "weekType",
+    "network", "theme", "trigger", "outcome",
 )
 
 // Allowed `app` values for the `app` label. Anything else collapses to "unknown"
@@ -139,7 +140,7 @@ fun Route.eventsRoutes(registry: MeterRegistry?) {
  */
 private fun logEvent(payload: JsonObject) {
     val mdc = mutableMapOf<String, String>()
-    listOf("kind", "app", "appVersion", "screen", "name", "errorClass", "anonymousId")
+    listOf("kind", "app", "appVersion", "platform", "screen", "name", "errorClass", "anonymousId")
         .forEach { key -> payload[key]?.jsonPrimitive?.contentOrNull?.let { mdc[key] = it } }
     (payload["extra"] as? JsonObject)?.forEach { (k, v) ->
         (v as? JsonPrimitive)?.contentOrNull?.let { mdc[k] = it }

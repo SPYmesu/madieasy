@@ -36,3 +36,13 @@ expect fun getPlatformName(): String
  * to the user / Play Console). Idempotent.
  */
 expect fun installAnalyticsCrashHandler()
+
+/**
+ * Returns a short label for the device's current network transport — used
+ * as an analytics dimension to tell "MADI is slow" apart from "user is on
+ * weak 3G". Values: `wifi` / `cellular` / `none` / `unknown`.
+ *
+ * Implementation is best-effort; iOS falls back to `unknown` because
+ * NWPathMonitor is async-only and we don't keep a live monitor.
+ */
+expect fun networkType(): String
