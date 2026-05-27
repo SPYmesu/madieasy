@@ -3,6 +3,7 @@ import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { appState } from '../main.js';
 import { navigate } from '../router.js';
+import { event as analyticsEvent } from '../analytics.js';
 
 export async function renderGroupSelection() {
     const state = {
@@ -28,6 +29,7 @@ export async function renderGroupSelection() {
             listEl.appendChild(
                 el('div.card.clickable.group-card', {
                     onClick: async () => {
+                        try { analyticsEvent('group_selected', 'GroupSelection', { groupId: g.id }); } catch {}
                         appState.selectedGroup.set({ id: g.id, name: g.name });
                         navigate('#/schedule');
                     },
