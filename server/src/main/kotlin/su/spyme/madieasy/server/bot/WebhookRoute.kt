@@ -115,6 +115,10 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
     val text = (message["text"] as? JsonPrimitive)?.content ?: return
 
     if (text.startsWith("/start")) {
+        // Log chat.id so the admin can pick their ADMIN_CHAT_ID out of
+        // docker logs for the Alertmanager Telegram receiver.
+        val username = (chat["username"] as? JsonPrimitive)?.content
+        log.info("/start from chat.id=$chatId username=${username ?: "<none>"}")
         val replyMarkup = buildJsonObject {
             put("inline_keyboard", buildJsonArray {
                 add(buildJsonArray {
