@@ -127,7 +127,8 @@ class ScheduleViewModel(
     )
 
     init {
-        // Reschedule notifications when settings or schedule change
+        // Перепланируем уведомления, если поменялись настройки или
+        // расписание — чтобы пользователю не приходили старые/чужие.
         viewModelScope.launch {
             combine(
                 settingsRepository.notificationSettingsFlow,
@@ -140,22 +141,26 @@ class ScheduleViewModel(
         }
 
         viewModelScope.launch {
-            // Read cached week type + calendar
+            // Достаём из кэша тип недели и календарь.
             _weekType.value = repository.getCachedWeekType()
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
             val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-            // Use week calendar for more precise type if available
+            // Календарь точнее, чем простой endpoint, — используем его,
+            // если он у нас есть.
             if (_weekCalendar.value.isNotEmpty()) {
                 val calType = repository.getWeekTypeFromCalendar(today, _weekCalendar.value)
                 if (calType != WeekType.UNKNOWN) _weekType.value = calType
             }
-            // Math fallback so the UI never shows both numerator+denominator at the same time
+            // Если ничего не удалось узнать — считаем «руками» (см.
+            // fallbackWeekType). Иначе UI показывал бы одновременно
+            // занятия и из числителя, и из знаменателя.
             if (_weekType.value == WeekType.UNKNOWN) {
                 _weekType.value = fallbackWeekType(today)
             }
-            // Cached groups list (used for the year transition prompt)
+            // Кэш списка групп — нужен для подсказки о переходе на
+            // следующий курс (year transition).
             _allGroups.value = repository.getCachedGroups().orEmpty()
-            // Cached exam schedule
+            // Кэш расписания экзаменов.
             val cachedExams = repository.getCachedExamSchedule()
             if (cachedExams != null) _examState.value = cachedExams.state
 
@@ -169,43 +174,58 @@ class ScheduleViewModel(
         }
     }
 
-    /** Show cached schedule if any; otherwise fetch from network. */
+    /** Показывает расписание из кэша, а если кэша нет — идёт в сеть. */
     private suspend fun loadFromCacheOrFetch(groupId: Int) {
         val cached = repository.getCachedSchedule()
         if (cached != null && cached.group.id == groupId) {
             _schedule.value = cached.schedule
             _cachedAt.value = cached.cachedAt
             _error.value = null
-            // Same for exams
+            // Расписание экзаменов — то же самое: кэш или сеть.
             val cachedExams = repository.getCachedExamSchedule()
             if (cachedExams != null && cachedExams.groupId == groupId) {
                 _examState.value = cachedExams.state
             } else {
                 runCatching { _examState.value = repository.refreshExamSchedule(groupId) }
             }
-            // Refresh week type in background so it doesn't stay stale across weeks
+            // Тип недели обновляем в фоне — чтобы при переходе с одной
+            // недели на другую UI не висел на старом.
             refreshWeekTypeInBackground()
-            // Auto-setup curriculum + calendar runs on EVERY load (not just
-            // first-launch cache miss). Mirrors webapp/js/screens/schedule.js
-            // loadAll(): if the cache holds an empty MADI placeholder we
-            // need to retry — otherwise the user lives forever with an
-            // empty "учебный план" / academic calendar screen.
+            // Авто-настройку учебного плана и календаря дёргаем при
+            // КАЖДОЙ загрузке (а не только при cache-miss при первом
+            // запуске). Зеркалит webapp/js/screens/schedule.js
+            // loadAll(): если в кэше пустая заглушка от МАДИ — надо
+            // попробовать ещё раз. Иначе пользователь так и будет
+            // вечно видеть пустые экраны «Учебный план» и «Календарь».
             ensureAutoSetup(groupId)
             return
         }
-        // No cache yet — fetch once
+        // Кэша нет — одна загрузка из сети.
         refreshFromNetwork(groupId, autoSetupCalendar = true)
     }
 
     /**
-     * Background, fire-and-forget refresh of the auto-detected curriculum /
-     * calendar when the cached version is empty (MADI placeholder) or
-     * missing. Runs on every schedule load. Each step is logged as an
-     * analytics event so the App-usage dashboard shows whether MADI is
-     * actually returning data for our auto-detection paths.
+     * Помним, для какого groupId уже пробовали авто-настройку в
+     * текущем процессе. Иначе тяжёлые походы к МАДИ полетели бы при
+     * каждом вызове loadFromCacheOrFetch — а коллектор ScheduleViewModel
+     * крутится постоянно из-за cachedExamScheduleFlow и обычных
+     * emit'ов DataStore.
+     */
+    @Volatile private var autoSetupAttemptedForGroup: Int? = null
+
+    /**
+     * Фоновое fire-and-forget обновление авто-определённого учебного
+     * плана и календаря — когда в кэше пусто (или лежит заглушка МАДИ).
+     * Запускается ОДИН раз на groupId за жизнь процесса. Чтобы дёрнуть
+     * заново, нужен либо перезапуск приложения, либо явный выбор
+     * другой группы в настройках. Каждый шаг логируется отдельным
+     * событием аналитики — в дашборде «Использование» по нему видно,
+     * реально ли МАДИ нам отдаёт что-то осмысленное.
      */
     private fun ensureAutoSetup(groupId: Int) {
+        if (autoSetupAttemptedForGroup == groupId) return
         val group = _selectedGroup.value ?: return
+        autoSetupAttemptedForGroup = groupId
         viewModelScope.launch {
             runCatching {
                 val cachedCal = calendarRepository.getCachedCalendar()
@@ -238,7 +258,7 @@ class ScheduleViewModel(
         }
     }
 
-    /** Silently refresh week type + calendar so parity doesn't stay stale across weeks. */
+    /** Тихо обновляет тип недели и календарь в фоне, чтобы при смене недели UI не показывал старое значение. */
     private fun refreshWeekTypeInBackground() {
         viewModelScope.launch {
             try {
@@ -255,7 +275,7 @@ class ScheduleViewModel(
         }
     }
 
-    /** Force network refresh (used by toolbar refresh button). */
+    /** Принудительный поход в сеть — за этим скрывается кнопка «Обновить» на тулбаре. */
     fun refresh() {
         val group = _selectedGroup.value ?: return
         viewModelScope.launch {
@@ -268,7 +288,9 @@ class ScheduleViewModel(
         _error.value = null
         try {
             val newType = repository.refreshWeekType()
-            // Don't overwrite a known type with UNKNOWN if the server hiccupped
+            // Если сервер вернул UNKNOWN (а у нас уже было нормальное
+            // значение), не затираем — лучше показать чуть устаревшее,
+            // чем «не знаю».
             if (newType != WeekType.UNKNOWN) _weekType.value = newType
         } catch (_: Exception) { }
 
@@ -280,7 +302,8 @@ class ScheduleViewModel(
             if (calType != WeekType.UNKNOWN) _weekType.value = calType
         } catch (_: Exception) { }
 
-        // If both endpoints failed and we still have UNKNOWN, fall back to a math estimate
+        // Если оба источника не сработали и у нас по-прежнему UNKNOWN —
+        // считаем тип недели «руками» из даты (см. fallbackWeekType).
         if (_weekType.value == WeekType.UNKNOWN) {
             val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
             _weekType.value = fallbackWeekType(today)
@@ -309,12 +332,13 @@ class ScheduleViewModel(
         }
         _isLoading.value = false
 
-        // Update home screen widget
+        // Обновляем виджет на главном экране — данные расписания
+        // только что поменялись.
         runCatching { refreshWidget() }
 
         if (autoSetupCalendar) {
-            // Reuses the same `ensureAutoSetup` path so cache-miss and
-            // cache-present flows share one definition of "empty".
+            // Дёргаем тот же `ensureAutoSetup`, что и в ветке с кэшем —
+            // чтобы понятие «пусто» определялось в одном месте.
             ensureAutoSetup(groupId)
         }
     }
@@ -325,17 +349,18 @@ class ScheduleViewModel(
     private fun hasUsefulCurriculum(c: Curriculum?): Boolean =
         c != null && (c.disciplines.isNotEmpty() || c.meta.standard.isNotEmpty())
 
-    /** Accept the suggestion and switch to the next-course group. */
+    /** Пользователь согласился — переключаемся на группу следующего курса. */
     fun acceptYearTransition(prompt: YearTransitionPrompt.NextCourse) {
         viewModelScope.launch {
             settingsRepository.markYearTransitionSeen(prompt.academicYear)
-            // Reset cached calendar so auto-detect can pick the new year
+            // Сбрасываем кэш календаря — иначе авто-определение
+            // продолжит подтягивать данные за прошлый учебный год.
             calendarRepository.clearCache()
             repository.saveSelectedGroup(prompt.nextGroup)
         }
     }
 
-    /** Mark the prompt as seen for the current academic year. */
+    /** Помечаем подсказку как просмотренную для текущего учебного года. */
     fun dismissYearTransition(prompt: YearTransitionPrompt) {
         val year = when (prompt) {
             is YearTransitionPrompt.NextCourse -> prompt.academicYear
@@ -347,10 +372,11 @@ class ScheduleViewModel(
     }
 
     /**
-     * Math fallback: 1 September is week 1 (numerator). Counts whole weeks
-     * (Mon-anchored) since that anchor and returns parity. Used when both the
-     * server's week-type endpoint and the week calendar fail or return UNKNOWN —
-     * better than showing every numerator+denominator lesson at once.
+     * Считает тип недели «руками», когда ни endpoint, ни календарь не
+     * помогли. Якорь — 1 сентября, считается неделей 1 (числитель).
+     * Дальше отсчитываем целые недели (от понедельника) до нужной
+     * даты и смотрим чётность. Это лучше, чем разом показать и
+     * числитель, и знаменатель.
      */
     private fun fallbackWeekType(date: LocalDate): WeekType {
         val academicYear = if (date.monthNumber >= 9) date.year else date.year - 1

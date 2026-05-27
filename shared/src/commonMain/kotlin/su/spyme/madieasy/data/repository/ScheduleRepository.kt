@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -37,7 +38,7 @@ class ScheduleRepository(
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    // ----- Week type -----
+    // ----- Числитель/знаменатель -----
 
     suspend fun getCachedWeekType(): WeekType {
         val prefs = dataStore.data.first()
@@ -55,7 +56,7 @@ class ScheduleRepository(
         return type
     }
 
-    // ----- Groups -----
+    // ----- Группы -----
 
     suspend fun getCachedGroups(): List<Group>? {
         val prefs = dataStore.data.first()
@@ -70,14 +71,14 @@ class ScheduleRepository(
         return groups
     }
 
-    /** Cached if available, otherwise fetch & cache. */
+    /** Берём из кэша, если есть; иначе грузим с МАДИ и кладём в кэш. */
     suspend fun getGroups(): List<Group> {
         val cached = getCachedGroups()
         if (!cached.isNullOrEmpty()) return cached
         return refreshGroups()
     }
 
-    // ----- Schedule -----
+    // ----- Расписание -----
 
     suspend fun getCachedSchedule(): CachedSchedule? {
         val prefs = dataStore.data.first()
@@ -100,7 +101,7 @@ class ScheduleRepository(
         return schedule
     }
 
-    // ----- Exam schedule -----
+    // ----- Расписание экзаменов -----
 
     suspend fun getCachedExamSchedule(): CachedExamSchedule? {
         val prefs = dataStore.data.first()
@@ -109,10 +110,12 @@ class ScheduleRepository(
     }
 
     /**
-     * Live flow of the cached exam schedule. ExamScheduleViewModel collects this
-     * so that any code path that writes to CACHED_EXAMS (e.g. ScheduleViewModel's
-     * "refresh all" button calling [refreshExamSchedule]) is reflected on the
-     * exam screen without needing the user to back out and re-enter.
+     * Реактивный поток с кэшированным расписанием экзаменов. На него
+     * подписана ExamScheduleViewModel — благодаря этому, если кто-то
+     * перезаписал CACHED_EXAMS (например, ScheduleViewModel из кнопки
+     * «Обновить всё» вызвал [refreshExamSchedule]), экран экзаменов
+     * сразу подхватит новые данные, и пользователю не придётся выходить
+     * и заходить снова.
      */
     fun cachedExamScheduleFlow(): Flow<CachedExamSchedule?> = dataStore.data.map { prefs ->
         val raw = prefs[CACHED_EXAMS] ?: return@map null
@@ -131,7 +134,7 @@ class ScheduleRepository(
         return state
     }
 
-    // ----- Week calendar (task=14) -----
+    // ----- Календарь числителя/знаменателя (task=14) -----
 
     suspend fun getCachedWeekCalendar(): List<WeekCalendarEntry>? {
         val prefs = dataStore.data.first()
@@ -149,9 +152,12 @@ class ScheduleRepository(
     }
 
     /**
-     * Finds the week type for [date] using the parsed calendar.
-     * The calendar entries contain day+month ranges for an academic year (Sep-Sep).
-     * We resolve the year from context: if month >= 8 → current or start year, else → next year.
+     * Определяет, числитель сейчас или знаменатель — для конкретной
+     * даты [date], исходя из распарсенного календаря.
+     *
+     * В календаре лежат интервалы день+месяц для учебного года
+     * (сентябрь — сентябрь следующего). Год тут нам не нужен, потому
+     * что внутри одного академического года интервалы не пересекаются.
      */
     fun getWeekTypeFromCalendar(date: LocalDate, calendar: List<WeekCalendarEntry>): WeekType {
         val day = date.dayOfMonth
@@ -163,16 +169,16 @@ class ScheduleRepository(
     }
 
     private fun dateInEntry(day: Int, month: Int, e: WeekCalendarEntry): Boolean {
-        // Same month range
+        // Интервал внутри одного месяца.
         if (e.startMonth == e.endMonth) {
             return month == e.startMonth && day in e.startDay..e.endDay
         }
-        // Cross-month range (e.g., 29.09 - 04.10)
+        // Интервал на стыке двух месяцев (например, 29.09 — 04.10).
         return (month == e.startMonth && day >= e.startDay) ||
             (month == e.endMonth && day <= e.endDay)
     }
 
-    // ----- Selected group -----
+    // ----- Выбранная пользователем группа -----
 
     suspend fun saveSelectedGroup(group: Group) {
         dataStore.edit { prefs ->
@@ -181,11 +187,22 @@ class ScheduleRepository(
         }
     }
 
-    fun selectedGroupFlow(): Flow<Group?> = dataStore.data.map { prefs ->
-        val id = prefs[SELECTED_GROUP_ID]
-        val name = prefs[SELECTED_GROUP_NAME]
-        if (id != null && name != null) Group(id, name) else null
-    }
+    fun selectedGroupFlow(): Flow<Group?> = dataStore.data
+        .map { prefs ->
+            val id = prefs[SELECTED_GROUP_ID]
+            val name = prefs[SELECTED_GROUP_NAME]
+            if (id != null && name != null) Group(id, name) else null
+        }
+        // ВАЖНО: `dataStore.data` присылает emit на КАЖДУЮ запись в
+        // DataStore, а не только на изменения ключей, которые нас
+        // интересуют. Без distinctUntilChanged любой collector, который
+        // внутри своего handler'а сам пишет в DataStore (например,
+        // loadFromCacheOrFetch при кэшировании расписания экзаменов),
+        // уйдёт в бесконечный цикл. Поймали это на одном устройстве,
+        // которое генерило 2850 событий auto_setup в минуту: один
+        // лишний emit запускал ensureAutoSetup → запрос к МАДИ →
+        // запись в кэш → ещё один emit → и так до бесконечности.
+        .distinctUntilChanged()
 
     suspend fun getSelectedGroup(): Group? = selectedGroupFlow().first()
 
