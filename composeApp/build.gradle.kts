@@ -100,8 +100,8 @@ android {
         applicationId = "su.spyme.madieasy"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.7.4-BETA"
+        versionCode = 5
+        versionName = "0.7.5-BETA"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -153,7 +153,7 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
             package su.spyme.madieasy
 
             object BuildInfo {
-                const val VERSION_NAME = "0.7.4-BETA"
+                const val VERSION_NAME = "0.7.5-BETA"
                 const val BUILD_NUMBER = "$buildNumber"
             }
             """.trimIndent()

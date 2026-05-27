@@ -114,17 +114,23 @@ actual fun millisSinceStart(): Long {
     return if (start > 0) System.currentTimeMillis() - start else 0
 }
 
-actual fun networkType(): String {
+actual fun networkType(): String = try {
     val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE)
         as? android.net.ConnectivityManager ?: return "unknown"
     val network = cm.activeNetwork ?: return "none"
     val caps = cm.getNetworkCapabilities(network) ?: return "unknown"
-    return when {
+    when {
         caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
         caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
         caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
         else -> "unknown"
     }
+} catch (_: SecurityException) {
+    // Нет разрешения ACCESS_NETWORK_STATE — пусть аналитика продолжает работать с "unknown",
+    // а не роняет всё приложение на первой композиции.
+    "unknown"
+} catch (_: Throwable) {
+    "unknown"
 }
 
 actual fun platformShortName(): String = "android"
