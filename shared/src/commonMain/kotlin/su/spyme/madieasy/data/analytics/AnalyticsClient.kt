@@ -21,27 +21,31 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Batched best-effort telemetry client used by mobile and (via a JS twin)
- * webapp clients to push anonymised error + event records to the server's
- * `/api/_events` endpoint. The server further hardens / labels them.
+ * Клиент пакетной телеметрии. Используется мобильным приложением и (в
+ * виде JS-зеркала) WebApp'ом для отправки анонимных событий и ошибок
+ * на сервер в `/api/_events`. На сервере данные дополнительно
+ * проверяются и помечаются метаданными.
  *
- * Design choices:
- * - **In-memory queue only.** Network drop = events lost. Persisting to disk
- *   was rejected because the only failure case is "your phone is offline
- *   right now" — replay an hour later doesn't add insight worth the disk
- *   churn or the IO complexity in `:shared`.
- * - **Bounded queue (100 events).** Oldest events are dropped on overflow so
- *   one minute of buggy code can't keep eating memory.
- * - **Flush triggers:** time (every 30 s while events are present) OR threshold
- *   (50 events accumulated) OR external `flushNow()` (e.g. on app background).
- * - **Opt-out flushes the queue.** When the user toggles privacy off in
- *   Settings we drop whatever's pending — sending it after the user said
- *   "no" would defeat the toggle.
+ * Как устроено:
+ * - **Очередь только в памяти.** Нет сети — события теряются. Хранить
+ *   их на диске не стали: единственный сценарий потерь — «у телефона
+ *   нет интернета прямо сейчас». Доставить их через час не даст
+ *   ничего ценного, а сложности с дисковым IO в `:shared` лишние.
+ * - **Очередь ограничена** (100 событий). При переполнении выкидываем
+ *   самое старое — чтобы баг с циклическим логированием за минуту не
+ *   съел всю память.
+ * - **Когда отправляем:** по таймеру (раз в 30 секунд, пока есть что
+ *   отправлять), при накоплении 50 событий, или принудительно через
+ *   `flushNow()` (например, когда приложение уходит в фон).
+ * - **При opt-out очередь сбрасывается.** Если пользователь в
+ *   настройках выключил аналитику, то отправлять то, что лежало в
+ *   очереди до этого момента, было бы нечестно — поэтому просто
+ *   дропаем.
  *
- * Constructor takes a pre-built HttpClient because the same `:shared`
- * already owns one for MadiApi, and the mobile/webapp creators set
- * `expectSuccess = false` (we don't care about response details, only
- * about "did the call return").
+ * HttpClient передаётся снаружи: в `:shared` уже есть один — для
+ * MadiApi, его и переиспользуем. Создатели (мобилка и WebApp) ставят
+ * `expectSuccess = false` — нам не важны детали ответа, важно только,
+ * что вызов в принципе вернулся.
  */
 class AnalyticsClient(
     private val httpClient: HttpClient,
@@ -70,14 +74,15 @@ class AnalyticsClient(
 
     @Volatile private var enabled: Boolean = initiallyEnabled
 
-    /** Pinged when the queue crosses [FLUSH_THRESHOLD] or `flushNow()` is called. */
+    /** Сюда «звякаем», когда в очереди стало больше [FLUSH_THRESHOLD] событий или позвали `flushNow()`. */
     private val flushTrigger = Channel<Unit>(Channel.CONFLATED)
 
     init {
         scope.launch {
             while (isActive) {
-                // Either the threshold tripped (CONFLATED channel collapses
-                // multiple events into a single wake-up) or 30 s elapsed.
+                // Просыпаемся либо когда сработал порог (канал CONFLATED
+                // схлопывает пачку сигналов в одно пробуждение), либо
+                // когда прошло 30 секунд.
                 withTimeoutOrNull(FLUSH_INTERVAL_MS) { flushTrigger.receive() }
                 runCatching { flushNow() }
             }
@@ -104,8 +109,9 @@ class AnalyticsClient(
 
     fun error(error: Throwable, screen: String? = null, extra: Map<String, JsonElement>? = null) {
         if (!enabled) return
-        // `t::class.simpleName` is null on Kotlin/Native for anonymous lambdas;
-        // fall back to qualifiedName, then to the toString head.
+        // На Kotlin/Native для анонимных лямбд `simpleName` бывает null.
+        // Сначала пробуем qualifiedName, потом simpleName, в крайнем
+        // случае — берём начало toString() до двоеточия.
         val errorClass = error::class.qualifiedName
             ?: error::class.simpleName
             ?: error.toString().substringBefore(':').ifEmpty { "Unknown" }
@@ -139,11 +145,13 @@ class AnalyticsClient(
     }
 
     /**
-     * Drain the queue into one HTTP POST. Safe to call repeatedly — empty
-     * queue is a no-op. Network failure drops the batch silently (events
-     * are not re-queued because that would risk infinite-loop on a hard
-     * outage). Called by the time/threshold loop and by callers that know
-     * a flush window is appropriate (e.g. app `onPause()`).
+     * Отправляет очередь одним HTTP POST. Безопасно звать сколько угодно
+     * раз — если очередь пуста, это no-op. При сетевой ошибке батч
+     * молча теряется: возвращать события обратно в очередь нельзя —
+     * на длительном падении сети это превратится в бесконечный цикл.
+     * Зовут эту функцию и таймер/порог-loop внутри клиента, и снаружи —
+     * когда понятно, что момент подходящий (например, `onPause()`
+     * приложения).
      */
     suspend fun flushNow() {
         val batch = mutex.withLock {
@@ -157,21 +165,15 @@ class AnalyticsClient(
             }
             out
         }
-        // Temporary verbose debug print so logcat exposes why analytics
-        // events aren't reaching the server. Drop once we're sure delivery
-        // is reliable.
-        try {
-            val resp = httpClient.post(endpoint) {
+        runCatching {
+            httpClient.post(endpoint) {
                 contentType(ContentType.Application.Json)
                 setBody(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(AnalyticsEvent.serializer()), batch))
             }
-            println("MadiAnalytics: POST $endpoint -> ${resp.status} batch=${batch.size}")
-        } catch (e: Throwable) {
-            println("MadiAnalytics: POST $endpoint FAILED batch=${batch.size} -- ${e::class.simpleName}: ${e.message}")
         }
     }
 
-    /** Opt-out: stop accepting new events and drop whatever's pending. */
+    /** Opt-out: перестаём принимать новые события и выкидываем всё, что было в очереди. */
     fun disable() {
         enabled = false
         scope.launch {
@@ -179,14 +181,14 @@ class AnalyticsClient(
         }
     }
 
-    /** Opt-in (or back in). */
+    /** Opt-in (или возврат после opt-out). */
     fun enable() {
         enabled = true
     }
 
     fun isEnabled(): Boolean = enabled
 
-    /** Tears down the background flush coroutine. Call when the app is shutting down. */
+    /** Останавливает фоновую корутину отправки. Звать при выключении приложения. */
     fun shutdown() {
         scope.cancel()
     }

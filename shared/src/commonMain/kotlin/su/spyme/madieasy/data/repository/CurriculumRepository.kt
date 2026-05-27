@@ -29,7 +29,8 @@ class CurriculumRepository(
 
     suspend fun getEducationLevels(): List<EducationLevel> {
         val html = api.getCurriculumLevelsHtml()
-        // Reuse the same parser as calendar (HTML structure is identical)
+        // HTML здесь точно такой же, как у уровней календаря, —
+        // используем тот же парсер, чтобы не плодить копии.
         return su.spyme.madieasy.data.parser.CalendarParser.parseEducationLevels(html)
     }
 
@@ -74,39 +75,22 @@ class CurriculumRepository(
     }
 
     /**
-     * Auto-detect curriculum params from the group name.
-     * Returns true on success.
+     * Автоматически подбирает параметры учебного плана по имени группы
+     * и загружает его. Возвращает true, если получилось.
      */
     suspend fun tryAutoSetup(groupName: String): Boolean {
-        val info = GroupNameParser.parse(groupName) ?: run {
-            println("MadiAutoSetup[curriculum]: parse_name failed for '$groupName'")
-            return false
-        }
-        println("MadiAutoSetup[curriculum]: parsed level=${info.level.id} form=${info.form} course=${info.course} specialty=${info.specialtyCode}")
-
+        val info = GroupNameParser.parse(groupName) ?: return false
         val selectorsHtml = api.getCurriculumSelectorsHtml(info.level.id)
         val selectors = CurriculumParser.parseSelectors(selectorsHtml)
-        println("MadiAutoSetup[curriculum]: selectors years=${selectors.years.size} forms=${selectors.forms.size} specs=${selectors.specialties.size} courses=${selectors.courses.size}")
-
-        if (selectors.years.isEmpty()) {
-            println("MadiAutoSetup[curriculum]: no_years")
-            return false
-        }
+        if (selectors.years.isEmpty()) return false
 
         val formId = selectors.forms.firstOrNull { it == info.form }?.id
             ?: selectors.forms.firstOrNull()?.id
-            ?: run {
-                println("MadiAutoSetup[curriculum]: no_form (need=${info.form} have=${selectors.forms})")
-                return false
-            }
+            ?: return false
 
         val specialty = selectors.specialties.firstOrNull { spec ->
-            val code = GroupNameParser.extractSpecialtyCode(spec.displayName)
-            code == info.specialtyCode
-        } ?: run {
-            println("MadiAutoSetup[curriculum]: no_specialty (need=${info.specialtyCode} have=${selectors.specialties.map { GroupNameParser.extractSpecialtyCode(it.displayName) }})")
-            return false
-        }
+            GroupNameParser.extractSpecialtyCode(spec.displayName) == info.specialtyCode
+        } ?: return false
 
         val currentMonth = Clock.System.now()
             .toLocalDateTime(TimeZone.currentSystemDefault()).monthNumber
@@ -115,12 +99,11 @@ class CurriculumRepository(
             it.course == info.course && it.isAutumn == isAutumn
         } ?: selectors.courses.firstOrNull { it.course == info.course }
             ?: selectors.courses.firstOrNull()
-            ?: run {
-                println("MadiAutoSetup[curriculum]: no_course (need=${info.course} have=${selectors.courses.map { it.course to it.isAutumn }})")
-                return false
-            }
+            ?: return false
 
-        // Same MADI quirk as calendar — newest year may be empty. Iterate.
+        // Та же особенность МАДИ, что и у календаря: самый новый год
+        // часто пустой, поэтому перебираем по убыванию, пока не
+        // нарвёмся на реально заполненные данные.
         for (year in selectors.years) {
             val selection = CurriculumSelection(
                 levelId = info.level.id,
@@ -130,14 +113,8 @@ class CurriculumRepository(
                 crsNo = course.id,
                 crsSem = course.displayName
             )
-            val cur = runCatching { loadCurriculum(selection) }.getOrNull()
-            if (cur != null) {
-                println("MadiAutoSetup[curriculum]: load_curriculum OK at yearId=${year.id} (${year.displayName})")
-                return true
-            }
-            println("MadiAutoSetup[curriculum]: yearId=${year.id} (${year.displayName}) empty/404, trying next")
+            if (runCatching { loadCurriculum(selection) }.getOrNull() != null) return true
         }
-        println("MadiAutoSetup[curriculum]: all_years_empty (${selectors.years.size} tried)")
         return false
     }
 
