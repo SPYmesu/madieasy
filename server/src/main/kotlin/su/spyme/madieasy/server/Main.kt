@@ -30,7 +30,7 @@ fun main() {
 
     val registry = buildMeterRegistry()
     val httpClient = HttpClientFactory.create()
-    val cache = CacheService()
+    val cache = CacheService(registry)
     val madiApi = MadiApi(httpClient)
     val service = MadiService(madiApi, cache, registry)
 
