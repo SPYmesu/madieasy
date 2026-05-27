@@ -1,0 +1,121 @@
+import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
+import { api, ApiError } from '../api.js';
+import { t, currentStrings } from '../i18n.js';
+import { back } from '../router.js';
+import { appState } from '../main.js';
+import { attachPullRefresh } from '../pull-refresh.js';
+
+export async function renderExamSchedule() {
+    const selectedGroup = appState.selectedGroup.get();
+    const body = el('div');
+    let loading = true;
+    let error = null;
+    let state = null;
+
+    async function load() {
+        if (!selectedGroup) {
+            render();
+            return;
+        }
+        loading = true;
+        error = null;
+        render();
+        try {
+            state = await api.exams(selectedGroup.id);
+        } catch (e) {
+            error = e instanceof ApiError && e.code === 'madi_unavailable'
+                ? t('networkErrorMessage')
+                : (e.message || t('loadingError'));
+        } finally {
+            loading = false;
+            render();
+        }
+    }
+
+    function formatDate(iso) {
+        const s = currentStrings();
+        const d = new Date(iso);
+        return `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}`;
+    }
+    function formatDateTime(iso) {
+        const s = currentStrings();
+        const d = new Date(iso);
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        return `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}, ${hh}:${mm}`;
+    }
+
+    function render() {
+        body.innerHTML = '';
+        if (!selectedGroup) {
+            body.appendChild(emptyState({ subtitle: t('changeGroup') }));
+            return;
+        }
+        if (loading) {
+            body.appendChild(el('div.center-pad', null, spinner()));
+            return;
+        }
+        if (error) {
+            body.appendChild(emptyState({
+                title: t('loadingError'),
+                subtitle: error,
+                action: button({ label: t('retry'), onClick: load }),
+            }));
+            return;
+        }
+        if (!state) return;
+
+        // ExamScheduleState приходит из kotlinx.serialization как один из:
+        //   { type: 'Ready', exams: [...] }
+        //   { type: 'NotYet', availableFrom: 'YYYY-MM-DD' }
+        //   { type: 'NoData' }
+        const stateType = state.type || '';
+        if (stateType.endsWith('NotYet') || state.availableFrom) {
+            body.appendChild(emptyState({
+                title: t('dayStatusExamSession'),
+                subtitle: t('examsAvailableFrom').replace('{date}', formatDate(state.availableFrom)),
+            }));
+            return;
+        }
+
+        const exams = state.exams || [];
+        if (exams.length === 0) {
+            body.appendChild(emptyState({ subtitle: t('dayStatusExamSessionStub') }));
+            return;
+        }
+
+        const list = el('div.lesson-list');
+        for (const exam of exams) {
+            list.appendChild(
+                el('div.lesson-card',
+                    null,
+                    el('div.lesson-time-row',
+                        null,
+                        el('span.lesson-time.exam-time', null, formatDateTime(exam.dateTime)),
+                        exam.room ? el('span.lesson-room', null, exam.room) : null,
+                    ),
+                    el('div.lesson-subject', null, exam.subject),
+                    exam.teacher ? el('div.lesson-teacher', null, exam.teacher) : null,
+                ),
+            );
+        }
+        body.appendChild(list);
+    }
+
+    const screen = scaffold({
+        topBar: topBar({
+            title: t('examScheduleTitle'),
+            subtitle: selectedGroup?.name,
+            onBack: back,
+        }),
+        children: [body],
+    });
+
+    queueMicrotask(() => {
+        const scrollEl = screen.querySelector('.screen-body');
+        if (scrollEl && selectedGroup) attachPullRefresh(scrollEl, load);
+    });
+
+    load();
+    return screen;
+}

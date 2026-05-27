@@ -1,0 +1,68 @@
+/**
+ * Тонкая обёртка над fetch для нашего Ktor-бэкенда (/api/*). На
+ * любой ответ, отличный от 2xx, кидает ApiError — у него есть
+ * `error.code`, по которому удобно ветвиться («madi_unavailable» и т.п.).
+ */
+export class ApiError extends Error {
+    constructor(message, code, status) {
+        super(message);
+        this.code = code;
+        this.status = status;
+    }
+}
+
+async function request(path, { method = 'GET', body, query } = {}) {
+    let url = path;
+    if (query) {
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(query)) {
+            if (v !== undefined && v !== null) params.set(k, String(v));
+        }
+        const qs = params.toString();
+        if (qs) url += (url.includes('?') ? '&' : '?') + qs;
+    }
+    const opts = { method, headers: {} };
+    if (body !== undefined) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    const text = await res.text();
+    let json = null;
+    if (text) {
+        try { json = JSON.parse(text); } catch { /* пусть остаётся null */ }
+    }
+    if (!res.ok) {
+        const err = json || {};
+        throw new ApiError(err.error || res.statusText, err.code || 'http_error', res.status);
+    }
+    return json;
+}
+
+export const api = {
+    // Расписание и группы
+    groups:          ()        => request('/api/groups'),
+    schedule:        (gid)     => request(`/api/groups/${gid}/schedule`),
+    exams:           (gid)     => request(`/api/groups/${gid}/exams`),
+    scheduleIcsUrl:  (gid, n)  => `/api/groups/${gid}/schedule.ics?name=${encodeURIComponent(n)}`,
+    weekType:        ()        => request('/api/week-type'),
+    weekCalendar:    ()        => request('/api/week-calendar'),
+
+    // Календарь учебного процесса
+    calendarLevels:    ()         => request('/api/calendar/levels'),
+    calendarSelectors: (levelId)  => request('/api/calendar/selectors', { query: { levelId } }),
+    calendar:          (sel)      => request('/api/calendar', { method: 'POST', body: sel }),
+
+    // Учебный план
+    curriculumLevels:    ()         => request('/api/curriculum/levels'),
+    curriculumSelectors: (levelId)  => request('/api/curriculum/selectors', { query: { levelId } }),
+    curriculum:          (sel)      => request('/api/curriculum', { method: 'POST', body: sel }),
+
+    // Преподаватели
+    teachers:        ()           => request('/api/teachers'),
+    teacherSchedule: (id, name)   => request(`/api/teachers/${id}/schedule`, { query: { name } }),
+    teacherExams:    (id, name)   => request(`/api/teachers/${id}/exams`, { query: { name } }),
+
+    // Заочка
+    zaoch:           (taskId)     => request(`/api/zaoch/${taskId}`),
+};

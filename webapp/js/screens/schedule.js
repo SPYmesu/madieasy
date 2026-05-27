@@ -1,0 +1,631 @@
+import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
+import { api, ApiError } from '../api.js';
+import { t, currentStrings } from '../i18n.js';
+import { appState } from '../main.js';
+import { navigate } from '../router.js';
+import {
+    todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
+    currentMinutes, weekTypeForDate, findDaySchedule, shouldShowLesson,
+    resolveDayStatus, epochDays, startOfWeek, isoDayNumber,
+} from '../dateutil.js';
+import { store } from '../cache.js';
+import {
+    bootNotesPins, notesAtom, pinsAtom,
+    applyPinRotation, isLessonPinned,
+} from '../notes-pins.js';
+import { openLessonSheet } from '../lesson-sheet.js';
+import {
+    detectYearTransition, getSeenYear, markSeenYear,
+} from '../year-transition.js';
+import { attachPullRefresh } from '../pull-refresh.js';
+import { icons } from '../icons.js';
+import { tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
+
+const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
+const LONG_PRESS_MS = 450;
+const SWIPE_THRESHOLD_PX = 60;
+const PAGE_ANIM_MS = 280;
+
+export async function renderSchedule() {
+    const today = todayLocal();
+    let pivot = new Date(today);
+
+    const state = {
+        schedule: null,
+        weekType: 'UNKNOWN',
+        weekCalendar: [],
+        academicCalendar: null,
+        examState: null,
+        loading: true,
+        error: null,
+        currentMinute: currentMinutes(),
+        allGroups: [],
+        yearTransitionSeen: null,
+        yearTransitionPrompt: null,
+    };
+
+    const selectedGroup = appState.selectedGroup.get();
+    if (!selectedGroup) {
+        navigate('#/groups');
+        return el('div');
+    }
+
+    // -------- Pager DOM --------
+    const tabsRowEl   = el('div.date-tabs-row');
+    const bannerHostEl = el('div');
+    const pagerTrack  = el('div.day-pager-track');
+    const pagerHost   = el('div.day-pager', null, pagerTrack);
+    // Три слота: prev / current / next. Порядок в DOM == слева направо.
+    const slotPrev   = el('div.day-page-slot');
+    const slotCenter = el('div.day-page-slot');
+    const slotNext   = el('div.day-page-slot');
+    pagerTrack.appendChild(slotPrev);
+    pagerTrack.appendChild(slotCenter);
+    pagerTrack.appendChild(slotNext);
+    let weekTypeTextEl;
+
+    // -------- Date tabs --------
+    function renderDateTabs() {
+        tabsRowEl.innerHTML = '';
+        const s = currentStrings();
+        const triplet = [-1, 0, 1].map(off => addDays(pivot, off));
+        triplet.forEach((d, idx) => {
+            const isCenter = idx === 1;
+            const isToday  = isSameDate(d, today);
+            const di = dayIndex(d);
+            const isSunday = di === 6;
+            const label = isCenter
+                ? `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}, ${s.daysFull[di].toLowerCase()}`
+                : `${d.getDate()} ${s.monthsShort[d.getMonth()]}, ${s.daysShort[di]}`;
+            const cls = ['date-tab'];
+            if (isCenter) cls.push('current');
+            else if (isToday) cls.push('today');
+            if (isSunday && !isCenter) cls.push('sunday');
+            const tab = el(`div.${cls.join('.')}`, {
+                onClick: () => animateTo(d),
+            }, label);
+            tabsRowEl.appendChild(tab);
+        });
+    }
+
+    // -------- Banners --------
+    function renderBanner() {
+        bannerHostEl.innerHTML = '';
+        if (state.yearTransitionPrompt) {
+            bannerHostEl.appendChild(renderYearTransitionBanner(state.yearTransitionPrompt));
+            return;
+        }
+        if (!state.academicCalendar) {
+            bannerHostEl.appendChild(
+                el('div.banner.banner-info.clickable', {
+                    onClick: () => navigate('#/settings/calendar/setup'),
+                },
+                    el('span.banner-text', null, t('calendarSetupBanner')),
+                    el('span.banner-action', null, t('calendarSetupConfigure')),
+                ),
+            );
+        }
+    }
+
+    function renderYearTransitionBanner(prompt) {
+        const isNext = prompt.kind === 'NextCourse';
+        const title = isNext ? t('yearTransitionTitle') : t('graduationTitle');
+        const message = isNext
+            ? t('yearTransitionMessage').replace('{old}', prompt.currentGroup.name).replace('{new}', prompt.nextGroup.name)
+            : t('graduationMessage').replace('{old}', prompt.currentGroup.name);
+        const acceptLabel = isNext ? t('yearTransitionAccept') : t('graduationClose');
+
+        const onAccept = async () => {
+            if (isNext) {
+                appState.selectedGroup.set(prompt.nextGroup);
+                await markSeenYear(prompt.year);
+                await store.remove(CALENDAR_CACHE_KEY);
+                state.academicCalendar = null;
+                state.yearTransitionPrompt = null;
+                state.yearTransitionSeen = prompt.year;
+                refresh();
+                loadAll(true);
+            } else {
+                await markSeenYear(prompt.year);
+                state.yearTransitionSeen = prompt.year;
+                state.yearTransitionPrompt = null;
+                refresh();
+            }
+        };
+        const onDismiss = async () => {
+            await markSeenYear(prompt.year);
+            state.yearTransitionSeen = prompt.year;
+            state.yearTransitionPrompt = null;
+            refresh();
+        };
+
+        const banner = el('div.banner.banner-info.year-banner');
+        banner.appendChild(el('div.banner-title', null, title));
+        banner.appendChild(el('div.banner-message', null, message));
+        const actions = el('div.banner-actions');
+        if (isNext) actions.appendChild(el('button.btn.btn-text.banner-btn', { onClick: onDismiss }, t('yearTransitionDismiss')));
+        actions.appendChild(el('button.btn.btn-text.banner-btn.banner-btn-primary', { onClick: onAccept }, acceptLabel));
+        banner.appendChild(actions);
+        return banner;
+    }
+
+    function recomputeYearTransition() {
+        state.yearTransitionPrompt = detectYearTransition({
+            today,
+            currentGroup: selectedGroup,
+            calendar: state.academicCalendar,
+            allGroups: state.allGroups,
+            lastSeenYear: state.yearTransitionSeen,
+        });
+    }
+
+    // -------- Page rendering (date → DOM) --------
+    function statusPage(date, { title, subtitle, colorClass = 'primary' }) {
+        const s = currentStrings();
+        return el('div.status-page',
+            null,
+            el(`div.status-title.${colorClass}`, null, title),
+            el('div.status-date', null, `${date.getDate()} ${s.monthsGenitive[date.getMonth()]}`),
+            subtitle ? el('div.status-subtitle', null, subtitle) : null,
+        );
+    }
+
+    function renderExamPageContent(date) {
+        const s = currentStrings();
+        const todayExams = (state.examState?.exams || [])
+            .filter(ex => {
+                const d = new Date(ex.dateTime);
+                return d.getFullYear() === date.getFullYear()
+                    && d.getMonth() === date.getMonth()
+                    && d.getDate() === date.getDate();
+            });
+        if (todayExams.length > 0) {
+            const list = el('div.lesson-list');
+            list.appendChild(el('div.status-title.error.exam-day-title', null, s.dayStatusExamSession));
+            for (const exam of todayExams) {
+                const d = new Date(exam.dateTime);
+                const hh = String(d.getHours()).padStart(2, '0');
+                const mm = String(d.getMinutes()).padStart(2, '0');
+                list.appendChild(el('div.lesson-card',
+                    null,
+                    el('div.lesson-time-row', null,
+                        el('span.lesson-time.exam-time', null, `${hh}:${mm}`),
+                        exam.room ? el('span.lesson-room', null, exam.room) : null,
+                    ),
+                    el('div.lesson-subject', null, exam.subject),
+                    exam.teacher ? el('div.lesson-teacher', null, exam.teacher) : null,
+                ));
+            }
+            return list;
+        }
+        const nextExam = (state.examState?.exams || []).find(ex => new Date(ex.dateTime) > date);
+        const wrap = el('div.status-page');
+        wrap.appendChild(el('div.status-title.error', null, s.dayStatusExamSession));
+        wrap.appendChild(el('div.status-date', null, `${date.getDate()} ${s.monthsGenitive[date.getMonth()]}`));
+        wrap.appendChild(el('div.status-subtitle', null, s.noExamsToday));
+        if (nextExam) {
+            const d = new Date(nextExam.dateTime);
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            wrap.appendChild(el('div.next-exam-card.clickable', {
+                onClick: () => animateTo(new Date(d.getFullYear(), d.getMonth(), d.getDate())),
+            },
+                el('div.next-exam-label', null, s.nextExamLabel),
+                el('div.next-exam-subject', null, nextExam.subject),
+                el('div.next-exam-when', null,
+                    `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}, ${hh}:${mm}`),
+            ));
+        }
+        return wrap;
+    }
+
+    function renderLessonCard(lesson, date, opts) {
+        const { dayMinutesNow, isLessonToday, conflicts, isPinned, hasNote } = opts;
+        const s = currentStrings();
+        const range = parseTimeRange(lesson.time);
+        let stateOfLesson = 'UPCOMING';
+        let progress = 0;
+        if (range && isLessonToday) {
+            if (dayMinutesNow > range.end) stateOfLesson = 'PAST';
+            else if (dayMinutesNow >= range.start) {
+                stateOfLesson = 'CURRENT';
+                progress = (dayMinutesNow - range.start) / (range.end - range.start);
+            }
+        }
+        const cardClass = `lesson-card lesson-${stateOfLesson.toLowerCase()}`;
+        const typeChipColor = ({
+            LECTURE: 'secondary', PRACTICE: 'primary', LAB: 'tertiary', OTHER: 'muted',
+        })[lesson.type] || 'muted';
+        const typeChipLabel = ({
+            LECTURE: s.lecture, PRACTICE: s.practice, LAB: s.lab, OTHER: s.lesson,
+        })[lesson.type] || s.lesson;
+        const freqLabel = ({
+            WEEKLY: '',
+            NUMERATOR: s.numerator,
+            DENOMINATOR: s.denominator,
+            NUMERATOR_MONTHLY: s.numeratorMonthly,
+            DENOMINATOR_MONTHLY: s.denominatorMonthly,
+            OTHER: '',
+        })[lesson.frequency] || '';
+
+        const card = el(`div.${cardClass}`, null,
+            el('div.lesson-time-row', null,
+                el('span.lesson-time', null, lesson.time),
+                lesson.room ? el('span.lesson-room', null, lesson.room) : null,
+            ),
+            isLessonToday && stateOfLesson !== 'UPCOMING'
+                ? el('div.lesson-progress', null,
+                    el('div.lesson-progress-fill', {
+                        style: { width: `${Math.min(100, Math.max(0, progress * 100))}%` },
+                    }),
+                )
+                : null,
+            el('div.lesson-subject-row', null,
+                el('span.lesson-subject', null, lesson.subject),
+                hasNote ? el('span.note-dot', { title: t('noteButton') }) : null,
+            ),
+            el('div.lesson-meta-row', null,
+                el(`span.lesson-chip lesson-chip-${typeChipColor}`, null, typeChipLabel),
+                el('div.lesson-meta-right', null,
+                    isPinned ? el('span.lesson-pin-badge', null, s.pinnedBadge) : null,
+                    freqLabel ? el('span.lesson-freq', null, freqLabel) : null,
+                ),
+            ),
+            lesson.teacher ? el('div.lesson-teacher', null, lesson.teacher) : null,
+        );
+
+        attachLongPress(card, () => {
+            openLessonSheet({
+                lesson, date, conflicts, pins: pinsAtom.get() || [],
+            });
+        });
+        return card;
+    }
+
+    /** Renders the content for `date` and returns a DOM node (no side effects). */
+    function renderPageContent(date) {
+        const s = currentStrings();
+        if (state.loading && !state.schedule) {
+            return el('div.center-pad', null, spinner());
+        }
+        if (state.error && !state.schedule) {
+            return emptyState({
+                title: t('loadingError'),
+                subtitle: state.error,
+                action: button({ label: t('retry'), onClick: () => loadAll(true) }),
+            });
+        }
+
+        const status = resolveDayStatus(date, state.academicCalendar);
+        switch (status.kind) {
+            case 'Weekend':
+                return statusPage(date, { title: s.daySunday,             subtitle: s.dayOff,           colorClass: 'primary' });
+            case 'Holiday':
+                return statusPage(date, { title: s.dayStatusHoliday,      subtitle: status.rangeText,   colorClass: 'error' });
+            case 'Vacation':
+                return statusPage(date, { title: s.dayStatusVacation,     subtitle: status.rawTitle,    colorClass: 'secondary-color' });
+            case 'Internship':
+                return statusPage(date, { title: s.dayStatusInternship,   subtitle: status.rawTitle,    colorClass: 'tertiary-color' });
+            case 'NotInSemester':
+                return statusPage(date, { title: s.dayStatusNotInSemester, subtitle: null,              colorClass: 'muted' });
+            case 'ExamSession':
+                return renderExamPageContent(date);
+        }
+
+        // Обычный день
+        const di = dayIndex(date);
+        const pageWeekType = weekTypeForDate(today, date, state.weekType, state.weekCalendar);
+        const day = findDaySchedule(state.schedule, di);
+        const freqFiltered = day?.lessons?.filter(l => shouldShowLesson(l, pageWeekType)) ?? [];
+        const dayIso = isoDayNumber(date);
+        const weekStart = epochDays(startOfWeek(date));
+        const pins = pinsAtom.get() || [];
+        const lessons = applyPinRotation(freqFiltered, pins, weekStart, dayIso);
+
+        if (lessons.length === 0) {
+            return statusPage(date, { title: s.daysFull[di], subtitle: s.noLessons, colorClass: 'primary' });
+        }
+
+        const notes = notesAtom.get() || [];
+        const isToday = isSameDate(date, today);
+        const dayMinutesNow = state.currentMinute;
+        const list = el('div.lesson-list');
+        let prevEnd = null;
+        for (const lesson of lessons) {
+            const range = parseTimeRange(lesson.time);
+            if (range && prevEnd != null && range.start - prevEnd >= 30) {
+                list.appendChild(
+                    el('div.lesson-gap', null,
+                        el('span', null, `${s.lessonGap} · ${formatGap(range.start - prevEnd, s)}`),
+                    ),
+                );
+            }
+            const conflicts = freqFiltered.filter(l => l.time === lesson.time);
+            const isPinned = isLessonPinned(lesson, conflicts, pins, weekStart, dayIso);
+            const hasNote = notes.some(n => n.subject === lesson.subject && n.dayOfWeek === dayIso);
+            list.appendChild(renderLessonCard(lesson, date, {
+                dayMinutesNow, isLessonToday: isToday, conflicts, isPinned, hasNote,
+            }));
+            if (range) prevEnd = range.end;
+        }
+        return list;
+    }
+
+    // -------- Pager (drag + animation) --------
+    function refillPagerSlots() {
+        slotPrev.innerHTML = '';   slotPrev.appendChild(renderPageContent(addDays(pivot, -1)));
+        slotCenter.innerHTML = ''; slotCenter.appendChild(renderPageContent(pivot));
+        slotNext.innerHTML = '';   slotNext.appendChild(renderPageContent(addDays(pivot, 1)));
+        // Reset transform to "show center" with no animation.
+        pagerTrack.style.transition = 'none';
+        pagerTrack.style.transform = 'translateX(-33.3333%)';
+        // Включаем переходы обратно на следующем кадре (drag при необходимости сам ставит transition='none').
+        requestAnimationFrame(() => { pagerTrack.style.transition = ''; });
+    }
+
+    function animateTo(newDate) {
+        if (isSameDate(newDate, pivot)) return;
+        const direction = newDate > pivot ? 1 : -1;
+        const targetSlot = direction > 0 ? slotNext : slotPrev;
+        // Update the upcoming slot's content to match the actual target date
+        // (animateTo can jump >1 day, e.g. "Home" or "Next exam" tap).
+        targetSlot.innerHTML = '';
+        targetSlot.appendChild(renderPageContent(newDate));
+
+        pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
+        pagerTrack.style.transform = direction > 0
+            ? 'translateX(-66.6666%)'
+            : 'translateX(0)';
+        setTimeout(() => {
+            pivot = newDate;
+            renderDateTabs();
+            renderBanner();
+            renderWeekType();
+            refillPagerSlots();
+            updateHomeBtnVisibility();
+        }, PAGE_ANIM_MS + 20);
+    }
+
+    function attachPagerDrag() {
+        let startX = null, startY = null;
+        let tracking = false;
+        let dragWidth = 0;
+
+        const onStart = (x, y) => {
+            startX = x; startY = y;
+            tracking = false;
+            dragWidth = pagerHost.clientWidth;
+        };
+        const onMove = (x, y, evt) => {
+            if (startX == null) return;
+            const dx = x - startX;
+            const dy = y - startY;
+            if (!tracking) {
+                // Only start tracking when horizontal motion dominates.
+                if (Math.abs(dx) < 10) return;
+                if (Math.abs(dy) > Math.abs(dx)) { startX = null; return; }
+                tracking = true;
+                pagerTrack.style.transition = 'none';
+            }
+            const pct = -33.3333 + (dx / dragWidth) * 33.3333;
+            pagerTrack.style.transform = `translateX(${pct}%)`;
+            if (evt?.cancelable) evt.preventDefault();
+        };
+        const onEnd = (x) => {
+            if (startX == null) { return; }
+            const dx = x - startX;
+            startX = null;
+            if (!tracking) return;
+            tracking = false;
+            if (Math.abs(dx) > SWIPE_THRESHOLD_PX) {
+                animateTo(addDays(pivot, dx < 0 ? 1 : -1));
+            } else {
+                pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
+                pagerTrack.style.transform = 'translateX(-33.3333%)';
+            }
+        };
+
+        pagerHost.addEventListener('touchstart', (e) => { const t = e.touches[0]; onStart(t.clientX, t.clientY); }, { passive: true });
+        pagerHost.addEventListener('touchmove',  (e) => { const t = e.touches[0]; onMove(t.clientX, t.clientY, e); }, { passive: false });
+        pagerHost.addEventListener('touchend',   (e) => onEnd(e.changedTouches[0].clientX));
+        pagerHost.addEventListener('touchcancel', () => { startX = null; tracking = false; });
+    }
+
+    // -------- Long press --------
+    function attachLongPress(node, onLongPress) {
+        let timer = null;
+        let startX = 0, startY = 0;
+        const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+        const start = (x, y) => {
+            startX = x; startY = y;
+            cancel();
+            timer = setTimeout(() => {
+                timer = null;
+                window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('medium');
+                onLongPress();
+            }, LONG_PRESS_MS);
+        };
+        const move = (x, y) => {
+            if (timer && (Math.abs(x - startX) > 10 || Math.abs(y - startY) > 10)) cancel();
+        };
+        node.addEventListener('touchstart', (e) => { const t = e.touches[0]; start(t.clientX, t.clientY); }, { passive: true });
+        node.addEventListener('touchmove',  (e) => { const t = e.touches[0]; move(t.clientX, t.clientY); }, { passive: true });
+        node.addEventListener('touchend',   cancel);
+        node.addEventListener('touchcancel', cancel);
+        node.addEventListener('mousedown', (e) => start(e.clientX, e.clientY));
+        node.addEventListener('mousemove', (e) => move(e.clientX, e.clientY));
+        node.addEventListener('mouseup',   cancel);
+        node.addEventListener('mouseleave', cancel);
+        node.addEventListener('contextmenu', (e) => { if (timer === null) e.preventDefault(); });
+    }
+
+    function renderWeekType() {
+        if (!weekTypeTextEl) return;
+        const s = currentStrings();
+        const wt = weekTypeForDate(today, pivot, state.weekType, state.weekCalendar);
+        weekTypeTextEl.textContent =
+            wt === 'NUMERATOR' ? s.numerator :
+            wt === 'DENOMINATOR' ? s.denominator : '';
+    }
+
+    function refresh() {
+        renderDateTabs();
+        renderBanner();
+        refillPagerSlots();
+        renderWeekType();
+        updateHomeBtnVisibility();
+    }
+
+    async function loadAll(force = false) {
+        state.loading = true;
+        state.error = null;
+        refillPagerSlots();
+
+        const [cached, seen] = await Promise.all([
+            store.getJson(CALENDAR_CACHE_KEY, null),
+            getSeenYear(),
+        ]);
+        state.academicCalendar = cached?.calendar || null;
+        state.yearTransitionSeen = seen || null;
+
+        try {
+            const [schedule, weekType, weekCalendar, examState, allGroups] = await Promise.all([
+                api.schedule(selectedGroup.id),
+                api.weekType().catch(() => ({ type: 'UNKNOWN' })),
+                api.weekCalendar().catch(() => []),
+                api.exams(selectedGroup.id).catch(() => null),
+                api.groups().catch(() => []),
+            ]);
+            state.schedule = schedule;
+            state.weekType = weekType.type || 'UNKNOWN';
+            state.weekCalendar = Array.isArray(weekCalendar) ? weekCalendar : [];
+            state.examState = examState;
+            state.allGroups = Array.isArray(allGroups) ? allGroups : [];
+        } catch (e) {
+            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
+                ? t('networkErrorMessage')
+                : (e.message || t('loadingError'));
+        } finally {
+            state.loading = false;
+            recomputeYearTransition();
+            refresh();
+        }
+
+        // Авто-настройка при первом запуске: если кэша календаря/учебного плана ещё нет,
+        // пытаемся вывести его из имени группы (та же логика, что у мобильного
+        // CalendarRepository.tryAutoSetup). Работает в фоне — когда
+        // удаётся, перечитываем из store и перерисовываем, чтобы статусные страницы (каникулы
+        // / сессия / практика) начали показываться без участия пользователя.
+        //
+        // Прошлая версия кэшировала пустой placeholder, когда МАДИ не вернул
+        // данных; считаем это тоже "не настроено" и пробуем снова.
+        if (!hasUsefulCalendar(state.academicCalendar)) {
+            if (state.academicCalendar) await store.remove(CALENDAR_CACHE_KEY);
+            state.academicCalendar = null;
+            tryAutoSetupCalendar(selectedGroup.name).then(async (ok) => {
+                if (!ok) return;
+                const fresh = await store.getJson(CALENDAR_CACHE_KEY, null);
+                state.academicCalendar = fresh?.calendar || null;
+                recomputeYearTransition();
+                refresh();
+            });
+        }
+        // Авто-настройка учебного плана идёт параллельно; обратной связи в UI не нужно, потому что
+        // экран учебного плана читает из CloudStorage напрямую.
+        const cachedCur = await store.getJson('app.cachedCurriculum', null);
+        if (!hasUsefulCurriculum(cachedCur?.curriculum)) {
+            if (cachedCur) await store.remove('app.cachedCurriculum');
+            tryAutoSetupCurriculum(selectedGroup.name);
+        }
+    }
+
+    function hasUsefulCalendar(c) {
+        return !!c && ((c.semesters && c.semesters.length > 0) || (c.meta?.standard?.length > 0));
+    }
+    function hasUsefulCurriculum(c) {
+        return !!c && ((c.disciplines && c.disciplines.length > 0) || (c.meta?.standard?.length > 0));
+    }
+
+    // -------- Build scaffold --------
+    weekTypeTextEl = el('span');
+    const titleNode = el('div', null,
+        el('div', null, selectedGroup.name),
+        el('div.topbar-title-sub', null, weekTypeTextEl),
+    );
+    const homeBtn = el('button.icon-btn', {
+        onClick: () => { if (!isSameDate(pivot, today)) animateTo(new Date(today)); },
+        'aria-label': t('today'),
+    }, icons.home());
+    // Как в Compose: кнопка Home видна только когда мы не на сегодняшнем дне.
+    homeBtn.style.display = 'none';
+    function updateHomeBtnVisibility() {
+        homeBtn.style.display = isSameDate(pivot, today) ? 'none' : '';
+    }
+    const refreshBtn = el('button.icon-btn', {
+        onClick: () => loadAll(true),
+        'aria-label': t('refresh'),
+    }, icons.refresh());
+    const settingsBtn = el('button.icon-btn', {
+        onClick: () => navigate('#/settings'),
+        'aria-label': t('settings'),
+    }, icons.settings());
+
+    const screen = scaffold({
+        topBar: topBar({
+            title: titleNode,
+            actions: [homeBtn, refreshBtn, settingsBtn],
+        }),
+        children: [tabsRowEl, bannerHostEl, pagerHost],
+    });
+
+    attachPagerDrag();
+
+    // Live progress bar tick
+    const tick = setInterval(() => {
+        state.currentMinute = currentMinutes();
+        if (isSameDate(pivot, today)) {
+            slotCenter.innerHTML = '';
+            slotCenter.appendChild(renderPageContent(pivot));
+        }
+    }, 30_000);
+
+    bootNotesPins().then(() => refillPagerSlots());
+    const unsubNotes = notesAtom.subscribe(() => refillPagerSlots());
+    const unsubPins  = pinsAtom.subscribe(() => refillPagerSlots());
+
+    let detachPullRefresh = null;
+    queueMicrotask(() => {
+        const scrollEl = screen.querySelector('.screen-body');
+        if (scrollEl) detachPullRefresh = attachPullRefresh(scrollEl, () => loadAll(true));
+    });
+
+    screen.addEventListener('DOMNodeRemoved', () => {
+        clearInterval(tick);
+        unsubNotes(); unsubPins();
+        detachPullRefresh?.();
+    });
+
+    loadAll();
+    renderDateTabs();
+    renderBanner();
+    renderWeekType();
+    refillPagerSlots();
+
+    return screen;
+}
+
+function formatGap(minutes, s) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    const pl = (n, one, few, many) => {
+        const mod10 = n % 10;
+        const mod100 = n % 100;
+        if (mod10 === 1 && mod100 !== 11) return one;
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+        return many;
+    };
+    const parts = [];
+    if (h > 0) parts.push(`${h} ${pl(h, s.hourOne, s.hourFew, s.hourMany)}`);
+    if (m > 0 || h === 0) parts.push(`${m} ${pl(m, s.minuteOne, s.minuteFew, s.minuteMany)}`);
+    return parts.join(' ');
+}

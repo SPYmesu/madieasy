@@ -1,0 +1,151 @@
+/**
+ * JS-порт `CalendarRepository.tryAutoSetup()` и
+ * `CurriculumRepository.tryAutoSetup()` из мобилки.
+ *
+ * Разбирает имя группы, дёргает `/api/{calendar,curriculum}/selectors`
+ * для нужного уровня образования, выбирает последний год + подходящие
+ * форму/специальность/курс и кладёт календарь/учебный план в кэш.
+ *
+ * Особенность МАДИ: `years` идут от новых к старым. Свежий год в
+ * списке селекторов уже есть, а данных в нём ещё нет — на запрос наш
+ * API возвращает 404. Поэтому идём по списку сверху вниз, пока
+ * какой-нибудь год не отдаст осмысленный ответ.
+ */
+import { api, ApiError } from './api.js';
+import { store } from './cache.js';
+import {
+    parseGroupName, extractSpecialtyCode, LEVEL_ID, FORM_ID,
+} from './year-transition.js';
+
+const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
+const CURRICULUM_CACHE_KEY = 'app.cachedCurriculum';
+
+export async function tryAutoSetupCalendar(groupName) {
+    const D = (s) => window.__push?.('cal-auto: ' + s);
+    D('start "' + groupName + '"');
+    const info = parseGroupName(groupName);
+    if (!info) { D('parseGroupName=null'); return false; }
+    D(`parsed level=${info.level} course=${info.course} form=${info.form} spec=${info.specialtyCode}`);
+
+    const levelId = LEVEL_ID[info.level];
+    if (levelId == null) { D('no levelId'); return false; }
+
+    let selectors;
+    try {
+        D('GET /api/calendar/selectors levelId=' + levelId);
+        selectors = await api.calendarSelectors(levelId);
+    } catch (e) {
+        D('selectors FAIL ' + (e?.message || e));
+        return false;
+    }
+    D(`got selectors: years=${selectors.years?.length} forms=${selectors.forms?.length} spec=${selectors.specialties?.length} courses=${selectors.courses?.length}`);
+
+    const common = resolveCommonFields(selectors, info);
+    if (!common) { D('no spec match (code=' + info.specialtyCode + ')'); return false; }
+    D(`form=${common.formId} spec=${common.specialtyId} course=${common.courseNo}`);
+
+    for (const year of (selectors.years || [])) {
+        D(`try year=${year.id} (${year.displayName})…`);
+        try {
+            const calendar = await api.calendar({
+                levelId,
+                yearId: year.id,
+                formId: common.formId,
+                specialtyId: common.specialtyId,
+                courseNo: common.courseNo,
+            });
+            await store.setJson(CALENDAR_CACHE_KEY, {
+                selection: { levelId, yearId: year.id, formId: common.formId, specialtyId: common.specialtyId, courseNo: common.courseNo },
+                calendar,
+                cachedAt: Date.now(),
+            });
+            D('OK year=' + year.id);
+            return true;
+        } catch (e) {
+            if (e instanceof ApiError && e.status === 404) { D(`  year=${year.id} 404, next…`); continue; }
+            D('  FAIL ' + (e?.message || e));
+            return false;
+        }
+    }
+    D('all years 404');
+    return false;
+}
+
+export async function tryAutoSetupCurriculum(groupName) {
+    const D = (s) => window.__push?.('cur-auto: ' + s);
+    const info = parseGroupName(groupName);
+    if (!info) return false;
+
+    const levelId = LEVEL_ID[info.level];
+    if (levelId == null) return false;
+
+    let selectors;
+    try {
+        selectors = await api.curriculumSelectors(levelId);
+    } catch (e) {
+        D('selectors FAIL ' + (e?.message || e));
+        return false;
+    }
+
+    const formId = pickFormId(selectors.forms, info);
+    if (formId == null) return false;
+
+    const specialty = (selectors.specialties || []).find(sp =>
+        extractSpecialtyCode(sp.displayName) === info.specialtyCode);
+    if (!specialty) return false;
+
+    const month = new Date().getMonth() + 1;
+    const isAutumn = (month >= 8 && month <= 12) || month === 1;
+    const course = (selectors.courses || []).find(c => c.course === info.course && c.isAutumn === isAutumn)
+        || (selectors.courses || []).find(c => c.course === info.course)
+        || selectors.courses?.[0];
+    if (!course) return false;
+
+    for (const year of (selectors.years || [])) {
+        try {
+            const curriculum = await api.curriculum({
+                levelId, yearId: year.id, formId,
+                specialtyId: specialty.id,
+                crsNo: course.id,
+                crsSem: course.displayName,
+            });
+            await store.setJson(CURRICULUM_CACHE_KEY, {
+                selection: { levelId, yearId: year.id, formId, specialtyId: specialty.id, crsNo: course.id, crsSem: course.displayName },
+                curriculum,
+                cachedAt: Date.now(),
+            });
+            D('OK year=' + year.id);
+            return true;
+        } catch (e) {
+            if (e instanceof ApiError && e.status === 404) continue;
+            D('FAIL ' + (e?.message || e));
+            return false;
+        }
+    }
+    D('all years 404');
+    return false;
+}
+
+// --- shared helpers ---
+
+function pickFormId(forms, info) {
+    if (!forms || forms.length === 0) return null;
+    const wanted = FORM_ID[info.form];
+    const match = forms.find(f => (f?.id ?? null) === wanted) || forms[0];
+    return match?.id ?? FORM_ID[match] ?? null;
+}
+
+function resolveCommonFields(selectors, info) {
+    const formId = pickFormId(selectors.forms, info);
+    if (formId == null) return null;
+
+    const specialty = (selectors.specialties || []).find(sp =>
+        extractSpecialtyCode(sp.displayName) === info.specialtyCode);
+    if (!specialty) return null;
+
+    const courseNo = (selectors.courses || []).find(c => c === info.course)
+        || selectors.courses?.[0];
+    if (courseNo == null) return null;
+
+    return { formId, specialtyId: specialty.id, courseNo };
+}

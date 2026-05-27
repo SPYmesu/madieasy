@@ -1,0 +1,136 @@
+/**
+ * Маленький набор хелперов для сборки DOM плюс типовые компоненты.
+ * Зеркалит Material 3 surface'ы из мобильного приложения, чтобы UI
+ * выглядел один-в-один на обеих платформах.
+ */
+
+/** Фабрика DOM-элементов. `el('div.card', { onClick, dataset: {…} }, children…)`. */
+export function el(tag, props, ...children) {
+    let cls = '';
+    let id = '';
+    const hashIdx = tag.indexOf('#');
+    const dotIdx = tag.indexOf('.');
+    let name = tag;
+    if (hashIdx >= 0 || dotIdx >= 0) {
+        const cut = Math.min(...[hashIdx, dotIdx].filter(i => i >= 0));
+        name = tag.slice(0, cut);
+        const rest = tag.slice(cut);
+        cls = rest.split('.').slice(1).join(' ').replace(/#[^.]+/, '');
+        const m = rest.match(/#([^.]+)/);
+        if (m) id = m[1];
+    }
+    const node = document.createElement(name);
+    if (cls) node.className = cls;
+    if (id) node.id = id;
+    if (props) {
+        for (const [k, v] of Object.entries(props)) {
+            if (v === undefined || v === null || v === false) continue;
+            if (k === 'class' || k === 'className') {
+                node.className = (node.className ? node.className + ' ' : '') + v;
+            } else if (k === 'style' && typeof v === 'object') {
+                Object.assign(node.style, v);
+            } else if (k === 'dataset' && typeof v === 'object') {
+                for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = dv;
+            } else if (k.startsWith('on') && typeof v === 'function') {
+                node.addEventListener(k.slice(2).toLowerCase(), v);
+            } else if (k === 'html') {
+                node.innerHTML = v;
+            } else if (k === 'text') {
+                node.textContent = v;
+            } else if (v === true) {
+                node.setAttribute(k, '');
+            } else {
+                node.setAttribute(k, v);
+            }
+        }
+    }
+    appendChildren(node, children);
+    return node;
+}
+
+function appendChildren(node, children) {
+    for (const child of children) {
+        if (child === null || child === undefined || child === false) continue;
+        if (Array.isArray(child)) appendChildren(node, child);
+        else if (typeof child === 'string' || typeof child === 'number') {
+            node.appendChild(document.createTextNode(String(child)));
+        } else if (child instanceof Node) {
+            node.appendChild(child);
+        }
+    }
+}
+
+/** Верхняя панель — повторяет TopAppBar из мобилки: surface-фон, заголовок слева, действия справа. */
+export function topBar({ title, subtitle, onBack, actions = [] } = {}) {
+    return el('header.topbar',
+        null,
+        onBack ? el('button.topbar-back', { onClick: onBack, 'aria-label': 'Back' }, backArrowSvg()) : null,
+        el('div.topbar-title',
+            null,
+            el('div.topbar-title-main', null, title),
+            subtitle ? el('div.topbar-title-sub', null, subtitle) : null,
+        ),
+        el('div.topbar-actions', null, ...actions),
+    );
+}
+
+function backArrowSvg() {
+    // Иконку рисуем здесь же — components.js должен быть свободен
+    // от зависимостей на другие наши модули (icons.js, наоборот,
+    // зависит от тех же примитивов).
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '22');
+    svg.setAttribute('height', '22');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z');
+    svg.appendChild(path);
+    return svg;
+}
+
+export function iconButton({ label, onClick, glyph }) {
+    return el('button.icon-btn', { onClick, 'aria-label': label }, glyph);
+}
+
+export function card({ onClick, className = '' } = {}, ...children) {
+    return el(`div.card ${className}`, { onClick }, ...children);
+}
+
+export function scaffold({ topBar, children, padBottom = true } = {}) {
+    return el('section.screen',
+        null,
+        topBar,
+        el('div.screen-body' + (padBottom ? '.with-bottom-pad' : ''), null, ...(Array.isArray(children) ? children : [children])),
+    );
+}
+
+export function spinner() {
+    return el('div.spinner');
+}
+
+export function emptyState({ icon, title, subtitle, action } = {}) {
+    return el('div.empty-state',
+        null,
+        icon ? el('div.empty-state-icon', null, icon) : null,
+        title ? el('div.empty-state-title', null, title) : null,
+        subtitle ? el('div.empty-state-subtitle', null, subtitle) : null,
+        action,
+    );
+}
+
+export function button({ label, onClick, kind = 'primary', disabled }) {
+    return el(`button.btn.btn-${kind}`, { onClick, disabled }, label);
+}
+
+export function textField({ value, placeholder, onInput, autofocus } = {}) {
+    const node = el('input.text-field', {
+        type: 'text',
+        value: value ?? '',
+        placeholder: placeholder ?? '',
+        onInput: (e) => onInput?.(e.target.value),
+    });
+    if (autofocus) queueMicrotask(() => node.focus());
+    return node;
+}
