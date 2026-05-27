@@ -36,17 +36,22 @@ fun Application.configureRouting(
         }
 
         // Prometheus scrape — gated by METRICS_TOKEN to keep it off the public
-        // internet (the host proxy vhost is going to be public-facing). Accepts
-        // the token either as ?token=… or via X-Metrics-Token header so curl
-        // tests and Prometheus scrape configs can both authenticate.
+        // internet (the host proxy vhost is going to be public-facing). Three
+        // ways to pass the token, in priority order:
+        //   - Authorization: Bearer <token>  (idiomatic Prometheus `authorization` block)
+        //   - X-Metrics-Token: <token>       (explicit header for ad-hoc tools)
+        //   - ?token=<token>                 (curl-friendly query param)
         get("/metrics") {
             val expected = config.metricsToken
             if (expected.isNullOrBlank()) {
                 call.respond(HttpStatusCode.ServiceUnavailable, "metrics disabled")
                 return@get
             }
-            val provided = call.request.queryParameters["token"]
+            val authHeader = call.request.headers["Authorization"]
+            val bearerToken = authHeader?.removePrefix("Bearer ")?.takeIf { it != authHeader }
+            val provided = bearerToken
                 ?: call.request.headers["X-Metrics-Token"]
+                ?: call.request.queryParameters["token"]
             if (provided != expected) {
                 call.respond(HttpStatusCode.Unauthorized)
                 return@get
