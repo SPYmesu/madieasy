@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.Curriculum
 import su.spyme.madieasy.data.model.CurriculumDiscipline
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 
@@ -29,6 +30,7 @@ fun CurriculumScreen(
     onEdit: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("Curriculum")
     val cached by viewModel.cachedCurriculum.collectAsState()
 
     Scaffold(
@@ -154,7 +156,7 @@ private fun DisciplineCard(d: CurriculumDiscipline, s: Strings) {
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Control badges row
+            // Бейджи с формами контроля (экзамен, зачёт, курсовая…).
             val badges = mutableListOf<Pair<String, Color>>()
             if (d.hasExam) badges += s.controlExam to MaterialTheme.colorScheme.error
             if (d.hasZachet) badges += s.controlZachet to MaterialTheme.colorScheme.secondary
@@ -172,7 +174,7 @@ private fun DisciplineCard(d: CurriculumDiscipline, s: Strings) {
                 }
             }
 
-            // Hours per week
+            // Часы в неделю по дисциплине.
             val parts = mutableListOf<String>()
             if (d.lectureHours > 0) parts += "${s.hoursLectures}: ${d.lectureHours}"
             if (d.practiceHours > 0) parts += "${s.hoursPractice}: ${d.practiceHours}"

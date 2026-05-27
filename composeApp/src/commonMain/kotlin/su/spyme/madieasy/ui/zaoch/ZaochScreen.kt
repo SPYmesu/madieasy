@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.openUrl
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.resolveErrorText
 
@@ -22,6 +23,7 @@ fun ZaochScreen(
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("Zaoch")
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
     val urls by viewModel.urls.collectAsState()

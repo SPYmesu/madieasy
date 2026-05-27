@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.Teacher
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.resolveErrorText
 
@@ -31,6 +32,7 @@ fun TeacherSearchScreen(
     onTeacherSelected: (Teacher) -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("TeacherSearch")
     val teachers by viewModel.filteredTeachers.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()

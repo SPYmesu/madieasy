@@ -24,6 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.analytics.extraOf
+import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.ThemeMode
 import su.spyme.madieasy.ui.strings.LocalStrings
@@ -52,6 +55,7 @@ fun SettingsScreen(
     val cachedCurriculum by viewModel.cachedCurriculum.collectAsState()
     val examState by viewModel.examState.collectAsState()
     val notifSettings by viewModel.notificationSettings.collectAsState()
+    TrackScreenView("Settings")
 
     Scaffold(
         topBar = {
@@ -254,7 +258,14 @@ fun SettingsScreen(
                         Spacer(Modifier.width(12.dp))
                         Switch(
                             checked = shareAnalytics,
-                            onCheckedChange = { viewModel.setShareAnalytics(it) }
+                            onCheckedChange = { enabled ->
+                                track(
+                                    name = "share_analytics_changed",
+                                    screen = "Settings",
+                                    extra = extraOf("enabled" to enabled),
+                                )
+                                viewModel.setShareAnalytics(enabled)
+                            }
                         )
                     }
                 }
@@ -266,7 +277,10 @@ fun SettingsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenPrivacyPolicy() },
+                        .clickable {
+                            track("privacy_policy_opened", screen = "Settings")
+                            onOpenPrivacyPolicy()
+                        },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -281,7 +295,10 @@ fun SettingsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { su.spyme.madieasy.openUrl("https://boosty.to/spy_me/donate") },
+                        .clickable {
+                            track("support_author_clicked", screen = "Settings")
+                            su.spyme.madieasy.openUrl("https://boosty.to/spy_me/donate")
+                        },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(12.dp)
                 ) {

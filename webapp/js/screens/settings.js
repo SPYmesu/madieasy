@@ -4,7 +4,7 @@ import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { api } from '../api.js';
 import { icons } from '../icons.js';
-import { isShareAnalyticsEnabled, setShareAnalytics } from '../analytics.js';
+import { isShareAnalyticsEnabled, setShareAnalytics, event as analyticsEvent } from '../analytics.js';
 
 export async function renderSettings() {
     const selectedGroup = appState.selectedGroup.get();
@@ -65,7 +65,10 @@ export async function renderSettings() {
                 const checkbox = el('input', {
                     type: 'checkbox',
                     checked: isShareAnalyticsEnabled() ? 'checked' : null,
-                    onChange: (e) => setShareAnalytics(e.target.checked),
+                    onChange: (e) => {
+                        analyticsEvent('share_analytics_changed', '#/settings', { enabled: e.target.checked });
+                        setShareAnalytics(e.target.checked);
+                    },
                     class: 'analytics-toggle',
                 });
                 checkbox.checked = isShareAnalyticsEnabled();
@@ -83,11 +86,15 @@ export async function renderSettings() {
             sectionTitle(t('aboutSection')),
             settingsRow({
                 title: t('privacyPolicy'),
-                onClick: () => navigate('#/settings/privacy'),
+                onClick: () => {
+                    analyticsEvent('privacy_policy_opened', '#/settings');
+                    navigate('#/settings/privacy');
+                },
             }),
             settingsRow({
                 title: t('supportAuthor'),
                 onClick: () => {
+                    analyticsEvent('support_author_clicked', '#/settings');
                     const url = 'https://boosty.to/spy_me/donate';
                     if (window.Telegram?.WebApp?.openLink) window.Telegram.WebApp.openLink(url);
                     else window.open(url, '_blank');

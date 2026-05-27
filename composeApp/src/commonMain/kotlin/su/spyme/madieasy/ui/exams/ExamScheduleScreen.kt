@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.Exam
 import su.spyme.madieasy.data.model.ExamScheduleState
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 
@@ -28,6 +29,7 @@ fun ExamScheduleScreen(
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("ExamSchedule")
     val state by viewModel.state.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val selectedGroup by viewModel.selectedGroup.collectAsState()

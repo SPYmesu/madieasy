@@ -112,17 +112,29 @@ fun App() {
     // "language distribution" panels from the same metric used for DAU
     // (Loki count over `name="app_started"`). Sent on first composition;
     // subsequent re-compositions are no-ops thanks to LaunchedEffect(Unit).
+    val notifSettingsForBoot by AppDependencies.settingsRepository.notificationSettingsFlow.collectAsState(
+        initial = su.spyme.madieasy.data.model.NotificationSettings()
+    )
+    val selectedGroupForBoot by AppDependencies.scheduleRepository.selectedGroupFlow().collectAsState(initial = null)
     androidx.compose.runtime.LaunchedEffect(Unit) {
         AppDependencies.analytics.event(
             name = "app_started",
-            extra = mapOf(
-                "theme" to kotlinx.serialization.json.JsonPrimitive(settings.themeMode.name),
-                "lang" to kotlinx.serialization.json.JsonPrimitive(settings.language.code),
-                "network" to kotlinx.serialization.json.JsonPrimitive(networkType()),
-                // ms from Application.onCreate / iOS launch to first
-                // composition — cold-start budget signal.
-                "count" to kotlinx.serialization.json.JsonPrimitive(millisSinceStart()),
-            ),
+            extra = buildMap<String, kotlinx.serialization.json.JsonElement> {
+                put("theme", kotlinx.serialization.json.JsonPrimitive(settings.themeMode.name))
+                put("lang", kotlinx.serialization.json.JsonPrimitive(settings.language.code))
+                put("network", kotlinx.serialization.json.JsonPrimitive(networkType()))
+                put("count", kotlinx.serialization.json.JsonPrimitive(millisSinceStart()))
+                // Product analytics snapshot fed into the Settings → Product
+                // dashboard: notification toggle, current group (for "top
+                // groups by users"), notification offset minutes.
+                // True if either notification kind is on — single boolean
+                // is what the dashboard's "Users with notifications" tile uses.
+                put("notifEnabled", kotlinx.serialization.json.JsonPrimitive(notifSettingsForBoot.firstLessonEnabled || notifSettingsForBoot.afterGapEnabled))
+                put("notifFirstLesson", kotlinx.serialization.json.JsonPrimitive(notifSettingsForBoot.firstLessonEnabled))
+                put("notifAfterGap", kotlinx.serialization.json.JsonPrimitive(notifSettingsForBoot.afterGapEnabled))
+                put("notifBefore", kotlinx.serialization.json.JsonPrimitive(notifSettingsForBoot.firstLessonMinutes))
+                selectedGroupForBoot?.id?.let { put("groupId", kotlinx.serialization.json.JsonPrimitive(it)) }
+            },
         )
     }
 

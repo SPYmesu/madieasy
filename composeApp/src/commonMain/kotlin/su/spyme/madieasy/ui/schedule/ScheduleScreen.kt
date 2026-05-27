@@ -33,6 +33,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.*
 import su.spyme.madieasy.data.model.*
+import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -50,6 +52,7 @@ fun ScheduleScreen(
     onFindTeacher: (String) -> Unit = {}
 ) {
     val s = LocalStrings.current
+    TrackScreenView("Schedule")
     val schedule by viewModel.schedule.collectAsState()
     val weekType by viewModel.weekType.collectAsState()
     val weekCalendarEntries by viewModel.weekCalendar.collectAsState()
@@ -62,7 +65,7 @@ fun ScheduleScreen(
     val lessonPins by viewModel.lessonPins.collectAsState()
     val lessonNotes by viewModel.lessonNotes.collectAsState()
 
-    // Note dialog state
+    // Состояние диалога заметки.
     var noteDialogLesson by remember { mutableStateOf<Lesson?>(null) }
     var noteDialogDayIso by remember { mutableIntStateOf(0) }
 
@@ -88,7 +91,7 @@ fun ScheduleScreen(
         )
     }
 
-    // Bottom sheet state
+    // Состояние нижнего шита (детали пары).
     var sheetLesson by remember { mutableStateOf<Lesson?>(null) }
     var sheetConflicts by remember { mutableStateOf<List<Lesson>>(emptyList()) }
     var sheetDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -105,12 +108,15 @@ fun ScheduleScreen(
         }
     }
 
-    // Derive today from currentTime so it updates after midnight / returning from bg
+    // Вычисляем сегодняшнюю дату из currentTime, чтобы значение
+    // обновлялось само после полуночи или после возврата приложения
+    // из фона.
     val today = remember(currentTime) {
         currentTime.toLocalDateTime(TimeZone.currentSystemDefault()).date
     }
 
-    // Week type for the currently displayed page (alternates per week)
+    // Тип недели для страницы пейджера, которая сейчас показывается
+    // (числитель и знаменатель чередуются неделя через неделю).
     val currentPageDate = remember(pagerState.currentPage, today) {
         dateForPage(today, pagerState.currentPage)
     }
@@ -194,7 +200,7 @@ fun ScheduleScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Date tabs row (prev / current / next)
+            // Полоска с тремя датами сверху: вчера / сегодня / завтра.
             DateTabsRow(
                 today = today,
                 currentPage = pagerState.currentPage,
@@ -837,7 +843,7 @@ private fun DayPage(
 
     val dayIsActive = isToday && isDayInProgress(filteredLessons, currentTime)
 
-    // Index of the first upcoming lesson (for "starts in" hint)
+    // Индекс первой ещё не начавшейся пары — для подсказки «начнётся через N мин».
     val firstUpcomingIdx = if (isToday) {
         filteredLessons.indexOfFirst { getLessonState(it.time, currentTime) == LessonState.UPCOMING }
     } else -1
@@ -848,7 +854,7 @@ private fun DayPage(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         filteredLessons.forEachIndexed { index, lesson ->
-            // Gap indicator between lessons
+            // Между парами рисуем «окно» (если перерыв >= 30 минут).
             if (index > 0) {
                 val prevEnd = parseTimeRange(filteredLessons[index - 1].time)?.second
                 val curStart = parseTimeRange(lesson.time)?.first
@@ -933,7 +939,7 @@ private fun LessonCard(
         shape = RoundedCornerShape(12.dp)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            // Time + hint + Room
+            // Верхняя строка: время + подсказка + аудитория.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -979,7 +985,8 @@ private fun LessonCard(
                 }
             }
 
-            // Progress bar (only when day is in progress)
+            // Полоска прогресса пары — показываем только если день
+            // прямо сейчас идёт.
             if (showProgress) {
                 Spacer(modifier = Modifier.height(6.dp))
                 val barProgress = when (lessonState) {
@@ -995,7 +1002,7 @@ private fun LessonCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Subject + note indicator
+            // Название предмета и маленькая точка-индикатор заметки (если есть).
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = lesson.subject,
@@ -1017,7 +1024,7 @@ private fun LessonCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Type + Frequency
+            // Внизу — тип пары (лек/практ/лаб) и периодичность (числ/знам).
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1052,7 +1059,7 @@ private fun LessonCard(
                 }
             }
 
-            // Teacher
+            // Имя преподавателя.
             if (lesson.teacher.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -1202,16 +1209,17 @@ private fun dateForPage(today: LocalDate, page: Int): LocalDate {
 }
 
 /**
- * For time slots with multiple lessons (monthly conflicts),
- * use a pin to determine which one to show.
+ * Если на один и тот же временной слот в МАДИ висит несколько пар
+ * (так бывает с парами «1 раз в месяц»), пользователь может закрепить
+ * одну из них «пином» — и тогда мы показываем ровно её.
  *
- * If user pinned lesson A on week W, then:
- * - Week W (same week): show A
- * - Week W+2 (next same-type week): show B (rotation)
- * - Week W+4: show A again
+ * Логика ротации: пользователь закрепил пару A на неделе W, тогда:
+ *  - неделя W (та же)              → показываем A;
+ *  - неделя W+2 (следующая того же типа: числитель/знаменатель) → B;
+ *  - неделя W+4                    → снова A.
  *
- * This works because "1 раз в месяц" lessons alternate
- * every same-type (числитель/знаменатель) week.
+ * Работает так потому, что «1 раз в месяц» означает чередование между
+ * двумя предметами через одну неделю того же типа.
  */
 private fun applyPins(
     lessons: List<Lesson>,
@@ -1222,19 +1230,20 @@ private fun applyPins(
     val byTime = lessons.groupBy { it.time }
     return byTime.flatMap { (timeSlot, group) ->
         if (group.size <= 1) return@flatMap group
-        // Find ANY pin for this day+slot (regardless of week)
+        // Берём любой пин для этого дня + слота, неважно с какой недели.
         val pin = pins.find {
             it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot
         } ?: return@flatMap group
 
         val weeksDiff = (weekStartEpochDays - pin.weekStartEpochDays) / 7
-        // Only apply when same week type (even weeksDiff)
+        // Применяем только в неделях того же типа, что и неделя пина
+        // (чётный weeksDiff — числитель/знаменатель совпадают).
         if (weeksDiff % 2 != 0) return@flatMap group
 
         val pinnedIndex = group.indexOfFirst { it.subject == pin.pinnedSubject }
         if (pinnedIndex < 0) return@flatMap group
 
-        // Rotate through N lessons every same-type week
+        // Прокручиваем по N парам каждую неделю того же типа.
         val sameTypeOffset = weeksDiff / 2
         val n = group.size
         val targetIndex = ((pinnedIndex + sameTypeOffset) % n + n) % n
@@ -1242,7 +1251,7 @@ private fun applyPins(
     }
 }
 
-/** Checks if a specific lesson is the one currently selected by pin rotation. */
+/** Проверяет, является ли конкретная пара той, которую сейчас показывает ротация пинов. */
 private fun isLessonPinned(
     lesson: Lesson,
     allAtTime: List<Lesson>,
@@ -1286,7 +1295,7 @@ private fun LessonBottomSheet(
     val existingPin = pins.find {
         it.dayOfWeekIso == dayIso && it.timeSlot == lesson.time
     }
-    // Check if THIS lesson is the one shown on THIS week by rotation
+    // Проверяем: именно эта пара показывается на этой неделе по ротации?
     val isPinnedHere = if (existingPin != null) {
         isLessonPinned(lesson, conflicts, pins, weekStart, dayIso)
     } else false
@@ -1316,7 +1325,7 @@ private fun LessonBottomSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Find teacher button
+            // Кнопка «Найти преподавателя» — открывает его расписание.
             if (lesson.teacher.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 TextButton(
@@ -1330,7 +1339,7 @@ private fun LessonBottomSheet(
                 }
             }
 
-            // Note button
+            // Кнопка «Заметка» — открывает диалог редактирования заметки.
             TextButton(
                 onClick = onNote,
                 modifier = Modifier.fillMaxWidth()
@@ -1394,7 +1403,7 @@ private fun computeTimeHint(
         }
         state == LessonState.UPCOMING && isFirstUpcoming -> {
             val until = start - now
-            if (until in 1..720) "${strings.timeIn} ${strings.formatDuration(until)}" // <= 12h
+            if (until in 1..720) "${strings.timeIn} ${strings.formatDuration(until)}" // не больше 12 часов
             else null
         }
         else -> null
@@ -1402,9 +1411,10 @@ private fun computeTimeHint(
 }
 
 /**
- * Determines the week type for [date].
- * If [weekCalendar] is available, looks up the exact type from the server calendar.
- * Otherwise falls back to arithmetic alternation from [currentWeekType].
+ * Определяет тип недели (числитель/знаменатель) для конкретной даты.
+ * Если есть [weekCalendar] от МАДИ — берём точное значение из него.
+ * Если нет — считаем «руками», чередуя от [currentWeekType] по
+ * понедельникам.
  */
 private fun weekTypeForDate(
     today: LocalDate,
@@ -1412,7 +1422,7 @@ private fun weekTypeForDate(
     currentWeekType: WeekType,
     weekCalendar: List<WeekCalendarEntry> = emptyList()
 ): WeekType {
-    // Try precise lookup from week calendar
+    // Сначала пытаемся точно по календарю МАДИ.
     if (weekCalendar.isNotEmpty()) {
         val day = date.dayOfMonth
         val month = date.monthNumber
@@ -1420,7 +1430,7 @@ private fun weekTypeForDate(
             if (dateInCalendarEntry(day, month, entry)) return entry.type
         }
     }
-    // Fallback: arithmetic alternation
+    // Не получилось — чередуем по понедельникам.
     if (currentWeekType == WeekType.UNKNOWN) return WeekType.UNKNOWN
     val todayMonday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
     val dateMonday = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)

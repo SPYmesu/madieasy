@@ -177,6 +177,25 @@ private suspend fun handleInlineQuery(
     registry?.counter("bot_inline_query_results_total", "outcome", "match")?.increment()
     registry?.summary("bot_inline_query_matches")?.record(matches.size.toDouble())
 
+    // One AppEvents-style structured log per matched group so the Product
+    // dashboard can show "top groups by inline mode usage" via the same
+    // LogQL pattern used for the rest of the analytics events.
+    val inlineLog = LoggerFactory.getLogger("AppEvents")
+    matches.forEach { group ->
+        try {
+            org.slf4j.MDC.put("name", "inline_match")
+            org.slf4j.MDC.put("app", "bot")
+            org.slf4j.MDC.put("groupId", group.id.toString())
+            org.slf4j.MDC.put("kind", "event")
+            inlineLog.info("inline_match")
+        } finally {
+            org.slf4j.MDC.remove("name")
+            org.slf4j.MDC.remove("app")
+            org.slf4j.MDC.remove("groupId")
+            org.slf4j.MDC.remove("kind")
+        }
+    }
+
     val today = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date
     val tomorrow = today.plus(1, DateTimeUnit.DAY)
     val weekType = runCatching { service.getWeekType() }.getOrDefault(WeekType.UNKNOWN)

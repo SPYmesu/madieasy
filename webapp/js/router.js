@@ -21,6 +21,8 @@
  *   #/settings/privacy
  */
 
+import { event as analyticsEvent } from './analytics.js';
+
 const screens = new Map(); // pattern -> render(params) -> Promise<HTMLElement>
 const before  = []; // (route) -> void | Promise<void>
 
@@ -115,6 +117,9 @@ async function renderCurrent() {
     }
     currentEl = next;
     updateBackButton();
+    // Mirrors mobile TrackScreenView — one event per route navigation, so
+    // the Grafana panel can count opens per screen.
+    try { analyticsEvent('screen_view', '#' + route.path); } catch {}
 }
 
 function backButtonAvailable() {

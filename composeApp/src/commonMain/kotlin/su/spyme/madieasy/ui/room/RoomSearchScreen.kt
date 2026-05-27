@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 
 data class RoomSlot(
@@ -31,6 +32,7 @@ fun RoomSearchScreen(
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("RoomSearch")
     val query by viewModel.query.collectAsState()
     val allRooms by viewModel.allRooms.collectAsState()
     val filteredRooms by viewModel.filteredRoomKeys.collectAsState()

@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.ThemeMode
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -29,6 +30,7 @@ fun AppearanceScreen(
     onOpenThemeEditor: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("Appearance")
     val settings by viewModel.settings.collectAsState()
 
     Scaffold(
@@ -70,7 +72,8 @@ fun AppearanceScreen(
                 )
             }
 
-            // Customize colors button (visible when CUSTOM selected)
+            // Кнопка «Настроить цвета» — показываем только если выбрана
+            // кастомная тема.
             if (settings.themeMode == ThemeMode.CUSTOM) {
                 Card(
                     modifier = Modifier

@@ -25,6 +25,7 @@ import su.spyme.madieasy.data.model.TeacherDaySchedule
 import su.spyme.madieasy.data.model.TeacherLesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Frequency
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -36,6 +37,7 @@ fun TeacherScheduleScreen(
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("TeacherSchedule")
     val schedule by viewModel.schedule.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()

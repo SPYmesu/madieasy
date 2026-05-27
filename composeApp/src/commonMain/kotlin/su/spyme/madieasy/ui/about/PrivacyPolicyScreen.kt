@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.openUrl
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 
 private const val PRIVACY_POLICY_URL = "https://spyme.su/jobs/madieasy/privacy.html"
@@ -25,6 +26,7 @@ fun PrivacyPolicyScreen(
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("PrivacyPolicy")
     val text = if (language == AppLanguage.EN || language == AppLanguage.FR) PRIVACY_POLICY_EN
     else PRIVACY_POLICY_RU
     val openOnlineLabel = when (language) {

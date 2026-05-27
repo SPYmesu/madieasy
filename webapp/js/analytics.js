@@ -213,15 +213,16 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
 async function reportStartup() {
     try {
         const tg = window.Telegram?.WebApp;
-        const tgVersion = tg?.version || '';
+        // `tg.initData` is non-empty only when launched from inside Telegram —
+        // a plain browser pointing at madieasy.spyme.su has the SDK script
+        // but no real init data, so this distinguishes those two flows.
+        const insideTg = !!(tg && tg.initData && tg.initData.length > 0);
         const tgPlatform = tg?.platform || '';
+        const source = insideTg ? `tg-${tgPlatform || 'unknown'}` : 'direct';
         const usage = await store.cloudUsage().catch(() => null);
-        // ms from navigation start to first analytics report = cold-start
-        // budget on the WebApp side. `performance.timeOrigin + now()` is
-        // wall-clock since navigation; we want elapsed since navigation.
         const coldStartMs = Math.round(performance.now());
         event('app_started', '#/', {
-            source: tgPlatform || 'web',
+            source,
             count: coldStartMs,
         });
         // CloudStorage size deserves its own event so it's queryable

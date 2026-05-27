@@ -24,6 +24,7 @@ import su.spyme.madieasy.data.model.AcademicCalendar
 import su.spyme.madieasy.data.model.ActivityType
 import su.spyme.madieasy.data.model.DateRange
 import su.spyme.madieasy.data.model.SemesterSchedule
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 
@@ -35,6 +36,7 @@ fun CalendarScreen(
     onEdit: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("Calendar")
     val cached by viewModel.cachedCalendar.collectAsState()
 
     Scaffold(

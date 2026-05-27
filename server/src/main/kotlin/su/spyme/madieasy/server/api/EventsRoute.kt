@@ -36,6 +36,9 @@ private val EXTRA_WHITELIST = setOf(
     "groupId", "teacherId", "source", "count", "lang",
     "screen", "from", "to", "weekType",
     "network", "theme", "trigger", "outcome",
+    // Product analytics: toggle state, notif knobs, schedule navigation.
+    "enabled", "notifEnabled", "notifBefore", "notifFirstLesson", "notifAfterGap",
+    "section", "tab",
 )
 
 // Allowed `app` values for the `app` label. Anything else collapses to "unknown"
