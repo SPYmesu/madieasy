@@ -1,9 +1,16 @@
 package su.spyme.madieasy.server.plugins
 
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.createApplicationPlugin
+import io.ktor.server.application.hooks.ResponseSent
 import io.ktor.server.application.install
 import io.ktor.server.metrics.micrometer.MicrometerMetrics
+import io.ktor.server.request.contentLength
+import io.ktor.server.request.path
 import io.micrometer.core.instrument.Meter
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.binder.MeterBinder
 import io.micrometer.core.instrument.config.MeterFilter
 import io.micrometer.core.instrument.binder.jvm.ClassLoaderMetrics
@@ -21,20 +28,20 @@ import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 
 /**
- * Builds the shared Prometheus registry and attaches the full JVM/system
- * meter binder set. Call once from `main()` so the same registry instance
- * can be threaded into MadiService, CacheService, TelegramBot, and the
- * Ktor MicrometerMetrics plugin — keeping every subsystem reporting into
- * a single `/metrics` exporter.
+ * Создаёт единый Prometheus-registry и сразу навешивает на него весь
+ * стандартный набор JVM/системных binders. Вызывается один раз из
+ * `main()` — потом этот же экземпляр пробрасывается в MadiService,
+ * CacheService, TelegramBot и Ktor-плагин MicrometerMetrics, чтобы
+ * все подсистемы писали метрики в один общий `/metrics`.
  */
 fun buildMeterRegistry(): PrometheusMeterRegistry {
     val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
 
-    // Apply percentile histograms + p50/p95/p99 + standard RED buckets to every
-    // Timer (MadiService upstream, CacheService loads, bot handlers, future
-    // additions). HTTP server timers already get this from MicrometerMetrics,
-    // but `registry.timer(...)` calls from app code would otherwise produce
-    // count/sum only — no quantiles, no Grafana heatmaps.
+    // Навешиваем гистограммы с p50/p95/p99 и стандартными RED-бакетами
+    // на каждый Timer (запросы к МАДИ, загрузка кэша, хэндлеры бота,
+    // что появится потом). У Ktor-таймеров эти настройки идут из плагина
+    // MicrometerMetrics, а вот ручные `registry.timer(...)` без этого
+    // фильтра дают только count/sum — без квантилей и без heatmap.
     registry.config().meterFilter(object : MeterFilter {
         override fun configure(
             id: Meter.Id,
@@ -54,7 +61,7 @@ fun buildMeterRegistry(): PrometheusMeterRegistry {
     })
 
     val binders: List<MeterBinder> = listOf(
-        // JVM internals — heap/non-heap, GC pauses, threads, JIT, classes
+        // JVM-внутрянка: heap/non-heap, паузы GC, потоки, JIT, классы.
         JvmMemoryMetrics(),
         JvmGcMetrics(),
         JvmThreadMetrics(),
@@ -62,7 +69,7 @@ fun buildMeterRegistry(): PrometheusMeterRegistry {
         JvmCompilationMetrics(),
         JvmInfoMetrics(),
         ClassLoaderMetrics(),
-        // Host / process — CPU, load average, uptime, FDs
+        // Хост и процесс: CPU, load average, uptime, дескрипторы файлов.
         ProcessorMetrics(),
         UptimeMetrics(),
         FileDescriptorMetrics(),
@@ -72,15 +79,16 @@ fun buildMeterRegistry(): PrometheusMeterRegistry {
 }
 
 /**
- * Installs the Ktor [MicrometerMetrics] plugin which auto-records
- * `ktor_http_server_requests_seconds` (timer with route/method/status
- * tags) plus the `ktor_http_server_requests_active` gauge.
+ * Подключает Ktor-плагин [MicrometerMetrics] — он сам начинает писать
+ * `ktor_http_server_requests_seconds` (таймер с тегами route/method/status)
+ * и gauge `ktor_http_server_requests_active`.
  */
 fun Application.configureMetrics(registry: PrometheusMeterRegistry) {
     install(MicrometerMetrics) {
         this.registry = registry
-        // Native histograms for high-resolution percentiles + the standard
-        // RED bucket set so Grafana's heatmap panel works out of the box.
+        // Гистограммы с высокой точностью по перцентилям и стандартный
+        // RED-набор бакетов — чтобы heatmap-панель в Grafana работала
+        // «из коробки», без подкручивания запросов.
         distributionStatisticConfig = DistributionStatisticConfig.Builder()
             .percentilesHistogram(true)
             .percentiles(0.5, 0.95, 0.99)
@@ -89,4 +97,38 @@ fun Application.configureMetrics(registry: PrometheusMeterRegistry) {
             )
             .build()
     }
+    installHttpBodySizeMetrics(registry)
+}
+
+/**
+ * Считает размер тел запросов/ответов в `http_request_bytes` и
+ * `http_response_bytes` (DistributionSummary с тегом route). У штатного
+ * Ktor-плагина этого нет, а данные полезные: помогают планировать
+ * нагрузку и ловить ситуации, когда какой-то роут вдруг начал отдавать
+ * подозрительно много (например, парсер словил странную страницу МАДИ).
+ *
+ * Чтобы не плодить кардинальность на id-роутах вроде
+ * /api/teacher-schedule/42, лейбл route сворачиваем до первых двух
+ * сегментов пути: получится /api/teacher-schedule.
+ */
+private fun Application.installHttpBodySizeMetrics(registry: MeterRegistry) {
+    val plugin = createApplicationPlugin(name = "HttpBodySizeMetrics") {
+        on(ResponseSent) { call ->
+            val req = call.request.contentLength() ?: 0L
+            if (req > 0) {
+                registry.summary("http_request_bytes", "route", routeTag(call)).record(req.toDouble())
+            }
+            val res = call.response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L
+            if (res > 0) {
+                registry.summary("http_response_bytes", "route", routeTag(call)).record(res.toDouble())
+            }
+        }
+    }
+    install(plugin)
+}
+
+private fun routeTag(call: ApplicationCall): String {
+    val raw = call.request.path()
+    val collapsed = raw.split('/').filter { it.isNotEmpty() }.take(2).joinToString("/", prefix = "/")
+    return collapsed.ifEmpty { "/" }
 }

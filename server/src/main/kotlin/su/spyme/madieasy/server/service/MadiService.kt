@@ -1,7 +1,9 @@
 package su.spyme.madieasy.server.service
 
+import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
+import java.util.concurrent.ConcurrentHashMap
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.MadiNetworkException
@@ -17,21 +19,57 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * Server-side facade over [MadiApi] with in-memory caching of parsed results.
- * All public methods return ready-to-serialize models from `:shared`.
+ * Серверная обёртка над [MadiApi] с in-memory кэшем уже распарсенных
+ * данных. Все публичные методы возвращают модели из `:shared` — их сразу
+ * можно сериализовать в JSON и отдать клиенту.
  *
- * Every upstream call to raspisanie.madi.ru is timed under
- * `madi_upstream_seconds{task,outcome}` so the Grafana
- * dashboard sees per-endpoint latency / error rate. The timer wraps the
- * `loader` of `cache.getOrLoad`, so cache hits don't inflate the
- * histogram — only real network calls are counted.
+ * Каждый запрос к raspisanie.madi.ru снимается таймером
+ * `madi_upstream_seconds{task,outcome}` — отсюда дашборд «MADI upstream»
+ * строит latency и долю ошибок по каждому эндпоинту. Таймер обёрнут
+ * вокруг `loader` у `cache.getOrLoad`, поэтому попадания в кэш не
+ * портят гистограмму — считаются только реальные сетевые запросы.
  */
 class MadiService(
     private val api: MadiApi,
     private val cache: CacheService,
     private val registry: MeterRegistry? = null,
 ) {
-    // ---- Groups & schedule ----
+    /**
+     * Время последнего успешного запроса к МАДИ по каждой задаче, в
+     * миллисекундах. На основе этого работает gauge
+     * `madi_last_success_seconds{task}` — в Grafana видно «возраст»
+     * самых свежих данных, а алерт `MadiStale` срабатывает, если МАДИ
+     * долго молчит. TTL кэша эту роль не закрывает: он лишь заставит
+     * следующий запрос пойти в сеть, и если упадёт — мы и так получим
+     * алерт о падении. А gauge даёт оператору один взгляд — и всё ясно.
+     */
+    private val lastSuccessMillis = ConcurrentHashMap<String, Long>()
+
+    init {
+        if (registry != null) {
+            // Заранее регистрируем gauge на все известные task'и, чтобы
+            // метрика существовала с самого старта. Иначе после деплоя
+            // в Grafana будет «No data» до первого реального запроса —
+            // и это выглядит как сломанный мониторинг.
+            val tasks = listOf(
+                "groups", "schedule", "exams", "weekType", "weekCalendar",
+                "calendarLevels", "calendarSelectors", "calendar",
+                "curriculumLevels", "curriculumSelectors", "curriculum",
+                "teachers", "teacherSchedule", "teacherExams", "zaoch",
+            )
+            tasks.forEach { task ->
+                Gauge.builder("madi_last_success_seconds") {
+                    val ts = lastSuccessMillis[task] ?: return@builder Double.NaN
+                    (System.currentTimeMillis() - ts) / 1000.0
+                }
+                    .tag("task", task)
+                    .description("Секунд с момента последнего успешного запроса к МАДИ по этой задаче")
+                    .register(registry)
+            }
+        }
+    }
+
+    // ---- Группы и расписание ----
 
     suspend fun getGroups(): List<Group> =
         cache.getOrLoad("groups", 12.hours) {
@@ -58,7 +96,7 @@ class MadiService(
             timedUpstream("weekCalendar") { WeekCalendarParser.parse(api.getWeekCalendarHtml()) }
         }
 
-    // ---- Calendar (academic process schedule) ----
+    // ---- Календарь учебного процесса ----
 
     suspend fun getCalendarLevels(): List<EducationLevel> =
         cache.getOrLoad("calendarLevels", 12.hours) {
@@ -92,9 +130,10 @@ class MadiService(
                 )
             }
         }
-        // MADI returns an empty page for future years / non-existent combinations.
-        // Don't keep that in cache — next attempt should hit MADI directly in case
-        // the data appears later (or the user picks a saner combination).
+        // На несуществующие комбинации (например, годы, которых ещё нет)
+        // МАДИ отдаёт пустую страницу. Эту пустоту в кэше не держим,
+        // чтобы следующая попытка снова пошла в МАДИ — вдруг данные
+        // появились или пользователь выбрал что-то осмысленное.
         if (result.semesters.isEmpty() && result.meta.standard.isEmpty()) {
             cache.invalidate(key)
             return null
@@ -102,12 +141,13 @@ class MadiService(
         return result
     }
 
-    // ---- Curriculum (working plan) ----
+    // ---- Учебный план (curriculum) ----
 
     suspend fun getCurriculumLevels(): List<EducationLevel> =
         cache.getOrLoad("curriculumLevels", 12.hours) {
             timedUpstream("curriculumLevels") {
-                // Same HTML structure as calendar levels
+                // HTML здесь точно такой же, как у уровней календаря, —
+                // удобно переиспользовать тот же парсер.
                 CalendarParser.parseEducationLevels(api.getCurriculumLevelsHtml())
             }
         }
@@ -144,7 +184,7 @@ class MadiService(
         return result
     }
 
-    // ---- Teachers ----
+    // ---- Преподаватели ----
 
     suspend fun getTeachers(): List<Teacher> =
         cache.getOrLoad("teachers", 12.hours) {
@@ -168,7 +208,7 @@ class MadiService(
             }
         }
 
-    // ---- Zaoch ----
+    // ---- Заочка ----
 
     suspend fun getZaochUrl(taskId: Int): String? =
         cache.getOrLoad("zaoch:$taskId", 12.hours) {
@@ -179,15 +219,15 @@ class MadiService(
         }.takeIf { it.isNotEmpty() }
 
     /**
-     * Wraps every real MADI HTTP call so the Prometheus histogram
-     * `madi_upstream_seconds_bucket{task,outcome}` reflects upstream
-     * latency separately from cache hits. `outcome` values:
+     * Оборачивает реальный сетевой запрос к МАДИ, чтобы гистограмма
+     * `madi_upstream_seconds_bucket{task,outcome}` показывала именно
+     * сетевые тайминги, без попаданий в кэш. Значения `outcome`:
      *
-     * - `ok` — call returned and parser succeeded.
-     * - `network_error` — `MadiNetworkException` (connection refused,
-     *   DNS failure, TLS, read timeout, etc.). Distinguished from generic
-     *   error because MADI dropping us is a known transient state.
-     * - `error` — any other Throwable, including parser bugs.
+     * - `ok` — ответ получен, парсер отработал нормально.
+     * - `network_error` — `MadiNetworkException` (отказ соединения,
+     *   DNS, TLS, таймаут чтения). Отделено от общего `error`, потому
+     *   что МАДИ периодически отваливается и это известное состояние.
+     * - `error` — любая другая ошибка, включая баги парсера.
      */
     private suspend inline fun <T> timedUpstream(task: String, block: () -> T): T {
         val r = registry ?: return block()
@@ -195,6 +235,7 @@ class MadiService(
         return try {
             val result = block()
             sample.stop(r.timer("madi_upstream_seconds", "task", task, "outcome", "ok"))
+            lastSuccessMillis[task] = System.currentTimeMillis()
             result
         } catch (e: MadiNetworkException) {
             sample.stop(r.timer("madi_upstream_seconds", "task", task, "outcome", "network_error"))
