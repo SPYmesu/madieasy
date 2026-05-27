@@ -108,6 +108,17 @@ class ScheduleRepository(
         return runCatching { json.decodeFromString<CachedExamSchedule>(raw) }.getOrNull()
     }
 
+    /**
+     * Live flow of the cached exam schedule. ExamScheduleViewModel collects this
+     * so that any code path that writes to CACHED_EXAMS (e.g. ScheduleViewModel's
+     * "refresh all" button calling [refreshExamSchedule]) is reflected on the
+     * exam screen without needing the user to back out and re-enter.
+     */
+    fun cachedExamScheduleFlow(): Flow<CachedExamSchedule?> = dataStore.data.map { prefs ->
+        val raw = prefs[CACHED_EXAMS] ?: return@map null
+        runCatching { json.decodeFromString<CachedExamSchedule>(raw) }.getOrNull()
+    }
+
     suspend fun refreshExamSchedule(groupId: Int): ExamScheduleState {
         val html = api.getExamScheduleHtml(groupId)
         val state = ExamScheduleParser.parse(html)

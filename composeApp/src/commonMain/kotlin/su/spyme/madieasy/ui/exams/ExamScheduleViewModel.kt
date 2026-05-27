@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.ExamScheduleState
@@ -21,20 +22,24 @@ class ExamScheduleViewModel(
         initialValue = null
     )
 
-    private val _state = MutableStateFlow<ExamScheduleState?>(null)
-    val state: StateFlow<ExamScheduleState?> = _state
+    // Слушаем кэш напрямую — тогда обновления, инициированные где-то
+    // ещё (например, кнопкой «Обновить всё» на ScheduleScreen), сразу
+    // подтянутся, и пользователю не придётся перезаходить на экран.
+    val state: StateFlow<ExamScheduleState?> =
+        repository.cachedExamScheduleFlow()
+            .map { it?.state }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = null
+            )
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
 
     init {
         viewModelScope.launch {
-            val cached = repository.getCachedExamSchedule()
-            if (cached != null) {
-                _state.value = cached.state
-            } else {
-                refresh()
-            }
+            if (repository.getCachedExamSchedule() == null) refresh()
         }
     }
 
@@ -43,7 +48,7 @@ class ExamScheduleViewModel(
             val group = repository.getSelectedGroup() ?: return@launch
             _isLoading.value = true
             try {
-                _state.value = repository.refreshExamSchedule(group.id)
+                repository.refreshExamSchedule(group.id)
             } catch (_: Exception) {
             } finally {
                 _isLoading.value = false
