@@ -374,9 +374,11 @@ export async function renderSchedule() {
 
     // -------- Pager (drag + animation) --------
     function refillPagerSlots() {
-        slotPrev.innerHTML = '';   slotPrev.appendChild(renderPageContent(addDays(pivot, -1)));
-        slotCenter.innerHTML = ''; slotCenter.appendChild(renderPageContent(pivot));
-        slotNext.innerHTML = '';   slotNext.appendChild(renderPageContent(addDays(pivot, 1)));
+        const prevDate = addDays(pivot, -1);
+        const nextDate = addDays(pivot, 1);
+        slotPrev.innerHTML = '';   slotPrev.appendChild(renderPageContent(prevDate));   slotPrev._date = +prevDate;
+        slotCenter.innerHTML = ''; slotCenter.appendChild(renderPageContent(pivot));    slotCenter._date = +pivot;
+        slotNext.innerHTML = '';   slotNext.appendChild(renderPageContent(nextDate));   slotNext._date = +nextDate;
         // Reset transform to "show center" with no animation.
         pagerTrack.style.transition = 'none';
         pagerTrack.style.transform = 'translateX(-33.3333%)';
@@ -388,23 +390,81 @@ export async function renderSchedule() {
         if (isSameDate(newDate, pivot)) return;
         const direction = newDate > pivot ? 1 : -1;
         const targetSlot = direction > 0 ? slotNext : slotPrev;
-        // Update the upcoming slot's content to match the actual target date
-        // (animateTo can jump >1 day, e.g. "Home" or "Next exam" tap).
-        targetSlot.innerHTML = '';
-        targetSlot.appendChild(renderPageContent(newDate));
+        // Пропускаем перерисовку, если drag-свайпы уже заполнили targetSlot значением newDate.
+        if (+targetSlot._date !== +newDate) {
+            targetSlot.innerHTML = '';
+            targetSlot.appendChild(renderPageContent(newDate));
+            targetSlot._date = +newDate;
+        }
 
         pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
         pagerTrack.style.transform = direction > 0
             ? 'translateX(-66.6666%)'
             : 'translateX(0)';
-        setTimeout(() => {
-            pivot = newDate;
-            renderDateTabs();
-            renderBanner();
-            renderWeekType();
-            refillPagerSlots();
-            updateHomeBtnVisibility();
-        }, PAGE_ANIM_MS + 20);
+
+        // Используем `transitionend`, чтобы работа после свайпа запускалась по завершению на GPU,
+        // а не по угаданному setTimeout — убирает заметный "рывок перерисовки",
+        // о котором сообщали пользователи, когда таймаут срабатывал посреди кадра.
+        let done = false;
+        const finish = (e) => {
+            // transitionend всплывает — реагируем только когда завершился transform самого pagerTrack
+            // (иначе внутренние переходы width у .lesson-progress-fill сработали бы раньше времени).
+            if (e && (e.target !== pagerTrack || e.propertyName !== 'transform')) return;
+            if (done) return;
+            done = true;
+            pagerTrack.removeEventListener('transitionend', finish);
+            clearTimeout(fallback);
+            finalizeSwipe(newDate, direction);
+        };
+        pagerTrack.addEventListener('transitionend', finish);
+        const fallback = setTimeout(finish, PAGE_ANIM_MS + 80);
+    }
+
+    /**
+     * Atomically: reuse the already-rendered target slot as the new center
+     * (no re-render of the just-displayed page), render the off-screen slot
+     * for the new pivot's other neighbour, and snap transform back to the
+     * default centered position in the same synchronous block so the browser
+     * commits both DOM and transform in one paint — no flicker.
+     */
+    function finalizeSwipe(newDate, direction) {
+        pivot = newDate;
+        pagerTrack.style.transition = 'none';
+        if (direction > 0) {
+            // slotNext (already showing newDate) → new center; slotCenter (old pivot) → new prev.
+            const newCenterNode = slotNext.firstChild;
+            const newPrevNode   = slotCenter.firstChild;
+            slotCenter.innerHTML = '';
+            if (newCenterNode) slotCenter.appendChild(newCenterNode);
+            slotCenter._date = +newDate;
+            slotPrev.innerHTML = '';
+            if (newPrevNode) slotPrev.appendChild(newPrevNode);
+            slotPrev._date = +addDays(newDate, -1);
+            const nextDate = addDays(newDate, 1);
+            slotNext.innerHTML = '';
+            slotNext.appendChild(renderPageContent(nextDate));
+            slotNext._date = +nextDate;
+        } else {
+            const newCenterNode = slotPrev.firstChild;
+            const newNextNode   = slotCenter.firstChild;
+            slotCenter.innerHTML = '';
+            if (newCenterNode) slotCenter.appendChild(newCenterNode);
+            slotCenter._date = +newDate;
+            slotNext.innerHTML = '';
+            if (newNextNode) slotNext.appendChild(newNextNode);
+            slotNext._date = +addDays(newDate, 1);
+            const prevDate = addDays(newDate, -1);
+            slotPrev.innerHTML = '';
+            slotPrev.appendChild(renderPageContent(prevDate));
+            slotPrev._date = +prevDate;
+        }
+        pagerTrack.style.transform = 'translateX(-33.3333%)';
+        void pagerTrack.offsetHeight; // force layout to commit both transform + DOM in one paint
+        requestAnimationFrame(() => { pagerTrack.style.transition = ''; });
+        renderDateTabs();
+        renderBanner();
+        renderWeekType();
+        updateHomeBtnVisibility();
     }
 
     function attachPagerDrag() {
