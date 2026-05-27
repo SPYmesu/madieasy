@@ -1,8 +1,9 @@
 /**
- * Hash-based router with a Compose-style transition stack. Routes mirror
- * the mobile app's NavRoutes.kt — see `webapp/README.md` for parity rules.
+ * Хэш-роутер со стеком переходов в стиле Compose. Список роутов
+ * зеркалит мобильный NavRoutes.kt — правила синхронизации в
+ * `webapp/README.md`.
  *
- *   #/                       ← initial (Schedule or GroupSelection chosen at runtime)
+ *   #/                       ← начальный (на лету решаем: Schedule или GroupSelection)
  *   #/groups
  *   #/schedule
  *   #/settings
@@ -24,7 +25,7 @@
 import { event as analyticsEvent } from './analytics.js';
 
 const screens = new Map(); // pattern -> render(params) -> Promise<HTMLElement>
-const before  = []; // (route) -> void | Promise<void>
+const before  = []; // массив хуков (route) -> void | Promise<void>, дёргаются перед рендером
 
 export function registerScreen(pattern, render) {
     screens.set(pattern, render);
@@ -49,11 +50,11 @@ export function back() {
 
 function parseHash() {
     let raw = location.hash.replace(/^#/, '');
-    // Telegram WebApp dumps its own params (tgWebAppData=…&tgWebAppVersion=…&
-    // tgWebAppThemeParams=…) into the URL fragment without a leading slash.
-    // They're SDK-internal — Telegram.WebApp.initDataUnsafe exposes the same
-    // data — so we ignore the fragment entirely when it doesn't look like
-    // one of our routes.
+    // Telegram WebApp кладёт свои SDK-параметры в фрагмент URL без
+    // ведущего слэша (tgWebAppData=…&tgWebAppVersion=…&tgWebAppThemeParams=…).
+    // Эти данные нам не нужны — те же значения уже доступны через
+    // Telegram.WebApp.initDataUnsafe. Поэтому, если фрагмент не
+    // похож на наш роут, считаем его за корень.
     if (!raw.startsWith('/')) raw = '/';
     const [pathPart, qs = ''] = raw.split('?');
     const params = {};
@@ -65,7 +66,7 @@ function parseHash() {
 
 function matchRoute({ path, params }) {
     for (const [pattern, render] of screens.entries()) {
-        // Patterns may include "{id}" placeholders.
+        // В паттернах допустимы плейсхолдеры вида "{id}".
         const placeholders = [];
         const re = '^' + pattern.replace(/\{(\w+)\}/g, (_, name) => {
             placeholders.push(name);
@@ -117,13 +118,39 @@ async function renderCurrent() {
     }
     currentEl = next;
     updateBackButton();
-    // Mirrors mobile TrackScreenView — one event per route navigation, so
-    // the Grafana panel can count opens per screen.
-    try { analyticsEvent('screen_view', '#' + route.path); } catch {}
+    // Зеркалит мобильный TrackScreenView — одно событие на каждую
+    // навигацию, чтобы панель «Использование разделов» в Grafana
+    // могла считать открытия по экранам. Имена используем те же
+    // самые, что и в composeApp/.../TrackScreenView("X") — иначе
+    // bargauge разделит `#/schedule` и `Schedule` на две колонки.
+    try { analyticsEvent('screen_view', canonicalScreenName(route.path)); } catch {}
+}
+
+// Превращает hash-path в каноничное имя экрана — то же самое, что
+// мобилка передаёт в TrackScreenView. Обязательно держать в синхроне
+// с composeApp/.../ui/**/TrackScreenView("X").
+function canonicalScreenName(path) {
+    if (path === '/' || path === '/schedule') return 'Schedule';
+    if (path === '/groups') return 'GroupSelection';
+    if (path === '/settings') return 'Settings';
+    if (path === '/settings/appearance') return 'Appearance';
+    if (path === '/settings/appearance/editor') return 'AppearanceEditor';
+    if (path === '/settings/calendar') return 'Calendar';
+    if (path === '/settings/calendar/setup') return 'CalendarSetup';
+    if (path === '/settings/curriculum') return 'Curriculum';
+    if (path === '/settings/curriculum/setup') return 'CurriculumSetup';
+    if (path === '/settings/exams') return 'ExamSchedule';
+    if (path === '/settings/teacher-search') return 'TeacherSearch';
+    if (/^\/settings\/teacher\/[^/]+$/.test(path)) return 'TeacherSchedule';
+    if (path === '/settings/compare') return 'Compare';
+    if (path === '/settings/room') return 'RoomSearch';
+    if (path === '/settings/zaoch') return 'Zaoch';
+    if (path === '/settings/privacy') return 'PrivacyPolicy';
+    return path; // неизвестный роут отдаём как есть — в дашборде увидим и разберёмся
 }
 
 function backButtonAvailable() {
-    // BackButton was added in Bot API 6.1.
+    // BackButton появился в Bot API 6.1.
     const tg = window.Telegram?.WebApp;
     if (!tg?.BackButton) return false;
     if (typeof tg.isVersionAtLeast === 'function' && !tg.isVersionAtLeast('6.1')) return false;
