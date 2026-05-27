@@ -9,7 +9,19 @@
 .cxx
 local.properties
 /composeApp/build
+/shared/build
+/server/build
+/webapp/assets/generated
 /iosApp/iosApp.xcodeproj
 *.apk
 *.aab
 .kotlin
+
+# Release signing — never commit these
+/keystore.properties
+*.jks
+*.keystore
+
+# Google Play tooling — downloadable, do not check in
+/docs/bundletool.jar
+/docs/pepk.jar
