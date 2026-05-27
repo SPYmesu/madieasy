@@ -84,7 +84,7 @@ class CalendarRepository(
         val selectors = CalendarParser.parseSelectors(selectorsHtml)
         println("MadiAutoSetup[calendar]: selectors years=${selectors.years.size} forms=${selectors.forms.size} specs=${selectors.specialties.size} courses=${selectors.courses.size}")
 
-        val yearId = selectors.years.firstOrNull()?.id ?: run {
+        if (selectors.years.isEmpty()) {
             println("MadiAutoSetup[calendar]: no_years")
             return false
         }
@@ -111,15 +111,26 @@ class CalendarRepository(
                 return false
             }
 
-        val selection = CalendarSelection(
-            levelId = info.level.id,
-            yearId = yearId,
-            formId = formId,
-            specialtyId = specialty.id,
-            courseNo = courseNo
-        )
-        val loaded = loadCalendar(selection) != null
-        println("MadiAutoSetup[calendar]: load_calendar -> $loaded for selection=$selection")
-        return loaded
+        // MADI lists years newest-first. The very newest year frequently has
+        // no schedule data filled in yet — `parseCalendar` returns null and
+        // `loadCalendar` returns null. Walk down the years list until one
+        // has real data. Mirrors webapp/js/auto-setup.js loop.
+        for (year in selectors.years) {
+            val selection = CalendarSelection(
+                levelId = info.level.id,
+                yearId = year.id,
+                formId = formId,
+                specialtyId = specialty.id,
+                courseNo = courseNo
+            )
+            val cal = runCatching { loadCalendar(selection) }.getOrNull()
+            if (cal != null) {
+                println("MadiAutoSetup[calendar]: load_calendar OK at yearId=${year.id} (${year.displayName})")
+                return true
+            }
+            println("MadiAutoSetup[calendar]: yearId=${year.id} (${year.displayName}) empty/404, trying next")
+        }
+        println("MadiAutoSetup[calendar]: all_years_empty (${selectors.years.size} tried)")
+        return false
     }
 }

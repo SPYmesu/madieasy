@@ -88,7 +88,7 @@ class CurriculumRepository(
         val selectors = CurriculumParser.parseSelectors(selectorsHtml)
         println("MadiAutoSetup[curriculum]: selectors years=${selectors.years.size} forms=${selectors.forms.size} specs=${selectors.specialties.size} courses=${selectors.courses.size}")
 
-        val yearId = selectors.years.firstOrNull()?.id ?: run {
+        if (selectors.years.isEmpty()) {
             println("MadiAutoSetup[curriculum]: no_years")
             return false
         }
@@ -120,17 +120,25 @@ class CurriculumRepository(
                 return false
             }
 
-        val selection = CurriculumSelection(
-            levelId = info.level.id,
-            yearId = yearId,
-            formId = formId,
-            specialtyId = specialty.id,
-            crsNo = course.id,
-            crsSem = course.displayName
-        )
-        val loaded = loadCurriculum(selection) != null
-        println("MadiAutoSetup[curriculum]: load_curriculum -> $loaded for selection=$selection")
-        return loaded
+        // Same MADI quirk as calendar — newest year may be empty. Iterate.
+        for (year in selectors.years) {
+            val selection = CurriculumSelection(
+                levelId = info.level.id,
+                yearId = year.id,
+                formId = formId,
+                specialtyId = specialty.id,
+                crsNo = course.id,
+                crsSem = course.displayName
+            )
+            val cur = runCatching { loadCurriculum(selection) }.getOrNull()
+            if (cur != null) {
+                println("MadiAutoSetup[curriculum]: load_curriculum OK at yearId=${year.id} (${year.displayName})")
+                return true
+            }
+            println("MadiAutoSetup[curriculum]: yearId=${year.id} (${year.displayName}) empty/404, trying next")
+        }
+        println("MadiAutoSetup[curriculum]: all_years_empty (${selectors.years.size} tried)")
+        return false
     }
 
     private fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()
