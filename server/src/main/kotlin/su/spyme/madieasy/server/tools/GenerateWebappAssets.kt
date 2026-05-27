@@ -1,0 +1,92 @@
+package su.spyme.madieasy.server.tools
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.encodeToString
+import su.spyme.madieasy.data.model.AppLanguage
+import su.spyme.madieasy.data.model.CustomThemeColors
+import su.spyme.madieasy.ui.strings.Strings
+import su.spyme.madieasy.ui.strings.stringsAr
+import su.spyme.madieasy.ui.strings.stringsEn
+import su.spyme.madieasy.ui.strings.stringsFr
+import su.spyme.madieasy.ui.strings.stringsRu
+import su.spyme.madieasy.ui.theme.DefaultThemeColors
+import java.io.File
+
+/**
+ * Запускается gradle-таском `:server:generateWebappAssets`.
+ * Кладёт в директорию из args[0] три файла, которые потом подхватит WebApp:
+ *   - i18n.json     словарь lang-code → Strings (все языки)
+ *   - theme.json    {light, dark} с цветами #rrggbb
+ *   - version.json  {version, buildTime}
+ */
+fun main(args: Array<String>) {
+    val outDir = File(args.firstOrNull() ?: error("нужен путь к папке для вывода"))
+    outDir.mkdirs()
+
+    val json = Json {
+        prettyPrint = true
+        encodeDefaults = true
+    }
+
+    // ---- i18n ----
+    val i18n: Map<String, Strings> = mapOf(
+        AppLanguage.RU.code to stringsRu(),
+        AppLanguage.EN.code to stringsEn(),
+        AppLanguage.AR.code to stringsAr(),
+        AppLanguage.FR.code to stringsFr(),
+    )
+    File(outDir, "i18n.json").writeText(
+        json.encodeToString(i18n)
+    )
+
+    // ---- тема ----
+    val theme = buildJsonObject {
+        put("light", DefaultThemeColors.Light.toHexJson())
+        put("dark", DefaultThemeColors.Dark.toHexJson())
+    }
+    File(outDir, "theme.json").writeText(json.encodeToString(JsonObject.serializer(), theme))
+
+    // ---- версия ----
+    val version = buildJsonObject {
+        put("version", JsonPrimitive("0.7.3-BETA"))
+        put("buildTime", JsonPrimitive(System.currentTimeMillis()))
+    }
+    File(outDir, "version.json").writeText(json.encodeToString(JsonObject.serializer(), version))
+
+    println("Собрал webapp-ассеты в ${outDir.absolutePath}:")
+    outDir.listFiles()?.sortedBy { it.name }?.forEach { println("  • ${it.name} (${it.length()} байт)") }
+}
+
+private fun CustomThemeColors.toHexJson(): JsonElement = buildJsonObject {
+    put("primary", hex(primary))
+    put("onPrimary", hex(onPrimary))
+    put("primaryContainer", hex(primaryContainer))
+    put("onPrimaryContainer", hex(onPrimaryContainer))
+    put("secondary", hex(secondary))
+    put("onSecondary", hex(onSecondary))
+    put("secondaryContainer", hex(secondaryContainer))
+    put("onSecondaryContainer", hex(onSecondaryContainer))
+    put("tertiary", hex(tertiary))
+    put("onTertiary", hex(onTertiary))
+    put("tertiaryContainer", hex(tertiaryContainer))
+    put("onTertiaryContainer", hex(onTertiaryContainer))
+    put("error", hex(error))
+    put("onError", hex(onError))
+    put("background", hex(background))
+    put("onBackground", hex(onBackground))
+    put("surface", hex(surface))
+    put("onSurface", hex(onSurface))
+    put("surfaceVariant", hex(surfaceVariant))
+    put("onSurfaceVariant", hex(onSurfaceVariant))
+    put("outline", hex(outline))
+    put("outlineVariant", hex(outlineVariant))
+}
+
+private fun hex(colorLong: Long): JsonPrimitive {
+    val rgb = (colorLong and 0xFFFFFFL).toString(16).padStart(6, '0')
+    return JsonPrimitive("#$rgb")
+}

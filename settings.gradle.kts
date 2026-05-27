@@ -27,3 +27,4 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 rootProject.name = "MadiEasy"
 include(":composeApp")
 include(":shared")
+include(":server")

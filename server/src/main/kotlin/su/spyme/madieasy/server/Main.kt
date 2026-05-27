@@ -1,0 +1,61 @@
+package su.spyme.madieasy.server
+
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.application.Application
+import kotlinx.coroutines.runBlocking
+import org.slf4j.LoggerFactory
+import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.server.bot.TelegramBot
+import su.spyme.madieasy.server.cache.CacheService
+import su.spyme.madieasy.server.plugins.configureCommon
+import su.spyme.madieasy.server.plugins.configureCors
+import su.spyme.madieasy.server.plugins.configureRouting
+import su.spyme.madieasy.server.plugins.configureSerialization
+import su.spyme.madieasy.server.plugins.configureStatusPages
+import su.spyme.madieasy.server.service.HttpClientFactory
+import su.spyme.madieasy.server.service.MadiService
+
+private val log = LoggerFactory.getLogger("Main")
+
+fun main() {
+    val config = ServerConfig.fromEnv()
+    log.info("Starting MadiEasy server on ${config.host}:${config.port}")
+    log.info("Webapp dir: ${config.webappDir.absolutePath} (exists=${config.webappDir.isDirectory})")
+    log.info("Bot token: ${if (config.botToken == null) "NOT SET" else "set"}")
+    log.info("Webapp URL: ${config.webappUrl}")
+
+    val httpClient = HttpClientFactory.create()
+    val cache = CacheService()
+    val madiApi = MadiApi(httpClient)
+    val service = MadiService(madiApi, cache)
+
+    val bot = config.botToken?.let { token ->
+        val telegramBot = TelegramBot(
+            client = httpClient,
+            token = token,
+            apiBaseUrl = config.telegramApiBaseUrl,
+            webappUrl = config.webappUrl,
+        )
+        runBlocking {
+            val username = telegramBot.resolveUsername()
+            log.info("Bot username: ${username ?: "unknown"}")
+            val webhookUrl = config.webappUrl.trimEnd('/') + config.webhookPath
+            val ok = telegramBot.setWebhook(webhookUrl)
+            log.info("Webhook registration: ${if (ok) "ok" else "FAILED"} → $webhookUrl")
+        }
+        telegramBot
+    }
+
+    embeddedServer(Netty, port = config.port, host = config.host) {
+        module(config, service, bot)
+    }.start(wait = true)
+}
+
+fun Application.module(config: ServerConfig, service: MadiService, bot: TelegramBot?) {
+    configureCommon()
+    configureSerialization()
+    configureCors()
+    configureStatusPages()
+    configureRouting(config, service, bot)
+}
