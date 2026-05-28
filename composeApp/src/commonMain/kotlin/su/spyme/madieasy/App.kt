@@ -141,6 +141,7 @@ fun App() {
                 put("notifAfterGap", kotlinx.serialization.json.JsonPrimitive(notifs.afterGapEnabled))
                 put("notifBefore", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonMinutes))
                 group?.id?.let { put("groupId", kotlinx.serialization.json.JsonPrimitive(it)) }
+                group?.name?.let { put("groupName", kotlinx.serialization.json.JsonPrimitive(it)) }
             },
         )
     }

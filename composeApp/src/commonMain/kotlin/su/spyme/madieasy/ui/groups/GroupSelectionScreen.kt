@@ -95,7 +95,10 @@ fun GroupSelectionScreen(
                                 track(
                                     name = "group_selected",
                                     screen = "GroupSelection",
-                                    extra = extraOf("groupId" to group.id),
+                                    extra = extraOf(
+                                        "groupId" to group.id,
+                                        "groupName" to group.name,
+                                    ),
                                 )
                                 viewModel.selectGroup(group)
                                 onGroupSelected(group)

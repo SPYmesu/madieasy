@@ -33,7 +33,7 @@ private const val MAX_EXTRA_BYTES = 1024
 // Allowed `extra` keys — anything else is silently dropped. Keep this list
 // tight: free-form user input MUST NOT land in a label or a log field.
 private val EXTRA_WHITELIST = setOf(
-    "groupId", "teacherId", "source", "count", "lang",
+    "groupId", "groupName", "teacherId", "source", "count", "lang",
     "screen", "from", "to", "weekType",
     "network", "theme", "trigger", "outcome",
     // Product analytics: toggle state, notif knobs, schedule navigation.

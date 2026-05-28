@@ -186,12 +186,14 @@ private suspend fun handleInlineQuery(
             org.slf4j.MDC.put("name", "inline_match")
             org.slf4j.MDC.put("app", "bot")
             org.slf4j.MDC.put("groupId", group.id.toString())
+            org.slf4j.MDC.put("groupName", group.name)
             org.slf4j.MDC.put("kind", "event")
             inlineLog.info("inline_match")
         } finally {
             org.slf4j.MDC.remove("name")
             org.slf4j.MDC.remove("app")
             org.slf4j.MDC.remove("groupId")
+            org.slf4j.MDC.remove("groupName")
             org.slf4j.MDC.remove("kind")
         }
     }

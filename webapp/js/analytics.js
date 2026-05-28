@@ -146,7 +146,7 @@ export function error(err, screen, extra) {
 
 // Mirror the server-side whitelist — anything not in this set is dropped.
 const EXTRA_WHITELIST = new Set([
-    'groupId', 'teacherId', 'source', 'count', 'lang',
+    'groupId', 'groupName', 'teacherId', 'source', 'count', 'lang',
     'screen', 'from', 'to', 'weekType',
 ]);
 

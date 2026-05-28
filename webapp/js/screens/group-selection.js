@@ -29,7 +29,7 @@ export async function renderGroupSelection() {
             listEl.appendChild(
                 el('div.card.clickable.group-card', {
                     onClick: async () => {
-                        try { analyticsEvent('group_selected', 'GroupSelection', { groupId: g.id }); } catch {}
+                        try { analyticsEvent('group_selected', 'GroupSelection', { groupId: g.id, groupName: g.name }); } catch {}
                         appState.selectedGroup.set({ id: g.id, name: g.name });
                         navigate('#/schedule');
                     },
