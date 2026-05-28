@@ -221,9 +221,15 @@ async function reportStartup() {
         const source = insideTg ? `tg-${tgPlatform || 'unknown'}` : 'direct';
         const usage = await store.cloudUsage().catch(() => null);
         const coldStartMs = Math.round(performance.now());
+        // Same store key main.js writes the selected group to; we read it
+        // here so app_started carries the user's current group — that's what
+        // the Product → "Топ-15 групп" panel filters on (`name="app_started"`
+        // to exclude inline bot picks and one-shot group_selected events).
+        const sg = await store.getJson('app.selectedGroup', null).catch(() => null);
         event('app_started', '#/', {
             source,
             count: coldStartMs,
+            ...(sg && Number.isFinite(sg.id) ? { groupId: sg.id, groupName: sg.name } : {}),
         });
         // CloudStorage size deserves its own event so it's queryable
         // independently. Telegram per-key limit is 4 KB and per-user
