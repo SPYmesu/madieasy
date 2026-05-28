@@ -60,6 +60,7 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)
+            implementation(libs.ktor.client.logging)
             implementation(libs.ktor.serialization.json)
             implementation(libs.ksoup)
         }
@@ -74,6 +75,11 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.appcompat)
             implementation(libs.ktor.client.okhttp)
+            // Направляет вывод SLF4J (Ktor client, OkHttp, kotlinx) в android.util.Log
+            // чтобы запросы/ответы HttpClient и трейсы исключений были видны в logcat
+            // с именем логгера в качестве тега. Без этого Ktor откатывается на свой
+            // NO-OP-провайдер, и ошибки TLS/подключения не видны при отладке.
+            implementation(libs.slf4j.android)
         }
 
         iosMain.dependencies {

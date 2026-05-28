@@ -1,6 +1,8 @@
 package su.spyme.madieasy.di
 
 import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.plugins.logging.LogLevel
+import io.ktor.client.plugins.logging.Logging
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -28,6 +30,13 @@ object AppDependencies {
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true })
             }
+            // Прокидываем сетевые ошибки (connect, TLS) и события запрос/ответ
+            // через SLF4J. На Android slf4j-android уводит их в logcat под
+            // тегом "io.ktor.client.HttpClient", на iOS их подхватывает
+            // NSLog. Уровень INFO — пишем URL, статус и тайминги, без тел.
+            install(Logging) {
+                level = LogLevel.INFO
+            }
         }
     }
 
@@ -50,11 +59,11 @@ object AppDependencies {
     val favoriteTeacherRepository by lazy { FavoriteTeacherRepository(dataStore) }
 
     /**
-     * Analytics client. Initialised eagerly on first access; reads the
-     * anonymousId / shareAnalytics flags from DataStore via a short
-     * runBlocking — these are cheap (single key lookup) and only happen
-     * once per process lifetime. After this the client is ready for the
-     * uncaught-exception handler bootstrap on both platforms.
+     * Клиент аналитики. Создаётся при первом обращении. Внутри короткий
+     * runBlocking, чтобы из DataStore вытащить anonymousId и состояние
+     * shareAnalytics — это всего пара ключей и происходит один раз за
+     * жизнь процесса. После этого клиент готов, и его можно использовать
+     * в хэндлере uncaught-исключений на обеих платформах.
      */
     val analytics: AnalyticsClient by lazy {
         val (anonymousId, enabled) = runBlocking {
