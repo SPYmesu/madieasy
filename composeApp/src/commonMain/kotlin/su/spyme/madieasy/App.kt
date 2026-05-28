@@ -109,33 +109,40 @@ fun App() {
         initial = su.spyme.madieasy.data.model.CustomThemeColors()
     )
 
-    // Fire-once startup event so we can build "theme distribution" and
-    // "language distribution" panels from the same metric used for DAU
-    // (Loki count over `name="app_started"`). Sent on first composition;
-    // subsequent re-compositions are no-ops thanks to LaunchedEffect(Unit).
+    // Шлём событие `app_started` один раз при запуске. По этому событию
+    // в Loki строятся не только панели DAU (по `name="app_started"`),
+    // но и распределение тем оформления и языков. LaunchedEffect(Unit)
+    // гарантирует, что при перекомпозициях ничего повторно не уйдёт.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        // Pull the real snapshots from DataStore via .first() — using
-        // collectAsState here races the LaunchedEffect: the effect runs on
-        // first composition, while the flow's initial value is still the
-        // default (null group / disabled notifications). That made every
-        // `app_started` ship `groupId=null`, so "Top groups by users" was
-        // empty on the dashboard.
+        // Берём актуальные значения из DataStore через .first(),
+        // а не через collectAsState. Если читать из state, мы поймаем
+        // его дефолт (null-группа, выключенные уведомления) — эффект
+        // успевает выстрелить раньше, чем Flow доедет первую эмиссию.
+        // Из-за этого раньше каждый `app_started` уходил с
+        // groupId=null, и панель «Топ групп» в дашборде была пустой.
         val notifs = AppDependencies.settingsRepository.notificationSettingsFlow
             .first()
         val group = AppDependencies.scheduleRepository.selectedGroupFlow()
             .first()
         AppDependencies.analytics.event(
             name = "app_started",
-            extra = buildMap<String, kotlinx.serialization.json.JsonElement> {
+            extra = buildMap {
                 put("theme", kotlinx.serialization.json.JsonPrimitive(settings.themeMode.name))
                 put("lang", kotlinx.serialization.json.JsonPrimitive(settings.language.code))
                 put("network", kotlinx.serialization.json.JsonPrimitive(networkType()))
                 put("count", kotlinx.serialization.json.JsonPrimitive(millisSinceStart()))
-                // Product analytics snapshot fed into the Settings → Product
-                // dashboard: notification toggle, current group (for "top
-                // groups by users"), notification offset minutes.
-                // True if either notification kind is on — single boolean
-                // is what the dashboard's "Users with notifications" tile uses.
+                // Отделяет нативную установку от webapp-источников
+                // (tg-/direct) на пай-чарте «Откуда приходят пользователи»
+                // дашборда «Продукт». У мобильного клиента нет ни
+                // браузера, ни Telegram-поверхности, так что одного
+                // бакета "native" достаточно.
+                put("source", kotlinx.serialization.json.JsonPrimitive("native"))
+                // Снимок текущих продуктовых настроек — питает дашборд
+                // «Продукт»: общий тогл уведомлений, текущая группа
+                // (для «Топ групп по пользователям»), смещение
+                // уведомлений в минутах. notifEnabled = true, если
+                // включён хоть один тип уведомлений — этого хватает
+                // плитке «Пользователи с уведомлениями».
                 put("notifEnabled", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonEnabled || notifs.afterGapEnabled))
                 put("notifFirstLesson", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonEnabled))
                 put("notifAfterGap", kotlinx.serialization.json.JsonPrimitive(notifs.afterGapEnabled))
