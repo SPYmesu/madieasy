@@ -1,7 +1,7 @@
 /**
- * Theme bootstrap. Loads /assets/generated/theme.json (produced by
- * server/.../GenerateWebappAssets.kt) and applies one of the palettes
- * to CSS custom properties.
+ * Подгрузка темы. Читает /assets/generated/theme.json (его собирает
+ * server/.../GenerateWebappAssets.kt) и накатывает выбранную палитру
+ * на CSS-переменные.
  */
 let themeCache = null;
 
@@ -33,7 +33,7 @@ const CSS_VAR_MAP = {
 export async function loadTheme() {
     if (themeCache) return themeCache;
     try {
-        const res = await fetch('/assets/generated/theme.json', { cache: 'force-cache' });
+        const res = await fetch('/assets/generated/theme.json', { cache: 'no-cache' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         themeCache = await res.json();
         return themeCache;
