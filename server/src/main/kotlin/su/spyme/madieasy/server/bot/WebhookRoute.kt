@@ -76,6 +76,7 @@ private suspend fun handleUpdate(
     val type = when {
         update["message"] != null -> "message"
         update["inline_query"] != null -> "inline_query"
+        update["chosen_inline_result"] != null -> "chosen_inline_result"
         update["callback_query"] != null -> "callback_query"
         else -> "unknown"
     }
@@ -87,6 +88,10 @@ private suspend fun handleUpdate(
     }
     update["inline_query"]?.jsonObject?.let {
         timed(registry, "inline_query") { handleInlineQuery(it, bot, service, registry) }
+        return
+    }
+    update["chosen_inline_result"]?.jsonObject?.let {
+        timed(registry, "chosen_inline_result") { handleChosenInlineResult(it, service) }
         return
     }
 }
@@ -177,26 +182,10 @@ private suspend fun handleInlineQuery(
     registry?.counter("bot_inline_query_results_total", "outcome", "match")?.increment()
     registry?.summary("bot_inline_query_matches")?.record(matches.size.toDouble())
 
-    // One AppEvents-style structured log per matched group so the Product
-    // dashboard can show "top groups by inline mode usage" via the same
-    // LogQL pattern used for the rest of the analytics events.
-    val inlineLog = LoggerFactory.getLogger("AppEvents")
-    matches.forEach { group ->
-        try {
-            org.slf4j.MDC.put("name", "inline_match")
-            org.slf4j.MDC.put("app", "bot")
-            org.slf4j.MDC.put("groupId", group.id.toString())
-            org.slf4j.MDC.put("groupName", group.name)
-            org.slf4j.MDC.put("kind", "event")
-            inlineLog.info("inline_match")
-        } finally {
-            org.slf4j.MDC.remove("name")
-            org.slf4j.MDC.remove("app")
-            org.slf4j.MDC.remove("groupId")
-            org.slf4j.MDC.remove("groupName")
-            org.slf4j.MDC.remove("kind")
-        }
-    }
+    // We DON'T log `inline_match` here. Every keystroke fires a fresh
+    // inline_query and inflates every typed-on group as if a real user
+    // had picked it — see commit when we switched to chosen_inline_result
+    // for the actual "user picked this group" signal.
 
     val today = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date
     val tomorrow = today.plus(1, DateTimeUnit.DAY)
@@ -210,6 +199,45 @@ private suspend fun handleInlineQuery(
         }
     }
     bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
+}
+
+/**
+ * Telegram delivers `chosen_inline_result` updates only after the user
+ * actually taps one of the inline suggestions — this is the signal we
+ * want for "group picked via inline mode", as opposed to "group surfaced
+ * by a typeahead keystroke" which is what `inline_query` represents.
+ *
+ * The `result_id` we put on each article is `"${group.id}-today"` or
+ * `"${group.id}-tomorrow"` (see [addScheduleArticle]), so we parse the
+ * leading int and resolve the group through the same cached list the
+ * inline query used. Requires `chosen_inline_result` to be enabled
+ * in BotFather (/setinlinefeedback) AND included in our setWebhook
+ * `allowed_updates`.
+ */
+private suspend fun handleChosenInlineResult(
+    chosen: JsonObject,
+    service: MadiService,
+) {
+    val resultId = (chosen["result_id"] as? JsonPrimitive)?.content ?: return
+    val groupId = resultId.substringBefore('-').toIntOrNull() ?: return
+    val group = runCatching { service.getGroups() }.getOrDefault(emptyList())
+        .firstOrNull { it.id == groupId } ?: return
+
+    val inlineLog = LoggerFactory.getLogger("AppEvents")
+    try {
+        org.slf4j.MDC.put("name", "inline_match")
+        org.slf4j.MDC.put("app", "bot")
+        org.slf4j.MDC.put("groupId", group.id.toString())
+        org.slf4j.MDC.put("groupName", group.name)
+        org.slf4j.MDC.put("kind", "event")
+        inlineLog.info("inline_match")
+    } finally {
+        org.slf4j.MDC.remove("name")
+        org.slf4j.MDC.remove("app")
+        org.slf4j.MDC.remove("groupId")
+        org.slf4j.MDC.remove("groupName")
+        org.slf4j.MDC.remove("kind")
+    }
 }
 
 // ---- Result builders ----

@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -22,8 +23,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
 
 /**
- * Minimal Telegram Bot API wrapper. Only the methods we actually call.
- * Full webhook handling + inline mode is wired up in [botRoutes].
+ * Минимальная обёртка над Telegram Bot API. Здесь только те методы,
+ * которые нам реально нужны. Сама обработка вебхука и inline-режим —
+ * в [botRoutes].
  */
 class TelegramBot(
     private val client: HttpClient,
@@ -38,13 +40,14 @@ class TelegramBot(
     val webappBaseUrl: String get() = webappUrl
 
     /**
-     * Bot's @username, resolved lazily on first access via getMe. Used to
-     * build `t.me/<username>?startapp=…` deep-links in inline results.
+     * @username бота. Подтягиваем при первом обращении через метод getMe.
+     * Нужен, чтобы строить deep-link'и вида `t.me/<username>?startapp=…`
+     * в inline-результатах.
      */
     @Volatile private var cachedUsername: String? = null
     val username: String get() = cachedUsername ?: "bot"
 
-    /** Call once at startup so `username` is populated for deep-links. */
+    /** Зовём один раз при старте, чтобы `username` был готов для deep-link'ов. */
     suspend fun resolveUsername(): String? {
         val resp = postJson("getMe", buildJsonObject {})
         val result = resp?.get("result") as? JsonObject
@@ -59,6 +62,18 @@ class TelegramBot(
         val body = buildJsonObject {
             put("url", JsonPrimitive(url))
             put("drop_pending_updates", JsonPrimitive(true))
+            // chosen_inline_result в дефолтный allow-list Telegram НЕ входит,
+            // поэтому подписываемся явно. Без этого продуктовая панель
+            // «inline-режим» в Grafana никогда не увидит сигнал «пользователь
+            // выбрал группу X» — только поток inline_query, который шлётся
+            // на каждое нажатие клавиши.
+            put("allowed_updates", buildJsonArray {
+                add(JsonPrimitive("message"))
+                add(JsonPrimitive("inline_query"))
+                add(JsonPrimitive("chosen_inline_result"))
+                add(JsonPrimitive("callback_query"))
+                add(JsonPrimitive("my_chat_member"))
+            })
         }
         return postJson("setWebhook", body)?.let { resp ->
             (resp["ok"] as? JsonPrimitive)?.booleanOrNull == true
@@ -98,12 +113,12 @@ class TelegramBot(
             return if ((parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
                 parsed
             } else {
-                log.warn("Telegram API $method failed: $text")
+                log.warn("Telegram API $method вернул ошибку: $text")
                 outcome = "api_error"
                 null
             }
         } catch (e: Throwable) {
-            log.warn("Telegram API $method exception: ${e.message}")
+            log.warn("Telegram API $method упал с исключением: ${e.message}")
             outcome = "exception"
             return null
         } finally {
