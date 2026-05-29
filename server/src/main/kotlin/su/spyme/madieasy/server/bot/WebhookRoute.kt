@@ -28,7 +28,6 @@ import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
-import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
@@ -39,11 +38,11 @@ private val log = LoggerFactory.getLogger("WebhookRoute")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 
-// Inline triggers that surface the promo card (instead of the group-search
-// path). The card carries one CTA per app surface so anyone can share the
-// bot in a chat without typing the URLs by hand.
+// Слова, по которым в inline-режиме показываем не группы, а промо-карточку.
+// На карточке кнопки на каждую поверхность (Telegram-приложение, RuStore),
+// чтобы любой мог быстро поделиться ботом, не вводя ссылки руками.
 private val PROMO_TRIGGERS = setOf("реклама", "promo", "share", "поделиться")
-private const val PROMO_RESULT_ID = "promo-v1"
+private const val PROMO_RESULT_ID = "promo-v3"
 private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.madieasy"
 private const val LANDING_URL = "https://spyme.su/jobs/madieasy/"
 
@@ -69,7 +68,7 @@ fun Route.botRoutes(
                 val update = json.parseToJsonElement(raw).jsonObject
                 handleUpdate(update, bot, service, registry)
             }.onFailure {
-                log.warn("Update handler failed: ${it.message}", it)
+                log.warn("Хэндлер update'а упал: ${it.message}", it)
             }
         }
     }
@@ -104,7 +103,7 @@ private suspend fun handleUpdate(
     }
 }
 
-private suspend inline fun timed(
+private inline fun timed(
     registry: MeterRegistry?,
     handler: String,
     block: () -> Unit,
@@ -128,10 +127,11 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
     val text = (message["text"] as? JsonPrimitive)?.content ?: return
 
     if (text.startsWith("/start")) {
-        // Log chat.id so the admin can pick their ADMIN_CHAT_ID out of
-        // docker logs for the Alertmanager Telegram receiver.
+        // Пишем chat.id в лог — админу удобно сходить в docker logs и
+        // вытащить свой ADMIN_CHAT_ID для Telegram-receiver'а
+        // Alertmanager'а.
         val username = (chat["username"] as? JsonPrimitive)?.content
-        log.info("/start from chat.id=$chatId username=${username ?: "<none>"}")
+        log.info("/start от chat.id=$chatId username=${username ?: "<нет>"}")
         val replyMarkup = buildJsonObject {
             put("inline_keyboard", buildJsonArray {
                 add(buildJsonArray {
@@ -160,10 +160,10 @@ private suspend fun handleInlineQuery(
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
 
-    // Anonymised shape statistics: length distribution + whether the query
-    // contains digits (probably "find by group number") vs only letters
-    // (probably "find by faculty / chair name"). We never log the actual
-    // text — keeping bot users' search history out of our metrics.
+    // Считаем «форму» запроса: длину и состав символов — содержит ли
+    // цифры (скорее всего ищут номер группы), только буквы (скорее всего
+    // ищут по факультету/кафедре) или смешанное. Сам текст никуда не
+    // пишем — чтобы поисковые истории пользователей не утекали в метрики.
     if (registry != null) {
         registry.summary("bot_inline_query_length").record(q.length.toDouble())
         val shape = when {
@@ -186,21 +186,22 @@ private suspend fun handleInlineQuery(
     val matches: List<Group> = if (q.isBlank()) emptyList() else {
         runCatching { service.getGroups() }.getOrDefault(emptyList())
             .filter { it.name.contains(q, ignoreCase = true) }
-            .take(8) // each group yields 3 results → Telegram cap is 50
+            .take(8) // На каждую группу делаем 2 карточки (сегодня + завтра); лимит Telegram — 50 результатов.
     }
 
     if (matches.isEmpty()) {
         registry?.counter("bot_inline_query_results_total", "outcome", "no_match")?.increment()
-        bot.answerInlineQuery(queryId, buildJsonArray { /* empty */ }, cacheTimeSec = 5)
+        bot.answerInlineQuery(queryId, buildJsonArray { /* пусто */ }, cacheTimeSec = 5)
         return
     }
     registry?.counter("bot_inline_query_results_total", "outcome", "match")?.increment()
     registry?.summary("bot_inline_query_matches")?.record(matches.size.toDouble())
 
-    // We DON'T log `inline_match` here. Every keystroke fires a fresh
-    // inline_query and inflates every typed-on group as if a real user
-    // had picked it — see commit when we switched to chosen_inline_result
-    // for the actual "user picked this group" signal.
+    // Здесь `inline_match` НЕ пишем. Каждое нажатие клавиши — это новый
+    // inline_query, и если логировать здесь, любая «промежуточная»
+    // группа из подсказок раздувалась бы так, будто её реально выбрали.
+    // Реальный сигнал «пользователь выбрал группу» приходит отдельно —
+    // в chosen_inline_result, см. ниже.
 
     val today = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date
     val tomorrow = today.plus(1, DateTimeUnit.DAY)
@@ -217,17 +218,18 @@ private suspend fun handleInlineQuery(
 }
 
 /**
- * Telegram delivers `chosen_inline_result` updates only after the user
- * actually taps one of the inline suggestions — this is the signal we
- * want for "group picked via inline mode", as opposed to "group surfaced
- * by a typeahead keystroke" which is what `inline_query` represents.
+ * Telegram присылает `chosen_inline_result` только когда пользователь
+ * реально тапнул одну из подсказок. Именно это нам и нужно — «группа
+ * выбрана через inline-режим», а не «группа появилась в подсказке во
+ * время набора», что отражает `inline_query`.
  *
- * The `result_id` we put on each article is `"${group.id}-today"` or
- * `"${group.id}-tomorrow"` (see [addScheduleArticle]), so we parse the
- * leading int and resolve the group through the same cached list the
- * inline query used. Requires `chosen_inline_result` to be enabled
- * in BotFather (/setinlinefeedback) AND included in our setWebhook
- * `allowed_updates`.
+ * `result_id` мы кладём на каждую карточку как `"${group.id}-today"`
+ * или `"${group.id}-tomorrow"` (см. [addScheduleArticle]). Здесь
+ * вытаскиваем число до `-` и находим группу в том же кэше, что и в
+ * inline_query. Чтобы это вообще работало, у бота должен быть включён
+ * inline feedback (BotFather → /setinlinefeedback) И тип
+ * `chosen_inline_result` должен лежать в `allowed_updates` при
+ * setWebhook.
  */
 private suspend fun handleChosenInlineResult(
     chosen: JsonObject,
@@ -255,7 +257,7 @@ private suspend fun handleChosenInlineResult(
     }
 }
 
-// ---- Result builders ----
+// ---- Сборка результатов для inline-режима ----
 
 private fun JsonArrayBuilder.addScheduleArticle(
     group: Group,
@@ -286,22 +288,25 @@ private fun JsonArrayBuilder.addScheduleArticle(
 }
 
 private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
-    // `startapp=promo` lets the WebApp side tell promo opens from organic
-    // ones later; today the WebApp ignores unknown values and just shows
-    // the default screen, which is the right UX for a cold viewer anyway.
+    // Параметр `startapp=promo` пригодится потом — в WebApp по нему
+    // можно будет отличать переходы из промо от обычных. Сейчас WebApp
+    // неизвестные значения просто игнорирует и показывает дефолтный
+    // экран, что для холодного пользователя ровно то, что надо.
     val deepLink = "https://t.me/${bot.username}?startapp=promo"
     val body = """
+        Приглашаю принять участие в открытом бета-тестировании моего нового
+        удобного приложения для просмотра расписания занятий в МАДИ.
+        
         🎓 <b>MadiEasy</b> — расписание МАДИ в кармане
 
-        Приглашаю принять участие в открытом бета-тестировании нового удобного приложения для просмотра расписания занятий в МАДИ.
-
         Что внутри:
-        • Расписание очного и заочного отделений — числитель/знаменатель, окна, аудитории и преподаватели
-        • Виджет на главный экран и уведомления о парах
-        • Поиск преподавателя и свободной аудитории
-        • Сравнение расписаний разных групп
-        • Полностью офлайн, тёмная тема, экспорт в .ics
-        • Без аккаунтов, без рекламы, без трекеров
+        • Расписание — числитель/знаменатель, окна, аудитории.
+        • Быстрый просмотр расписания экзаменов.
+        • Поиск преподавателей и просмотр их расписания.
+        • Может работать без интернета и даже если сломался сайт МАДИ.
+        • Тёмная/светлая или полностью своя тема оформления.
+        • Поддерживает Русский, английский, французский и арабский языки.
+        • Без аккаунтов, без рекламы, без трекеров. Приватно. Анонимно.
 
         Подробнее: $LANDING_URL
 
@@ -336,10 +341,11 @@ private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
 }
 
 private fun openAppKeyboard(bot: TelegramBot, group: Group): JsonObject {
-    // Deep link that opens the bot's main mini app with a start_param.
-    // Requires the bot's main mini app to be configured in BotFather
-    // (/setmainminiapp). Falls back to a regular URL if the user's client
-    // doesn't recognize the deep link.
+    // Deep-link, который открывает основной mini app бота с
+    // start_param=group-NNNN. Чтобы это работало, у бота должен быть
+    // настроен «main mini app» через BotFather (/setmainminiapp). Если
+    // клиент пользователя такой deep-link не понимает, откроется
+    // обычным URL.
     val deepLink = "https://t.me/${bot.username}?startapp=group-${group.id}"
     return buildJsonObject {
         put("inline_keyboard", buildJsonArray {
@@ -353,7 +359,7 @@ private fun openAppKeyboard(bot: TelegramBot, group: Group): JsonObject {
     }
 }
 
-// ---- Schedule → HTML ----
+// ---- Рендер расписания в HTML для сообщений Telegram ----
 
 private fun formatScheduleMessage(
     group: Group,
@@ -384,7 +390,8 @@ private fun formatScheduleMessage(
 
     val body = buildString {
         for ((idx, lesson) in lessons.withIndex()) {
-            // Blank line before the first lesson (after header) and between lessons.
+            // Перед первой парой делаем пустую строку (отступ от шапки),
+            // между парами — просто перенос.
             append(if (idx == 0) "\n\n" else "\n")
             val parts = mutableListOf<String>()
             parts += "<b>${escape(lesson.time)}</b>"
@@ -437,12 +444,12 @@ private fun freqLabel(f: Frequency): String = when (f) {
     else -> ""
 }
 
-/** Flips the week type when moving across a Monday boundary. */
+/** Меняет числитель на знаменатель (и наоборот), если при переходе на дату пересекли границу понедельника. */
 private fun weekTypeFor(today: WeekType, fromDate: LocalDate, toDate: LocalDate): WeekType {
     val fromMonday = fromDate.minus(fromDate.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
     val toMonday = toDate.minus(toDate.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
     val weeksDiff = (toMonday.toEpochDays() - fromMonday.toEpochDays()) / 7
-    if (weeksDiff % 2 == 0 || today == WeekType.UNKNOWN) return today
+    if (weeksDiff % 2 == 0) return today
     return when (today) {
         WeekType.NUMERATOR -> WeekType.DENOMINATOR
         WeekType.DENOMINATOR -> WeekType.NUMERATOR
