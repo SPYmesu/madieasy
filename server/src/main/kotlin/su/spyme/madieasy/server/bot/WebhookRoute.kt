@@ -39,6 +39,14 @@ private val log = LoggerFactory.getLogger("WebhookRoute")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 
+// Inline triggers that surface the promo card (instead of the group-search
+// path). The card carries one CTA per app surface so anyone can share the
+// bot in a chat without typing the URLs by hand.
+private val PROMO_TRIGGERS = setOf("реклама", "promo", "share", "поделиться")
+private const val PROMO_RESULT_ID = "promo-v1"
+private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.madieasy"
+private const val LANDING_URL = "https://spyme.su/jobs/madieasy/"
+
 private val DAY_NAMES_RU_SHORT = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 private val DAY_NAMES_RU = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
 private val MONTHS_GENITIVE = listOf(
@@ -168,6 +176,13 @@ private suspend fun handleInlineQuery(
         registry.counter("bot_inline_query_shape_total", "shape", shape).increment()
     }
 
+    if (PROMO_TRIGGERS.any { q.equals(it, ignoreCase = true) }) {
+        val results = buildJsonArray { addPromoArticle(bot) }
+        bot.answerInlineQuery(queryId, results, cacheTimeSec = 60)
+        registry?.counter("bot_inline_query_results_total", "outcome", "promo")?.increment()
+        return
+    }
+
     val matches: List<Group> = if (q.isBlank()) emptyList() else {
         runCatching { service.getGroups() }.getOrDefault(emptyList())
             .filter { it.name.contains(q, ignoreCase = true) }
@@ -267,6 +282,56 @@ private fun JsonArrayBuilder.addScheduleArticle(
             put("link_preview_options", buildJsonObject { put("is_disabled", JsonPrimitive(true)) })
         })
         put("reply_markup", openAppKeyboard(bot, group))
+    })
+}
+
+private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
+    // `startapp=promo` lets the WebApp side tell promo opens from organic
+    // ones later; today the WebApp ignores unknown values and just shows
+    // the default screen, which is the right UX for a cold viewer anyway.
+    val deepLink = "https://t.me/${bot.username}?startapp=promo"
+    val body = """
+        🎓 <b>MadiEasy</b> — расписание МАДИ в кармане
+
+        Приглашаю принять участие в открытом бета-тестировании нового удобного приложения для просмотра расписания занятий в МАДИ.
+
+        Что внутри:
+        • Расписание очного и заочного отделений — числитель/знаменатель, окна, аудитории и преподаватели
+        • Виджет на главный экран и уведомления о парах
+        • Поиск преподавателя и свободной аудитории
+        • Сравнение расписаний разных групп
+        • Полностью офлайн, тёмная тема, экспорт в .ics
+        • Без аккаунтов, без рекламы, без трекеров
+
+        Подробнее: $LANDING_URL
+
+        Открывай в Telegram или ставь Android-приложение из RuStore — кнопки ниже.
+    """.trimIndent()
+
+    add(buildJsonObject {
+        put("type", JsonPrimitive("article"))
+        put("id", JsonPrimitive(PROMO_RESULT_ID))
+        put("title", JsonPrimitive("📣 Пригласить в MadiEasy"))
+        put("description", JsonPrimitive("Рекламная карточка с кнопками Telegram и RuStore"))
+        put("input_message_content", buildJsonObject {
+            put("message_text", JsonPrimitive(body))
+            put("parse_mode", JsonPrimitive("HTML"))
+            put("link_preview_options", buildJsonObject { put("is_disabled", JsonPrimitive(true)) })
+        })
+        put("reply_markup", buildJsonObject {
+            put("inline_keyboard", buildJsonArray {
+                add(buildJsonArray {
+                    add(buildJsonObject {
+                        put("text", JsonPrimitive("Открыть в Telegram"))
+                        put("url", JsonPrimitive(deepLink))
+                    })
+                    add(buildJsonObject {
+                        put("text", JsonPrimitive("Скачать в RuStore"))
+                        put("url", JsonPrimitive(RUSTORE_URL))
+                    })
+                })
+            })
+        })
     })
 }
 
