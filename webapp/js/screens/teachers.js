@@ -5,6 +5,7 @@ import { back, navigate } from '../router.js';
 import { store } from '../cache.js';
 import { attachPullRefresh } from '../pull-refresh.js';
 import { icons } from '../icons.js';
+import { event as analyticsEvent } from '../analytics.js';
 
 const FAVORITES_KEY = 'app.favoriteTeachers';
 
@@ -102,6 +103,9 @@ export async function renderTeacherSearch(params) {
 export async function renderTeacherSchedule(params) {
     const id = parseInt(params?.id, 10);
     const name = params?.name || '';
+    if (Number.isFinite(id)) {
+        try { analyticsEvent('teacher_schedule_viewed', 'TeacherSchedule', { teacherId: id, teacherName: name }); } catch {}
+    }
     const state = {
         mode: 'schedule', // 'schedule' | 'exams'
         schedule: null,

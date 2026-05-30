@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -26,6 +27,8 @@ import su.spyme.madieasy.data.model.TeacherLesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.analytics.extraOf
+import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -38,6 +41,13 @@ fun TeacherScheduleScreen(
 ) {
     val s = LocalStrings.current
     TrackScreenView("TeacherSchedule")
+    LaunchedEffect(viewModel.prId) {
+        track(
+            name = "teacher_schedule_viewed",
+            screen = "TeacherSchedule",
+            extra = extraOf("teacherId" to viewModel.prId, "teacherName" to viewModel.prName),
+        )
+    }
     val schedule by viewModel.schedule.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()

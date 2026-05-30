@@ -31,32 +31,39 @@ private const val MAX_STACK_BYTES = 4 * 1024
 private const val MAX_MSG_BYTES = 1024
 private const val MAX_EXTRA_BYTES = 1024
 
-// Allowed `extra` keys — anything else is silently dropped. Keep this list
-// tight: free-form user input MUST NOT land in a label or a log field.
+// Разрешённые ключи в поле `extra`. Всё, чего нет в этом множестве,
+// тихо отбрасывается. Список держим коротким — произвольный
+// пользовательский ввод НЕ должен попадать в лейблы Prometheus или
+// поля лога Loki.
 private val EXTRA_WHITELIST = setOf(
-    "groupId", "groupName", "teacherId", "source", "count", "lang",
+    "groupId", "groupName", "teacherId", "teacherName", "source", "count", "lang",
     "screen", "from", "to", "weekType",
     "network", "theme", "trigger", "outcome",
-    // Product analytics: toggle state, notif knobs, schedule navigation.
+    // Продуктовая аналитика: состояние тогглов, настройки уведомлений,
+    // навигация по расписанию.
     "enabled", "notifEnabled", "notifBefore", "notifFirstLesson", "notifAfterGap",
     "section", "tab",
 )
 
-// Allowed `app` values for the `app` label. Anything else collapses to "unknown"
-// so a malicious client can't blow up label cardinality.
+// Допустимые значения лейбла `app`. Всё остальное превращается в
+// "unknown" — иначе кто-нибудь нечестный мог бы раздуть кардинальность
+// метрики.
 private val APP_VALUES = setOf("android", "ios", "webapp")
 
 /**
- * Installs Ktor's RateLimit plugin with a single "app-events" limiter
- * (60 batches / minute / IP). Call from `module()` before [eventsRoutes].
+ * Подключает плагин Ktor RateLimit с одним лимитером "app-events"
+ * (60 батчей в минуту с одного IP). Вызывать из `module()` до того, как
+ * объявлен сам [eventsRoutes].
  */
 fun Application.configureAppEventsRateLimit() {
     install(RateLimit) {
         register(RateLimitName("app-events")) {
             rateLimiter(limit = 60, refillPeriod = 1.minutes)
             requestKey { call ->
-                // Prefer X-Forwarded-For (host proxy is the only public hop)
-                // so we rate-limit by real client IP, not the proxy loopback.
+                // Сначала смотрим X-Forwarded-For — публичный трафик
+                // ходит через proxy-хост, и без этого заголовка мы бы
+                // лимитировали по IP proxy-loopback'а, а не реального
+                // клиента.
                 call.request.headers["X-Forwarded-For"]?.substringBefore(',')?.trim()
                     ?: call.request.local.remoteHost
             }
@@ -65,8 +72,8 @@ fun Application.configureAppEventsRateLimit() {
 }
 
 /**
- * Batched app-side telemetry endpoint. Receives a JSON array of error/event
- * records from mobile and webapp clients. Records:
+ * Эндпоинт для пакетной телеметрии от клиентов (мобилка + WebApp).
+ * Принимает JSON-массив с событиями и ошибками:
  *
  *   POST /api/_events
  *   Content-Type: application/json
@@ -83,15 +90,16 @@ fun Application.configureAppEventsRateLimit() {
  *       "screen": "ScheduleScreen",
  *       "errorClass": "java.lang.NullPointerException",
  *       "errorMessage": "...",
- *       "stackTrace": "... (truncated to 4KB)",
+ *       "stackTrace": "... (обрезано до 4KB)",
  *       "extra": { "groupId": 1234 }
  *     },
  *     ...
  *   ]
  *
- * Rate-limited via the Ktor RateLimit plugin (60 batches / minute / IP).
- * Hardened: 64KB payload cap, 50 events / batch, stacktrace truncated to 4KB,
- * `extra` keys whitelisted, free strings clipped before logging.
+ * Ограничения: лимит 60 батчей в минуту на IP (Ktor RateLimit), пейлоад
+ * не больше 64KB, не больше 50 событий в одном батче, стектрейс
+ * обрезается до 4KB, поле `extra` фильтруется по whitelist'у, длинные
+ * строки тоже обрезаются.
  */
 fun Route.eventsRoutes(registry: MeterRegistry?, service: MadiService? = null) {
     rateLimit(RateLimitName("app-events")) {
@@ -123,12 +131,14 @@ fun Route.eventsRoutes(registry: MeterRegistry?, service: MadiService? = null) {
 
             registry?.summary("app_events_batch_size")?.record(array.size.toDouble())
 
-            // Look up real group names once per batch. The webapp's deep-link
-            // bootstrap (?startapp=group-NNNN) stores `name = "#" + id` because
-            // the URL carries only the id; that placeholder then leaks into
-            // `app_started.groupName` and the dashboard splits the same group
-            // into two rows ("1бИТСн3 (9959)" and "#9959 (9959)"). The
-            // MadiService groups cache is 12h, so this is essentially free.
+            // Один раз на батч подтягиваем словарь id → название группы.
+            // Зачем: при заходе через deep-link ?startapp=group-NNNN
+            // WebApp в state сохраняет {id, name: "#" + id} (имени в URL
+            // нет). Этот плейсхолдер уходит в `app_started.groupName`,
+            // и в дашборде «Топ групп» одна и та же группа разваливается
+            // на две строки — "1бИТСн3 (9959)" и "#9959 (9959)".
+            // Подмена идёт через 12-часовой кэш групп в MadiService,
+            // так что накладные расходы тут практически нулевые.
             val groupNames: Map<Int, String>? = service?.let {
                 runCatching { it.getGroups().associate { g -> g.id to g.name } }.getOrNull()
             }
@@ -147,11 +157,12 @@ fun Route.eventsRoutes(registry: MeterRegistry?, service: MadiService? = null) {
 }
 
 /**
- * Writes the event with **flat** top-level fields via SLF4J MDC, so the
- * resulting JSON in Loki has `kind`, `app`, `name`, `errorClass`,
- * `groupId`, etc. directly addressable from LogQL `| json` — no nested
- * `extra.groupId` dance required. Cardinality stays bounded because the
- * fields themselves are already bounded by /api/_events validation.
+ * Логирует событие с **плоскими** полями верхнего уровня через SLF4J MDC.
+ * В Loki в итоговом JSON `kind`, `app`, `name`, `errorClass`, `groupId`
+ * и прочее лежат сразу на верхнем уровне — в LogQL фильтруем через
+ * `| json | groupId="..."`, не возясь с `extra.groupId`. С
+ * кардинальностью всё в порядке: значения этих полей уже ограничены
+ * выше в валидаторе /api/_events.
  */
 private fun logEvent(payload: JsonObject) {
     val mdc = mutableMapOf<String, String>()
@@ -177,11 +188,17 @@ private fun logEvent(payload: JsonObject) {
     }
 }
 
+/**
+ * Если событие пришло с плейсхолдерным `groupName` (отсутствует или
+ * начинается с «#»), подменяем имя на настоящее из словаря групп.
+ * Без подмены такие события в Grafana дают «двойников» в топе групп.
+ */
 private fun healGroupName(raw: JsonObject, groupNames: Map<Int, String>?): JsonObject {
     if (groupNames == null) return raw
     val extra = raw["extra"] as? JsonObject ?: return raw
     val gid = (extra["groupId"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: return raw
     val gname = (extra["groupName"] as? JsonPrimitive)?.contentOrNull
+    // Если имя есть и не похоже на плейсхолдер — оставляем как есть.
     if (gname != null && !gname.startsWith("#")) return raw
     val real = groupNames[gid] ?: return raw
     val newExtra = extra.toMutableMap()
@@ -215,9 +232,10 @@ private fun buildError(
     appVersion: String,
     registry: MeterRegistry?,
 ): JsonObject {
-    // error_class is the only field that flows into a Prometheus label, so it
-    // must be cardinality-safe. Take only the FQCN portion (strip dollar signs
-    // for synthetic anonymous classes), clip to 80 chars.
+    // error_class — единственное поле отсюда, которое идёт в лейбл
+    // Prometheus, поэтому его обязательно стабилизируем. Берём
+    // только FQCN (часть до `$`, чтобы анонимки-синтетические классы
+    // не плодили варианты), потом ограничиваем 80 символами.
     val errorClass = raw["errorClass"]?.jsonPrimitive?.contentOrNull
         ?.substringBefore('$')
         ?.take(80)
@@ -259,9 +277,10 @@ private fun buildEvent(
 }
 
 /**
- * Returns a sanitised copy of the event: clipped strings, whitelisted
- * `extra` keys. Anything that's not in the schema is dropped silently
- * — explicit allowlist beats subtle exfil bugs.
+ * Возвращает «причёсанную» копию события: длинные строки обрезаны,
+ * в `extra` остаются только разрешённые ключи. Всё, что не из схемы,
+ * молча выбрасывается — явный белый список безопаснее, чем перечислять
+ * запреты.
  */
 private fun cleanedCopy(raw: JsonObject, hasStack: Boolean): JsonObject {
     val out = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
@@ -283,7 +302,9 @@ private fun cleanedCopy(raw: JsonObject, hasStack: Boolean): JsonObject {
         val obj = extra as? JsonObject ?: return@let
         val filtered = obj.filterKeys { it in EXTRA_WHITELIST }
         if (filtered.isNotEmpty()) {
-            // Total extra payload also clipped to MAX_EXTRA_BYTES — defensive.
+            // Дополнительно ограничиваем общий размер `extra` в байтах —
+            // на всякий случай, чтобы один большой JSON в поле не
+            // прилетел в Loki целиком.
             val encoded = json.encodeToString(JsonObject.serializer(), JsonObject(filtered))
             if (encoded.length <= MAX_EXTRA_BYTES) {
                 out["extra"] = JsonObject(filtered)

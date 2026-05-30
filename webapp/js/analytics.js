@@ -1,21 +1,23 @@
 /**
- * WebApp-side telemetry shim — mirrors the mobile AnalyticsClient but in
- * vanilla JS. Pushes batched events/errors to `/api/_events` on the same
- * origin so the server can fold them into the `app_errors_total` /
- * `app_events_total` metrics + Loki logs.
+ * Аналитика на стороне WebApp. По смыслу — JS-зеркало мобильного
+ * AnalyticsClient. Пакетами шлёт события и ошибки на `/api/_events`
+ * того же origin'а, чтобы сервер положил их в метрики
+ * `app_errors_total` / `app_events_total` и в логи Loki.
  *
- * Same hardening rules as the mobile client:
- *   - in-memory queue, bounded at 100
- *   - flush every 30 s OR at 50-event threshold OR explicit flush()
- *   - network failure drops the batch (no retry, no localStorage replay)
- *   - opt-out flushes the queue immediately
+ * Правила те же, что и у мобильного клиента:
+ *   - очередь только в памяти, ограничена 100 событиями;
+ *   - отправка каждые 30 с, либо при накоплении 50 событий, либо по
+ *     явному вызову flush();
+ *   - при сетевой ошибке батч теряется (ретраев и replay'я через
+ *     localStorage нет);
+ *   - при opt-out очередь сразу сбрасывается.
  *
- * Anonymous identity:
- *   - prefer a SHA-256 hash of `tg.initDataUnsafe.user.id` (truncated to 16
- *     hex chars) — same value across reinstalls, but cannot be reversed to
- *     the actual Telegram user id.
- *   - fall back to a CloudStorage UUID when initData is unavailable
- *     (browser / outside Telegram).
+ * Анонимный идентификатор:
+ *   - в Telegram WebApp — SHA-256 от `tg.initDataUnsafe.user.id`,
+ *     обрезанный до 16 hex-символов. Значение стабильно между
+ *     переустановками, но обратно к реальному Telegram-id не
+ *     раскручивается.
+ *   - вне Telegram (обычный браузер) берём UUID из CloudStorage.
  */
 
 import { store } from './cache.js';
@@ -39,9 +41,10 @@ let _flushTimer = null;
 let _initialised = false;
 
 async function hashHex(input) {
-    // SubtleCrypto fallbacks: not all WebViews expose it (older Telegram on
-    // Android < 7 was missing it). When absent, return a non-cryptographic
-    // but stable djb2-like hash — anonymity is preserved either way.
+    // SubtleCrypto есть не во всех WebView. В частности, в старом
+    // Telegram на Android < 7 её не было. Если API недоступно, считаем
+    // обычный non-crypto djb2-подобный хэш — анонимности это не
+    // ломает, нам тут не нужна криптостойкость.
     if (!self.crypto?.subtle) {
         let h = 5381;
         for (let i = 0; i < input.length; i++) h = ((h << 5) + h + input.charCodeAt(i)) >>> 0;
@@ -57,8 +60,8 @@ async function hashHex(input) {
 
 function uuid4() {
     if (self.crypto?.randomUUID) return self.crypto.randomUUID();
-    // Pseudo-random fallback. Acceptable for our purposes — collisions don't
-    // matter since the value is anonymous anyway.
+    // Запасной вариант на Math.random. Криптостойкости не даёт, но и
+    // не требуется — значение анонимное, коллизии нам не важны.
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
         const r = (Math.random() * 16) | 0;
         const v = c === 'x' ? r : (r & 0x3) | 0x8;
@@ -89,7 +92,7 @@ function clearFlushTimer() {
 
 function enqueue(record) {
     if (!_enabled) return;
-    if (_queue.length >= MAX_QUEUE) _queue.shift();   // drop oldest
+    if (_queue.length >= MAX_QUEUE) _queue.shift();   // выкидываем самое старое
     _queue.push(record);
     if (_queue.length >= FLUSH_THRESHOLD) flush();
 }
@@ -102,12 +105,14 @@ export async function flush() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(batch),
-            // sendBeacon-style: don't pin the spinner waiting for the response.
+            // Аналог sendBeacon: не держим страничный спиннер,
+            // запрос уходит «вдогонку».
             keepalive: true,
         });
     } catch {
-        // Network drop. Don't re-queue — would risk an infinite-loop on hard
-        // outage. Telemetry is best-effort.
+        // Сеть отвалилась. В очередь не возвращаем — иначе при долгом
+        // обрыве это превратится в бесконечный цикл. Телеметрия —
+        // best-effort, потеря батча не критична.
     }
 }
 
@@ -144,9 +149,10 @@ export function error(err, screen, extra) {
     });
 }
 
-// Mirror the server-side whitelist — anything not in this set is dropped.
+// Должен совпадать с серверным whitelist'ом — всё, чего здесь нет,
+// сервер отбросит при приёме (см. EXTRA_WHITELIST в EventsRoute.kt).
 const EXTRA_WHITELIST = new Set([
-    'groupId', 'groupName', 'teacherId', 'source', 'count', 'lang',
+    'groupId', 'groupName', 'teacherId', 'teacherName', 'source', 'count', 'lang',
     'screen', 'from', 'to', 'weekType',
 ]);
 
@@ -160,8 +166,9 @@ function filterExtra(extra) {
 }
 
 /**
- * Wire up window.onerror + unhandledrejection. Idempotent.
- * Reads opt-out preference + app version, then starts the queue.
+ * Подключает обработчики window.onerror и unhandledrejection, читает
+ * opt-out и версию приложения, потом стартует очередь отправки.
+ * Можно звать сколько угодно раз — повторный вызов ничего не сделает.
  */
 export async function initAnalytics({ appVersion, buildNumber } = {}) {
     if (_initialised) return;
@@ -193,10 +200,12 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
         });
     });
 
-    // Flush right before the WebApp tears down so the last batch isn't lost.
+    // Перед закрытием WebApp принудительно сбрасываем очередь —
+    // чтобы последний батч не потерялся.
     window.addEventListener('pagehide', () => { flush(); });
-    // Telegram's BackButton can hide the page without firing pagehide on all
-    // clients — `visibilitychange` is the more reliable cross-platform hook.
+    // Кнопка «Назад» в Telegram может скрыть страницу, не вызвав
+    // pagehide на всех клиентах. `visibilitychange` срабатывает
+    // надёжнее в обоих случаях.
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') flush();
     });
@@ -206,34 +215,38 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
 }
 
 /**
- * Single-shot `app_started` event with theme/lang/network/cloudstorage
- * usage. Mirrors mobile App.kt LaunchedEffect — gives "App usage"
- * dashboard a per-WebApp-session row.
+ * Шлёт одно событие `app_started` со стартовыми атрибутами (тема,
+ * язык, тип сети, использование CloudStorage). Зеркалит мобильный
+ * App.kt LaunchedEffect — этот event даёт дашборду «Использование»
+ * строку на каждую сессию WebApp.
  */
 async function reportStartup() {
     try {
         const tg = window.Telegram?.WebApp;
-        // `tg.initData` is non-empty only when launched from inside Telegram —
-        // a plain browser pointing at madieasy.spyme.su has the SDK script
-        // but no real init data, so this distinguishes those two flows.
+        // `tg.initData` непустой только когда WebApp реально запущен
+        // внутри Telegram. Обычный браузер по адресу madieasy.spyme.su
+        // подключает тот же SDK-скрипт, но initData у него пустой —
+        // так и отличаем «открыли в Telegram» от «открыли в браузере».
         const insideTg = !!(tg && tg.initData && tg.initData.length > 0);
         const tgPlatform = tg?.platform || '';
         const source = insideTg ? `tg-${tgPlatform || 'unknown'}` : 'direct';
         const usage = await store.cloudUsage().catch(() => null);
         const coldStartMs = Math.round(performance.now());
-        // Same store key main.js writes the selected group to; we read it
-        // here so app_started carries the user's current group — that's what
-        // the Product → "Топ-15 групп" panel filters on (`name="app_started"`
-        // to exclude inline bot picks and one-shot group_selected events).
+        // Тот же ключ, под которым main.js хранит выбранную группу.
+        // Читаем его здесь, чтобы `app_started` нёс с собой текущую
+        // группу пользователя — на этот атрибут опирается панель
+        // «Топ групп» в дашборде «Продукт» (фильтр `name="app_started"`
+        // отсекает inline-выборы из бота и одноразовые group_selected).
         const sg = await store.getJson('app.selectedGroup', null).catch(() => null);
         event('app_started', '#/', {
             source,
             count: coldStartMs,
             ...(sg && Number.isFinite(sg.id) ? { groupId: sg.id, groupName: sg.name } : {}),
         });
-        // CloudStorage size deserves its own event so it's queryable
-        // independently. Telegram per-key limit is 4 KB and per-user
-        // ~1024 keys, so anything > 80% of either deserves attention.
+        // Размер CloudStorage отдаём отдельным событием — так его
+        // можно строить независимо. У Telegram лимит ~4 КБ на ключ и
+        // ~1024 ключей на пользователя, всё, что выше 80% от любого
+        // из этих лимитов, заслуживает внимания.
         if (usage) {
             event('cloudstorage_size', '#/', {
                 count: usage.bytes,
