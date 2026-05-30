@@ -1,6 +1,7 @@
 /**
- * Bootstrap entry. Owns global state (app settings, selected group),
- * wires routing, and registers screens.
+ * Точка входа WebApp. Здесь живёт глобальное состояние (настройки,
+ * выбранная группа), здесь же подключается роутер и регистрируются
+ * экраны.
  */
 import { applyTheme } from './theme.js';
 import { initI18n, setLanguage, getLanguage } from './i18n.js';
@@ -8,6 +9,7 @@ import { store } from './cache.js';
 import { atom } from './state.js';
 import { initRouter, navigate, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
+import { api } from './api.js';
 
 import { renderGroupSelection } from './screens/group-selection.js';
 import { renderSchedule }        from './screens/schedule.js';
@@ -22,7 +24,7 @@ import { renderRoomSearch }      from './screens/room-search.js';
 import { renderZaoch }           from './screens/zaoch.js';
 import { renderPrivacy }         from './screens/privacy.js';
 
-// ---- Global app state ----
+// ---- Глобальное состояние приложения ----
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
     customColors:    atom(null),
@@ -45,7 +47,7 @@ async function bootSettings() {
     const sg = await store.getJson(STORE_KEYS.selectedGroup, null);
     if (sg) appState.selectedGroup.set(sg);
 
-    // Persist on change
+    // Сохраняем в store на каждое изменение.
     appState.settings.subscribe(v => store.setJson(STORE_KEYS.settings, v));
     appState.customColors.subscribe(v => {
         if (v) store.setJson(STORE_KEYS.customColors, v);
@@ -92,20 +94,22 @@ async function decideRoot() {
     const sg = appState.selectedGroup.get();
     if (sg) navigate('#/schedule');
     else    navigate('#/groups');
-    // Return a placeholder while we redirect; the router will replace it.
+    // Пока редирект ещё не отработал, отдаём заглушку — роутер сразу
+    // её заменит при следующей итерации.
     const el = document.createElement('section');
     el.className = 'screen';
     el.innerHTML = '<div class="empty-state"><div class="spinner"></div></div>';
     return el;
 }
 
-// ---- In-page debug overlay (Telegram WebApp has no DevTools on most clients) ----
-// Piggybacks on window.__push set up by the inline probe in index.html — that
-// one is guaranteed to be running even if anything below blows up.
+// ---- Встроенный debug-оверлей (в большинстве Telegram-клиентов DevTools нет) ----
+// Использует window.__push, который ставится inline-проверкой в
+// index.html. Она гарантированно успевает отработать до всего остального
+// JS, даже если ниже что-то развалится.
 const dbg = {
     step(msg)  { (window.__push || console.log)('· ' + msg); },
     error(msg) { (window.__push || console.error)('!! ' + msg); },
-    clear()    { /* no-op — leave the log visible */ },
+    clear()    { /* лог не чистим — пусть остаётся виден */ },
 };
 dbg.step('main.js: top-level reached');
 
@@ -117,21 +121,23 @@ async function withTimeout(label, ms, p) {
 }
 
 async function main() {
-    // Signal to the inline probe in index.html that the ES-module bootstrap ran.
+    // Сообщаем inline-проверке из index.html, что ES-модули реально
+    // запустились (а не свалились на парсе).
     try { window.__bootReady = true; } catch {}
     dbg.step('starting…');
     const tg = window.Telegram?.WebApp;
     const tgInfo = tg ? `tg=${tg.version || '?'} platform=${tg.platform || '?'}` : 'tg=NOT IN TELEGRAM';
 
     try { tg?.ready(); } catch (e) { dbg.error('tg.ready: ' + e); throw e; }
-    try { tg?.expand(); } catch (e) { /* non-fatal */ }
+    try { tg?.expand(); } catch (e) { /* не фатально — игнорируем */ }
 
     dbg.step(`${tgInfo} — bootSettings…`);
     await withTimeout('bootSettings', 8000, bootSettings());
 
-    // Wire telemetry as early as possible so any errors during the rest of
-    // the bootstrap (i18n fetch fail, theme.json broken, …) get captured.
-    // Version comes from /assets/generated/version.json — best-effort.
+    // Подключаем телеметрию как можно раньше — чтобы любые ошибки в
+    // оставшейся части бутстрапа (фейл загрузки i18n, поломанный
+    // theme.json и т.п.) сразу попали в аналитику. Версия лежит в
+    // /assets/generated/version.json, читаем best-effort.
     let appVersion, buildNumber;
     try {
         const v = await fetch('/assets/generated/version.json').then(r => r.json());
@@ -167,7 +173,28 @@ async function main() {
     dbg.step(`${tgInfo} — routing…`);
     registerScreens();
     initRouter();
+    // Fire-and-forget самоисцеление: имя вида `#NNNN` означает, что
+    // мы получили id из deep-link или из старого state, а настоящего
+    // имени у нас нет. Подтягиваем имя из /api/groups; если id уже
+    // не существует, сбрасываем выбор и кидаем пользователя на
+    // GroupSelection. Запускается после initRouter(), чтобы у
+    // navigate() было куда приземлиться.
+    healPlaceholderGroup();
     dbg.clear();
+}
+
+function healPlaceholderGroup() {
+    const sg = appState.selectedGroup.get();
+    if (!sg || typeof sg.name !== 'string' || !sg.name.startsWith('#')) return;
+    api.groups().then(groups => {
+        const found = groups.find(g => g.id === sg.id);
+        if (found?.name) {
+            appState.selectedGroup.set({ id: sg.id, name: found.name });
+        } else {
+            appState.selectedGroup.set(null);
+            navigate('#/groups');
+        }
+    }).catch(() => {});
 }
 
 main().catch((err) => {
