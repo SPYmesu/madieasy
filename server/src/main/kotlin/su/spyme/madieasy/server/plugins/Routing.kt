@@ -31,17 +31,17 @@ fun Application.configureRouting(
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
     routing {
-        // Health
+        // Healthcheck для docker и uptime-мониторингов.
         get("/health") {
             call.respond(mapOf("status" to "ok"))
         }
 
-        // Prometheus scrape — gated by METRICS_TOKEN to keep it off the public
-        // internet (the host proxy vhost is going to be public-facing). Three
-        // ways to pass the token, in priority order:
-        //   - Authorization: Bearer <token>  (idiomatic Prometheus `authorization` block)
-        //   - X-Metrics-Token: <token>       (explicit header for ad-hoc tools)
-        //   - ?token=<token>                 (curl-friendly query param)
+        // Эндпоинт для Prometheus scrape. Закрыт METRICS_TOKEN — на хосте
+        // proxy виртхост публичный, в открытый интернет /metrics торчать
+        // не должно. Токен можно передать тремя способами (по приоритету):
+        //   - Authorization: Bearer <token>  (как делает сам Prometheus)
+        //   - X-Metrics-Token: <token>       (для ручных тулзов)
+        //   - ?token=<token>                 (удобно для curl)
         get("/metrics") {
             val expected = config.metricsToken
             if (expected.isNullOrBlank()) {
@@ -54,8 +54,9 @@ fun Application.configureRouting(
                 ?: call.request.headers["X-Metrics-Token"]
                 ?: call.request.queryParameters["token"]
             if (provided != expected) {
-                // Security signal: drive-by scanners hitting /metrics show up here.
-                // `reason=missing` distinguishes "didn't try" from "tried with wrong value".
+                // Считаем неудачные попытки доступа — по ним хорошо видно
+                // сканеры, которые ломятся на /metrics. reason=missing
+                // отличает «не пытался» от «пытался не с тем токеном».
                 val reason = if (provided.isNullOrBlank()) "missing" else "wrong"
                 registry.counter("metrics_auth_failed_total", "reason", reason).increment()
                 call.respond(HttpStatusCode.Unauthorized)
@@ -67,28 +68,29 @@ fun Application.configureRouting(
             )
         }
 
-        // Client-side debug log uploader. The webapp's floating debug panel
-        // POSTs its text content here so we can read it from docker logs.
+        // Сюда WebApp шлёт логи своей плавающей debug-панели, чтобы их
+        // можно было прочитать из docker logs.
         post("/api/_debug") {
             val text = call.receiveText()
-            debugLog.info("\n----- webapp client log -----\n{}\n----- end client log -----", text)
+            debugLog.info("\n----- лог webapp клиента -----\n{}\n----- конец лога -----", text)
             call.respond(mapOf("ok" to true))
         }
 
-        // API
+        // REST API
         scheduleRoutes(service)
         calendarRoutes(service)
         curriculumRoutes(service)
         teacherRoutes(service)
         zaochRoutes(service)
-        eventsRoutes(registry)
+        eventsRoutes(registry, service)
 
-        // Bot webhook
+        // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
         if (bot != null) {
             botRoutes(config, bot, service, registry)
         }
 
-        // Static webapp (MUST be last so /api/* wins over SPA fallback)
+        // Статика WebApp. ОБЯЗАТЕЛЬНО последней — иначе её SPA-фоллбэк
+        // перехватит /api/* раньше, чем сработают REST-роуты выше.
         webappRoutes(config)
     }
 }

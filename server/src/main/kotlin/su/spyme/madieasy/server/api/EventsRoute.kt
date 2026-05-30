@@ -20,6 +20,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.server.service.MadiService
 
 private val log = LoggerFactory.getLogger("AppEvents")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -92,7 +93,7 @@ fun Application.configureAppEventsRateLimit() {
  * Hardened: 64KB payload cap, 50 events / batch, stacktrace truncated to 4KB,
  * `extra` keys whitelisted, free strings clipped before logging.
  */
-fun Route.eventsRoutes(registry: MeterRegistry?) {
+fun Route.eventsRoutes(registry: MeterRegistry?, service: MadiService? = null) {
     rateLimit(RateLimitName("app-events")) {
         post("/api/_events") {
             val text = call.receiveText()
@@ -122,10 +123,21 @@ fun Route.eventsRoutes(registry: MeterRegistry?) {
 
             registry?.summary("app_events_batch_size")?.record(array.size.toDouble())
 
+            // Look up real group names once per batch. The webapp's deep-link
+            // bootstrap (?startapp=group-NNNN) stores `name = "#" + id` because
+            // the URL carries only the id; that placeholder then leaks into
+            // `app_started.groupName` and the dashboard splits the same group
+            // into two rows ("1бИТСн3 (9959)" and "#9959 (9959)"). The
+            // MadiService groups cache is 12h, so this is essentially free.
+            val groupNames: Map<Int, String>? = service?.let {
+                runCatching { it.getGroups().associate { g -> g.id to g.name } }.getOrNull()
+            }
+
             var accepted = 0
             for (raw in array) {
                 val obj = raw as? JsonObject ?: continue
-                val processed = processEvent(obj, registry) ?: continue
+                val resolved = healGroupName(obj, groupNames)
+                val processed = processEvent(resolved, registry) ?: continue
                 accepted++
                 logEvent(processed)
             }
@@ -163,6 +175,20 @@ private fun logEvent(payload: JsonObject) {
             if (old == null) org.slf4j.MDC.remove(k) else org.slf4j.MDC.put(k, old)
         }
     }
+}
+
+private fun healGroupName(raw: JsonObject, groupNames: Map<Int, String>?): JsonObject {
+    if (groupNames == null) return raw
+    val extra = raw["extra"] as? JsonObject ?: return raw
+    val gid = (extra["groupId"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: return raw
+    val gname = (extra["groupName"] as? JsonPrimitive)?.contentOrNull
+    if (gname != null && !gname.startsWith("#")) return raw
+    val real = groupNames[gid] ?: return raw
+    val newExtra = extra.toMutableMap()
+    newExtra["groupName"] = JsonPrimitive(real)
+    val newRaw = raw.toMutableMap()
+    newRaw["extra"] = JsonObject(newExtra)
+    return JsonObject(newRaw)
 }
 
 private fun processEvent(raw: JsonObject, registry: MeterRegistry?): JsonObject? {
