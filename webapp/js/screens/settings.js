@@ -66,7 +66,6 @@ export async function renderSettings() {
                     type: 'checkbox',
                     checked: isShareAnalyticsEnabled() ? 'checked' : null,
                     onChange: (e) => {
-                        analyticsEvent('share_analytics_changed', '#/settings', { enabled: e.target.checked });
                         setShareAnalytics(e.target.checked);
                     },
                     class: 'analytics-toggle',

@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.analytics.TrackScreenView
-import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.ThemeMode
@@ -83,7 +82,7 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Appearance (theme + language moved to sub-screen)
+            // Внешний вид (тема и язык вынесены на отдельный экран).
             ExtraEntry(
                 icon = LocalIcons.Palette,
                 title = s.appearanceMenu,
@@ -91,9 +90,9 @@ fun SettingsScreen(
                 onClick = onOpenAppearance
             )
 
-            // Уведомления
+            // Уведомления.
             SettingsSection(title = s.notificationsSection) {
-                // First lesson of the day — max 4 hours (240 min)
+                // Уведомление перед первой парой дня — лимит 4 часа (240 мин).
                 NotifCard(
                     label = s.notifFirstLesson,
                     enabled = notifSettings.firstLessonEnabled,
@@ -107,7 +106,9 @@ fun SettingsScreen(
                         viewModel.setNotificationSettings(notifSettings.copy(firstLessonMinutes = it))
                     }
                 )
-                // Lesson after a gap — max 75% of typical gap (~90 min)
+                // Уведомление перед парой после «окна» — лимит ~75 %
+                // от типичного окна (≈90 мин), иначе оно будет звенеть
+                // раньше, чем пользователь успел уйти с прошлой пары.
                 NotifCard(
                     label = s.notifAfterGap,
                     enabled = notifSettings.afterGapEnabled,
@@ -259,11 +260,6 @@ fun SettingsScreen(
                         Switch(
                             checked = shareAnalytics,
                             onCheckedChange = { enabled ->
-                                track(
-                                    name = "share_analytics_changed",
-                                    screen = "Settings",
-                                    extra = extraOf("enabled" to enabled),
-                                )
                                 viewModel.setShareAnalytics(enabled)
                             }
                         )

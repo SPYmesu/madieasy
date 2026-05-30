@@ -243,14 +243,18 @@ async function reportStartup() {
     } catch {}
 }
 
-export function setShareAnalytics(enabled) {
-    _enabled = enabled;
+export async function setShareAnalytics(enabled) {
     store.setJson(STORE_OPT_OUT, !enabled);
     if (enabled) {
+        _enabled = true;
         scheduleFlushTimer();
+        event('share_analytics_changed', '#/settings', { enabled: true });
+        await flush();
     } else {
+        event('share_analytics_changed', '#/settings', { enabled: false });
+        await flush();
+        _enabled = false;
         clearFlushTimer();
-        // Honour the toggle: drop pending events.
         _queue.length = 0;
     }
 }

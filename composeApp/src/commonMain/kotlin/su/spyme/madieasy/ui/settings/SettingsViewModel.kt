@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import su.spyme.madieasy.di.AppDependencies
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.AppSettings
@@ -85,16 +87,20 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setLanguage(lang) }
     }
 
-    /**
-     * Privacy toggle. Persists the choice to DataStore AND flips the live
-     * AnalyticsClient — `disable()` flushes pending events to honour the
-     * intent immediately, `enable()` resumes the in-memory queue.
-     */
     fun setShareAnalytics(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setShareAnalytics(enabled)
-            if (enabled) AppDependencies.analytics.enable()
-            else AppDependencies.analytics.disable()
+            val analytics = AppDependencies.analytics
+            val extra = mapOf<String, JsonElement>("enabled" to JsonPrimitive(enabled))
+            if (enabled) {
+                analytics.enable()
+                analytics.event(name = "share_analytics_changed", screen = "Settings", extra = extra)
+                analytics.flushNow()
+            } else {
+                analytics.event(name = "share_analytics_changed", screen = "Settings", extra = extra)
+                analytics.flushNow()
+                analytics.disable()
+            }
         }
     }
 }
