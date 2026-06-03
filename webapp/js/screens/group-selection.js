@@ -20,7 +20,7 @@ export async function renderGroupSelection() {
     function rerenderList() {
         const q = state.query.trim().toLowerCase();
         const filtered = q ? state.all.filter(g => g.name.toLowerCase().includes(q)) : state.all;
-        listEl.innerHTML = '';
+        listEl.replaceChildren();
         if (filtered.length === 0 && !state.loading) {
             listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
             return;
@@ -39,7 +39,7 @@ export async function renderGroupSelection() {
     }
 
     function rerenderShell() {
-        errorBox.innerHTML = '';
+        errorBox.replaceChildren();
         if (state.loading) {
             loader.style.display = '';
             listEl.style.display = 'none';

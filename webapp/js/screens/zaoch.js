@@ -22,7 +22,7 @@ export async function renderZaoch() {
     const tabsEl = el('div.zaoch-tabs');
 
     function renderTabs() {
-        tabsEl.innerHTML = '';
+        tabsEl.replaceChildren();
         for (const tab of TABS) {
             tabsEl.appendChild(el(
                 `button.zaoch-tab${state.selectedTab === tab.id ? '.active' : ''}`,
@@ -62,7 +62,7 @@ export async function renderZaoch() {
     }
 
     function renderBody() {
-        body.innerHTML = '';
+        body.replaceChildren();
         if (state.loading) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;

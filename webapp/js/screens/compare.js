@@ -61,7 +61,7 @@ export async function renderCompare() {
     }
 
     function render() {
-        body.innerHTML = '';
+        body.replaceChildren();
         if (state.loading) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
@@ -84,7 +84,7 @@ export async function renderCompare() {
             body.appendChild(search);
             body.appendChild(list);
             const renderList = () => {
-                list.innerHTML = '';
+                list.replaceChildren();
                 const q = state.query.trim().toLowerCase();
                 const items = (q ? state.groups.filter(g => g.name.toLowerCase().includes(q)) : state.groups)
                     .filter(g => !myGroup || g.id !== myGroup.id);

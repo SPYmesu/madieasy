@@ -113,8 +113,7 @@ async function renderCurrent() {
         const prev = currentEl;
         setTimeout(() => { try { prev.remove(); } catch {} }, 320);
     } else {
-        root.innerHTML = '';
-        root.appendChild(next);
+        root.replaceChildren(next);
     }
     currentEl = next;
     updateBackButton();

@@ -46,7 +46,7 @@ export async function renderExamSchedule() {
     }
 
     function render() {
-        body.innerHTML = '';
+        body.replaceChildren();
         if (!selectedGroup) {
             body.appendChild(emptyState({ subtitle: t('changeGroup') }));
             return;

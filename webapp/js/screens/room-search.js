@@ -47,7 +47,7 @@ export async function renderRoomSearch() {
     }
 
     function render() {
-        body.innerHTML = '';
+        body.replaceChildren();
         if (state.loading) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
@@ -68,7 +68,7 @@ export async function renderRoomSearch() {
     }
 
     function renderList() {
-        listEl.innerHTML = '';
+        listEl.replaceChildren();
         const q = state.query.trim().toLowerCase();
         const keys = Object.keys(state.rooms);
         const filtered = (q ? keys.filter(k => k.toLowerCase().includes(q)) : keys).sort();

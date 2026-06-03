@@ -31,8 +31,8 @@ export async function renderAppearance() {
     }
 
     function rerender() {
-        themeSection.innerHTML = '';
-        langSection.innerHTML = '';
+        themeSection.replaceChildren();
+        langSection.replaceChildren();
         const cur = appState.settings.get();
         for (const m of THEME_MODES) {
             themeSection.appendChild(
@@ -118,7 +118,7 @@ export async function renderThemeEditor() {
     const body = el('div');
 
     function rerender() {
-        body.innerHTML = '';
+        body.replaceChildren();
         for (const group of COLOR_GROUPS) {
             body.appendChild(el('div.section-title', null, t(group.titleKey)));
             for (const key of group.keys) {

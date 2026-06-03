@@ -38,7 +38,7 @@ export async function renderTeacherSearch(params) {
     const listEl = el('div.group-list');
 
     function renderList() {
-        listEl.innerHTML = '';
+        listEl.replaceChildren();
         const q = state.query.trim().toLowerCase();
         const all = q ? state.all.filter(tc => tc.name.toLowerCase().includes(q)) : state.all;
 
@@ -119,8 +119,7 @@ export async function renderTeacherSchedule(params) {
     const starBtn = el('button.icon-btn', {
         onClick: async () => {
             state.isFav = await toggleFavorite({ id, name });
-            starBtn.innerHTML = '';
-            starBtn.appendChild(state.isFav ? icons.star() : icons.starOutline());
+            starBtn.replaceChildren(state.isFav ? icons.star() : icons.starOutline());
             starBtn.classList.toggle('starred', state.isFav);
         },
         'aria-label': 'favorite',
@@ -180,7 +179,7 @@ export async function renderTeacherSchedule(params) {
     }
 
     function render() {
-        body.innerHTML = '';
+        body.replaceChildren();
         if (state.loading) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;

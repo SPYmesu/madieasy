@@ -23,7 +23,7 @@ export async function renderCurriculum() {
     const cached = await store.getJson(CURRICULUM_CACHE_KEY, null);
 
     function render() {
-        body.innerHTML = '';
+        body.replaceChildren();
         if (!cached || !cached.curriculum) {
             body.appendChild(emptyState({
                 subtitle: t('curriculumNotConfigured'),
@@ -164,7 +164,7 @@ export async function renderCurriculumSetup() {
         );
 
     function render() {
-        body.innerHTML = '';
+        body.replaceChildren();
         if (wiz.loading) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
