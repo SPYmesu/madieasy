@@ -3,7 +3,6 @@ package su.spyme.madieasy.ui.room
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import su.spyme.madieasy.data.model.WeekSchedule
 
 class RoomSearchViewModel : ViewModel() {

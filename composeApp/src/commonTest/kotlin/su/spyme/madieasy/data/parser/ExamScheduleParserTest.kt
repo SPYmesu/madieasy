@@ -6,7 +6,6 @@ import su.spyme.madieasy.data.model.ExamScheduleState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class ExamScheduleParserTest {
 

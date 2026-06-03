@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import su.spyme.madieasy.ui.icons.LocalIcons
 import androidx.compose.runtime.Composable
@@ -26,8 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.track
-import su.spyme.madieasy.data.model.AppLanguage
-import su.spyme.madieasy.data.model.ThemeMode
 import su.spyme.madieasy.ui.strings.LocalStrings
 
 @OptIn(ExperimentalMaterial3Api::class)
