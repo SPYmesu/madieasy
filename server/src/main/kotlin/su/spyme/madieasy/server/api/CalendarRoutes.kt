@@ -12,7 +12,6 @@ import su.spyme.madieasy.data.model.AcademicYearOption
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.CalendarSelectors
 import su.spyme.madieasy.data.model.SpecialtyOption
-import su.spyme.madieasy.data.model.StudyForm
 import su.spyme.madieasy.server.service.MadiService
 
 @Serializable

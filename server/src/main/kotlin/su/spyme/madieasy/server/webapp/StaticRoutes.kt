@@ -1,6 +1,5 @@
 package su.spyme.madieasy.server.webapp
 
-import io.ktor.http.ContentType
 import io.ktor.server.http.content.staticFiles
 import io.ktor.server.response.respondFile
 import io.ktor.server.routing.Route
