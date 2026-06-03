@@ -53,8 +53,6 @@ function isoEpoch(iso) {
     return Date.UTC(+m[1], +m[2] - 1, +m[3]);
 }
 
-// ---- GroupNameParser ----
-
 /**
  * Зеркало GroupNameParser.parse() — разбирает имена групп вроде
  * «1бИТСн3», «1ВбАСУн», «3А1», «1мАТО»:

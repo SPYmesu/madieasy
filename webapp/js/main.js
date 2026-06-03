@@ -24,7 +24,6 @@ import { renderRoomSearch }      from './screens/room-search.js';
 import { renderZaoch }           from './screens/zaoch.js';
 import { renderPrivacy }         from './screens/privacy.js';
 
-// ---- Глобальное состояние приложения ----
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
     customColors:    atom(null),

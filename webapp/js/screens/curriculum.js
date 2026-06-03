@@ -92,8 +92,6 @@ export async function renderCurriculum() {
     });
 }
 
-// ---- Setup wizard ----
-
 export async function renderCurriculumSetup() {
     const wiz = {
         levelId: null,

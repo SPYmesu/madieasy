@@ -122,8 +122,6 @@ function activityColor(type) {
     })[type] || 'muted';
 }
 
-// ---- Setup wizard ----
-
 const EDUCATION_LEVELS = [
     { id: 2, key: 'educationLevelBachelor' },
     { id: 5, key: 'educationLevelSpecialist' },

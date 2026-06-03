@@ -24,8 +24,6 @@ export async function bootNotesPins() {
     pinsAtom.set(await pruneOldPins(await store.getJson(PINS_KEY, []) || []));
 }
 
-// ---- Notes ----
-
 /** Сохраняет заметку, ключ — (предмет, дeyOfWeekIso). Перезаписывает существующую. */
 export async function saveNote(subject, dayOfWeekIso, text) {
     const list = (notesAtom.get() || []).filter(n => !(n.subject === subject && n.dayOfWeek === dayOfWeekIso));
@@ -43,8 +41,6 @@ export async function deleteNote(subject, dayOfWeekIso) {
 export function findNote(subject, dayOfWeekIso) {
     return (notesAtom.get() || []).find(n => n.subject === subject && n.dayOfWeek === dayOfWeekIso) || null;
 }
-
-// ---- Pins ----
 
 /** Закрепляет пару на конкретной (неделя, день, временной слот). */
 export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject }) {
@@ -74,8 +70,6 @@ async function pruneOldPins(pins) {
     const cutoff = epochDays(todayMonday) - 7;
     return pins.filter(p => p.weekStartEpochDays >= cutoff);
 }
-
-// ---- Pin rotation ----
 
 /**
  * Если на временной слот висит несколько пар (например, «1 раз в

@@ -75,8 +75,6 @@ export async function renderAppearance() {
     });
 }
 
-// ---- Theme editor ----
-
 const DEFAULT_DARK = {
     primary: '#5b9bd5', onPrimary: '#ffffff',
     primaryContainer: '#274c75', onPrimaryContainer: '#cde3f8',

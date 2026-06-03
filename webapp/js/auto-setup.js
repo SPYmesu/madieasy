@@ -126,8 +126,6 @@ export async function tryAutoSetupCurriculum(groupName) {
     return false;
 }
 
-// --- shared helpers ---
-
 function pickFormId(forms, info) {
     if (!forms || forms.length === 0) return null;
     const wanted = FORM_ID[info.form];
