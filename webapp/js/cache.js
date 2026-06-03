@@ -69,8 +69,10 @@ export const store = {
             try {
                 const value = await cloudCall('getItem', key);
                 return value || null;
-            } catch (e) {
-                // упало — продолжим через localStorage
+            } catch {
+                // упало — продолжим через localStorage. cloudCall сам логирует
+                // таймаут на console.warn, остальные ошибки тут редкие и
+                // ожидаемые (cloud временно отвалился).
             }
         }
         try { return localStorage.getItem(key); } catch { return null; }
@@ -82,8 +84,10 @@ export const store = {
                 await cloudCall('setItem', key, value);
                 try { localStorage.setItem(key, value); } catch {}
                 return;
-            } catch (e) {
-                // упало — продолжим через localStorage
+            } catch {
+                // упало — продолжим через localStorage. cloudCall сам логирует
+                // таймаут на console.warn, остальные ошибки тут редкие и
+                // ожидаемые (cloud временно отвалился).
             }
         }
         try { localStorage.setItem(key, value); } catch {}
