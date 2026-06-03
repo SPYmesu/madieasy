@@ -97,7 +97,12 @@ async function decideRoot() {
     // её заменит при следующей итерации.
     const el = document.createElement('section');
     el.className = 'screen';
-    el.innerHTML = '<div class="empty-state"><div class="spinner"></div></div>';
+    const placeholder = document.createElement('div');
+    placeholder.className = 'empty-state';
+    const sp = document.createElement('div');
+    sp.className = 'spinner';
+    placeholder.appendChild(sp);
+    el.appendChild(placeholder);
     return el;
 }
 

@@ -12,7 +12,9 @@ const MAX_PULL_PX = 110;
 export function attachPullRefresh(scrollEl, onRefresh) {
     const indicator = document.createElement('div');
     indicator.className = 'pull-refresh-indicator';
-    indicator.innerHTML = '<div class="pull-refresh-spinner"></div>';
+    const sp = document.createElement('div');
+    sp.className = 'pull-refresh-spinner';
+    indicator.appendChild(sp);
     scrollEl.style.position = scrollEl.style.position || 'relative';
     scrollEl.insertBefore(indicator, scrollEl.firstChild);
 
