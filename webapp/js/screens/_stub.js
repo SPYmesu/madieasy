@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, emptyState } from '../components.js';
+import { topBar, scaffold, emptyState } from '../components.js';
 import { back } from '../router.js';
 
 /** Универсальная заглушка для экранов, которые ещё не реализованы. */

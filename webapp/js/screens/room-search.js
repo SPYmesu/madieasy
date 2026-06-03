@@ -1,6 +1,6 @@
 import { el, topBar, scaffold, spinner, emptyState, textField } from '../components.js';
 import { api, ApiError } from '../api.js';
-import { t, currentStrings } from '../i18n.js';
+import { t } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 

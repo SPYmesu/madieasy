@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, button } from '../components.js';
-import { t, currentStrings, getLanguage, setLanguage } from '../i18n.js';
+import { t, setLanguage } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { icons } from '../icons.js';

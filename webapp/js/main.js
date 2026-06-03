@@ -4,7 +4,7 @@
  * экраны.
  */
 import { applyTheme } from './theme.js';
-import { initI18n, setLanguage, getLanguage } from './i18n.js';
+import { initI18n, setLanguage } from './i18n.js';
 import { store } from './cache.js';
 import { atom } from './state.js';
 import { initRouter, navigate, registerScreen } from './router.js';
