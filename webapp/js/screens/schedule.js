@@ -51,7 +51,6 @@ export async function renderSchedule() {
         return el('div');
     }
 
-    // -------- Pager DOM --------
     const tabsRowEl   = el('div.date-tabs-row');
     const bannerHostEl = el('div');
     const pagerTrack  = el('div.day-pager-track');
@@ -65,9 +64,8 @@ export async function renderSchedule() {
     pagerTrack.appendChild(slotNext);
     let weekTypeTextEl;
 
-    // -------- Date tabs --------
     function renderDateTabs() {
-        tabsRowEl.innerHTML = '';
+        tabsRowEl.replaceChildren();
         const s = currentStrings();
         const triplet = [-1, 0, 1].map(off => addDays(pivot, off));
         triplet.forEach((d, idx) => {
@@ -89,9 +87,8 @@ export async function renderSchedule() {
         });
     }
 
-    // -------- Banners --------
     function renderBanner() {
-        bannerHostEl.innerHTML = '';
+        bannerHostEl.replaceChildren();
         if (state.yearTransitionPrompt) {
             bannerHostEl.appendChild(renderYearTransitionBanner(state.yearTransitionPrompt));
             return;
@@ -160,7 +157,6 @@ export async function renderSchedule() {
         });
     }
 
-    // -------- Page rendering (date → DOM) --------
     function statusPage(date, { title, subtitle, colorClass = 'primary' }) {
         const s = currentStrings();
         return el('div.status-page',
@@ -373,13 +369,12 @@ export async function renderSchedule() {
         return list;
     }
 
-    // -------- Pager (drag + animation) --------
     function refillPagerSlots() {
         const prevDate = addDays(pivot, -1);
         const nextDate = addDays(pivot, 1);
-        slotPrev.innerHTML = '';   slotPrev.appendChild(renderPageContent(prevDate));   slotPrev._date = +prevDate;
-        slotCenter.innerHTML = ''; slotCenter.appendChild(renderPageContent(pivot));    slotCenter._date = +pivot;
-        slotNext.innerHTML = '';   slotNext.appendChild(renderPageContent(nextDate));   slotNext._date = +nextDate;
+        slotPrev.replaceChildren(renderPageContent(prevDate));     slotPrev._date = +prevDate;
+        slotCenter.replaceChildren(renderPageContent(pivot));      slotCenter._date = +pivot;
+        slotNext.replaceChildren(renderPageContent(nextDate));     slotNext._date = +nextDate;
         // Сбрасываем transform на «центральное положение» без анимации.
         pagerTrack.style.transition = 'none';
         pagerTrack.style.transform = 'translateX(-33.3333%)';
@@ -399,8 +394,7 @@ export async function renderSchedule() {
         const targetSlot = direction > 0 ? slotNext : slotPrev;
         // Пропускаем перерисовку, если drag-свайпы уже заполнили targetSlot значением newDate.
         if (+targetSlot._date !== +newDate) {
-            targetSlot.innerHTML = '';
-            targetSlot.appendChild(renderPageContent(newDate));
+            targetSlot.replaceChildren(renderPageContent(newDate));
             targetSlot._date = +newDate;
         }
 
@@ -445,28 +439,22 @@ export async function renderSchedule() {
             // центром, slotCenter (старый pivot) — новым prev'ом.
             const newCenterNode = slotNext.firstChild;
             const newPrevNode   = slotCenter.firstChild;
-            slotCenter.innerHTML = '';
-            if (newCenterNode) slotCenter.appendChild(newCenterNode);
+            slotCenter.replaceChildren(...(newCenterNode ? [newCenterNode] : []));
             slotCenter._date = +newDate;
-            slotPrev.innerHTML = '';
-            if (newPrevNode) slotPrev.appendChild(newPrevNode);
+            slotPrev.replaceChildren(...(newPrevNode ? [newPrevNode] : []));
             slotPrev._date = +addDays(newDate, -1);
             const nextDate = addDays(newDate, 1);
-            slotNext.innerHTML = '';
-            slotNext.appendChild(renderPageContent(nextDate));
+            slotNext.replaceChildren(renderPageContent(nextDate));
             slotNext._date = +nextDate;
         } else {
             const newCenterNode = slotPrev.firstChild;
             const newNextNode   = slotCenter.firstChild;
-            slotCenter.innerHTML = '';
-            if (newCenterNode) slotCenter.appendChild(newCenterNode);
+            slotCenter.replaceChildren(...(newCenterNode ? [newCenterNode] : []));
             slotCenter._date = +newDate;
-            slotNext.innerHTML = '';
-            if (newNextNode) slotNext.appendChild(newNextNode);
+            slotNext.replaceChildren(...(newNextNode ? [newNextNode] : []));
             slotNext._date = +addDays(newDate, 1);
             const prevDate = addDays(newDate, -1);
-            slotPrev.innerHTML = '';
-            slotPrev.appendChild(renderPageContent(prevDate));
+            slotPrev.replaceChildren(renderPageContent(prevDate));
             slotPrev._date = +prevDate;
         }
         pagerTrack.style.transform = 'translateX(-33.3333%)';
@@ -524,7 +512,6 @@ export async function renderSchedule() {
         pagerHost.addEventListener('touchcancel', () => { startX = null; tracking = false; });
     }
 
-    // -------- Long press --------
     function attachLongPress(node, onLongPress) {
         let timer = null;
         let startX = 0, startY = 0;
@@ -639,7 +626,6 @@ export async function renderSchedule() {
         return !!c && ((c.disciplines && c.disciplines.length > 0) || (c.meta?.standard?.length > 0));
     }
 
-    // -------- Build scaffold --------
     weekTypeTextEl = el('span');
     const titleNode = el('div', null,
         el('div', null, selectedGroup.name),
@@ -678,8 +664,7 @@ export async function renderSchedule() {
     const tick = setInterval(() => {
         state.currentMinute = currentMinutes();
         if (isSameDate(pivot, today)) {
-            slotCenter.innerHTML = '';
-            slotCenter.appendChild(renderPageContent(pivot));
+            slotCenter.replaceChildren(renderPageContent(pivot));
         }
     }, 30_000);
 
