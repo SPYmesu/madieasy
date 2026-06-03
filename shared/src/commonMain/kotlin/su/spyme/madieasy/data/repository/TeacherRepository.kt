@@ -1,6 +1,5 @@
 package su.spyme.madieasy.data.repository
 
-import su.spyme.madieasy.data.model.Exam
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Teacher
 import su.spyme.madieasy.data.model.TeacherSchedule

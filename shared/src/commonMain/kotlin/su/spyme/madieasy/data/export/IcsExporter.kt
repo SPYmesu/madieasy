@@ -1,8 +1,6 @@
 package su.spyme.madieasy.data.export
 
 import kotlinx.datetime.*
-import su.spyme.madieasy.data.model.DaySchedule
-import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.WeekSchedule
 
 object IcsExporter {

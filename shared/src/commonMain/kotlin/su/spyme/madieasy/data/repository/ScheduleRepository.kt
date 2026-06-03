@@ -15,8 +15,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
-import su.spyme.madieasy.data.network.NetworkResult
-import su.spyme.madieasy.data.network.safeApiCall
 import su.spyme.madieasy.data.parser.ExamScheduleParser
 import su.spyme.madieasy.data.parser.ScheduleParser
 import su.spyme.madieasy.data.parser.WeekCalendarParser
