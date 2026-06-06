@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Уменьшаем foreground adaptive-icon до ~68% от размера контейнера
+    (108dp → 74dp). На целевом SDK 35+ системные лаунчеры показывают
+    foreground в полный размер без автоматического масштабирования —
+    без этой обёртки логотип получается слишком крупным внутри маски.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:left="17dp"
+        android:top="17dp"
+        android:right="17dp"
+        android:bottom="17dp"
+        android:drawable="@mipmap/ic_launcher_foreground" />
+</layer-list>
