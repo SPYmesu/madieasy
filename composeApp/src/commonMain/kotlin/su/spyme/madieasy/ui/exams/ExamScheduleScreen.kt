@@ -1,5 +1,6 @@
 package su.spyme.madieasy.ui.exams
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,8 @@ import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.Exam
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
+import su.spyme.madieasy.ui.navigation.firstRoomToken
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 
@@ -26,7 +29,8 @@ import su.spyme.madieasy.ui.strings.Strings
 @Composable
 fun ExamScheduleScreen(
     viewModel: ExamScheduleViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
 ) {
     val s = LocalStrings.current
     TrackScreenView("ExamSchedule")
@@ -83,7 +87,7 @@ fun ExamScheduleScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(current.exams.size) { i ->
-                                ExamListCard(current.exams[i], s)
+                                ExamListCard(current.exams[i], s, onOpenRoute = onOpenRoute)
                             }
                         }
                     }
@@ -123,7 +127,11 @@ private fun EmptyState(text: String) {
 }
 
 @Composable
-private fun ExamListCard(exam: Exam, strings: Strings) {
+private fun ExamListCard(
+    exam: Exam,
+    strings: Strings,
+    onOpenRoute: ((from: String, to: String) -> Unit)? = null,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -143,12 +151,18 @@ private fun ExamListCard(exam: Exam, strings: Strings) {
                     color = MaterialTheme.colorScheme.error
                 )
                 if (exam.room.isNotEmpty()) {
+                    val navTarget = firstRoomToken(exam.room)
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = if (onOpenRoute != null && navTarget != null) {
+                            Modifier.clickable { onOpenRoute(DEFAULT_NAV_FROM, navTarget) }
+                        } else {
+                            Modifier
+                        }
                     ) {
                         Text(
-                            text = exam.room,
+                            text = exam.room + (if (onOpenRoute != null && navTarget != null) "  →" else ""),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer

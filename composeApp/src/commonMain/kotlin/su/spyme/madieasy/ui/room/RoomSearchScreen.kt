@@ -28,7 +28,8 @@ data class RoomSlot(
 fun RoomSearchScreen(
     viewModel: RoomSearchViewModel,
     schedule: WeekSchedule?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenRoute: (String) -> Unit = {},
 ) {
     val s = LocalStrings.current
     TrackScreenView("RoomSearch")
@@ -81,7 +82,12 @@ fun RoomSearchScreen(
                 ) {
                     filteredRooms.forEach { room ->
                         item(key = room) {
-                            RoomCard(room = room, slots = allRooms[room].orEmpty())
+                            RoomCard(
+                                room = room,
+                                slots = allRooms[room].orEmpty(),
+                                onRoute = { onOpenRoute(room) },
+                                routeLabel = s.navBuild,
+                            )
                         }
                     }
                 }
@@ -91,19 +97,33 @@ fun RoomSearchScreen(
 }
 
 @Composable
-private fun RoomCard(room: String, slots: List<RoomSlot>) {
+private fun RoomCard(
+    room: String,
+    slots: List<RoomSlot>,
+    onRoute: () -> Unit,
+    routeLabel: String,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(12.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = room,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = room,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onRoute) {
+                    Text(routeLabel)
+                }
+            }
             Spacer(Modifier.height(6.dp))
             slots.forEach { slot ->
                 Row(modifier = Modifier.fillMaxWidth()) {

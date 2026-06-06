@@ -32,7 +32,8 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.*
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.analytics.TrackScreenView
-import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.ui.navigation.firstRoomToken
+import su.spyme.madieasy.ui.navigation.pickNavFromForLesson
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -47,7 +48,8 @@ fun ScheduleScreen(
     viewModel: ScheduleViewModel,
     onOpenSettings: () -> Unit,
     onSetupCalendar: () -> Unit,
-    onFindTeacher: (String) -> Unit = {}
+    onFindTeacher: (String) -> Unit = {},
+    onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
 ) {
     val s = LocalStrings.current
     TrackScreenView("Schedule")
@@ -327,7 +329,8 @@ fun ScheduleScreen(
                                         sheetLesson = lesson
                                         sheetConflicts = conflicts
                                         sheetDate = date
-                                    }
+                                    },
+                                    onOpenRoute = onOpenRoute,
                                 )
                             }
                         }
@@ -807,7 +810,8 @@ private fun DayPage(
     pins: List<LessonPin> = emptyList(),
     notes: List<LessonNote> = emptyList(),
     date: LocalDate? = null,
-    onLessonLongPress: ((Lesson, List<Lesson>) -> Unit)? = null
+    onLessonLongPress: ((Lesson, List<Lesson>) -> Unit)? = null,
+    onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
 ) {
     val freqFiltered = daySchedule?.lessons?.filter { shouldShowLesson(it, weekType) }
     val filteredLessons = if (freqFiltered != null && date != null) {
@@ -884,6 +888,7 @@ private fun DayPage(
                     notes.any { it.subject == lesson.subject && it.dayOfWeek == date.dayOfWeek.isoDayNumber }
                 } else false
 
+                val navTo = firstRoomToken(lesson.room)
                 LessonCard(
                     lesson = lesson,
                     showProgress = dayIsActive,
@@ -894,7 +899,10 @@ private fun DayPage(
                     hasNote = hasNote,
                     onLongPress = if (onLessonLongPress != null) {
                         { onLessonLongPress(lesson, allAtTime) }
-                    } else null
+                    } else null,
+                    onOpenRoute = if (navTo != null) {
+                        { onOpenRoute(pickNavFromForLesson(lesson, filteredLessons), navTo) }
+                    } else null,
                 )
             }
         }
@@ -911,7 +919,8 @@ private fun LessonCard(
     timeHint: String? = null,
     isPinned: Boolean = false,
     hasNote: Boolean = false,
-    onLongPress: (() -> Unit)? = null
+    onLongPress: (() -> Unit)? = null,
+    onOpenRoute: (() -> Unit)? = null,
 ) {
     val progress = if (showProgress) calculateLessonProgress(lesson.time, currentTime) else null
     val lessonState = if (showProgress) getLessonState(lesson.time, currentTime) else LessonState.UPCOMING
@@ -971,10 +980,15 @@ private fun LessonCard(
                 if (lesson.room.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = if (onOpenRoute != null) {
+                            Modifier.clickable(onClick = onOpenRoute)
+                        } else {
+                            Modifier
+                        }
                     ) {
                         Text(
-                            text = lesson.room,
+                            text = lesson.room + (if (onOpenRoute != null) "  →" else ""),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer

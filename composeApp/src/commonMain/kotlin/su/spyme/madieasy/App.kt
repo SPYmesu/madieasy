@@ -78,6 +78,8 @@ import su.spyme.madieasy.ui.navigation.CurriculumRoute
 import su.spyme.madieasy.ui.navigation.CurriculumSetupRoute
 import su.spyme.madieasy.ui.navigation.ExamScheduleRoute
 import su.spyme.madieasy.ui.navigation.GroupSelectionRoute
+import su.spyme.madieasy.ui.navigation.NavigationRoute
+import su.spyme.madieasy.ui.navigation.NavigationScreen
 import su.spyme.madieasy.ui.navigation.ScheduleRoute
 import su.spyme.madieasy.ui.navigation.SettingsRoute
 import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
@@ -237,6 +239,9 @@ fun App() {
                                         navController.navigate(TeacherSearchRoute(query = teacherName))
                                     }
                                 }
+                            },
+                            onOpenRoute = { from, to ->
+                                navController.navigate(NavigationRoute(from = from, to = to))
                             }
                         )
                     }
@@ -307,7 +312,10 @@ fun App() {
                         RoomSearchScreen(
                             viewModel = roomVm,
                             schedule = sched,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onOpenRoute = { room ->
+                                navController.navigate(NavigationRoute(to = room))
+                            }
                         )
                     }
 
@@ -350,7 +358,10 @@ fun App() {
                         }
                         ExamScheduleScreen(
                             viewModel = examViewModel,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onOpenRoute = { from, to ->
+                                navController.navigate(NavigationRoute(from = from, to = to))
+                            }
                         )
                     }
 
@@ -444,6 +455,15 @@ fun App() {
                         }
                         TeacherScheduleScreen(
                             viewModel = schedVm,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<NavigationRoute> { backStackEntry ->
+                        val route = backStackEntry.toRoute<NavigationRoute>()
+                        NavigationScreen(
+                            from = route.from,
+                            to = route.to,
                             onBack = { navController.popBackStack() }
                         )
                     }

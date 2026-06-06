@@ -15,6 +15,17 @@ fun generateBuildNumber(): String {
 
 val buildNumber: String = generateBuildNumber()
 
+// URL вебаппа indoor-навигации. По умолчанию — продакшен; для тестов
+// на телефоне через локальную сеть положи `nav.url=http://192.168.x.x:8080`
+// в `local.properties` (или передай `-Pnav.url=…` на gradle).
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) FileInputStream(f).use { load(it) }
+}
+val navWebappUrl: String = localProps.getProperty("nav.url")?.takeIf { it.isNotBlank() }
+    ?: (project.findProperty("nav.url") as? String)?.takeIf { it.isNotBlank() }
+    ?: "https://madieasy.spyme.su"
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.application)
@@ -152,6 +163,7 @@ val generatedDir = layout.buildDirectory.dir("generated/buildinfo/kotlin")
 val generateBuildInfo = tasks.register("generateBuildInfo") {
     val outDir = generatedDir.get().asFile.resolve("su/spyme/madieasy")
     outputs.dir(generatedDir)
+    inputs.property("navWebappUrl", navWebappUrl)
     doLast {
         outDir.mkdirs()
         outDir.resolve("BuildInfo.kt").writeText(
@@ -161,6 +173,7 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
             object BuildInfo {
                 const val VERSION_NAME = "0.7.13-BETA"
                 const val BUILD_NUMBER = "$buildNumber"
+                const val NAV_WEBAPP_URL = "$navWebappUrl"
             }
             """.trimIndent()
         )

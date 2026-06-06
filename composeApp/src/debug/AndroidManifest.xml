@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- В debug-сборке подменяем networkSecurityConfig: разрешаем
+         cleartext-HTTP, чтобы WebView indoor-навигации мог открывать
+         локальный сервер `http://192.168.x.x:8080` по WiFi. В release
+         используется строгий конфиг из androidMain (HTTPS-only + CA-pinning). -->
+    <application
+        android:networkSecurityConfig="@xml/network_security_config_debug"
+        tools:replace="android:networkSecurityConfig" />
+
+</manifest>

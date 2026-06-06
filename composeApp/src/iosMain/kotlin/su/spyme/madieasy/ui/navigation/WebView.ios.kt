@@ -1,0 +1,61 @@
+package su.spyme.madieasy.ui.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.interop.UIKitView
+import platform.Foundation.NSError
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLRequest
+import platform.WebKit.WKNavigation
+import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKWebView
+import platform.WebKit.WKWebViewConfiguration
+import platform.WebKit.WKWebpagePreferences
+import platform.darwin.NSObject
+
+@Composable
+actual fun MadiWebView(
+    url: String,
+    modifier: Modifier,
+    onError: (String) -> Unit,
+) {
+    val errorCallback = remember(onError) { onError }
+    UIKitView(
+        modifier = modifier,
+        factory = {
+            val pagePrefs = WKWebpagePreferences().apply { allowsContentJavaScript = true }
+            val config = WKWebViewConfiguration().apply { defaultWebpagePreferences = pagePrefs }
+            val webView = WKWebView(frame = platform.CoreGraphics.CGRectZero.readValue(), configuration = config)
+            webView.navigationDelegate = object : NSObject(), WKNavigationDelegateProtocol {
+                override fun webView(
+                    webView: WKWebView,
+                    didFailNavigation: WKNavigation?,
+                    withError: NSError,
+                ) {
+                    errorCallback(withError.localizedDescription)
+                }
+
+                override fun webView(
+                    webView: WKWebView,
+                    didFailProvisionalNavigation: WKNavigation?,
+                    withError: NSError,
+                ) {
+                    errorCallback(withError.localizedDescription)
+                }
+            }
+            val nsUrl = NSURL.URLWithString(url)
+            if (nsUrl != null) {
+                webView.loadRequest(NSURLRequest.requestWithURL(nsUrl))
+            }
+            webView
+        },
+        update = { webView ->
+            val currentUrl = webView.URL?.absoluteString
+            if (currentUrl != url) {
+                val nsUrl = NSURL.URLWithString(url) ?: return@UIKitView
+                webView.loadRequest(NSURLRequest.requestWithURL(nsUrl))
+            }
+        },
+    )
+}

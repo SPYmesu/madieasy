@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Debug: разрешаем cleartext-HTTP для всех хостов. Нужно для
+         WebView indoor-навигации против локального сервера в WiFi. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Для raspisanie.madi.ru оставляем CA-pinning тот же, что в release. -->
+    <domain-config>
+        <domain includeSubdomains="true">madi.ru</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/isrg_root_x1" />
+            <certificates src="@raw/letsencrypt_r10" />
+            <certificates src="@raw/letsencrypt_r11" />
+            <certificates src="@raw/letsencrypt_r12" />
+            <certificates src="@raw/letsencrypt_r13" />
+            <certificates src="@raw/letsencrypt_r14" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

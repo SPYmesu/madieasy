@@ -49,3 +49,9 @@ data class TeacherSearchRoute(val query: String = "")
 
 @Serializable
 data class TeacherScheduleRoute(val prId: Int, val prName: String)
+
+@Serializable
+data class NavigationRoute(
+    val from: String? = null,
+    val to: String? = null,
+)
