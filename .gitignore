@@ -17,14 +17,13 @@ local.properties
 *.aab
 .kotlin
 
-# Release signing — never commit these
+# Подпись релиза — никогда не коммитим
 /keystore.properties
 *.jks
 *.keystore
 
-# Google Play tooling — downloadable, do not check in
-/docs/bundletool.jar
-/docs/pepk.jar
+# Внутренняя документация и материалы релиза — в репозиторий не уходят
+/docs/
 
 *.htpasswd
 
