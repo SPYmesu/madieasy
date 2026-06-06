@@ -1,7 +1,7 @@
 import { el, topBar, scaffold, spinner, emptyState, textField } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
-import { back } from '../router.js';
+import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 
 export async function renderRoomSearch() {
@@ -79,7 +79,12 @@ export async function renderRoomSearch() {
         for (const room of filtered) {
             const slots = state.rooms[room];
             const block = el('div.card.room-card', null,
-                el('div.room-card-title', null, room),
+                el('div.room-card-header', null,
+                    el('div.room-card-title', null, room),
+                    el('button.btn.btn-secondary.room-card-route', {
+                        onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}`),
+                    }, t('navBuild')),
+                ),
             );
             for (const slot of slots) {
                 block.appendChild(el('div.room-slot', null,

@@ -65,4 +65,12 @@ export const api = {
 
     // Заочка
     zaoch:           (taskId)     => request(`/api/zaoch/${taskId}`),
+
+    // Indoor-навигация. Эндпоинты доступны только если на сервере
+    // подключён NAV_DATA_DIR; в dev без данных все три вернут 404.
+    navigation: {
+        buildings: ()                                => request('/api/navigation/buildings'),
+        search:    (q, limit = 10)                   => request('/api/navigation/search', { query: { q, limit } }),
+        route:     (from, to, accessible = false)    => request('/api/navigation/route', { query: { from, to, accessible } }),
+    },
 };

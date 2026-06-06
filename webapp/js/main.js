@@ -23,6 +23,7 @@ import { renderCompare }         from './screens/compare.js';
 import { renderRoomSearch }      from './screens/room-search.js';
 import { renderZaoch }           from './screens/zaoch.js';
 import { renderPrivacy }         from './screens/privacy.js';
+import { renderNavigation }      from './screens/navigation.js';
 
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
@@ -87,6 +88,7 @@ function registerScreens() {
     registerScreen('/settings/room',        renderRoomSearch);
     registerScreen('/settings/zaoch',       renderZaoch);
     registerScreen('/settings/privacy',     renderPrivacy);
+    registerScreen('/nav',                  renderNavigation);
 }
 
 async function decideRoot() {
@@ -166,6 +168,19 @@ async function main() {
         appState.selectedGroup.set({ id: groupId, name: decodeURIComponent(groupName) });
     }
 
+    // QR-сценарий: гость кликнул прямую ссылку вида
+    // `https://madieasy.spyme.su/?from=...&to=...` без хэш-роута.
+    // Hash в превью мессенджеров обрезается, поэтому ссылку шарим
+    // в query — а здесь переносим параметры в хэш и идём на /nav.
+    const navFrom = urlParams.get('from');
+    const navTo = urlParams.get('to');
+    if (navFrom || navTo) {
+        const q = new URLSearchParams();
+        if (navFrom) q.set('from', navFrom);
+        if (navTo) q.set('to', navTo);
+        location.hash = '#/nav?' + q.toString();
+    }
+
     const startParam = tg?.initDataUnsafe?.start_param;
     if (startParam && startParam.startsWith('group-')) {
         const id = parseInt(startParam.slice('group-'.length), 10);
@@ -177,13 +192,19 @@ async function main() {
     dbg.step(`${tgInfo} — routing…`);
     registerScreens();
     initRouter();
-    // Fire-and-forget самоисцеление: имя вида `#NNNN` означает, что
-    // мы получили id из deep-link или из старого state, а настоящего
-    // имени у нас нет. Подтягиваем имя из /api/groups; если id уже
-    // не существует, сбрасываем выбор и кидаем пользователя на
-    // GroupSelection. Запускается после initRouter(), чтобы у
-    // navigate() было куда приземлиться.
-    healPlaceholderGroup();
+    // Standalone-сценарий: гость попал на /nav по QR — у него нет
+    // выбранной группы, лезть за списком групп бессмысленно. CSS-класс
+    // standalone-nav прячет нижнюю панель и BackButton Telegram.
+    if (location.hash.startsWith('#/nav')) {
+        document.body.classList.add('standalone-nav');
+    } else {
+        // Fire-and-forget самоисцеление: имя вида `#NNNN` означает, что
+        // мы получили id из deep-link или из старого state, а настоящего
+        // имени у нас нет. Подтягиваем имя из /api/groups; если id уже
+        // не существует, сбрасываем выбор и кидаем пользователя на
+        // GroupSelection.
+        healPlaceholderGroup();
+    }
     dbg.clear();
 }
 

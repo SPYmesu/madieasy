@@ -145,6 +145,7 @@ function canonicalScreenName(path) {
     if (path === '/settings/room') return 'RoomSearch';
     if (path === '/settings/zaoch') return 'Zaoch';
     if (path === '/settings/privacy') return 'PrivacyPolicy';
+    if (path === '/nav') return 'Navigation';
     return path; // неизвестный роут отдаём как есть — в дашборде увидим и разберёмся
 }
 

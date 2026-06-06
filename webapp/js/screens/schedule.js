@@ -27,6 +27,31 @@ const LONG_PRESS_MS = 450;
 const SWIPE_THRESHOLD_PX = 60;
 const PAGE_ANIM_MS = 280;
 
+/** Главный вход ГК — дефолт `from`, когда предыдущей пары нет или она слишком давно. */
+const DEFAULT_NAV_FROM = 'main-entrance-glk';
+/** Свыше этого разрыва (в минутах) кабинет предыдущей пары перестаёт быть «откуда я иду». */
+const NAV_PREV_LESSON_MAX_GAP_MIN = 30;
+
+/** Берёт первый кабинет из строки вида "403л, 405л" или "242; 244". */
+function firstRoomToken(raw) {
+    const t = String(raw || '').split(/[,;]/)[0].trim();
+    return t || null;
+}
+
+/**
+ * Возвращает строку для подстановки в `from` кнопки «Как пройти»:
+ * кабинет предыдущей пары, если она была недавно и в ней указан
+ * кабинет; иначе — главный вход.
+ */
+function pickNavFrom(previousLesson, currentLesson) {
+    if (!previousLesson?.room) return DEFAULT_NAV_FROM;
+    const prevRange = parseTimeRange(previousLesson.time);
+    const curRange = parseTimeRange(currentLesson.time);
+    if (!prevRange || !curRange) return DEFAULT_NAV_FROM;
+    if (curRange.start - prevRange.end > NAV_PREV_LESSON_MAX_GAP_MIN) return DEFAULT_NAV_FROM;
+    return firstRoomToken(previousLesson.room) || DEFAULT_NAV_FROM;
+}
+
 export async function renderSchedule() {
     const today = todayLocal();
     let pivot = new Date(today);
@@ -217,7 +242,7 @@ export async function renderSchedule() {
     }
 
     function renderLessonCard(lesson, date, opts) {
-        const { dayMinutesNow, isLessonToday, isFirstUpcoming, conflicts, isPinned, hasNote } = opts;
+        const { dayMinutesNow, isLessonToday, isFirstUpcoming, conflicts, isPinned, hasNote, previousLesson } = opts;
         const s = currentStrings();
         const range = parseTimeRange(lesson.time);
         let stateOfLesson = 'UPCOMING';
@@ -255,11 +280,21 @@ export async function renderSchedule() {
             OTHER: '',
         })[lesson.frequency] || '';
 
+        const navTo = lesson.room ? firstRoomToken(lesson.room) : null;
+        const navFrom = pickNavFrom(previousLesson, lesson);
         const card = el(`div.${cardClass}`, null,
             el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
                 timeHint ? el('span.lesson-time-hint', null, timeHint) : null,
                 lesson.room ? el('span.lesson-room', null, lesson.room) : null,
+                navTo ? el('button.lesson-nav-btn', {
+                    'aria-label': t('navHowToGet'),
+                    title: t('navHowToGet'),
+                    onClick: (e) => {
+                        e.stopPropagation();
+                        navigate(`#/nav?from=${encodeURIComponent(navFrom)}&to=${encodeURIComponent(navTo)}`);
+                    },
+                }, '→') : null,
             ),
             isLessonToday && stateOfLesson !== 'UPCOMING'
                 ? el('div.lesson-progress', null,
@@ -363,6 +398,7 @@ export async function renderSchedule() {
                 isLessonToday: isToday,
                 isFirstUpcoming: index === firstUpcomingIdx,
                 conflicts, isPinned, hasNote,
+                previousLesson: lessons[index - 1] || null,
             }));
             if (range) prevEnd = range.end;
         });

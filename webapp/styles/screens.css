@@ -469,3 +469,265 @@
     font-size: 12px;
     opacity: 0.85;
 }
+
+/* ---------- Indoor-навигация (/nav) ---------- */
+
+/* Экран навигации — fullscreen: топбар, селектор сверху, карта на всё
+   остающееся место, чип-сводка и пейджер внизу. Перекрываем общие
+   правила `.screen` (min-height: 100vh): нам нужна именно фиксированная
+   высота окна, иначе flex:1 на canvas не растягивается на остаток. */
+.nav-screen {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    min-height: 100vh;
+    max-height: 100vh;
+    overflow: hidden;
+    padding: 0 !important;
+}
+
+.nav-search-overlay {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 12px;
+    background: var(--md-surface);
+    border-bottom: 1px solid var(--md-surface-variant);
+    z-index: 5;
+}
+.nav-search-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1px solid var(--md-surface-variant);
+    background: var(--md-surface-variant);
+    transition: border-color 0.15s, background-color 0.15s;
+}
+.nav-search-row:focus-within {
+    border-color: var(--md-primary);
+}
+.nav-search-row.is-drag-over {
+    border-color: var(--md-primary);
+    background: color-mix(in srgb, var(--md-primary) 12%, var(--md-surface-variant));
+}
+.nav-search-row.is-dragging {
+    opacity: 0.55;
+}
+.nav-search-marker {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+}
+.nav-search-marker-from {
+    background: #ef4444;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #ef4444 25%, transparent);
+}
+.nav-search-marker-to {
+    background: var(--md-on-surface-variant);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-on-surface-variant) 18%, transparent);
+}
+.nav-search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 10px 0;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface);
+    font-size: 15px;
+    outline: none;
+}
+.nav-search-clear, .nav-search-drag {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+}
+.nav-search-clear:hover, .nav-search-drag:hover {
+    background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
+}
+.nav-search-drag {
+    cursor: grab;
+    font-size: 18px;
+}
+.nav-search-drag:active {
+    cursor: grabbing;
+}
+.nav-suggestions {
+    position: absolute;
+    left: 0; right: 0;
+    top: calc(100% + 2px);
+    max-height: 240px;
+    overflow-y: auto;
+    background: var(--md-surface);
+    border: 1px solid var(--md-surface-variant);
+    border-radius: 10px;
+    z-index: 10;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.nav-suggestions:empty {
+    display: none;
+}
+.nav-suggestion {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 14px;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface);
+    text-align: left;
+    cursor: pointer;
+    font-size: 14px;
+}
+.nav-suggestion:hover, .nav-suggestion:focus {
+    background: var(--md-surface-variant);
+}
+.nav-suggestion-name {
+    font-weight: 600;
+}
+.nav-suggestion-meta {
+    font-size: 12px;
+    color: var(--md-on-surface-variant);
+}
+
+.nav-canvas-full {
+    flex: 1 1 auto;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+    background: var(--md-surface-variant);
+    touch-action: none;
+}
+.nav-canvas-full svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.nav-summary-chip {
+    flex: 0 0 auto;
+    padding: 6px 12px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--md-on-surface-variant);
+    background: var(--md-surface);
+    border-top: 1px solid var(--md-surface-variant);
+}
+.nav-summary-chip:empty {
+    display: none;
+}
+
+/* Pager под canvas: ◀ — «ГК, 1 этаж · 2 из 5» — ▶. Идёт строго в
+   порядке прохождения маршрута; промежуточные «проходные» слои
+   (где маршрут только пересаживается на лестницу) выкинуты. */
+.nav-pager {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--md-surface);
+    border-top: 1px solid var(--md-surface-variant);
+}
+.nav-pager-btn {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    border: none;
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.15s, opacity 0.15s;
+}
+.nav-pager-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+.nav-pager-label {
+    flex: 1 1 auto;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--md-on-surface);
+}
+
+
+.nav-polyline {
+    stroke: var(--md-primary);
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 8 6;
+    animation: nav-polyline-dash 1.2s linear infinite;
+}
+@keyframes nav-polyline-dash {
+    to { stroke-dashoffset: -28; }
+}
+
+/* Подсветка узлов from/to: рисуем «гало» через filter — работает для
+   любого SVG-элемента (circle, polygon, path) без необходимости
+   менять разметку. */
+.nav-from, .nav-to {
+    filter: drop-shadow(0 0 4px var(--md-primary));
+}
+.nav-from { stroke: var(--md-primary); stroke-width: 2; }
+.nav-to   { stroke: var(--md-tertiary); stroke-width: 2; }
+
+
+/* Кнопка «Маршрут» в карточке кабинета. */
+.room-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.room-card-route {
+    flex: 0 0 auto;
+}
+
+/* Кнопка-стрелка в карточке пары на расписании. */
+.lesson-nav-btn {
+    background: transparent;
+    border: none;
+    color: var(--md-primary);
+    font-size: 16px;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 6px;
+    margin-left: 4px;
+}
+.lesson-nav-btn:hover, .lesson-nav-btn:active {
+    background: color-mix(in srgb, var(--md-primary) 12%, transparent);
+}
+
+/* Standalone-режим (гость по QR): ни нижней панели, ни Telegram BackButton
+   у нас тут быть не должно — экран должен выглядеть как самостоятельная
+   страница. */
+body.standalone-nav .bottom-bar,
+body.standalone-nav .tg-back-button {
+    display: none !important;
+}

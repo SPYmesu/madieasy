@@ -154,6 +154,8 @@ export function error(err, screen, extra) {
 const EXTRA_WHITELIST = new Set([
     'groupId', 'groupName', 'teacherId', 'teacherName', 'source', 'count', 'lang',
     'screen', 'from', 'to', 'weekType',
+    // indoor-навигация
+    'navFrom', 'navTo', 'navBuildings', 'navAccessible',
 ]);
 
 function filterExtra(extra) {
