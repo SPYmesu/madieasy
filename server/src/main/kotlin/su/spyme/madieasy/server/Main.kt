@@ -9,7 +9,11 @@ import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
-import su.spyme.madieasy.server.api.configureAppEventsRateLimit
+import io.ktor.server.application.install
+import io.ktor.server.plugins.ratelimit.RateLimit
+import su.spyme.madieasy.server.api.registerAppEventsLimiter
+import su.spyme.madieasy.server.navigation.NavigationService
+import su.spyme.madieasy.server.navigation.registerNavRouteLimiter
 import su.spyme.madieasy.server.plugins.buildMeterRegistry
 import su.spyme.madieasy.server.plugins.configureCommon
 import su.spyme.madieasy.server.plugins.configureCors
@@ -35,6 +39,13 @@ fun main() {
     val madiApi = MadiApi(httpClient)
     val service = MadiService(madiApi, cache, registry)
 
+    val navigation = config.navDataDir?.let { dir ->
+        runCatching { NavigationService.fromDirectory(dir) }
+            .onFailure { log.warn("Не загрузил данные навигации из $dir: ${it.message}") }
+            .getOrNull()
+    }
+    log.info("Indoor-навигация: ${if (navigation != null) "загружена" else "выключена (NAV_DATA_DIR не задан)"}")
+
     val bot = config.botToken?.let { token ->
         val telegramBot = TelegramBot(
             client = httpClient,
@@ -54,21 +65,27 @@ fun main() {
     }
 
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, bot, registry)
+        module(config, service, navigation, bot, registry)
     }.start(wait = true)
 }
 
 fun Application.module(
     config: ServerConfig,
     service: MadiService,
+    navigation: NavigationService?,
     bot: TelegramBot?,
     registry: PrometheusMeterRegistry,
 ) {
     configureCommon()
     configureMetrics(registry)
-    configureAppEventsRateLimit()
+    // Все имена лимитеров регистрируем одним install — Ktor допускает
+    // ровно одну установку плагина RateLimit на приложение.
+    install(RateLimit) {
+        registerAppEventsLimiter()
+        if (navigation != null) registerNavRouteLimiter()
+    }
     configureSerialization()
     configureCors()
     configureStatusPages()
-    configureRouting(config, service, bot, registry)
+    configureRouting(config, service, navigation, bot, registry)
 }

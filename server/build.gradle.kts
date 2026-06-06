@@ -58,6 +58,9 @@ dependencies {
     implementation(libs.logstash.logback.encoder)
 
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.ktor.server.test.host)
+    testImplementation(libs.ktor.client.content.negotiation)
+    testImplementation(libs.ktor.serialization.json)
 }
 
 // ---- Генерация ассетов webapp на этапе сборки ----
@@ -75,6 +78,31 @@ val generateWebappAssets = tasks.register<JavaExec>("generateWebappAssets") {
 
 tasks.named("processResources") {
     finalizedBy(generateWebappAssets)
+}
+
+// ---- Инструменты для indoor-навигации ----
+tasks.register<JavaExec>("dumpRoomNames") {
+    group = "navigation"
+    description = "Качает расписания всех групп МАДИ и пишет уникальные lesson.room с разбивкой по статусу резолва"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("su.spyme.madieasy.server.tools.DumpRoomNamesKt")
+    args = listOf(layout.buildDirectory.dir("room-inventory").get().asFile.absolutePath)
+    dependsOn(tasks.named("classes"))
+}
+
+tasks.register<JavaExec>("navCheckData") {
+    group = "navigation"
+    description = "Проверяет согласованность данных indoor-навигации (graphs/*.json, campus.json, aliases.json, SVG)"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("su.spyme.madieasy.server.tools.NavCheckDataKt")
+    val defaultData = rootProject.layout.projectDirectory.dir("server/data/navigation").asFile.absolutePath
+    val defaultSvg = rootProject.layout.projectDirectory.dir("webapp/assets/floors").asFile.absolutePath
+    val dataPath = providers.gradleProperty("navData").orElse(defaultData)
+    val svgPath = providers.gradleProperty("navSvg").orElse(defaultSvg)
+    argumentProviders.add(CommandLineArgumentProvider { listOf(dataPath.get(), svgPath.get()) })
+    dependsOn(tasks.named("classes"))
+    // Чтобы CI мог завалить сборку при невалидных данных.
+    isIgnoreExitValue = false
 }
 
 tasks.named("run") {

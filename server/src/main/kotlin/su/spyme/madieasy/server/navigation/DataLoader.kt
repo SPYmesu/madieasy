@@ -1,0 +1,514 @@
+package su.spyme.madieasy.server.navigation
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/**
+ * Веса рёбер в **секундах** прохождения. Скорости подобраны так,
+ * чтобы суммарная стоимость пути напрямую переводилась в ETA
+ * пользователю. Внутри здания пешеход идёт 1.3 м/с, по улице —
+ * 1.2 м/с. Лестница занимает 15 сек на этаж; лифт — 30 сек ожидания
+ * плюс 5 сек на этаж. На такой шкале 1-3 этажа выгоднее по лестнице,
+ * 4+ — на лифте.
+ *
+ * `FLOOR_HEIGHT_METERS` используется только для `lengthMeters`
+ * (суммарная длина маршрута в ответе), на выбор пути не влияет.
+ */
+internal object Weights {
+    const val WALK_SPEED_INDOOR = 1.3 // м/с
+    const val WALK_SPEED_OUTDOOR = 1.2
+
+    const val CORRIDOR = 1.0 / WALK_SPEED_INDOOR
+    const val SKYBRIDGE = CORRIDOR
+    const val OUTDOOR = 1.0 / WALK_SPEED_OUTDOOR
+
+    const val STAIRS_PER_FLOOR = 15.0
+    const val ELEVATOR_PER_FLOOR = 5.0
+    const val ELEVATOR_WAIT = 30.0
+
+    const val FLOOR_HEIGHT_METERS = 3.5
+}
+
+/**
+ * Загружает данные навигации из директории или из classpath. Возвращает
+ * пару (готовый NavGraph, плоский список алиасов из `aliases.json`) —
+ * вторая часть нужна `AliasResolver`-у, которому свой граф не нужен,
+ * только словарь.
+ *
+ * Загружает один раз при старте, дальше структура иммутабельна.
+ */
+class DataLoader private constructor(private val read: (String) -> String?) {
+
+    /**
+     * Источник данных. Передаётся в [load] как набор уже прочитанных
+     * строк — это позволяет одинаково тестировать на classpath
+     * resources и на реальной директории, не таская I/O в Pathfinder.
+     */
+    fun interface Source {
+        /**
+         * Возвращает содержимое файла по относительному пути
+         * (`"buildings.json"`, `"graphs/glk.json"` и т.п.) или `null`,
+         * если файла нет.
+         */
+        fun read(relativePath: String): String?
+    }
+
+    companion object {
+        private val json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+
+        fun fromDirectory(dir: File): NavData {
+            require(dir.isDirectory) { "navigation data: $dir не директория" }
+            return DataLoader { rel ->
+                val f = File(dir, rel)
+                if (f.isFile) f.readText(Charsets.UTF_8) else null
+            }.load()
+        }
+
+        fun fromSource(source: Source): NavData = DataLoader(source::read).load()
+
+        fun fromClasspath(basePath: String, loader: ClassLoader = DataLoader::class.java.classLoader): NavData {
+            val prefix = basePath.trimEnd('/')
+            return DataLoader { rel ->
+                loader.getResourceAsStream("$prefix/$rel")?.use { it.readBytes().toString(Charsets.UTF_8) }
+            }.load()
+        }
+    }
+
+    private fun load(): NavData {
+        val buildingsFile = read("buildings.json")
+            ?: error("navigation data: buildings.json не найден")
+        val buildings = json.decodeFromString<BuildingsFile>(buildingsFile).buildings
+
+        val aliasesFile = read("aliases.json")
+        val aliases = if (aliasesFile != null) {
+            json.decodeFromString<AliasesFile>(aliasesFile).rooms
+        } else {
+            emptyList()
+        }
+
+        val campusFile = read("campus.json")
+            ?: error("navigation data: campus.json не найден")
+        val campus = json.decodeFromString<CampusFile>(campusFile)
+
+        val rawNodes = mutableMapOf<NodeId, Node>()
+        val rawEdges = mutableListOf<Edge>()
+
+        for (b in buildings) {
+            val raw = read("graphs/${b.id}.json")
+                ?: error("navigation data: graphs/${b.id}.json не найден для корпуса '${b.id}'")
+            val graph = json.decodeFromString<GraphFile>(raw)
+            collectBuildingGraph(graph, b.pxPerMeter, rawNodes, rawEdges)
+        }
+
+        collectCampusGraph(campus, rawNodes, rawEdges)
+        verifyEntranceConsistency(campus, rawNodes)
+        verifyBridgeConsistency(campus, rawNodes)
+
+        // Декорируем узлы-кабинеты человеческими именами из aliases.json
+        // (для именных) и из канонического шаблона (для пронумерованных
+        // — это сделает AliasResolver, тут нам интересен только UI-вывод).
+        val withRoomNames = applyRoomNames(rawNodes, aliases)
+
+        val edgesByNode = buildAdjacency(withRoomNames.keys, rawEdges)
+
+        val searchIndex = buildSearchIndex(withRoomNames, aliases)
+
+        val graph = NavGraph(
+            buildings = buildings.map { it.toMeta() },
+            nodesById = withRoomNames,
+            edgesByNode = edgesByNode,
+            roomsBySearchKey = searchIndex,
+        )
+        return NavData(graph, aliases)
+    }
+
+    private fun collectBuildingGraph(
+        file: GraphFile,
+        pxPerMeter: Double,
+        outNodes: MutableMap<NodeId, Node>,
+        outEdges: MutableList<Edge>,
+    ) {
+        val buildingId = file.buildingId
+
+        val poEtazhno = mutableMapOf<NodeId, NodeDto>() // splittable: stairs/elevator
+        val flat = mutableMapOf<NodeId, NodeDto>()      // обычные узлы
+
+        for (n in file.nodes) {
+            val kind = parseNodeKind(n.kind)
+            when (kind) {
+                NodeKind.STAIRS, NodeKind.ELEVATOR -> {
+                    // Лифт с `working: false` целиком вычеркиваем из графа —
+                    // и инстансы, и привязки к нему в edges.
+                    if (kind == NodeKind.ELEVATOR && !n.working) continue
+                    poEtazhno[n.id] = n
+                }
+                else -> flat[n.id] = n
+            }
+        }
+
+        for ((id, n) in flat) {
+            outNodes[id] = Node(
+                id = id,
+                kind = parseNodeKind(n.kind),
+                building = buildingId,
+                floor = n.floor ?: error("navigation data: у $id нет поля 'floor'"),
+                x = n.x,
+                y = n.y,
+                isMain = n.isMain,
+            )
+        }
+
+        // Расщепляем stairs/elevator на поэтажные инстансы вида `<id>:<floor>`.
+        for ((id, n) in poEtazhno) {
+            val floors = n.floors
+                ?: error("navigation data: у узла $id ($buildingId) типа ${n.kind} нет поля 'floors'")
+            val kind = parseNodeKind(n.kind)
+            for (f in floors) {
+                val instanceId = "$id:$f"
+                outNodes[instanceId] = Node(
+                    id = instanceId,
+                    kind = kind,
+                    building = buildingId,
+                    floor = f,
+                    x = n.x,
+                    y = n.y,
+                )
+            }
+            // Между этажами добавляем автогенерённые рёбра. У лестницы —
+            // только соседние этажи; у лифта — все пары (чтобы базовая
+            // плата за ожидание не множилась при подъёме на N этажей).
+            val sorted = floors.sorted()
+            if (kind == NodeKind.STAIRS) {
+                for (i in 0 until sorted.lastIndex) {
+                    val f1 = sorted[i]
+                    val f2 = sorted[i + 1]
+                    val len = Weights.FLOOR_HEIGHT_METERS * (f2 - f1)
+                    val weight = Weights.STAIRS_PER_FLOOR * (f2 - f1)
+                    outEdges += Edge("$id:$f1", "$id:$f2", EdgeKind.STAIRS, len, weight)
+                }
+            } else {
+                for (i in sorted.indices) {
+                    for (j in i + 1 until sorted.size) {
+                        val f1 = sorted[i]
+                        val f2 = sorted[j]
+                        val len = Weights.FLOOR_HEIGHT_METERS * (f2 - f1)
+                        val weight = Weights.ELEVATOR_WAIT + Weights.ELEVATOR_PER_FLOOR * (f2 - f1)
+                        outEdges += Edge("$id:$f1", "$id:$f2", EdgeKind.ELEVATOR, len, weight)
+                    }
+                }
+            }
+        }
+
+        // Рёбра из JSON. Если конец ссылается на нерабочий лифт — узла
+        // под таким ключом в outNodes нет, тихо выкидываем такое ребро.
+        for (e in file.edges) {
+            if (e.a !in outNodes || e.b !in outNodes) continue
+            val kind = parseEdgeKind(e.kind)
+            val weight = baseWeight(kind, e.lengthM)
+            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
+        }
+    }
+
+    private fun collectCampusGraph(
+        file: CampusFile,
+        outNodes: MutableMap<NodeId, Node>,
+        outEdges: MutableList<Edge>,
+    ) {
+        for (n in file.nodes) {
+            val kind = parseNodeKind(n.kind)
+            when (kind) {
+                NodeKind.ENTRANCE -> {
+                    // У входа координаты на плане этажа корпуса и на схеме
+                    // двора — разные. Если узел уже зарегистрирован из
+                    // graphs/<corpus>.json, дополняем его кампусными
+                    // координатами; иначе создаём с кампусными как
+                    // основными (граф корпуса без этого entrance).
+                    val existing = outNodes[n.id]
+                    if (existing == null) {
+                        outNodes[n.id] = Node(
+                            id = n.id,
+                            kind = NodeKind.ENTRANCE,
+                            building = n.building,
+                            floor = n.floor,
+                            x = n.x,
+                            y = n.y,
+                        )
+                    } else {
+                        outNodes[n.id] = existing.copy(campusX = n.x, campusY = n.y)
+                    }
+                }
+                NodeKind.BRIDGE -> {
+                    // bridge-узел уже должен быть объявлен в графе своего
+                    // корпуса. Здесь только дополняем кампусные координаты
+                    // и сверяем, что building/floor совпадают.
+                    val existing = outNodes[n.id]
+                        ?: error(
+                            "navigation data: bridge '${n.id}' встречается в campus.json, " +
+                                "но не объявлен в graphs/${n.building}.json"
+                        )
+                    require(existing.building == n.building) {
+                        "navigation data: bridge '${n.id}' в campus.json привязан к " +
+                            "корпусу '${n.building}', а в графе — к '${existing.building}'"
+                    }
+                    require(existing.floor == n.floor) {
+                        "navigation data: bridge '${n.id}' в campus.json на этаже ${n.floor}, " +
+                            "а в графе — на ${existing.floor}"
+                    }
+                    outNodes[n.id] = existing.copy(campusX = n.x, campusY = n.y)
+                }
+                NodeKind.JUNCTION -> {
+                    // Точки во дворе (yard-junction-*). Складываем под
+                    // тем же id; building=null означает «не привязан к
+                    // корпусу».
+                    outNodes[n.id] = Node(
+                        id = n.id,
+                        kind = NodeKind.YARD_JUNCTION,
+                        building = null,
+                        floor = null,
+                        x = n.x,
+                        y = n.y,
+                    )
+                }
+                else -> error("navigation data: в campus.json недопустимый kind=${n.kind} (узел ${n.id})")
+            }
+        }
+        for (e in file.edges) {
+            val kind = parseEdgeKind(e.kind)
+            val weight = baseWeight(kind, e.lengthM)
+            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
+        }
+    }
+
+    private fun verifyEntranceConsistency(campus: CampusFile, nodes: Map<NodeId, Node>) {
+        // Все entrance-узлы из campus должны существовать в графе одного
+        // из корпусов. Обратное направление не проверяем — у корпуса
+        // может быть служебный entrance, который не выведен в campus.
+        val campusEntrances = campus.nodes.filter { parseNodeKind(it.kind) == NodeKind.ENTRANCE }
+        for (e in campusEntrances) {
+            val node = nodes[e.id] ?: continue
+            require(node.kind == NodeKind.ENTRANCE) {
+                "navigation data: $e.id в campus помечен как entrance, в графе — ${node.kind}"
+            }
+        }
+    }
+
+    private fun verifyBridgeConsistency(campus: CampusFile, nodes: Map<NodeId, Node>) {
+        val campusBridges = campus.nodes.filter { parseNodeKind(it.kind) == NodeKind.BRIDGE }
+        for (b in campusBridges) {
+            val node = nodes[b.id]
+                ?: error("navigation data: bridge ${b.id} в campus нет в графе корпуса")
+            require(node.kind == NodeKind.BRIDGE) {
+                "navigation data: ${b.id} в campus — bridge, в графе — ${node.kind}"
+            }
+        }
+    }
+
+    private fun applyRoomNames(
+        nodes: Map<NodeId, Node>,
+        aliases: List<AliasEntry>,
+    ): Map<NodeId, Node> {
+        val byId = aliases.associateBy { it.id }
+        return nodes.mapValues { (_, node) ->
+            if (node.kind != NodeKind.ROOM) return@mapValues node
+            val entry = byId[node.id]
+            if (entry == null) {
+                // Нет в aliases — выводим имя из id по каноничной схеме МАДИ:
+                //   room-302-glk → "302",   room-302a-glk → "302а"
+                //   room-302-nk  → "302н",  room-1015-nk → "1015н"
+                //   room-403-lab → "403л"
+                val base = node.id.removePrefix("room-").substringBeforeLast('-')
+                val suffix = when (node.building) {
+                    "nk" -> "н"
+                    "lab" -> "л"
+                    else -> ""
+                }
+                // Подкабинеты «а»/«б» в id хранятся латинской «a»/«b» —
+                // на выводе возвращаем кириллицу, как привычно студенту.
+                val withRussianSub = base
+                    .replace(Regex("(\\d)a$"), "$1а")
+                    .replace(Regex("(\\d)b$"), "$1б")
+                val short = withRussianSub + suffix
+                node.copy(canonicalName = short, displayName = short)
+            } else {
+                node.copy(canonicalName = entry.canonicalName, displayName = entry.displayName)
+            }
+        }
+    }
+
+    private fun buildAdjacency(
+        validNodes: Set<NodeId>,
+        edges: List<Edge>,
+    ): Map<NodeId, List<Edge>> {
+        val result = HashMap<NodeId, MutableList<Edge>>()
+        for (e in edges) {
+            if (e.a !in validNodes || e.b !in validNodes) continue
+            result.getOrPut(e.a) { mutableListOf() } += e
+            result.getOrPut(e.b) { mutableListOf() } += e
+        }
+        return result
+    }
+
+    private fun buildSearchIndex(
+        nodes: Map<NodeId, Node>,
+        aliases: List<AliasEntry>,
+    ): Map<String, Node> {
+        val out = HashMap<String, Node>()
+        for (n in nodes.values) {
+            if (n.kind != NodeKind.ROOM) continue
+            n.canonicalName?.let { out[normalize(it)] = n }
+        }
+        // aliases добавляются после кабинетов: если есть конфликт, имя
+        // из aliases.json побеждает (это нужно для именных и переопределений).
+        for (a in aliases) {
+            val n = nodes[a.id] ?: continue
+            out[normalize(a.canonicalName)] = n
+            for (alt in a.aliases) out[normalize(alt)] = n
+        }
+        return out
+    }
+
+    private fun baseWeight(kind: EdgeKind, lengthM: Double): Double = when (kind) {
+        EdgeKind.CORRIDOR -> Weights.CORRIDOR * lengthM
+        EdgeKind.SKYBRIDGE -> Weights.SKYBRIDGE * lengthM
+        EdgeKind.OUTDOOR -> Weights.OUTDOOR * lengthM
+        // Лестница и лифт по rebrам из JSON встречаются редко (мы
+        // обычно сами генерируем переходы между этажами). Если автор
+        // данных вручную проставил такое ребро — считаем по той же
+        // шкале, что и автогенерённые.
+        EdgeKind.STAIRS -> Weights.STAIRS_PER_FLOOR
+        EdgeKind.ELEVATOR -> Weights.ELEVATOR_WAIT + Weights.ELEVATOR_PER_FLOOR
+    }
+
+    private fun parseNodeKind(s: String): NodeKind = when (s.lowercase()) {
+        "room" -> NodeKind.ROOM
+        "junction" -> NodeKind.JUNCTION
+        "stairs" -> NodeKind.STAIRS
+        "elevator" -> NodeKind.ELEVATOR
+        "entrance" -> NodeKind.ENTRANCE
+        "bridge" -> NodeKind.BRIDGE
+        else -> error("navigation data: неизвестный kind='$s'")
+    }
+
+    private fun parseEdgeKind(s: String): EdgeKind = when (s.lowercase()) {
+        "corridor" -> EdgeKind.CORRIDOR
+        "skybridge" -> EdgeKind.SKYBRIDGE
+        "outdoor" -> EdgeKind.OUTDOOR
+        "stairs" -> EdgeKind.STAIRS
+        "elevator" -> EdgeKind.ELEVATOR
+        else -> error("navigation data: неизвестный kind ребра='$s'")
+    }
+
+}
+
+/** Готовый граф плюс плоский список алиасов для [AliasResolver]. */
+data class NavData(
+    val graph: NavGraph,
+    val aliases: List<AliasEntry>,
+)
+
+/**
+ * DTO алиаса. Публичная, потому что разделяется с AliasResolver-ом
+ * и его тестами.
+ */
+@Serializable
+data class AliasEntry(
+    val id: String,
+    val canonicalName: String,
+    val displayName: String,
+    val building: String,
+    val floor: Int,
+    val aliases: List<String> = emptyList(),
+)
+
+// ---- DTO для парсинга JSON ----
+
+@Serializable
+private data class BuildingsFile(val version: Int = 1, val buildings: List<BuildingDto>)
+
+@Serializable
+private data class BuildingDto(
+    val id: String,
+    val name: String,
+    val shortName: String,
+    val pxPerMeter: Double = 1.0,
+    val floors: List<FloorDto>,
+    val entrances: List<EntranceDto>,
+)
+
+@Serializable
+private data class FloorDto(val num: Int, val name: String, val svg: String? = null)
+
+@Serializable
+private data class EntranceDto(
+    val id: String,
+    val displayName: String,
+    val isMain: Boolean = false,
+)
+
+@Serializable
+private data class AliasesFile(val version: Int = 1, val rooms: List<AliasEntry>)
+
+@Serializable
+private data class GraphFile(
+    val version: Int = 1,
+    val buildingId: String,
+    val nodes: List<NodeDto>,
+    val edges: List<EdgeDto>,
+)
+
+@Serializable
+private data class NodeDto(
+    val id: String,
+    val kind: String,
+    val floor: Int? = null,
+    val floors: List<Int>? = null,
+    val x: Double = 0.0,
+    val y: Double = 0.0,
+    val working: Boolean = true,
+    val isMain: Boolean = false,
+)
+
+@Serializable
+private data class EdgeDto(
+    val a: String,
+    val b: String,
+    val kind: String,
+    val lengthM: Double = 1.0,
+)
+
+@Serializable
+private data class CampusFile(
+    val version: Int = 1,
+    val nodes: List<CampusNodeDto>,
+    val edges: List<EdgeDto>,
+    val background: String? = null,
+)
+
+@Serializable
+private data class CampusNodeDto(
+    val id: String,
+    val kind: String,
+    val x: Double = 0.0,
+    val y: Double = 0.0,
+    val building: String? = null,
+    val floor: Int? = null,
+)
+
+private fun BuildingDto.toMeta(): BuildingMeta = BuildingMeta(
+    id = id,
+    name = name,
+    shortName = shortName,
+    pxPerMeter = pxPerMeter,
+    floors = floors.map { FloorMeta(it.num, it.name) },
+    entrances = entrances.map { EntranceMeta(it.id, it.displayName, it.isMain) },
+)
+
+internal fun normalize(s: String): String =
+    s.lowercase()
+        .replace('ё', 'е')
+        .replace(Regex("\\s+"), " ")
+        .trim()

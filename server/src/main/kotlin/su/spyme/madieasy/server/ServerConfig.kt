@@ -12,6 +12,12 @@ data class ServerConfig(
     val telegramApiBaseUrl: String,
     /** Токен для /metrics. Если null — эндпоинт возвращает 503. */
     val metricsToken: String?,
+    /**
+     * Директория с данными indoor-навигации (buildings.json, aliases.json,
+     * campus.json, graphs/&#42;.json). Если null или директории нет —
+     * навигационные эндпоинты не регистрируются.
+     */
+    val navDataDir: File?,
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -33,6 +39,10 @@ data class ServerConfig(
             val telegramApiBaseUrl = System.getenv("TELEGRAM_API_BASE_URL")
                 ?: "https://api.telegram.org"
             val metricsToken = System.getenv("METRICS_TOKEN")?.takeIf { it.isNotBlank() }
+            val navDataDir = System.getenv("NAV_DATA_DIR")
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::File)
+                ?.takeIf { it.isDirectory }
             return ServerConfig(
                 port = port,
                 host = host,
@@ -42,6 +52,7 @@ data class ServerConfig(
                 webappDir = webappDir,
                 telegramApiBaseUrl = telegramApiBaseUrl,
                 metricsToken = metricsToken,
+                navDataDir = navDataDir,
             )
         }
     }

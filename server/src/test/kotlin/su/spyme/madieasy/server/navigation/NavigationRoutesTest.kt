@@ -1,0 +1,113 @@
+package su.spyme.madieasy.server.navigation
+
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
+import io.ktor.client.request.get
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class NavigationRoutesTest {
+
+    private val service = NavigationService.fromClasspath("navigation")
+
+    @Test
+    fun `GET buildings возвращает список корпусов`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient {
+            install(ClientContentNegotiation) { json() }
+        }
+        val response = client.get("/api/navigation/buildings")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body: JsonArray = response.body()
+        val ids = body.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
+        assertEquals(setOf("glk", "nk"), ids.toSet())
+    }
+
+    @Test
+    fun `GET search находит кабинет по номеру`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        val response = client.get("/api/navigation/search?q=101")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body: JsonArray = response.body()
+        val ids = body.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
+        assertTrue("room-101-glk" in ids, "ожидали room-101-glk в $ids")
+    }
+
+    @Test
+    fun `GET route возвращает маршрут со шагами и polyline`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        val response = client.get("/api/navigation/route?from=room-101-glk&to=room-201-glk")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body: JsonObject = response.body()
+
+        assertEquals("room-101-glk", body["from"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals("room-201-glk", body["to"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+
+        val steps = body["steps"]!!.jsonArray
+        assertTrue(steps.isNotEmpty(), "должны быть шаги")
+        assertEquals("start", steps.first().jsonObject["kind"]!!.jsonPrimitive.content)
+        assertEquals("arrive", steps.last().jsonObject["kind"]!!.jsonPrimitive.content)
+
+        val polyline = body["polylineByFloor"]!!.jsonObject
+        // Маршрут с 1 этажа на 2 — обе пары координат должны быть.
+        assertTrue("glk:1" in polyline.keys)
+        assertTrue("glk:2" in polyline.keys)
+
+        val totalMeters = body["totalMeters"]!!.jsonPrimitive.content.toInt()
+        assertTrue(totalMeters > 0)
+    }
+
+    @Test
+    fun `GET route без from возвращает 400`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        val response = client.get("/api/navigation/route?to=room-201-glk")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `GET route с неизвестным кабинетом возвращает 400 invalid_room`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        val response = client.get("/api/navigation/route?from=мусор&to=room-201-glk")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val body: JsonObject = response.body()
+        assertEquals("invalid_room", body["code"]!!.jsonPrimitive.content)
+        assertEquals("from", body["unresolved"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `GET route с pattern-match-but-missing возвращает invalid_room`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        // 403л валиден по шаблону, но узла нет в тестовом графе.
+        val response = client.get("/api/navigation/route?from=room-101-glk&to=403л")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val body: JsonObject = response.body()
+        assertEquals("invalid_room", body["code"]!!.jsonPrimitive.content)
+        assertEquals("to", body["unresolved"]!!.jsonPrimitive.content)
+    }
+
+    private fun io.ktor.server.testing.ApplicationTestBuilder.configureWithRateLimit(svc: NavigationService) {
+        application {
+            install(ContentNegotiation) { json() }
+            configureNavigationRateLimit()
+            routing { navigationRoutes(svc) }
+        }
+    }
+}

@@ -1,0 +1,114 @@
+package su.spyme.madieasy.server.navigation
+
+/**
+ * Внутреннее представление графа навигации. Строится один раз при
+ * старте сервера и хранится в памяти как иммутабельная структура.
+ * Сюда уже сведены данные из всех `graphs/<building>.json` и
+ * `campus.json`: лестницы и лифты расщеплены на поэтажные инстансы,
+ * нерабочие лифты вычеркнуты, межкорпусные skybridge-узлы
+ * перепроверены на согласованность.
+ */
+class NavGraph(
+    val buildings: List<BuildingMeta>,
+    private val nodesById: Map<NodeId, Node>,
+    private val edgesByNode: Map<NodeId, List<Edge>>,
+    private val roomsBySearchKey: Map<String, Node>,
+) {
+    fun node(id: NodeId): Node? = nodesById[id]
+
+    fun edgesFrom(id: NodeId): List<Edge> = edgesByNode[id] ?: emptyList()
+
+    fun allNodes(): Collection<Node> = nodesById.values
+
+    /**
+     * Возвращает все узлы-кабинеты — для поиска по имени в
+     * `NavigationService.search`.
+     */
+    fun rooms(): List<Node> = nodesById.values.filter { it.kind == NodeKind.ROOM }
+
+    /**
+     * Поиск по нормализованной строке (canonicalName или alias).
+     * Заполняется в DataLoader из `aliases.json` и каноничных имён
+     * кабинетов.
+     */
+    fun findBySearchKey(key: String): Node? = roomsBySearchKey[key]
+}
+
+typealias NodeId = String
+
+enum class NodeKind { ROOM, JUNCTION, STAIRS, ELEVATOR, ENTRANCE, BRIDGE, YARD_JUNCTION }
+
+enum class EdgeKind { CORRIDOR, SKYBRIDGE, OUTDOOR, STAIRS, ELEVATOR }
+
+/**
+ * Узел графа. `x`/`y` — координаты в системе своего SVG-плана: для
+ * room/junction/stairs/elevator/entrance/bridge — пиксели плана
+ * этажа корпуса; для yard-junction — координаты двора (campus).
+ *
+ * У узлов `entrance` и `bridge` плана и двора **разные** — на плане
+ * этажа дверь стоит в одном месте, на схеме двора (или campus.svg)
+ * — в другом. Дополнительные `campusX`/`campusY` хранят координаты
+ * этих узлов в кампусной системе; используются при сборке линии
+ * маршрута на campus-слое.
+ *
+ * `floor` обязателен для room/junction/entrance/bridge. У stairs и
+ * elevator до расщепления он `null`, после расщепления — конкретный
+ * этаж этого инстанса.
+ *
+ * `canonicalName` / `displayName` заполняются только у узлов-кабинетов
+ * и используются в ответах API и поиске.
+ */
+data class Node(
+    val id: NodeId,
+    val kind: NodeKind,
+    val building: String?,
+    val floor: Int?,
+    val x: Double,
+    val y: Double,
+    val campusX: Double? = null,
+    val campusY: Double? = null,
+    val canonicalName: String? = null,
+    val displayName: String? = null,
+    val isMain: Boolean = false,
+)
+
+/**
+ * Двунаправленное ребро. `weight` — уже посчитанная стоимость для A*
+ * (длина в метрах, помноженная на множитель типа). Длина в чистом
+ * виде хранится в `lengthMeters` — пригождается для агрегата
+ * `totalMeters` в ответе.
+ */
+data class Edge(
+    val a: NodeId,
+    val b: NodeId,
+    val kind: EdgeKind,
+    val lengthMeters: Double,
+    val weight: Double,
+) {
+    fun other(id: NodeId): NodeId = if (id == a) b else a
+}
+
+/**
+ * Метаданные корпуса для каталога /buildings. Складываются из
+ * `buildings.json`. `pxPerMeter` нужен эвристике A* для перевода
+ * пиксельных расстояний в метры.
+ */
+data class BuildingMeta(
+    val id: String,
+    val name: String,
+    val shortName: String,
+    val pxPerMeter: Double,
+    val floors: List<FloorMeta>,
+    val entrances: List<EntranceMeta>,
+)
+
+data class FloorMeta(
+    val num: Int,
+    val name: String,
+)
+
+data class EntranceMeta(
+    val id: String,
+    val displayName: String,
+    val isMain: Boolean,
+)

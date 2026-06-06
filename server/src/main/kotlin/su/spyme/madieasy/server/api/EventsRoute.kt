@@ -42,6 +42,8 @@ private val EXTRA_WHITELIST = setOf(
     // навигация по расписанию.
     "enabled", "notifEnabled", "notifBefore", "notifFirstLesson", "notifAfterGap",
     "section", "tab",
+    // Indoor-навигация: id точек и пара корпусов маршрута.
+    "navFrom", "navTo", "navBuildings", "navAccessible",
 )
 
 // Допустимые значения лейбла `app`. Всё остальное превращается в
@@ -50,24 +52,31 @@ private val EXTRA_WHITELIST = setOf(
 private val APP_VALUES = setOf("android", "ios", "webapp")
 
 /**
- * Подключает плагин Ktor RateLimit с одним лимитером "app-events"
- * (60 батчей в минуту с одного IP). Вызывать из `module()` до того, как
- * объявлен сам [eventsRoutes].
+ * Регистрирует лимитер "app-events" (60 батчей в минуту с одного IP)
+ * внутри **единого** install(RateLimit) — Ktor допускает только одну
+ * установку плагина на приложение, и эта функция вызывается из общего
+ * блока в `module()`.
  */
-fun Application.configureAppEventsRateLimit() {
-    install(RateLimit) {
-        register(RateLimitName("app-events")) {
-            rateLimiter(limit = 60, refillPeriod = 1.minutes)
-            requestKey { call ->
-                // Сначала смотрим X-Forwarded-For — публичный трафик
-                // ходит через proxy-хост, и без этого заголовка мы бы
-                // лимитировали по IP proxy-loopback'а, а не реального
-                // клиента.
-                call.request.headers["X-Forwarded-For"]?.substringBefore(',')?.trim()
-                    ?: call.request.local.remoteHost
-            }
+fun io.ktor.server.plugins.ratelimit.RateLimitConfig.registerAppEventsLimiter() {
+    register(RateLimitName("app-events")) {
+        rateLimiter(limit = 60, refillPeriod = 1.minutes)
+        requestKey { call ->
+            // Сначала смотрим X-Forwarded-For — публичный трафик ходит
+            // через proxy-хост, и без этого заголовка мы бы лимитировали
+            // по IP proxy-loopback'а, а не реального клиента.
+            call.request.headers["X-Forwarded-For"]?.substringBefore(',')?.trim()
+                ?: call.request.local.remoteHost
         }
     }
+}
+
+/**
+ * Старый интерфейс, оставлен для тестов, которым достаточно одного
+ * лимитера. В проде используется [registerAppEventsLimiter] из общего
+ * блока install(RateLimit).
+ */
+fun Application.configureAppEventsRateLimit() {
+    install(RateLimit) { registerAppEventsLimiter() }
 }
 
 /**
