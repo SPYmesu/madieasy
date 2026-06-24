@@ -14,6 +14,7 @@ import io.ktor.server.plugins.ratelimit.RateLimit
 import su.spyme.madieasy.server.api.registerAppEventsLimiter
 import su.spyme.madieasy.server.navigation.NavigationService
 import su.spyme.madieasy.server.navigation.registerNavRouteLimiter
+import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.plugins.buildMeterRegistry
 import su.spyme.madieasy.server.plugins.configureCommon
 import su.spyme.madieasy.server.plugins.configureCors
@@ -46,6 +47,9 @@ fun main() {
     }
     log.info("Indoor-навигация: ${if (navigation != null) "загружена" else "выключена (NAV_DATA_DIR не задан)"}")
 
+    val news = NewsService(config.newsDir)
+    log.info("Новости: каталог ${config.newsDir.absolutePath} (есть=${config.newsDir.isDirectory})")
+
     val bot = config.botToken?.let { token ->
         val telegramBot = TelegramBot(
             client = httpClient,
@@ -65,7 +69,7 @@ fun main() {
     }
 
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, navigation, bot, registry)
+        module(config, service, navigation, news, bot, registry)
     }.start(wait = true)
 }
 
@@ -73,6 +77,7 @@ fun Application.module(
     config: ServerConfig,
     service: MadiService,
     navigation: NavigationService?,
+    news: NewsService,
     bot: TelegramBot?,
     registry: PrometheusMeterRegistry,
 ) {
@@ -87,5 +92,5 @@ fun Application.module(
     configureSerialization()
     configureCors()
     configureStatusPages()
-    configureRouting(config, service, navigation, bot, registry)
+    configureRouting(config, service, navigation, news, bot, registry)
 }

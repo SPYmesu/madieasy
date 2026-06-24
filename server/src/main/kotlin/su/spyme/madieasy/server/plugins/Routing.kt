@@ -22,6 +22,8 @@ import su.spyme.madieasy.server.bot.botRoutes
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.navigation.NavigationService
 import su.spyme.madieasy.server.navigation.navigationRoutes
+import su.spyme.madieasy.server.news.NewsService
+import su.spyme.madieasy.server.news.newsRoutes
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.webappRoutes
 
@@ -29,6 +31,7 @@ fun Application.configureRouting(
     config: ServerConfig,
     service: MadiService,
     navigation: NavigationService?,
+    news: NewsService,
     bot: TelegramBot?,
     registry: PrometheusMeterRegistry,
 ) {
@@ -87,6 +90,7 @@ fun Application.configureRouting(
         zaochRoutes(service)
         eventsRoutes(registry, service)
         navigation?.let { navigationRoutes(it) }
+        newsRoutes(news)
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
         if (bot != null) {

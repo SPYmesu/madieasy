@@ -45,6 +45,10 @@ dependencies {
     // Метрики
     implementation(libs.micrometer.registry.prometheus)
 
+    // Рендер Markdown → HTML для новостей
+    implementation(libs.commonmark)
+    implementation(libs.commonmark.ext.gfm.tables)
+
     // Ktor client (для MADI + Telegram-бота)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.cio)

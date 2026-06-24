@@ -18,6 +18,12 @@ data class ServerConfig(
      * навигационные эндпоинты не регистрируются.
      */
     val navDataDir: File?,
+    /**
+     * Директория с файлами новостей (`YYYY-MM-DD-slug.md` / `.html`).
+     * Задаётся env `NEWS_DIR`; в dev ищется папка `news/` рядом с CWD.
+     * Если папки нет — эндпоинт `/api/news` просто отдаёт пустой список.
+     */
+    val newsDir: File,
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -43,6 +49,12 @@ data class ServerConfig(
                 ?.takeIf { it.isNotBlank() }
                 ?.let(::File)
                 ?.takeIf { it.isDirectory }
+            val newsDir = System.getenv("NEWS_DIR")
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::File)
+                ?: File("news").takeIf { it.isDirectory }
+                ?: File("../news").takeIf { it.isDirectory }
+                ?: File("news") // папки может не быть — список новостей будет пустым
             return ServerConfig(
                 port = port,
                 host = host,
@@ -53,6 +65,7 @@ data class ServerConfig(
                 telegramApiBaseUrl = telegramApiBaseUrl,
                 metricsToken = metricsToken,
                 navDataDir = navDataDir,
+                newsDir = newsDir,
             )
         }
     }
