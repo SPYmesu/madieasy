@@ -24,6 +24,7 @@ import { renderRoomSearch }      from './screens/room-search.js';
 import { renderZaoch }           from './screens/zaoch.js';
 import { renderPrivacy }         from './screens/privacy.js';
 import { renderNavigation }      from './screens/navigation.js';
+import { renderNewsList, renderNewsArticle } from './screens/news.js';
 
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
@@ -88,6 +89,8 @@ function registerScreens() {
     registerScreen('/settings/room',        renderRoomSearch);
     registerScreen('/settings/zaoch',       renderZaoch);
     registerScreen('/settings/privacy',     renderPrivacy);
+    registerScreen('/news',                  renderNewsList);
+    registerScreen('/news/{slug}',           renderNewsArticle);
     registerScreen('/nav',                  renderNavigation);
 }
 

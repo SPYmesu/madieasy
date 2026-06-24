@@ -33,6 +33,13 @@ export async function renderSettings() {
     return scaffold({
         topBar: topBar({ title: t('settingsTitle'), onBack: back }),
         children: [
+            // Новости — перед разделом оформления
+            settingsRow({
+                icon: icons.newspaper(),
+                title: t('newsMenu'),
+                onClick: () => navigate('#/news'),
+            }),
+
             // Раздел оформления
             sectionTitle(t('appearanceMenu')),
             settingsRow({

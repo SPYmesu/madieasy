@@ -20,6 +20,8 @@
  *   #/settings/room
  *   #/settings/zaoch
  *   #/settings/privacy
+ *   #/news
+ *   #/news/{slug}
  */
 
 import { event as analyticsEvent } from './analytics.js';
@@ -145,6 +147,8 @@ function canonicalScreenName(path) {
     if (path === '/settings/room') return 'RoomSearch';
     if (path === '/settings/zaoch') return 'Zaoch';
     if (path === '/settings/privacy') return 'PrivacyPolicy';
+    if (path === '/news') return 'News';
+    if (/^\/news\/[^/]+$/.test(path)) return 'NewsArticle';
     if (path === '/nav') return 'Navigation';
     return path; // неизвестный роут отдаём как есть — в дашборде увидим и разберёмся
 }

@@ -482,6 +482,59 @@
 }
 .privacy-summary p { margin-bottom: 12px; }
 
+/* ---------- Новости ---------- */
+
+.news-card { display: flex; flex-direction: column; gap: 4px; }
+.news-card-title { font-size: 16px; font-weight: 600; color: var(--md-on-surface); }
+.news-card-date { font-size: 12px; color: var(--md-on-surface-variant); }
+.news-card-summary {
+    margin-top: 2px;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--md-on-surface-variant);
+}
+
+.news-article { padding: 8px 16px 32px; color: var(--md-on-surface); }
+.news-article-title { font-size: 22px; font-weight: 700; line-height: 1.25; margin: 8px 0 4px; }
+.news-article-date { font-size: 13px; color: var(--md-on-surface-variant); margin-bottom: 16px; }
+
+.news-body { font-size: 15px; line-height: 1.6; }
+.news-body h1, .news-body h2, .news-body h3 { font-weight: 700; line-height: 1.3; margin: 20px 0 8px; }
+.news-body h1 { font-size: 20px; }
+.news-body h2 { font-size: 18px; }
+.news-body h3 { font-size: 16px; }
+.news-body p { margin: 0 0 12px; }
+.news-body ul, .news-body ol { margin: 0 0 12px; padding-left: 22px; }
+.news-body li { margin-bottom: 4px; }
+.news-body a { color: var(--md-primary); }
+.news-body img { max-width: 100%; height: auto; border-radius: 8px; }
+.news-body blockquote {
+    margin: 0 0 12px;
+    padding: 4px 12px;
+    border-left: 3px solid var(--md-primary);
+    color: var(--md-on-surface-variant);
+}
+.news-body code {
+    background: var(--md-surface-variant);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 13px;
+}
+.news-body pre {
+    background: var(--md-surface-variant);
+    padding: 12px;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin: 0 0 12px;
+}
+.news-body pre code { background: none; padding: 0; }
+.news-body table { border-collapse: collapse; width: 100%; margin: 0 0 12px; }
+.news-body th, .news-body td {
+    border: 1px solid var(--md-outline-variant);
+    padding: 6px 10px;
+    text-align: left;
+}
+
 /* ---------- Карточка пары: значок закрепления, точка заметки ---------- */
 
 .lesson-subject-row {

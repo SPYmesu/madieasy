@@ -66,6 +66,10 @@ export const api = {
     // Заочка
     zaoch:           (taskId)     => request(`/api/zaoch/${taskId}`),
 
+    // Новости
+    news:            ()           => request('/api/news'),
+    newsArticle:     (slug)       => request(`/api/news/${encodeURIComponent(slug)}`),
+
     // Indoor-навигация. Эндпоинты доступны только если на сервере
     // подключён NAV_DATA_DIR; в dev без данных все три вернут 404.
     navigation: {
