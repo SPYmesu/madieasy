@@ -80,6 +80,8 @@ import su.spyme.madieasy.ui.navigation.ExamScheduleRoute
 import su.spyme.madieasy.ui.navigation.GroupSelectionRoute
 import su.spyme.madieasy.ui.navigation.NavigationRoute
 import su.spyme.madieasy.ui.navigation.NavigationScreen
+import su.spyme.madieasy.ui.navigation.NewsRoute
+import su.spyme.madieasy.ui.news.NewsScreen
 import su.spyme.madieasy.ui.navigation.ScheduleRoute
 import su.spyme.madieasy.ui.navigation.SettingsRoute
 import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
@@ -288,6 +290,9 @@ fun App() {
                             onOpenZaoch = {
                                 navController.navigate(ZaochRoute)
                             },
+                            onOpenNews = {
+                                navController.navigate(NewsRoute)
+                            },
                             onExportSchedule = {
                                 val sched = scheduleViewModel.schedule.value ?: return@SettingsScreen
                                 val group = scheduleViewModel.selectedGroup.value ?: return@SettingsScreen
@@ -419,6 +424,12 @@ fun App() {
                         }
                         ZaochScreen(
                             viewModel = zaochVm,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<NewsRoute> {
+                        NewsScreen(
                             onBack = { navController.popBackStack() }
                         )
                     }

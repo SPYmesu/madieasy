@@ -27,6 +27,7 @@ object LocalIcons {
     val MenuBook: ImageVector by lazy { buildIcon(MENU_BOOK_PATH) }
     val Person: ImageVector by lazy { buildIcon(PERSON_PATH) }
     val Palette: ImageVector by lazy { buildIcon(PALETTE_PATH) }
+    val Newspaper: ImageVector by lazy { buildIcon(NEWSPAPER_PATH) }
 
     private fun buildIcon(pathData: String): ImageVector =
         ImageVector.Builder(
@@ -70,4 +71,8 @@ object LocalIcons {
 
     private const val PALETTE_PATH =
         "M12,2C6.49,2 2,6.49 2,12s4.49,10 10,10c1.38,0 2.5,-1.12 2.5,-2.5 0,-0.61 -0.23,-1.2 -0.64,-1.67 -0.08,-0.1 -0.13,-0.21 -0.13,-0.33 0,-0.28 0.22,-0.5 0.5,-0.5L16,17c3.31,0 6,-2.69 6,-6C22,6.04 17.51,2 12,2zM6.5,13C5.67,13 5,12.33 5,11.5S5.67,10 6.5,10 8,10.67 8,11.5 7.33,13 6.5,13zM9.5,9C8.67,9 8,8.33 8,7.5S8.67,6 9.5,6 11,6.67 11,7.5 10.33,9 9.5,9zM14.5,9C13.67,9 13,8.33 13,7.5S13.67,6 14.5,6 16,6.67 16,7.5 15.33,9 14.5,9zM17.5,13C16.67,13 16,12.33 16,11.5S16.67,10 17.5,10 19,10.67 19,11.5 18.33,13 17.5,13z"
+
+    // Material Icons «newspaper» — для раздела новостей.
+    private const val NEWSPAPER_PATH =
+        "M22,3l-1.67,1.67L18.67,3 17,4.67 15.33,3l-1.66,1.67L12,3l-1.67,1.67L8.67,3 7,4.67 5.33,3 3.67,4.67 2,3v16c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V3zM11,17H5v-2h6v2zM11,14H5v-2h6v2zM11,11H5V9h6v2zM19,17h-6v-2h6v2zM19,14h-6v-2h6v2zM19,11h-6V9h6v2z"
 }

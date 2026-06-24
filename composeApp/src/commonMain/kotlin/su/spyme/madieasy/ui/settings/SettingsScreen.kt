@@ -42,6 +42,7 @@ fun SettingsScreen(
     onOpenRoomSearch: () -> Unit,
     onExportSchedule: () -> Unit,
     onOpenZaoch: () -> Unit,
+    onOpenNews: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -79,6 +80,14 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
+            // Новости — перед кнопкой оформления.
+            ExtraEntry(
+                icon = LocalIcons.Newspaper,
+                title = s.newsMenu,
+                subtitle = null,
+                onClick = onOpenNews
+            )
+
             // Внешний вид (тема и язык вынесены на отдельный экран).
             ExtraEntry(
                 icon = LocalIcons.Palette,
