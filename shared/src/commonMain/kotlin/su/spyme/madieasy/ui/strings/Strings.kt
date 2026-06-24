@@ -247,6 +247,11 @@ data class Strings(
     val navRouteFailedTitle: String,
     val navFloorLoadFailed: String,
     val navOpenInBrowser: String,
+    // Новости
+    val newsMenu: String,
+    val newsTitle: String,
+    val newsEmpty: String,
+    val newsLoadFailed: String,
 ) {
     fun pluralize(n: Int, one: String, few: String, many: String): String {
         val mod10 = n % 10
@@ -487,6 +492,10 @@ fun stringsRu() = Strings(
     navRouteFailedTitle = "Не удалось построить маршрут",
     navFloorLoadFailed = "Не удалось загрузить план этажа",
     navOpenInBrowser = "Открыть в браузере",
+    newsMenu = "Новости",
+    newsTitle = "Новости",
+    newsEmpty = "Пока новостей нет",
+    newsLoadFailed = "Не удалось загрузить новости",
 )
 
 fun stringsEn() = Strings(
@@ -696,6 +705,10 @@ fun stringsEn() = Strings(
     navRouteFailedTitle = "Could not build route",
     navFloorLoadFailed = "Could not load floor plan",
     navOpenInBrowser = "Open in browser",
+    newsMenu = "News",
+    newsTitle = "News",
+    newsEmpty = "No news yet",
+    newsLoadFailed = "Couldn't load news",
 )
 
 fun stringsAr() = Strings(
@@ -905,6 +918,10 @@ fun stringsAr() = Strings(
     navRouteFailedTitle = "تعذّر إنشاء المسار",
     navFloorLoadFailed = "تعذّر تحميل مخطط الطابق",
     navOpenInBrowser = "فتح في المتصفح",
+    newsMenu = "الأخبار",
+    newsTitle = "الأخبار",
+    newsEmpty = "لا توجد أخبار بعد",
+    newsLoadFailed = "تعذّر تحميل الأخبار",
 )
 
 fun stringsFr() = Strings(
@@ -1114,6 +1131,10 @@ fun stringsFr() = Strings(
     navRouteFailedTitle = "Impossible de calculer l'itinéraire",
     navFloorLoadFailed = "Impossible de charger le plan",
     navOpenInBrowser = "Ouvrir dans le navigateur",
+    newsMenu = "Actualités",
+    newsTitle = "Actualités",
+    newsEmpty = "Pas encore d'actualités",
+    newsLoadFailed = "Impossible de charger les actualités",
 )
 
 fun Strings.resolveErrorText(raw: String?): String = when {
