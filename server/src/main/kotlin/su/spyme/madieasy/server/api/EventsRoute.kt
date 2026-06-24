@@ -44,6 +44,8 @@ private val EXTRA_WHITELIST = setOf(
     "section", "tab",
     // Indoor-навигация: id точек и пара корпусов маршрута.
     "navFrom", "navTo", "navBuildings", "navAccessible",
+    // Новости: slug + заголовок новости и время чтения в миллисекундах.
+    "newsSlug", "newsTitle", "readMs",
 )
 
 // Допустимые значения лейбла `app`. Всё остальное превращается в

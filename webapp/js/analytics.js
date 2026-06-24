@@ -156,6 +156,8 @@ const EXTRA_WHITELIST = new Set([
     'screen', 'from', 'to', 'weekType',
     // indoor-навигация
     'navFrom', 'navTo', 'navBuildings', 'navAccessible',
+    // новости: slug + заголовок новости и время чтения в мс
+    'newsSlug', 'newsTitle', 'readMs',
 ]);
 
 function filterExtra(extra) {
