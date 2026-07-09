@@ -1,8 +1,20 @@
-# webapp/ — Telegram WebApp
+# webapp/ — мультиплатформенный WebApp (Telegram · VK · браузер)
 
 Фронтенд на чистом JS + CSS, повторяющий мобильное приложение MadiEasy.
 Раздаётся напрямую из этой папки модулем `:server` (Ktor) — без сборки и
-транспиляции. ES-модули, CSS custom properties и SDK `window.Telegram.WebApp`.
+транспиляции. ES-модули, CSS custom properties.
+
+**Один и тот же бандл работает в трёх средах:**
+
+- **Telegram WebApp** — `window.Telegram.WebApp` (SDK `telegram-web-app.js`);
+- **VK Mini App** — VK Bridge (`window.vkBridge`), грузится условно, когда в
+  query-строке есть `vk_app_id`;
+- **обычный браузер** — без SDK, всё в localStorage.
+
+Различия SDK спрятаны за адаптером `js/platform.js`. Остальной код зовёт
+единый интерфейс (`storage`, `backButton`, `haptic`, `openLink`, `userId`,
+`colorScheme`, …) и про конкретный мессенджер ничего не знает. Среда
+определяется автоматически на старте (`detectPlatform()`).
 
 ## Правило паритета
 
@@ -19,21 +31,43 @@
 - Переименовали эндпойнт в `MadiApi.kt` — поправить `:server` и `webapp/js/api.js`.
 - Добавили экран в `composeApp` — завести парный `webapp/js/screens/<name>.js`,
   зарегистрировать в `webapp/js/main.js`, добавить маршрут в `router.js`.
+- Тронули что-то, специфичное для мессенджера (хранилище, кнопка «назад»,
+  хаптик, открытие ссылки, тема, deep-link) — править **только**
+  `js/platform.js`, чтобы не расходились Telegram и VK.
 
 Цвета меняем только в `DefaultThemeColors` (`:shared`) — обе платформы
 наследуют автоматически.
 
 ## Структура
 
-- `index.html` — единая точка входа, подключает `/js/main.js`.
+- `index.html` — единая точка входа, подключает `/js/main.js`. Telegram SDK
+  грузится всегда, VK Bridge — условно (только при `vk_app_id` в query).
 - `styles/` — `reset.css`, `theme.css` (CSS-переменные, заполняются `theme.js`),
   `components.css`, `screens.css`.
-- `js/` — `main.js` (бутстрап, состояние, маршруты), `api.js` (обёртка над
-  `/api/*`), `cache.js` (CloudStorage + localStorage), `i18n.js`, `theme.js`,
-  `state.js` (`atom`/`derived`), `router.js` (hash-роутер), `components.js`,
+- `js/` — `main.js` (бутстрап, состояние, маршруты), `platform.js` (адаптер
+  Telegram/VK/браузера), `api.js` (обёртка над `/api/*`), `cache.js`
+  (облако платформы + localStorage), `i18n.js`, `theme.js`, `state.js`
+  (`atom`/`derived`), `router.js` (hash-роутер), `components.js`,
   `dateutil.js`, и экраны в `js/screens/`.
 - `assets/generated/` — `i18n.json`, `theme.json`, `version.json`,
   перегенерируются при каждой сборке (в git не уходят).
+
+## `js/platform.js` — что абстрагировано
+
+| Возможность | Telegram | VK Mini App | Браузер |
+|---|---|---|---|
+| инициализация `ready()` | `ready()` + `expand()` | `VKWebAppInit` + свайп-назад | — |
+| облако `cloud` | `CloudStorage` (таймаут) | `VKWebAppStorage*` (ключи `.`→`_`) | нет → localStorage |
+| `backButton` | нативная BackButton | no-op (стрелка в topBar) | no-op |
+| `haptic()` | `HapticFeedback` | `VKWebAppTapticImpactOccurred` | — |
+| `openLink()` | `tg.openLink` | `window.open` | `window.open` |
+| `userId()` | `initDataUnsafe.user.id` | `vk_user_id` | — |
+| `startParam()` | `start_param` | `#group-NNNN` во фрагменте | `?group=` в query |
+| `colorScheme()` | media query | `vk_appearance` + `VKWebAppUpdateConfig` | media query |
+
+Ключи VK-storage допускают только `[a-zA-Z0-9_-]` (точки запрещены) — адаптер
+санитизирует их сам. VK-storage доступен только при реальном запуске внутри
+VK; вне — прозрачный фолбэк в localStorage, как и с Telegram CloudStorage.
 
 ## Запуск локально
 
@@ -42,14 +76,22 @@
 ```
 
 Сервер слушает `PORT=8080` (переопределяется через env). После строки
-`Application started` открыть http://localhost:8080/.
+`Application started` открыть http://localhost:8080/. Локально среда
+определяется как «браузер» (нет ни Telegram, ни VK launch-параметров) —
+чтобы сымитировать VK, добавь `?vk_app_id=1&vk_user_id=1` к URL.
 
-## Особенности Telegram
+## Deep-link'и и standalone
 
-- `Telegram.WebApp.expand()` вызывается на старте, чтобы занять весь экран.
-- `Telegram.WebApp.BackButton` показывается на всех экранах, кроме корневого
-  (расписание/группы).
-- Настройки хранятся в `Telegram.WebApp.CloudStorage` (синхронизируются между
-  устройствами), с прозрачным фолбэком на `localStorage`.
-- Deep-link'и `?group=<id>&name=<name>` и `start_param=group-<id>`
-  обрабатываются в `main.js` и предвыбирают группу до маршрутизации.
+- `?group=<id>&name=<name>` (query) и `start_param=group-<id>` (Telegram) /
+  `#group-<id>` (VK) — предвыбирают группу до маршрутизации (см. `main.js`).
+- `?from=...&to=...` — QR-сценарий indoor-навигации: переносится в `#/nav`,
+  включается `standalone-nav` (без нижней панели и нативной кнопки «назад»).
+
+## Хостинг VK Mini App
+
+VK грузит Mini App в iframe (web) / WebView (моб.), указывая на тот же
+`madieasy.spyme.su`. Сервер не выставляет `X-Frame-Options`/CSP, поэтому
+фрейминг не блокируется — проверить только, что proxy на проде не добавляет
+своих запрещающих заголовков (при необходимости — `frame-ancestors
+https://*.vk.com https://vk.com`). Пошаговая регистрация приложения на
+dev.vk.com.
