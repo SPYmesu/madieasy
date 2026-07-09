@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0">
     <title>MadiEasy</title>
     <script src="https://telegram.org/js/telegram-web-app.js?56"></script>
+    <!--
+      VK Mini Apps требует, чтобы VK Bridge был подключён обычным <script>
+      и событие VKWebAppInit ушло как можно раньше (до основных ресурсов,
+      не позже 30 с после старта) — иначе VK не снимает свой экран запуска.
+      Плоский тег, а не отложенная/условная загрузка: в мобильном WebView
+      инъекция скрипта через document.write ненадёжна. Библиотека
+      завендорена локально — дока VK предупреждает, что unpkg может быть
+      недоступен по региону пользователя. Для Telegram и браузера безвредно
+      (8 КБ, тот же origin). См. https://dev.vk.com/ru/bridge/getting-started
+    -->
+    <script src="/assets/vendor/vk-bridge.min.js"></script>
+    <script>
+    // VKWebAppInit обязателен и должен уйти как можно раньше (VK снимает
+    // свой экран запуска только после него). Безвреден вне VK.
+    try { if (window.vkBridge) vkBridge.send('VKWebAppInit', {}).catch(function () {}); } catch (e) {}
+    </script>
     <link rel="stylesheet" href="/styles/reset.css">
     <link rel="stylesheet" href="/styles/theme.css">
     <link rel="stylesheet" href="/styles/components.css">
@@ -19,8 +35,9 @@
     </div>
 
     <!--
-      Boot-проба. В продакшене просто вызывает Telegram.WebApp.ready()/expand()
-      и молча запускает загрузку ES-модулей. Добавь `?debug=1` (или
+      Boot-проба. В продакшене инициализирует SDK текущей среды
+      (Telegram.WebApp.ready()/expand() либо VKWebAppInit) и молча
+      запускает загрузку ES-модулей. Добавь `?debug=1` (или
       `?debug=…`) к URL, чтобы дополнительно прикрепить плавающую панель логов внизу
       экрана — полезно, когда в WebView нет DevTools.
     -->
@@ -80,11 +97,13 @@
         window.__push = push;
 
         try {
+            var isVk = /[?&]vk_app_id=/.test(location.search);
+            // VKWebAppInit уже отправлен в <head> сразу после vk-bridge.
             var tg = window.Telegram && window.Telegram.WebApp;
-            push('tg=' + (tg ? (tg.version + ' ' + tg.platform) : 'NOT IN TELEGRAM'));
-            if (tg && typeof tg.ready === 'function') { tg.ready(); }
-            if (tg && typeof tg.expand === 'function') { tg.expand(); }
-        } catch (e) { push('tg-err ' + e.message); }
+            push((isVk ? 'vk ' : '') + 'tg=' + (tg ? (tg.version + ' ' + tg.platform) : 'NOT IN TELEGRAM'));
+            if (!isVk && tg && typeof tg.ready === 'function') { tg.ready(); }
+            if (!isVk && tg && typeof tg.expand === 'function') { tg.expand(); }
+        } catch (e) { push('boot-err ' + e.message); }
     })();
     </script>
 
