@@ -233,6 +233,24 @@ export function startupSource() {
     return 'direct';
 }
 
+/**
+ * Метка источника браузерного захода для app_started. Осмыслена только
+ * для source="direct": в мессенджерах referrer пустой/служебный, а `?ref=`
+ * мы в tg/vk-ссылки не кладём. Приоритет — наш тег из `?ref=` (его мы
+ * проставляем во внешние ссылки и QR-коды), иначе хост document.referrer
+ * (органический заход), иначе null (прямой заход без источника).
+ */
+export function startupRef() {
+    if (!isWeb) return null;
+    const tag = new URLSearchParams(location.search).get('ref');
+    if (tag) return tag.slice(0, 40);
+    try {
+        const host = document.referrer && new URL(document.referrer).hostname;
+        if (host && host !== location.hostname) return host.slice(0, 40);
+    } catch {}
+    return null;
+}
+
 /** Deep-link payload вида "group-NNNN" (или null). */
 export function startParam() {
     if (isTelegram) return TG()?.initDataUnsafe?.start_param ?? null;

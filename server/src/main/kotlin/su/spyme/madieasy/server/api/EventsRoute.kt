@@ -35,7 +35,7 @@ private const val MAX_EXTRA_BYTES = 1024
 // пользовательский ввод НЕ должен попадать в лейблы Prometheus или
 // поля лога Loki.
 private val EXTRA_WHITELIST = setOf(
-    "groupId", "groupName", "teacherId", "teacherName", "source", "count", "lang",
+    "groupId", "groupName", "teacherId", "teacherName", "source", "ref", "count", "lang",
     "screen", "from", "to", "weekType",
     "network", "theme", "trigger", "outcome",
     // Продуктовая аналитика: состояние тогглов, настройки уведомлений,

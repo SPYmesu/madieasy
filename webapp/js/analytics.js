@@ -22,7 +22,7 @@
  */
 
 import { store } from './cache.js';
-import { userId, anonIdPrefix, platformLabel, startupSource, isVk } from './platform.js';
+import { userId, anonIdPrefix, platformLabel, startupSource, startupRef, isVk } from './platform.js';
 
 const ENDPOINT = '/api/_events';
 const MAX_QUEUE = 100;
@@ -154,7 +154,7 @@ export function error(err, screen, extra) {
 // Должен совпадать с серверным whitelist'ом — всё, чего здесь нет,
 // сервер отбросит при приёме (см. EXTRA_WHITELIST в EventsRoute.kt).
 const EXTRA_WHITELIST = new Set([
-    'groupId', 'groupName', 'teacherId', 'teacherName', 'source', 'count', 'lang',
+    'groupId', 'groupName', 'teacherId', 'teacherName', 'source', 'ref', 'count', 'lang',
     'screen', 'from', 'to', 'weekType',
     // indoor-навигация
     'navFrom', 'navTo', 'navBuildings', 'navAccessible',
@@ -230,6 +230,10 @@ async function reportStartup() {
     try {
         // tg-<platform> / vk-<platform> / direct — детали в platform.js.
         const source = startupSource();
+        // Для direct-заходов: наш ?ref= из внешних ссылок/QR либо хост
+        // referrer'а. Даёт разбивку браузерного трафика, который иначе
+        // сваливается в один «direct».
+        const ref = startupRef();
         const usage = await store.cloudUsage().catch(() => null);
         const coldStartMs = Math.round(performance.now());
         // Тот же ключ, под которым main.js хранит выбранную группу.
@@ -240,6 +244,7 @@ async function reportStartup() {
         const sg = await store.getJson('app.selectedGroup', null).catch(() => null);
         event('app_started', '#/', {
             source,
+            ...(ref ? { ref } : {}),
             count: coldStartMs,
             ...(sg && Number.isFinite(sg.id) ? { groupId: sg.id, groupName: sg.name } : {}),
         });

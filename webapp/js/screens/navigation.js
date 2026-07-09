@@ -381,7 +381,10 @@ function buildShareActions(getState) {
         onClick: async () => {
             const { from, to } = getState();
             if (!from || !to) return;
-            const url = `${location.origin}/?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+            // ref=nav-share атрибутирует переходы по этой ссылке в дашборде
+            // (иначе браузерный заход теряется в общем «direct»). Для
+            // печатных QR админ ставит свой ?ref=qr… вручную.
+            const url = `${location.origin}/?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&ref=nav-share`;
             try {
                 await navigator.clipboard.writeText(url);
                 analyticsEvent('nav_share_link_copied', null, { navFrom: from, navTo: to });
