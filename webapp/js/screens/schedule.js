@@ -18,6 +18,7 @@ import {
     detectYearTransition, getSeenYear, markSeenYear,
 } from '../year-transition.js';
 import { attachPullRefresh } from '../pull-refresh.js';
+import { haptic } from '../platform.js';
 import { icons } from '../icons.js';
 import { tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
 import { event as analyticsEvent } from '../analytics.js';
@@ -557,7 +558,7 @@ export async function renderSchedule() {
             cancel();
             timer = setTimeout(() => {
                 timer = null;
-                window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('medium');
+                haptic('medium');
                 onLongPress();
             }, LONG_PRESS_MS);
         };

@@ -5,6 +5,7 @@ import { appState } from '../main.js';
 import { api } from '../api.js';
 import { icons } from '../icons.js';
 import { isShareAnalyticsEnabled, setShareAnalytics, event as analyticsEvent } from '../analytics.js';
+import { openLink } from '../platform.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
@@ -103,8 +104,7 @@ export async function renderSettings() {
                 title: t('supportAuthor'),
                 onClick: () => {
                     analyticsEvent('support_author_clicked', '#/settings');
-                    if (window.Telegram?.WebApp?.openLink) window.Telegram.WebApp.openLink(DONATE_URL);
-                    else window.open(DONATE_URL, '_blank');
+                    openLink(DONATE_URL);
                 },
             }),
             el('div.settings-version', null, `${t('appVersion')}: 0.7.3-BETA`),

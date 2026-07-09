@@ -2,6 +2,7 @@ import { el, topBar, scaffold, spinner, emptyState, button } from '../components
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { back } from '../router.js';
+import { openLink } from '../platform.js';
 
 const TABS = [
     { id: 17, labelKey: 'zaochSchedule' },
@@ -84,10 +85,7 @@ export async function renderZaoch() {
             el('div.zaoch-message', null, t('zaochGoogleSheets')),
             button({
                 label: t('zaochOpenButton'),
-                onClick: () => {
-                    if (window.Telegram?.WebApp?.openLink) window.Telegram.WebApp.openLink(url);
-                    else window.open(url, '_blank');
-                },
+                onClick: () => openLink(url),
             }),
         ));
     }
