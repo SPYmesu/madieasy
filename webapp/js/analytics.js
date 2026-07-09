@@ -12,15 +12,17 @@
  *     localStorage нет);
  *   - при opt-out очередь сразу сбрасывается.
  *
- * Анонимный идентификатор:
- *   - в Telegram WebApp — SHA-256 от `tg.initDataUnsafe.user.id`,
- *     обрезанный до 16 hex-символов. Значение стабильно между
- *     переустановками, но обратно к реальному Telegram-id не
- *     раскручивается.
- *   - вне Telegram (обычный браузер) берём UUID из CloudStorage.
+ * Анонимный идентификатор (детали среды — в platform.js):
+ *   - в Telegram / VK — SHA-256 от id пользователя (`initDataUnsafe`
+ *     либо `vk_user_id`), обрезанный до 16 hex-символов. Значение
+ *     стабильно между переустановками, но обратно к реальному id не
+ *     раскручивается. Префикс `tg-` / `vk-`.
+ *   - вне мессенджера (обычный браузер) берём UUID из хранилища,
+ *     префикс `web-`.
  */
 
 import { store } from './cache.js';
+import { userId, anonIdPrefix, platformLabel, startupSource, isVk } from './platform.js';
 
 const ENDPOINT = '/api/_events';
 const MAX_QUEUE = 100;
@@ -34,7 +36,7 @@ let _enabled = true;
 let _anonymousId = 'webapp-bootstrap';
 let _appVersion = '0.7.3-BETA';
 let _buildNumber = 'unknown';
-const _platform = `TgWeb ${navigator.userAgent.slice(0, 60)}`;
+const _platform = platformLabel(navigator.userAgent.slice(0, 60));
 const _queue = [];
 
 let _flushTimer = null;
@@ -70,11 +72,11 @@ function uuid4() {
 }
 
 async function resolveAnonymousId() {
-    const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
-    if (tgUser) return 'tg-' + (await hashHex('madieasy:' + tgUser));
+    const uid = userId();
+    if (uid) return anonIdPrefix() + '-' + (await hashHex('madieasy:' + uid));
     const existing = await store.getJson(STORE_ANON_ID, null);
     if (existing) return existing;
-    const fresh = 'web-' + uuid4();
+    const fresh = anonIdPrefix() + '-' + uuid4();
     await store.setJson(STORE_ANON_ID, fresh);
     return fresh;
 }
@@ -226,14 +228,8 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
  */
 async function reportStartup() {
     try {
-        const tg = window.Telegram?.WebApp;
-        // `tg.initData` непустой только когда WebApp реально запущен
-        // внутри Telegram. Обычный браузер по адресу madieasy.spyme.su
-        // подключает тот же SDK-скрипт, но initData у него пустой —
-        // так и отличаем «открыли в Telegram» от «открыли в браузере».
-        const insideTg = !!(tg && tg.initData && tg.initData.length > 0);
-        const tgPlatform = tg?.platform || '';
-        const source = insideTg ? `tg-${tgPlatform || 'unknown'}` : 'direct';
+        // tg-<platform> / vk-<platform> / direct — детали в platform.js.
+        const source = startupSource();
         const usage = await store.cloudUsage().catch(() => null);
         const coldStartMs = Math.round(performance.now());
         // Тот же ключ, под которым main.js хранит выбранную группу.
@@ -254,7 +250,7 @@ async function reportStartup() {
         if (usage) {
             event('cloudstorage_size', '#/', {
                 count: usage.bytes,
-                source: 'tg',
+                source: isVk ? 'vk' : 'tg',
             });
         }
     } catch {}
