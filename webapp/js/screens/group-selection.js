@@ -2,10 +2,18 @@ import { el, topBar, scaffold, spinner, emptyState, button, textField } from '..
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { appState } from '../main.js';
-import { navigate } from '../router.js';
+import { navigate, back } from '../router.js';
 import { event as analyticsEvent } from '../analytics.js';
 
 export async function renderGroupSelection() {
+    // Кнопку «назад» показываем, только когда экран открыт для СМЕНЫ
+    // группы (из настроек или расписания) — тогда группа уже выбрана и
+    // есть куда вернуться. На онбординге (корневой экран, группа ещё не
+    // выбрана) возвращаться некуда, кнопки нет. В мобилке роль «назад»
+    // играет системная кнопка/свайп; в вебе и VK её нужно рисовать в
+    // topBar самим.
+    const showBack = appState.selectedGroup.get() != null;
+
     const state = {
         query: '',
         all: [],
@@ -87,7 +95,7 @@ export async function renderGroupSelection() {
     load();
 
     return scaffold({
-        topBar: topBar({ title: t('groupSelectionTitle') }),
+        topBar: topBar({ title: t('groupSelectionTitle'), onBack: showBack ? back : undefined }),
         children: [search, loader, errorBox, listEl],
     });
 }
