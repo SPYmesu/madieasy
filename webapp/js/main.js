@@ -10,6 +10,7 @@ import { atom } from './state.js';
 import { initRouter, navigate, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
+import { platform } from './platform.js';
 
 import { renderGroupSelection } from './screens/group-selection.js';
 import { renderSchedule }        from './screens/schedule.js';
@@ -65,7 +66,7 @@ async function applySettingsToUi() {
     const customColors = appState.customColors.get();
     const palette = themeMode === 'CUSTOM' && customColors ? customColors
                    : themeMode === 'LIGHT' ? 'light'
-                   : themeMode === 'SYSTEM' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+                   : themeMode === 'SYSTEM' ? platform.colorScheme()
                    : 'dark';
     await applyTheme(palette);
     setLanguage(language);
@@ -134,13 +135,11 @@ async function main() {
     // запустились (а не свалились на парсе).
     try { window.__bootReady = true; } catch {}
     dbg.step('starting…');
-    const tg = window.Telegram?.WebApp;
-    const tgInfo = tg ? `tg=${tg.version || '?'} platform=${tg.platform || '?'}` : 'tg=NOT IN TELEGRAM';
+    const envInfo = `env=${platform.name}`;
 
-    try { tg?.ready(); } catch (e) { dbg.error('tg.ready: ' + e); throw e; }
-    try { tg?.expand(); } catch (e) { /* не фатально — игнорируем */ }
+    try { await platform.ready(); } catch (e) { dbg.error('platform.ready: ' + e); }
 
-    dbg.step(`${tgInfo} — bootSettings…`);
+    dbg.step(`${envInfo} — bootSettings…`);
     await withTimeout('bootSettings', 8000, bootSettings());
 
     // Подключаем телеметрию как можно раньше — чтобы любые ошибки в
@@ -155,14 +154,19 @@ async function main() {
     } catch {}
     initAnalytics({ appVersion, buildNumber }).catch(() => {});
 
-    dbg.step(`${tgInfo} — i18n…`);
+    dbg.step(`${envInfo} — i18n…`);
     await withTimeout('initI18n', 8000, initI18n(appState.settings.get().language || 'ru'));
 
-    dbg.step(`${tgInfo} — theme…`);
+    dbg.step(`${envInfo} — theme…`);
     await withTimeout('applySettingsToUi', 8000, applySettingsToUi());
 
     appState.settings.subscribe(applySettingsToUi);
     appState.customColors.subscribe(applySettingsToUi);
+    // Живое переключение системной темы: VK шлёт VKWebAppUpdateConfig,
+    // браузер/Telegram — media query. Перекрашиваемся только в SYSTEM.
+    platform.onColorSchemeChange(() => {
+        if (appState.settings.get().themeMode === 'SYSTEM') applySettingsToUi();
+    });
 
     const urlParams = new URLSearchParams(location.search);
     const groupId = parseInt(urlParams.get('group'), 10);
@@ -184,7 +188,7 @@ async function main() {
         location.hash = '#/nav?' + q.toString();
     }
 
-    const startParam = tg?.initDataUnsafe?.start_param;
+    const startParam = platform.startParam();
     if (startParam && startParam.startsWith('group-')) {
         const id = parseInt(startParam.slice('group-'.length), 10);
         if (Number.isFinite(id) && !appState.selectedGroup.get()) {
@@ -192,7 +196,7 @@ async function main() {
         }
     }
 
-    dbg.step(`${tgInfo} — routing…`);
+    dbg.step(`${envInfo} — routing…`);
     registerScreens();
     initRouter();
     // Standalone-сценарий: гость попал на /nav по QR — у него нет
