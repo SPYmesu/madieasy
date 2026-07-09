@@ -1,0 +1,303 @@
+/**
+ * Платформенный адаптер. Один и тот же бандл WebApp запускается в трёх
+ * средах:
+ *   - Telegram   — window.Telegram.WebApp с непустым initData;
+ *   - VK Mini App — подписанные launch-параметры vk_app_id/vk_user_id/…
+ *                   в query-строке + (обычно) window.vkBridge;
+ *   - обычный браузер — ничего из вышеперечисленного.
+ *
+ * Здесь спрятаны все различия SDK. Остальной код (cache.js, router.js,
+ * analytics.js, экраны) зовёт единый интерфейс и про Telegram/VK
+ * ничего не знает.
+ */
+
+const TG = () => window.Telegram?.WebApp;
+const VKB = () => window.vkBridge;
+
+// --- определение среды --------------------------------------------------
+
+function detectPlatform() {
+    const tg = TG();
+    // initData непустой только при реальном запуске внутри Telegram —
+    // в браузере тот же SDK-скрипт грузится, но initData пустой.
+    if (tg && typeof tg.initData === 'string' && tg.initData.length > 0) return 'telegram';
+    // VK кладёт подписанные launch-параметры в query-строку.
+    const qs = new URLSearchParams(location.search);
+    if (qs.has('vk_app_id') || qs.has('vk_user_id')) return 'vk';
+    return 'web';
+}
+
+export const platformName = detectPlatform();
+export const isTelegram = platformName === 'telegram';
+export const isVk = platformName === 'vk';
+export const isWeb = platformName === 'web';
+
+/** Launch-параметры VK (vk_* + sign) из query-строки. null вне VK. */
+export const vkLaunchParams = (() => {
+    if (!isVk) return null;
+    const out = {};
+    for (const [k, v] of new URLSearchParams(location.search)) {
+        if (k.startsWith('vk_') || k === 'sign') out[k] = v;
+    }
+    return out;
+})();
+
+// --- общий таймаут ------------------------------------------------------
+
+const CLOUD_TIMEOUT_MS = 1500;
+
+function withTimeout(promise, ms, label) {
+    return Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timeout`)), ms)),
+    ]);
+}
+
+// --- облачное хранилище -------------------------------------------------
+//
+// Единый низкоуровневый интерфейс поверх облака платформы. Все методы
+// возвращают Promise и МОГУТ отклоняться (нет API / таймаут / ошибка) —
+// оркестрацию фолбэка в localStorage и «облако сдохло на сессию» держит
+// cache.js.
+//
+//   getItem(key)      -> string | null
+//   setItem(key, val) -> void
+//   removeItem(key)   -> void
+//   getKeys()         -> string[]
+//   getItems(keys)    -> { key: value }
+//
+// platform.hasCloud — есть ли облако в принципе (иначе cache.js сразу
+// идёт в localStorage).
+
+/** Telegram CloudStorage появился в Bot API 6.9. */
+function tgCloudUsable() {
+    const tg = TG();
+    if (!tg?.CloudStorage) return false;
+    if (typeof tg.isVersionAtLeast === 'function' && !tg.isVersionAtLeast('6.9')) return false;
+    return true;
+}
+
+/**
+ * Заворачивает callback-стиль Telegram CloudStorage в Promise с жёстким
+ * таймаутом. Если callback так и не пришёл (привет, tdesktop 9.6) —
+ * Promise отклоняется, и вызывающий честно идёт в localStorage.
+ */
+function tgCall(method, key, value) {
+    const cloud = TG().CloudStorage;
+    return new Promise((resolve, reject) => {
+        let done = false;
+        const timer = setTimeout(() => {
+            if (done) return;
+            done = true;
+            reject(new Error(`CloudStorage.${method} timeout`));
+        }, CLOUD_TIMEOUT_MS);
+        const cb = (err, val) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (err) reject(err);
+            else resolve(val);
+        };
+        try {
+            if (method === 'setItem') cloud.setItem(key, value, cb);
+            else if (method === 'removeItem') cloud.removeItem(key, cb);
+            else if (method === 'getKeys') cloud.getKeys(cb);
+            else if (method === 'getItems') cloud.getItems(key, cb);
+            else cloud.getItem(key, cb);
+        } catch (e) {
+            done = true;
+            clearTimeout(timer);
+            reject(e);
+        }
+    });
+}
+
+const tgCloud = {
+    async getItem(key) { return (await tgCall('getItem', key)) || null; },
+    async setItem(key, value) { await tgCall('setItem', key, value); },
+    async removeItem(key) { await tgCall('removeItem', key); },
+    async getKeys() { return (await tgCall('getKeys')) || []; },
+    async getItems(keys) { return (await tgCall('getItems', keys)) || {}; },
+};
+
+// VK-storage допускает в ключах только [a-zA-Z0-9_-], точки запрещены.
+// Наши ключи вида `app.settings` санитизируем один раз здесь.
+function vkKey(key) { return key.replace(/[^a-zA-Z0-9_-]/g, '_'); }
+
+// У VK нет removeItem — «удаление» это запись пустой строки, и пустая
+// строка же означает «ключа нет».
+const vkCloud = {
+    async getItem(key) {
+        const r = await withTimeout(VKB().send('VKWebAppStorageGet', { keys: [vkKey(key)] }), CLOUD_TIMEOUT_MS, 'VKStorageGet');
+        const item = r?.keys?.[0];
+        return item && item.value !== '' ? item.value : null;
+    },
+    async setItem(key, value) {
+        await withTimeout(VKB().send('VKWebAppStorageSet', { key: vkKey(key), value: String(value) }), CLOUD_TIMEOUT_MS, 'VKStorageSet');
+    },
+    async removeItem(key) {
+        await withTimeout(VKB().send('VKWebAppStorageSet', { key: vkKey(key), value: '' }), CLOUD_TIMEOUT_MS, 'VKStorageSet');
+    },
+    async getKeys() {
+        const r = await withTimeout(VKB().send('VKWebAppStorageGetKeys', { count: 1000, offset: 0 }), CLOUD_TIMEOUT_MS, 'VKStorageGetKeys');
+        return r?.keys || [];
+    },
+    async getItems(keys) {
+        const r = await withTimeout(VKB().send('VKWebAppStorageGet', { keys: keys.map(vkKey) }), CLOUD_TIMEOUT_MS, 'VKStorageGet');
+        const out = {};
+        for (const it of (r?.keys || [])) out[it.key] = it.value;
+        return out;
+    },
+};
+
+export const hasCloud = isTelegram ? tgCloudUsable() : (isVk && !!VKB());
+export const cloud = isTelegram ? tgCloud : isVk ? vkCloud : null;
+
+// --- кнопка «назад» -----------------------------------------------------
+//
+// Telegram даёт нативную BackButton в шапке клиента. В VK и браузере
+// нативной toggle-кнопки нет — но у экранов и так есть внутренняя
+// стрелка «назад» в topBar (см. components.js topBar → onBack), поэтому
+// тут no-op, ровно как это всегда работало в обычном браузере.
+
+function tgBackButtonUsable() {
+    const tg = TG();
+    if (!tg?.BackButton) return false;
+    if (typeof tg.isVersionAtLeast === 'function' && !tg.isVersionAtLeast('6.1')) return false;
+    return true;
+}
+
+const NOOP_BACK = { show() {}, hide() {}, onClick() {} };
+
+export const backButton = isTelegram
+    ? {
+        show() { if (tgBackButtonUsable()) TG().BackButton.show(); },
+        hide() { if (tgBackButtonUsable()) TG().BackButton.hide(); },
+        onClick(fn) { if (tgBackButtonUsable()) TG().BackButton.onClick(fn); },
+    }
+    : NOOP_BACK;
+
+// --- прочее -------------------------------------------------------------
+
+/** Инициализация SDK. Зовём один раз на старте. */
+export async function ready() {
+    if (isTelegram) {
+        try { TG().ready(); } catch {}
+        try { TG().expand(); } catch {}
+        return;
+    }
+    if (isVk && VKB()) {
+        // VKWebAppInit уже вызван boot-пробой в index.html; дублируем на
+        // случай прямого импорта, но НЕ ждём ответа — вне VK (и на старых
+        // клиентах) промис может не зарезолвиться и подвесил бы бутстрап.
+        try { VKB().send('VKWebAppInit'); } catch {}
+        // Синхронизируем iOS-свайп «назад» с нашей hash-историей.
+        try { VKB().send('VKWebAppSetSwipeSettings', { history: true }); } catch {}
+    }
+}
+
+/**
+ * Идентификатор пользователя для анонимной аналитики. В Telegram — из
+ * initDataUnsafe, в VK — из подписанных launch-параметров. Вне
+ * мессенджера null (аналитика возьмёт UUID из хранилища).
+ */
+export function userId() {
+    if (isTelegram) return TG()?.initDataUnsafe?.user?.id ?? null;
+    if (isVk) return vkLaunchParams?.vk_user_id ?? null;
+    return null;
+}
+
+/** Короткий префикс для anonymousId: tg / vk / web. */
+export function anonIdPrefix() {
+    return isTelegram ? 'tg' : isVk ? 'vk' : 'web';
+}
+
+/** Строка платформы для телеметрии, напр. "TgWeb …" / "VkMini …". */
+export function platformLabel(userAgentSlice) {
+    const prefix = isTelegram ? 'TgWeb' : isVk ? 'VkMini' : 'Web';
+    return `${prefix} ${userAgentSlice}`.trim();
+}
+
+/** Строка source для события app_started: tg-<platform> / vk-<platform> / direct. */
+export function startupSource() {
+    if (isTelegram) return `tg-${TG()?.platform || 'unknown'}`;
+    if (isVk) return `vk-${vkLaunchParams?.vk_platform || 'unknown'}`;
+    return 'direct';
+}
+
+/** Deep-link payload вида "group-NNNN" (или null). */
+export function startParam() {
+    if (isTelegram) return TG()?.initDataUnsafe?.start_param ?? null;
+    if (isVk) {
+        // VK не несёт кастомный start_param, но payload можно передать во
+        // фрагменте ссылки (vk.com/app<id>#group-NNNN).
+        const h = location.hash.replace(/^#/, '');
+        if (h.startsWith('group-')) return h;
+    }
+    return null;
+}
+
+/** Текущая системная тема — 'light' | 'dark'. Для themeMode === SYSTEM. */
+export function colorScheme() {
+    if (isVk) {
+        const a = vkLaunchParams?.vk_appearance;
+        if (a === 'dark' || a === 'light') return a;
+    }
+    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+/** Подписка на смену системной темы. Возвращает функцию отписки. */
+export function onColorSchemeChange(fn) {
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const mqHandler = () => fn(colorScheme());
+    mq.addEventListener?.('change', mqHandler);
+
+    let vkHandler = null;
+    if (isVk && VKB()) {
+        // VK шлёт актуальную тему через VKWebAppUpdateConfig.
+        vkHandler = (e) => {
+            const data = e?.detail?.data;
+            if (e?.detail?.type === 'VKWebAppUpdateConfig' && data) {
+                const scheme = data.appearance
+                    || (String(data.scheme || '').includes('dark') || data.scheme === 'space_gray' ? 'dark' : 'light');
+                if (scheme === 'dark' || scheme === 'light') fn(scheme);
+            }
+        };
+        VKB().subscribe(vkHandler);
+    }
+    return () => {
+        mq.removeEventListener?.('change', mqHandler);
+        if (vkHandler) VKB().unsubscribe?.(vkHandler);
+    };
+}
+
+/** Тактильный отклик при long-press и т.п. */
+export function haptic(style = 'medium') {
+    if (isTelegram) {
+        try { TG()?.HapticFeedback?.impactOccurred?.(style); } catch {}
+        return;
+    }
+    if (isVk && VKB()) {
+        VKB().send('VKWebAppTapticImpactOccurred', { style }).catch(() => {});
+    }
+}
+
+/** Открыть внешнюю ссылку в браузере/встроенном вьювере платформы. */
+export function openLink(url) {
+    if (isTelegram && TG()?.openLink) { TG().openLink(url); return; }
+    window.open(url, '_blank');
+}
+
+/**
+ * Единый объект-фасад — удобно импортировать `import { platform }`.
+ * Дублирует именованные экспорты выше.
+ */
+export const platform = {
+    name: platformName,
+    isTelegram, isVk, isWeb,
+    hasCloud, cloud,
+    backButton,
+    ready, userId, anonIdPrefix, platformLabel, startupSource, startParam,
+    colorScheme, onColorSchemeChange, haptic, openLink,
+    vkLaunchParams,
+};
