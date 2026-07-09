@@ -25,6 +25,7 @@
  */
 
 import { event as analyticsEvent } from './analytics.js';
+import { backButton } from './platform.js';
 
 const screens = new Map(); // pattern -> render(params) -> Promise<HTMLElement>
 const before  = []; // массив хуков (route) -> void | Promise<void>, дёргаются перед рендером
@@ -153,29 +154,20 @@ function canonicalScreenName(path) {
     return path; // неизвестный роут отдаём как есть — в дашборде увидим и разберёмся
 }
 
-function backButtonAvailable() {
-    // BackButton появился в Bot API 6.1.
-    const tg = window.Telegram?.WebApp;
-    if (!tg?.BackButton) return false;
-    if (typeof tg.isVersionAtLeast === 'function' && !tg.isVersionAtLeast('6.1')) return false;
-    return true;
-}
-
 function updateBackButton() {
-    if (!backButtonAvailable()) return;
-    const tg = window.Telegram.WebApp;
+    // На корневых экранах нативную кнопку прячем, на остальных
+    // показываем. В VK/браузере platform.backButton — no-op: там роль
+    // «назад» играет стрелка в topBar экрана.
     const path = parseHash().path;
     if (path === '/' || path === '/schedule' || path === '/groups') {
-        tg.BackButton.hide();
+        backButton.hide();
     } else {
-        tg.BackButton.show();
+        backButton.show();
     }
 }
 
 export function initRouter() {
     window.addEventListener('hashchange', renderCurrent);
-    if (backButtonAvailable()) {
-        window.Telegram.WebApp.BackButton.onClick(() => history.back());
-    }
+    backButton.onClick(() => history.back());
     renderCurrent();
 }
