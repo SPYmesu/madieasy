@@ -42,6 +42,14 @@ export const vkLaunchParams = (() => {
     return out;
 })();
 
+/**
+ * VK, запущенный на мобильном устройстве. В мобильном клиенте VK его
+ * собственные кнопки (о приложении / закрыть) висят в правом верхнем
+ * углу поверх нашей шапки; на десктопе VK их там нет. Определяем по
+ * vk_platform (mobile_*, *_iphone/ipad/android, mvk_external и т.п.).
+ */
+export const isVkMobile = isVk && /mobile|iphone|ipad|android|mvk/i.test(vkLaunchParams?.vk_platform || '');
+
 // --- общий таймаут ------------------------------------------------------
 
 const CLOUD_TIMEOUT_MS = 1500;
@@ -294,7 +302,7 @@ export function openLink(url) {
  */
 export const platform = {
     name: platformName,
-    isTelegram, isVk, isWeb,
+    isTelegram, isVk, isWeb, isVkMobile,
     hasCloud, cloud,
     backButton,
     ready, userId, anonIdPrefix, platformLabel, startupSource, startParam,

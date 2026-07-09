@@ -139,6 +139,11 @@ async function main() {
 
     try { await platform.ready(); } catch (e) { dbg.error('platform.ready: ' + e); }
 
+    // В мобильном клиенте VK его кнопки «о приложении»/«закрыть» висят
+    // поверх правого верхнего угла — класс сдвигает действия topBar
+    // левее, чтобы не перекрывались (см. components.css).
+    if (platform.isVkMobile) document.body.classList.add('vk-mobile');
+
     dbg.step(`${envInfo} — bootSettings…`);
     await withTimeout('bootSettings', 8000, bootSettings());
 
