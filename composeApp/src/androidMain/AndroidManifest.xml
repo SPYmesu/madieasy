@@ -36,6 +36,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE_OPTIONS" />
                 <action android:name="su.spyme.madieasy.WIDGET_REFRESH" />
             </intent-filter>
             <meta-data
