@@ -419,14 +419,14 @@ export async function renderSchedule() {
         requestAnimationFrame(() => { pagerTrack.style.transition = ''; });
     }
 
-    function animateTo(newDate) {
+    function animateTo(newDate, source = null) {
         if (isSameDate(newDate, pivot)) return;
         const direction = newDate > pivot ? 1 : -1;
         // Телеметрия: помогает ответить "листают ли пользователи дни свайпом и
-        // в какую сторону?". `source` несёт триггер, чтобы переход по кнопке Home
-        // не выглядел в дашборде как обычный свайп.
+        // в какую сторону?". `source` несёт триггер, чтобы прыжки по кнопкам
+        // (Home, календарь) не выглядели в дашборде как обычный свайп.
         analyticsEvent('day_swipe', '#/schedule', {
-            source: direction > 0 ? 'next' : 'prev',
+            source: source || (direction > 0 ? 'next' : 'prev'),
         });
         const targetSlot = direction > 0 ? slotNext : slotPrev;
         // Пропускаем перерисовку, если drag-свайпы уже заполнили targetSlot значением newDate.
@@ -669,9 +669,34 @@ export async function renderSchedule() {
         el('div.topbar-title-sub', null, weekTypeTextEl),
     );
     const homeBtn = el('button.icon-btn', {
-        onClick: () => { if (!isSameDate(pivot, today)) animateTo(new Date(today)); },
+        onClick: () => { if (!isSameDate(pivot, today)) animateTo(new Date(today), 'home'); },
         'aria-label': t('today'),
     }, icons.home());
+    // Прыжок к произвольной дате через нативный date-picker. Скрытый
+    // <input type="date"> лежит в topbar; кнопка открывает его пикер.
+    const dateInput = el('input', {
+        type: 'date',
+        'aria-hidden': 'true',
+        tabindex: '-1',
+        style: {
+            position: 'absolute', width: '1px', height: '1px',
+            padding: '0', margin: '-1px', border: '0',
+            opacity: '0', pointerEvents: 'none',
+        },
+    });
+    dateInput.addEventListener('change', () => {
+        if (!dateInput.value) return;
+        const [y, m, d] = dateInput.value.split('-').map(Number);
+        animateTo(new Date(y, m - 1, d), 'calendar');
+    });
+    const calendarBtn = el('button.icon-btn', {
+        onClick: () => {
+            dateInput.value = toInputDate(pivot);
+            if (dateInput.showPicker) dateInput.showPicker();
+            else dateInput.click();
+        },
+        'aria-label': t('goToDate'),
+    }, icons.calendarMonth());
     // Как в Compose: кнопка Home видна только когда мы не на сегодняшнем дне.
     homeBtn.style.display = 'none';
     function updateHomeBtnVisibility() {
@@ -689,7 +714,7 @@ export async function renderSchedule() {
     const screen = scaffold({
         topBar: topBar({
             title: titleNode,
-            actions: [homeBtn, refreshBtn, settingsBtn],
+            actions: [calendarBtn, dateInput, homeBtn, refreshBtn, settingsBtn],
         }),
         children: [tabsRowEl, bannerHostEl, pagerHost],
     });
@@ -728,6 +753,14 @@ export async function renderSchedule() {
     refillPagerSlots();
 
     return screen;
+}
+
+/** Дата → строка "YYYY-MM-DD" для value у <input type="date"> (локальная, без UTC-сдвига). */
+function toInputDate(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
 }
 
 function formatGap(minutes, s) {

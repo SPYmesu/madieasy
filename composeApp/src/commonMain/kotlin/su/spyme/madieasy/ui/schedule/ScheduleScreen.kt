@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.*
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.ui.icons.LocalIcons
 import su.spyme.madieasy.ui.navigation.firstRoomToken
 import su.spyme.madieasy.ui.navigation.pickNavFromForLesson
 import su.spyme.madieasy.ui.strings.LocalStrings
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 
 private const val TOTAL_PAGES = 10001 // large enough for "infinite" scroll
 private const val CENTER_PAGE = 5000
+private const val MILLIS_PER_DAY = 86_400_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +102,9 @@ fun ScheduleScreen(
     val pagerState = rememberPagerState(initialPage = CENTER_PAGE) { TOTAL_PAGES }
     val coroutineScope = rememberCoroutineScope()
 
+    // Диалог календаря — прыжок к произвольной дате.
+    var showDatePicker by remember { mutableStateOf(false) }
+
     var currentTime by remember { mutableStateOf(Clock.System.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -143,6 +148,31 @@ fun ScheduleScreen(
         )
     }
 
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = currentPageDate.toEpochDays() * MILLIS_PER_DAY
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val target = LocalDate.fromEpochDays((millis / MILLIS_PER_DAY).toInt())
+                        val page = (CENTER_PAGE + (target.toEpochDays() - today.toEpochDays()))
+                            .coerceIn(0, TOTAL_PAGES - 1)
+                        coroutineScope.launch { pagerState.animateScrollToPage(page) }
+                    }
+                    showDatePicker = false
+                }) { Text(s.apply) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text(s.colorCancel) }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -169,6 +199,9 @@ fun ScheduleScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 actions = {
+                    IconButton(onClick = { showDatePicker = true }) {
+                        Icon(LocalIcons.CalendarMonth, contentDescription = s.goToDate)
+                    }
                     if (pagerState.currentPage != CENTER_PAGE) {
                         IconButton(onClick = {
                             coroutineScope.launch { pagerState.animateScrollToPage(CENTER_PAGE) }
