@@ -63,6 +63,13 @@
     color: var(--md-on-surface);
     font-size: 22px;
     line-height: 1;
+    /* Центрируем иконку в круге: без этого дефолтный padding кнопки
+       прижимает SVG влево, и hover-фон оказывается смещён вправо. */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    flex-shrink: 0;
 }
 .topbar-back:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
 
