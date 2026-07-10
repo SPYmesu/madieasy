@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.CoroutineScope
@@ -103,6 +104,23 @@ class ScheduleWidget : AppWidgetProvider() {
 
             views.setTextViewText(R.id.widget_group, group?.name ?: "MadiEasy")
 
+            // Размер известен только в рантайме — подбираем кегль под
+            // объём. Считаем до ветвлений, чтобы масштаб достался и пустым
+            // состояниям.
+            // Портрет: ширина ≈ MAX_WIDTH, высота ≈ MIN_HEIGHT (ландшафтные
+            // MIN_WIDTH/MAX_HEIGHT нам не годятся — в них текст вылезает).
+            // Классифицируем 1/2 строки по MAX_HEIGHT — верхняя граница
+            // надёжно отличает 1 клетку от 2.
+            val opts = manager.getAppWidgetOptions(widgetId)
+            val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+            val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            val maxW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+            val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            val singleRow = maxH in 1 until SINGLE_ROW_MAX_DP
+            val portraitH = if (minH > 0) minH else maxH
+            val portraitW = if (maxW > 0) maxW else minW
+            applyTextScale(views, textScale(portraitH, portraitW, singleRow))
+
             if (schedule == null) {
                 setEmpty(views, "Откройте приложение", "")
                 manager.updateAppWidget(widgetId, views)
@@ -156,7 +174,7 @@ class ScheduleWidget : AppWidgetProvider() {
             }
 
             // Высота 1 клетка — только первая пара (текущая / первая следующая).
-            if (isSingleRow(manager, widgetId)) display = display.take(1)
+            if (singleRow) display = display.take(1)
 
             views.setTextViewText(R.id.widget_week_type, headerLabel(dayLabel, displayType))
             views.setViewVisibility(R.id.widget_empty, View.GONE)
@@ -226,11 +244,37 @@ class ScheduleWidget : AppWidgetProvider() {
         return null
     }
 
-    private fun isSingleRow(manager: AppWidgetManager, widgetId: Int): Boolean {
-        val opts = manager.getAppWidgetOptions(widgetId)
-        val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
-        val h = if (maxH > 0) maxH else opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-        return h in 1 until SINGLE_ROW_MAX_DP
+    /**
+     * Множитель кегля. Текст растёт равномерно (и в высоту, и в ширину),
+     * поэтому «влезает» = min(запас по высоте, запас по ширине): узкий 2×2
+     * ограничен шириной → базовый кегль, широкий 2×4 — высотой → крупнее.
+     * Baseline'ы — сколько контент занимает при базовых размерах; их и
+     * подкручиваем по факту на устройстве. Потолок 1.4 — консервативно,
+     * чтобы крупный текст гарантированно не вылезал за 2 клетки.
+     */
+    private fun textScale(portraitH: Int, portraitW: Int, singleRow: Boolean): Float {
+        val hBase = if (singleRow) 92f else 168f
+        val hScale = if (portraitH > 0) portraitH / hBase else 1f
+        val wScale = if (portraitW > 0) portraitW / 190f else 1f
+        return minOf(hScale, wScale).coerceIn(1f, 1.4f)
+    }
+
+    private fun applyTextScale(views: RemoteViews, scale: Float) {
+        fun set(id: Int, baseSp: Float) =
+            views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
+        set(R.id.widget_group, 12f)
+        set(R.id.widget_week_type, 10f)
+        set(R.id.widget_empty, 14f)
+        set(R.id.widget_time1, 13f)
+        set(R.id.widget_countdown1, 10f)
+        set(R.id.widget_subject1, 13f)
+        set(R.id.widget_room1, 12f)
+        set(R.id.widget_teacher1, 11f)
+        set(R.id.widget_time2, 13f)
+        set(R.id.widget_countdown2, 10f)
+        set(R.id.widget_subject2, 13f)
+        set(R.id.widget_room2, 12f)
+        set(R.id.widget_teacher2, 11f)
     }
 
     private fun headerLabel(dayLabel: String, type: WeekType): String {
