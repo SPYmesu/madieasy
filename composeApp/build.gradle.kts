@@ -26,6 +26,15 @@ val navWebappUrl: String = localProps.getProperty("nav.url")?.takeIf { it.isNotB
     ?: (project.findProperty("nav.url") as? String)?.takeIf { it.isNotBlank() }
     ?: "https://madieasy.spyme.su"
 
+// URL основного вебаппа (новости и прочие webapp-фичи в WebView). Всегда
+// продакшен по умолчанию — НЕ завязан на `nav.url`, иначе локальный
+// dev-адрес навигации ломает новости на телефоне. Свой override —
+// `webapp.url` в local.properties, только если реально нужно гонять весь
+// вебапп локально.
+val webappUrl: String = localProps.getProperty("webapp.url")?.takeIf { it.isNotBlank() }
+    ?: (project.findProperty("webapp.url") as? String)?.takeIf { it.isNotBlank() }
+    ?: "https://madieasy.spyme.su"
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.application)
@@ -164,6 +173,7 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
     val outDir = generatedDir.get().asFile.resolve("su/spyme/madieasy")
     outputs.dir(generatedDir)
     inputs.property("navWebappUrl", navWebappUrl)
+    inputs.property("webappUrl", webappUrl)
     doLast {
         outDir.mkdirs()
         outDir.resolve("BuildInfo.kt").writeText(
@@ -174,6 +184,7 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
                 const val VERSION_NAME = "0.7.13-BETA"
                 const val BUILD_NUMBER = "$buildNumber"
                 const val NAV_WEBAPP_URL = "$navWebappUrl"
+                const val WEBAPP_URL = "$webappUrl"
             }
             """.trimIndent()
         )

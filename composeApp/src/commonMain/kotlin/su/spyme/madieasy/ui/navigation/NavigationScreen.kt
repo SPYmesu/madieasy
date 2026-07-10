@@ -122,7 +122,9 @@ private fun buildNavUrl(from: String?, to: String?): String {
     }
     return buildString {
         append(BuildInfo.NAV_WEBAPP_URL.trimEnd('/'))
-        append("/#/nav")
+        // ?native=1 (в query, до #) — webapp не рисует свой topBar под нашим
+        // TopAppBar. from/to — это уже квери самого хэш-роута (#/nav?from=…).
+        append("/?native=1#/nav")
         if (params.isNotEmpty()) {
             append('?')
             append(params.joinToString("&"))

@@ -60,6 +60,12 @@ function appendChildren(node, children) {
 
 /** Верхняя панель — повторяет TopAppBar из мобилки: surface-фон, заголовок слева, действия справа. */
 export function topBar({ title, subtitle, onBack, actions = [] } = {}) {
+    // Внутри нативного WebView (новости/навигация в приложении) свой
+    // заголовок не рисуем — нативный экран уже даёт TopAppBar с рабочей
+    // кнопкой назад, иначе получаются два заголовка и мёртвая стрелка.
+    // Флаг ставит main.js по ?native=1. Читаем DOM, чтобы не тянуть сюда
+    // зависимости на другие модули (см. коммент к backArrowSvg).
+    if (document.documentElement.classList.contains('native-embed')) return null;
     return el('header.topbar',
         null,
         onBack ? el('button.topbar-back', { onClick: onBack, 'aria-label': 'Back' }, backArrowSvg()) : null,

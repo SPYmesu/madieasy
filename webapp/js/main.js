@@ -177,6 +177,13 @@ async function main() {
     dbg.step('starting…');
     const envInfo = `env=${platform.name}`;
 
+    // Признак загрузки внутри нативного WebView приложения (новости /
+    // навигация): приложение добавляет ?native=1. В этом режиме webapp не
+    // рисует свой topBar — нативный экран уже даёт заголовок и кнопку назад.
+    if (new URLSearchParams(location.search).get('native') === '1') {
+        document.documentElement.classList.add('native-embed');
+    }
+
     try { await platform.ready(); } catch (e) { dbg.error('platform.ready: ' + e); }
 
     // В мобильном клиенте VK его кнопки «о приложении»/«закрыть» висят

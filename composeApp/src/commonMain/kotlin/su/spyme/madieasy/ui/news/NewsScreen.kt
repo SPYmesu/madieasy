@@ -29,6 +29,8 @@ import su.spyme.madieasy.BuildInfo
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.openUrl
 import su.spyme.madieasy.ui.navigation.MadiWebView
+import su.spyme.madieasy.ui.navigation.PlatformBackHandler
+import su.spyme.madieasy.ui.navigation.WebViewBackState
 import su.spyme.madieasy.ui.strings.LocalStrings
 
 /**
@@ -44,15 +46,24 @@ fun NewsScreen(
     val s = LocalStrings.current
     TrackScreenView("News")
 
-    val url = remember { BuildInfo.NAV_WEBAPP_URL.trimEnd('/') + "/#/news" }
+    // Новости — прод-фича; берём основной webapp-хост, НЕ nav.url (иначе
+    // локальный dev-адрес навигации оставляет новости пустыми на телефоне).
+    // ?native=1 — чтобы webapp не рисовал свой topBar под нашим TopAppBar.
+    val url = remember { BuildInfo.WEBAPP_URL.trimEnd('/') + "/?native=1#/news" }
     var lastError by remember { mutableStateOf<String?>(null) }
+
+    // Кнопка «назад» сначала уводит WebView назад по истории (список ←
+    // открытая новость) и только с корня выходит из экрана.
+    val backState = remember { WebViewBackState() }
+    val handleBack = { if (backState.canGoBack()) backState.goBack() else onBack() }
+    PlatformBackHandler { handleBack() }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(s.newsTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = handleBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
@@ -68,6 +79,7 @@ fun NewsScreen(
                 url = url,
                 modifier = Modifier.fillMaxSize(),
                 onError = { lastError = it },
+                backState = backState,
             )
             val err = lastError
             if (err != null) {
