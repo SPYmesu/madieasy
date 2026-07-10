@@ -1,0 +1,12 @@
+{
+  "name": "zaoch-scraper",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Снимает заочное расписание МАДИ из Google Apps Script в статический JSON",
+  "scripts": {
+    "scrape": "node scraper.js ../../webapp/assets/generated/zaoch"
+  },
+  "dependencies": {
+    "playwright": "^1.61.1"
+  }
+}
