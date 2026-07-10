@@ -19,6 +19,7 @@ actual fun MadiWebView(
     url: String,
     modifier: Modifier,
     onError: (String) -> Unit,
+    backState: WebViewBackState?,
 ) {
     val errorCallback = remember(onError) { onError }
     UIKitView(
@@ -48,6 +49,10 @@ actual fun MadiWebView(
             if (nsUrl != null) {
                 webView.loadRequest(NSURLRequest.requestWithURL(nsUrl))
             }
+            backState?.let { bs ->
+                bs.canGoBack = { webView.canGoBack }
+                bs.goBack = { webView.goBack() }
+            }
             webView
         },
         update = { webView ->
@@ -58,4 +63,9 @@ actual fun MadiWebView(
             }
         },
     )
+}
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    // На iOS системной кнопки «назад» нет — назад делается стрелкой в topBar.
 }

@@ -7,6 +7,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -17,12 +18,13 @@ actual fun MadiWebView(
     url: String,
     modifier: Modifier,
     onError: (String) -> Unit,
+    backState: WebViewBackState?,
 ) {
     val errorCallback = remember(onError) { onError }
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            WebView(context).apply {
+            val webView = WebView(context).apply {
                 setBackgroundColor(Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -61,9 +63,19 @@ actual fun MadiWebView(
                 }
                 loadUrl(url)
             }
+            backState?.let { bs ->
+                bs.canGoBack = { webView.canGoBack() }
+                bs.goBack = { webView.goBack() }
+            }
+            webView
         },
         update = { view ->
             if (view.url != url) view.loadUrl(url)
         },
     )
+}
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    BackHandler(enabled = enabled, onBack = onBack)
 }
