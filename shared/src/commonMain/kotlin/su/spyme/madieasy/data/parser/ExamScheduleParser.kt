@@ -10,7 +10,12 @@ object ExamScheduleParser {
 
     private val NOT_YET_REGEX = Regex("""(\d{2})-(\d{2})-(\d{4})""")
 
-    fun parse(html: String): ExamScheduleState {
+    /**
+     * @param teacherLayout экзамены преподавателя (tab=4) имеют другой
+     *   порядок колонок — `[Группа, Дата, Аудитория, Дисциплина]` против
+     *   `[Дисциплина, Дата, Аудитория, Преподаватель]` у группы.
+     */
+    fun parse(html: String, teacherLayout: Boolean = false): ExamScheduleState {
         val text = html.trim()
         if (text.isEmpty()) return ExamScheduleState.NoData
 
@@ -33,10 +38,13 @@ object ExamScheduleParser {
             if (row.select("th").isNotEmpty()) continue
             val cells = row.select("td")
             if (cells.size < 4) continue
-            val subject = cells[0].text().trim()
+            // У группы: [дисциплина, дата, ауд, препод]; у препода:
+            // [группа, дата, ауд, дисциплина] — в поле teacher кладём группу.
+            val subject = (if (teacherLayout) cells[3] else cells[0]).text().trim()
             val dateTimeText = cells[1].text().trim()
             val room = cells[2].text().trim()
-            val teacher = cells[3].text().trim().replace(Regex("\\s+"), " ")
+            val teacher = (if (teacherLayout) cells[0] else cells[3]).text()
+                .trim().replace(Regex("\\s+"), " ")
             if (subject.isEmpty()) continue
             val dt = parseDateTime(dateTimeText) ?: continue
             exams.add(Exam(subject = subject, dateTime = dt, room = room, teacher = teacher))

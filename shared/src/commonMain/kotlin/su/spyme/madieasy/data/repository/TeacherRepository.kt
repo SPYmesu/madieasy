@@ -31,6 +31,6 @@ class TeacherRepository(private val api: MadiApi) {
 
     suspend fun getExamSchedule(prId: Int, prName: String, yearId: Int = 25, semNo: Int = 2): ExamScheduleState {
         val html = api.getTeacherExamScheduleHtml(prId, prName, yearId, semNo)
-        return ExamScheduleParser.parse(html)
+        return ExamScheduleParser.parse(html, teacherLayout = true)
     }
 }

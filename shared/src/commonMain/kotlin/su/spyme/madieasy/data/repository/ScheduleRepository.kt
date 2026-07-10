@@ -24,8 +24,13 @@ class ScheduleRepository(
     private val dataStore: DataStore<Preferences>
 ) {
     companion object {
+        private val SELECTED_SUBJECT = stringPreferencesKey("selected_subject")
         private val SELECTED_GROUP_ID = intPreferencesKey("selected_group_id")
         private val SELECTED_GROUP_NAME = stringPreferencesKey("selected_group_name")
+        // Легаси-ключи старого заочного режима — читаются только при
+        // миграции на единый субъект (см. migrateLegacySubject).
+        private val EDUCATION_FORM = stringPreferencesKey("education_form")
+        private val ZAOCH_GROUP = stringPreferencesKey("zaoch_group")
         private val CACHED_SCHEDULE = stringPreferencesKey("cached_schedule")
         private val CACHED_GROUPS = stringPreferencesKey("cached_groups")
         private val CACHED_WEEK_TYPE = stringPreferencesKey("cached_week_type")
@@ -176,30 +181,55 @@ class ScheduleRepository(
             (month == e.endMonth && day <= e.endDay)
     }
 
-    // ----- Выбранная пользователем группа -----
+    // ----- Выбранный субъект расписания (группа очная/заочная / препод) -----
 
-    suspend fun saveSelectedGroup(group: Group) {
+    suspend fun saveSelectedSubject(subject: ScheduleSubject) {
         dataStore.edit { prefs ->
-            prefs[SELECTED_GROUP_ID] = group.id
-            prefs[SELECTED_GROUP_NAME] = group.name
+            prefs[SELECTED_SUBJECT] = json.encodeToString(subject)
+            // Легаси-ключи группы держим актуальными — их читают виджет,
+            // сравнение расписаний, экзамены и календарь (очные фичи).
+            if (subject is ScheduleSubject.FullTimeGroup) {
+                prefs[SELECTED_GROUP_ID] = subject.id
+                prefs[SELECTED_GROUP_NAME] = subject.name
+            } else {
+                prefs.remove(SELECTED_GROUP_ID)
+                prefs.remove(SELECTED_GROUP_NAME)
+            }
+            prefs.remove(EDUCATION_FORM)
         }
     }
 
-    fun selectedGroupFlow(): Flow<Group?> = dataStore.data
+    fun selectedSubjectFlow(): Flow<ScheduleSubject?> = dataStore.data
         .map { prefs ->
-            val id = prefs[SELECTED_GROUP_ID]
-            val name = prefs[SELECTED_GROUP_NAME]
-            if (id != null && name != null) Group(id, name) else null
+            prefs[SELECTED_SUBJECT]?.let { raw ->
+                runCatching { json.decodeFromString<ScheduleSubject>(raw) }.getOrNull()
+            } ?: migrateLegacySubject(prefs)
         }
-        // ВАЖНО: `dataStore.data` присылает emit на КАЖДУЮ запись в
-        // DataStore, а не только на изменения ключей, которые нас
-        // интересуют. Без distinctUntilChanged любой collector, который
-        // внутри своего handler'а сам пишет в DataStore (например,
-        // loadFromCacheOrFetch при кэшировании расписания экзаменов),
-        // уйдёт в бесконечный цикл. Поймали это на одном устройстве,
-        // которое генерило 2850 событий auto_setup в минуту: один
-        // лишний emit запускал ensureAutoSetup → запрос к МАДИ →
-        // запись в кэш → ещё один emit → и так до бесконечности.
+        .distinctUntilChanged()
+
+    // Переносит старое состояние (до единого субъекта) на новую модель.
+    private fun migrateLegacySubject(prefs: Preferences): ScheduleSubject? {
+        if (prefs[EDUCATION_FORM] == "extramural") {
+            prefs[ZAOCH_GROUP]?.let { return ScheduleSubject.ExtramuralGroup(it) }
+        }
+        val id = prefs[SELECTED_GROUP_ID]
+        val name = prefs[SELECTED_GROUP_NAME]
+        return if (id != null && name != null) ScheduleSubject.FullTimeGroup(id, name) else null
+    }
+
+    suspend fun getSelectedSubject(): ScheduleSubject? = selectedSubjectFlow().first()
+
+    // Выбор очной группы — частный случай субъекта (для старых вызовов).
+    suspend fun saveSelectedGroup(group: Group) =
+        saveSelectedSubject(ScheduleSubject.FullTimeGroup(group.id, group.name))
+
+    // Легаси-доступ к очной группе: очные фичи (виджет/сравнение/экзамены/
+    // календарь) работают с очной группой, для заочки/препода её нет.
+    // distinctUntilChanged критичен: dataStore.data эмитит на КАЖДУЮ запись,
+    // а collector'ы, пишущие в DataStore внутри своего handler'а, без него
+    // уходят в бесконечный цикл (ловили 2850 auto_setup/мин на одном устройстве).
+    fun selectedGroupFlow(): Flow<Group?> = selectedSubjectFlow()
+        .map { (it as? ScheduleSubject.FullTimeGroup)?.let { g -> Group(g.id, g.name) } }
         .distinctUntilChanged()
 
     suspend fun getSelectedGroup(): Group? = selectedGroupFlow().first()

@@ -1,0 +1,96 @@
+package su.spyme.madieasy.data.model
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Субъект расписания в главном экране — то, чьё расписание сейчас смотрят.
+ * Очная группа берёт данные из недельной сетки МАДИ, заочная группа и
+ * преподаватель — из заочных сессий (по датам) и/или недельной сетки
+ * преподавателя. Всё сводится в один пейджер день-за-днём.
+ */
+@Serializable
+sealed interface ScheduleSubject {
+    val displayName: String
+
+    @Serializable
+    data class FullTimeGroup(val id: Int, val name: String) : ScheduleSubject {
+        override val displayName: String get() = name
+    }
+
+    @Serializable
+    data class ExtramuralGroup(val name: String) : ScheduleSubject {
+        override val displayName: String get() = name
+    }
+
+    /**
+     * Преподаватель. Может присутствовать в очном (API, `fullTimeId`+
+     * `fullTimeName` вида «Аббасов Э.М.») и/или заочном (`extramuralKey`
+     * вида «Аббасов Эльшан Магеррам оглы (Кафедра)») источнике. `displayName`
+     * — полное ФИО, если оно есть (из заочного), иначе очные инициалы.
+     */
+    @Serializable
+    data class Teacher(
+        override val displayName: String,
+        val fullTimeId: Int? = null,
+        val fullTimeName: String? = null,
+        val extramuralKey: String? = null,
+    ) : ScheduleSubject
+}
+
+/** Выбор в едином списке групп: заочная, если `fullTimeId == null`. */
+data class GroupChoice(val name: String, val fullTimeId: Int?) {
+    val isExtramural: Boolean get() = fullTimeId == null
+}
+
+/**
+ * Нормализует имя преподавателя к ключу «фамилия|инициалы», чтобы
+ * сматчить очную запись «Аббасов Э.М.» и заочную «Аббасов Эльшан
+ * Магеррам оглы (Кафедра)». Кафедра в скобках отбрасывается; из имени и
+ * отчества берутся первые буквы (для «оглы/кызы» лишние инициалы
+ * отсекаются `take(2)`).
+ */
+fun normalizeTeacherKey(name: String): String {
+    val clean = name.substringBefore('(').trim()
+    val parts = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (parts.isEmpty()) return name.trim().lowercase()
+    val surname = parts[0].lowercase()
+    val initials = parts.drop(1)
+        .flatMap { token ->
+            if (token.contains('.')) token.filter { it.isLetter() }.toList()
+            else listOfNotNull(token.firstOrNull { it.isLetter() })
+        }
+        .map { it.lowercaseChar() }
+        .take(2)
+        .joinToString("")
+    return "$surname|$initials"
+}
+
+/** Объединяет очные и заочные группы в один список (заочные — id=null). */
+fun mergeGroupChoices(fullTime: List<Group>, extramural: List<String>): List<GroupChoice> {
+    val result = fullTime.map { GroupChoice(it.name, it.id) }.toMutableList()
+    val known = fullTime.mapTo(mutableSetOf()) { it.name }
+    for (name in extramural) if (name !in known) result += GroupChoice(name, null)
+    return result.sortedBy { it.name }
+}
+
+/**
+ * Объединяет очных и заочных преподавателей по ключу [normalizeTeacherKey].
+ * Если человек есть в обоих источниках — одна запись с полным ФИО (из
+ * заочного) и обоими идентификаторами.
+ */
+fun mergeTeachers(fullTime: List<Teacher>, extramuralKeys: List<String>): List<ScheduleSubject.Teacher> {
+    val byKey = LinkedHashMap<String, ScheduleSubject.Teacher>()
+    for (t in fullTime) {
+        val key = normalizeTeacherKey(t.name)
+        byKey[key] = ScheduleSubject.Teacher(
+            displayName = t.name, fullTimeId = t.id, fullTimeName = t.name
+        )
+    }
+    for (raw in extramuralKeys) {
+        val key = normalizeTeacherKey(raw)
+        val existing = byKey[key]
+        byKey[key] = existing?.copy(displayName = raw, extramuralKey = raw)
+            ?: ScheduleSubject.Teacher(displayName = raw, extramuralKey = raw)
+    }
+    return byKey.values.sortedBy { it.displayName }
+}

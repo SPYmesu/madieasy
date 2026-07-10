@@ -14,7 +14,8 @@ enum class LessonType {
     LECTURE,
     PRACTICE,
     LAB,
-    OTHER
+    OTHER,
+    EXAM
 }
 
 @Serializable

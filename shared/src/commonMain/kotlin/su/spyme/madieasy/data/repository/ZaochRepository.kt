@@ -1,0 +1,78 @@
+package su.spyme.madieasy.data.repository
+
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import su.spyme.madieasy.data.model.ZaochIndex
+import su.spyme.madieasy.data.model.ZaochLesson
+import su.spyme.madieasy.data.model.ZaochTable
+import su.spyme.madieasy.data.model.parseZaochLessons
+
+/**
+ * Отдаёт заочное расписание из статики нашего сервера
+ * (каталог `/assets/generated/zaoch/`, генерит tools/zaoch-scraper).
+ * Индекс и файлы таблиц по секции+периоду кэшируются в памяти на время
+ * жизни процесса — заочка меняется посеместрово, чаще перечитывать незачем.
+ */
+class ZaochRepository(
+    private val client: HttpClient,
+    baseUrl: String,
+) {
+    private val base = baseUrl.trimEnd('/') + "/assets/generated/zaoch"
+    // Парсим тело как текст, а не через .body<T>(): статика отдаётся с
+    // Content-Type text/html, и ContentNegotiation на неё не срабатывает.
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val mutex = Mutex()
+    private var index: ZaochIndex? = null
+    private val tables = mutableMapOf<String, Map<String, ZaochTable>>()
+
+    suspend fun getIndex(): ZaochIndex = mutex.withLock {
+        index ?: json.decodeFromString<ZaochIndex>(
+            client.get("$base/index.json").bodyAsText()
+        ).also { index = it }
+    }
+
+    /** Все таблицы секции за период: ключ (группа/препод) → таблица. */
+    suspend fun getTables(section: String, period: String): Map<String, ZaochTable> {
+        val key = "${section}_$period"
+        mutex.withLock { tables[key] }?.let { return it }
+        val loaded: Map<String, ZaochTable> =
+            json.decodeFromString(client.get("$base/$key.json").bodyAsText())
+        mutex.withLock { tables[key] = loaded }
+        return loaded
+    }
+
+    /** Уникальные ключи секции по обоим периодам (для списков выбора). */
+    private suspend fun keysOf(section: String): List<String> {
+        val periods = getIndex().sections[section]?.periods ?: return emptyList()
+        return periods.values.flatten().distinct().sorted()
+    }
+
+    /** Заочные группы (секция 17). */
+    suspend fun getGroupKeys(): List<String> = keysOf(ZAOCH_GROUP_SECTIONS.first())
+
+    /** Заочные преподаватели (секция 15). */
+    suspend fun getTeacherKeys(): List<String> = keysOf(ZAOCH_TEACHER_SECTIONS.first())
+
+    /** Все заочные пары ключа по указанным секциям и обоим периодам. */
+    suspend fun getLessons(sections: List<String>, key: String): List<ZaochLesson> {
+        val out = mutableListOf<ZaochLesson>()
+        for (section in sections) for (period in listOf("1", "2")) {
+            val table = getTables(section, period)[key] ?: continue
+            out += parseZaochLessons(table, isExam = section in EXAM_SECTIONS)
+        }
+        return out
+    }
+
+    companion object {
+        // 17 — занятия групп, 18 — сессии групп; 15/16 — то же для преподавателей.
+        val ZAOCH_GROUP_SECTIONS = listOf("17", "18")
+        val ZAOCH_TEACHER_SECTIONS = listOf("15", "16")
+        // Экзаменационные (сессионные) секции — помечаем пары как экзамены.
+        private val EXAM_SECTIONS = setOf("18", "16")
+    }
+}
