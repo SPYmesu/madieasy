@@ -13,7 +13,6 @@ import su.spyme.madieasy.data.parser.ExamScheduleParser
 import su.spyme.madieasy.data.parser.ScheduleParser
 import su.spyme.madieasy.data.parser.TeacherScheduleParser
 import su.spyme.madieasy.data.parser.WeekCalendarParser
-import su.spyme.madieasy.data.parser.ZaochParser
 import su.spyme.madieasy.server.cache.CacheService
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -55,7 +54,7 @@ class MadiService(
                 "groups", "schedule", "exams", "weekType", "weekCalendar",
                 "calendarLevels", "calendarSelectors", "calendar",
                 "curriculumLevels", "curriculumSelectors", "curriculum",
-                "teachers", "teacherSchedule", "teacherExams", "zaoch",
+                "teachers", "teacherSchedule", "teacherExams",
             )
             tasks.forEach { task ->
                 Gauge.builder("madi_last_success_seconds") {
@@ -207,16 +206,6 @@ class MadiService(
                 ExamScheduleParser.parse(api.getTeacherExamScheduleHtml(prId, prName, yearId = 25, semNo = 2))
             }
         }
-
-    // ---- Заочка ----
-
-    suspend fun getZaochUrl(taskId: Int): String? =
-        cache.getOrLoad("zaoch:$taskId", 12.hours) {
-            timedUpstream("zaoch") {
-                val html = api.getZaochScheduleHtml(taskId)
-                ZaochParser.parseIframeUrl(html) ?: ""
-            }
-        }.takeIf { it.isNotEmpty() }
 
     /**
      * Оборачивает реальный сетевой запрос к МАДИ, чтобы гистограмма

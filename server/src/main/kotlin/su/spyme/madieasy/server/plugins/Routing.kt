@@ -17,7 +17,6 @@ import su.spyme.madieasy.server.api.curriculumRoutes
 import su.spyme.madieasy.server.api.eventsRoutes
 import su.spyme.madieasy.server.api.scheduleRoutes
 import su.spyme.madieasy.server.api.teacherRoutes
-import su.spyme.madieasy.server.api.zaochRoutes
 import su.spyme.madieasy.server.bot.botRoutes
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.navigation.NavigationService
@@ -87,7 +86,6 @@ fun Application.configureRouting(
         calendarRoutes(service)
         curriculumRoutes(service)
         teacherRoutes(service)
-        zaochRoutes(service)
         eventsRoutes(registry, service)
         navigation?.let { navigationRoutes(it) }
         newsRoutes(news)

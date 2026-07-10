@@ -434,6 +434,7 @@ private fun shortType(type: LessonType): String = when (type) {
     LessonType.PRACTICE -> "практ."
     LessonType.LAB -> "лаб."
     LessonType.OTHER -> "зан."
+    LessonType.EXAM -> "экз."
 }
 
 private fun freqLabel(f: Frequency): String = when (f) {

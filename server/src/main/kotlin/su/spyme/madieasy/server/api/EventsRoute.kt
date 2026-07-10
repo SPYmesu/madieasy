@@ -42,6 +42,8 @@ private val EXTRA_WHITELIST = setOf(
     // навигация по расписанию.
     "enabled", "notifEnabled", "notifBefore", "notifFirstLesson", "notifAfterGap",
     "section", "tab",
+    // Субъект расписания: заочная форма (Boolean) и выбранный преподаватель.
+    "extramural", "teacher",
     // Indoor-навигация: id точек и пара корпусов маршрута.
     "navFrom", "navTo", "navBuildings", "navAccessible",
     // Новости: slug + заголовок новости и время чтения в миллисекундах.
