@@ -3,9 +3,15 @@ package su.spyme.madieasy.di
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import su.spyme.madieasy.BuildInfo
 import su.spyme.madieasy.createDataStore
 import su.spyme.madieasy.createHttpClient
@@ -67,6 +73,27 @@ object AppDependencies {
     val zaochRepository by lazy { ZaochRepository(httpClient, PROD_BASE_URL) }
 
     val favoriteTeacherRepository by lazy { FavoriteTeacherRepository(dataStore) }
+
+    private val _navAvailable = MutableStateFlow(false)
+
+    /**
+     * Доступна ли indoor-навигация. Рантайм-гейт: пока бэкенд
+     * (NAV_WEBAPP_URL) не отдаёт каталог корпусов, вся nav-UI (стрелки
+     * «как пройти» в расписании/экзаменах, кнопка в поиске аудиторий,
+     * экран маршрута) скрыта. Включится сама, без релиза приложения, как
+     * только сервер начнёт отдавать данные навигации.
+     */
+    val navAvailable: StateFlow<Boolean> = _navAvailable
+
+    /** Разовая проба доступности навигации. Зовётся при старте из App.kt. */
+    suspend fun refreshNavAvailability() {
+        _navAvailable.value = runCatching {
+            val url = BuildInfo.NAV_WEBAPP_URL.trimEnd('/') + "/api/navigation/buildings"
+            val resp = httpClient.get(url)
+            resp.status.isSuccess() &&
+                Json.parseToJsonElement(resp.bodyAsText()).jsonArray.isNotEmpty()
+        }.getOrDefault(false)
+    }
 
     /**
      * Клиент аналитики. Создаётся при первом обращении. Внутри короткий

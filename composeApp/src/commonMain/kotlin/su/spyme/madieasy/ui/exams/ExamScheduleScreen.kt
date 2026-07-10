@@ -31,6 +31,7 @@ fun ExamScheduleScreen(
     viewModel: ExamScheduleViewModel,
     onBack: () -> Unit,
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
+    navAvailable: Boolean = false,
 ) {
     val s = LocalStrings.current
     TrackScreenView("ExamSchedule")
@@ -87,7 +88,9 @@ fun ExamScheduleScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(current.exams.size) { i ->
-                                ExamListCard(current.exams[i], s, onOpenRoute = onOpenRoute)
+                                // Стрелка «как пройти» — только при доступной навигации.
+                                ExamListCard(current.exams[i], s,
+                                    onOpenRoute = if (navAvailable) onOpenRoute else null)
                             }
                         }
                     }

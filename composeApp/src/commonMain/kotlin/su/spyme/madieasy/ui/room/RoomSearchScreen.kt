@@ -30,6 +30,7 @@ fun RoomSearchScreen(
     schedule: WeekSchedule?,
     onBack: () -> Unit,
     onOpenRoute: (String) -> Unit = {},
+    navAvailable: Boolean = false,
 ) {
     val s = LocalStrings.current
     TrackScreenView("RoomSearch")
@@ -85,7 +86,8 @@ fun RoomSearchScreen(
                             RoomCard(
                                 room = room,
                                 slots = allRooms[room].orEmpty(),
-                                onRoute = { onOpenRoute(room) },
+                                // Кнопку маршрута показываем только при доступной навигации.
+                                onRoute = if (navAvailable) ({ onOpenRoute(room) }) else null,
                                 routeLabel = s.navBuild,
                             )
                         }
@@ -100,7 +102,7 @@ fun RoomSearchScreen(
 private fun RoomCard(
     room: String,
     slots: List<RoomSlot>,
-    onRoute: () -> Unit,
+    onRoute: (() -> Unit)? = null,
     routeLabel: String,
 ) {
     Card(
@@ -120,8 +122,10 @@ private fun RoomCard(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = onRoute) {
-                    Text(routeLabel)
+                if (onRoute != null) {
+                    TextButton(onClick = onRoute) {
+                        Text(routeLabel)
+                    }
                 }
             }
             Spacer(Modifier.height(6.dp))

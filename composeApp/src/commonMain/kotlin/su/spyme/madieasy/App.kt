@@ -197,6 +197,14 @@ fun App() {
                 val isReady by scheduleViewModel.isReady.collectAsState()
                 val selectedSubject by scheduleViewModel.selectedSubject.collectAsState()
 
+                // Рантайм-гейт indoor-навигации. По умолчанию false — вся
+                // nav-UI скрыта, пока проба не подтвердит, что бэкенд отдаёт
+                // навигацию. Включится сама, без релиза.
+                val navAvailable by AppDependencies.navAvailable.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    runCatching { AppDependencies.refreshNavAvailability() }
+                }
+
                 if (!isReady) {
                     SplashScreen()
                     return@Surface
@@ -270,7 +278,8 @@ fun App() {
                             },
                             onOpenRoute = { from, to ->
                                 navController.navigate(NavigationRoute(from = from, to = to))
-                            }
+                            },
+                            navAvailable = navAvailable
                         )
                     }
 
@@ -343,7 +352,8 @@ fun App() {
                             onBack = { navController.popBackStack() },
                             onOpenRoute = { room ->
                                 navController.navigate(NavigationRoute(to = room))
-                            }
+                            },
+                            navAvailable = navAvailable
                         )
                     }
 
@@ -389,7 +399,8 @@ fun App() {
                             onBack = { navController.popBackStack() },
                             onOpenRoute = { from, to ->
                                 navController.navigate(NavigationRoute(from = from, to = to))
-                            }
+                            },
+                            navAvailable = navAvailable
                         )
                     }
 
@@ -494,12 +505,19 @@ fun App() {
                     }
 
                     composable<NavigationRoute> { backStackEntry ->
-                        val route = backStackEntry.toRoute<NavigationRoute>()
-                        NavigationScreen(
-                            from = route.from,
-                            to = route.to,
-                            onBack = { navController.popBackStack() }
-                        )
+                        // Защитный гейт: все точки входа в навигацию скрыты,
+                        // когда navAvailable=false, но если экран всё же
+                        // открыли (глубокая ссылка/бэкстек) — уводим назад.
+                        if (!navAvailable) {
+                            androidx.compose.runtime.LaunchedEffect(Unit) { navController.popBackStack() }
+                        } else {
+                            val route = backStackEntry.toRoute<NavigationRoute>()
+                            NavigationScreen(
+                                from = route.from,
+                                to = route.to,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                     }
                 }
             }

@@ -52,6 +52,7 @@ fun ScheduleScreen(
     onSetupCalendar: () -> Unit,
     onFindTeacher: (String) -> Unit = {},
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
+    navAvailable: Boolean = false,
 ) {
     val s = LocalStrings.current
     TrackScreenView("Schedule")
@@ -372,6 +373,7 @@ fun ScheduleScreen(
                                     sheetDate = date
                                 },
                                 onOpenRoute = onOpenRoute,
+                                navAvailable = navAvailable,
                             )
                         } else when (status) {
                             is DayStatus.Weekend -> SundayPage(date, s)
@@ -433,6 +435,7 @@ fun ScheduleScreen(
                                         sheetDate = date
                                     },
                                     onOpenRoute = onOpenRoute,
+                                    navAvailable = navAvailable,
                                 )
                             }
                         }
@@ -971,6 +974,7 @@ private fun DayPage(
     date: LocalDate? = null,
     onLessonLongPress: ((Lesson, List<Lesson>) -> Unit)? = null,
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
+    navAvailable: Boolean = false,
 ) {
     val freqFiltered = daySchedule?.lessons?.filter { shouldShowLesson(it, weekType) }
     val filteredLessons = if (freqFiltered != null && date != null) {
@@ -1047,7 +1051,9 @@ private fun DayPage(
                     notes.any { it.subject == lesson.subject && it.dayOfWeek == date.dayOfWeek.isoDayNumber }
                 } else false
 
-                val navTo = firstRoomToken(lesson.room)
+                // Стрелку «как пройти» показываем только когда навигация
+                // доступна (рантайм-гейт).
+                val navTo = if (navAvailable) firstRoomToken(lesson.room) else null
                 LessonCard(
                     lesson = lesson,
                     showProgress = dayIsActive,
