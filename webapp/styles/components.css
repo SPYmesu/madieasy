@@ -6,6 +6,8 @@
     color: var(--md-on-background);
     display: flex;
     flex-direction: column;
+    /* Контекст позиционирования для уходящего экрана (.screen-exit). */
+    position: relative;
 }
 
 .screen {
@@ -36,6 +38,15 @@
     opacity: 1;
 }
 .screen-exit {
+    /* Оверлей поверх нового экрана, пока доигрывает анимация ухода: иначе
+       два .screen (по 100vh) складываются в потоке в столбик, #app растёт
+       до 200vh, и входящий экран на кадр встаёт под старым, а затем прыгает
+       наверх — то самое мерцание. */
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1;
     transform: translateX(-8%);
     opacity: 0;
     transition: transform 280ms cubic-bezier(.2,.7,.2,1), opacity 280ms ease;
