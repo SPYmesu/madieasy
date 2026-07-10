@@ -475,15 +475,36 @@
     background: var(--md-primary);
     color: var(--md-on-primary);
 }
-.zaoch-pane {
-    padding: 48px 32px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
-    text-align: center;
+.zaoch-select-wrap { padding: 8px 16px; }
+.zaoch-select {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--md-surface-variant);
+    color: var(--md-on-surface);
+    border: none;
+    font-size: 15px;
+    font-weight: 600;
 }
-.zaoch-message { color: var(--md-on-surface-variant); font-size: 14px; }
+.zaoch-schedule { padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 6px; }
+.zaoch-day {
+    color: var(--md-primary);
+    font-weight: 700;
+    font-size: 14px;
+    padding: 10px 2px 2px;
+}
+.zaoch-lesson {
+    display: flex;
+    gap: 12px;
+    background: var(--md-surface-variant);
+    border-radius: 12px;
+    padding: 12px;
+}
+.zaoch-lesson-time { color: var(--md-primary); font-weight: 600; font-size: 13px; min-width: 90px; }
+.zaoch-lesson-body { display: flex; flex-direction: column; gap: 2px; }
+.zaoch-lesson-subject { color: var(--md-on-surface); font-size: 14px; }
+.zaoch-lesson-meta { color: var(--md-on-surface-variant); font-size: 13px; }
+.zaoch-lesson-exam { color: var(--md-error); font-weight: 700; font-size: 12px; }
 
 /* ---------- Конфиденциальность ---------- */
 

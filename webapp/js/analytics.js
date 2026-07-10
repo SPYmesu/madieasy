@@ -156,6 +156,8 @@ export function error(err, screen, extra) {
 const EXTRA_WHITELIST = new Set([
     'groupId', 'groupName', 'teacherId', 'teacherName', 'source', 'ref', 'count', 'lang',
     'screen', 'from', 'to', 'weekType',
+    // субъект расписания: заочная форма (Boolean) и выбранный преподаватель
+    'extramural', 'teacher',
     // indoor-навигация
     'navFrom', 'navTo', 'navBuildings', 'navAccessible',
     // новости: slug + заголовок новости и время чтения в мс
@@ -236,17 +238,25 @@ async function reportStartup() {
         const ref = startupRef();
         const usage = await store.cloudUsage().catch(() => null);
         const coldStartMs = Math.round(performance.now());
-        // Тот же ключ, под которым main.js хранит выбранную группу.
-        // Читаем его здесь, чтобы `app_started` нёс с собой текущую
-        // группу пользователя — на этот атрибут опирается панель
-        // «Топ групп» в дашборде «Продукт» (фильтр `name="app_started"`
-        // отсекает inline-выборы из бота и одноразовые group_selected).
-        const sg = await store.getJson('app.selectedGroup', null).catch(() => null);
+        // Субъект расписания, под которым main.js хранит выбор. Несём его
+        // с `app_started` — на эти атрибуты опираются продуктовые панели
+        // (`name="app_started"` отсекает inline-выборы из бота и
+        // одноразовые group_selected/teacher_selected). Зеркалит App.kt:
+        // очная/заочная группа → groupName+extramural, препод → teacher.
+        const subj = await store.getJson('app.selectedSubject', null).catch(() => null);
+        const subjectExtra = {};
+        if (subj?.kind === 'group' && Number.isFinite(subj.id)) {
+            subjectExtra.groupId = subj.id; subjectExtra.groupName = subj.name; subjectExtra.extramural = false;
+        } else if (subj?.kind === 'extramural') {
+            subjectExtra.groupName = subj.name; subjectExtra.extramural = true;
+        } else if (subj?.kind === 'teacher') {
+            subjectExtra.teacher = subj.displayName;
+        }
         event('app_started', '#/', {
             source,
             ...(ref ? { ref } : {}),
             count: coldStartMs,
-            ...(sg && Number.isFinite(sg.id) ? { groupId: sg.id, groupName: sg.name } : {}),
+            ...subjectExtra,
         });
         // Размер CloudStorage отдаём отдельным событием — так его
         // можно строить независимо. У Telegram лимит ~4 КБ на ключ и

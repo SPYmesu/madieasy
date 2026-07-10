@@ -22,7 +22,6 @@ import { renderCalendar, renderCalendarSetup } from './screens/calendar.js';
 import { renderCurriculum, renderCurriculumSetup } from './screens/curriculum.js';
 import { renderCompare }         from './screens/compare.js';
 import { renderRoomSearch }      from './screens/room-search.js';
-import { renderZaoch }           from './screens/zaoch.js';
 import { renderPrivacy }         from './screens/privacy.js';
 import { renderNavigation }      from './screens/navigation.js';
 import { renderNewsList, renderNewsArticle } from './screens/news.js';
@@ -30,14 +29,29 @@ import { renderNewsList, renderNewsArticle } from './screens/news.js';
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
     customColors:    atom(null),
+    // Субъект расписания — зеркало shared ScheduleSubject:
+    //   { kind: 'group',      id, name }
+    //   { kind: 'extramural', name }
+    //   { kind: 'teacher', displayName, fullTimeId, fullTimeName, extramuralKey }
+    selectedSubject: atom(null),
+    // Производный от субъекта: очная группа либо null. Экраны экзаменов,
+    // сравнения, поиска аудиторий работают только с очной группой — им
+    // достаточно этого атома, поэтому их не пришлось трогать.
     selectedGroup:   atom(null),
 };
 
 const STORE_KEYS = {
     settings: 'app.settings',
     customColors: 'app.customColors',
+    selectedSubject: 'app.selectedSubject',
     selectedGroup: 'app.selectedGroup',
 };
+
+/** Субъект → очная группа {id,name} либо null (для производного атома). */
+function deriveGroup(subject) {
+    return subject && subject.kind === 'group' && Number.isFinite(subject.id)
+        ? { id: subject.id, name: subject.name } : null;
+}
 
 async function bootSettings() {
     const s = await store.getJson(STORE_KEYS.settings, null);
@@ -46,8 +60,22 @@ async function bootSettings() {
     const cc = await store.getJson(STORE_KEYS.customColors, null);
     if (cc) appState.customColors.set(cc);
 
-    const sg = await store.getJson(STORE_KEYS.selectedGroup, null);
-    if (sg) appState.selectedGroup.set(sg);
+    // Субъект. Если его ещё нет — миграция со старой модели
+    // (selectedGroup + educationForm/zaochSelection).
+    let subject = await store.getJson(STORE_KEYS.selectedSubject, null);
+    if (!subject) {
+        const ef = await store.getJson('app.educationForm', null);
+        const zs = await store.getJson('app.zaochSelection', null);
+        const oldGroup = await store.getJson(STORE_KEYS.selectedGroup, null);
+        if (ef === 'extramural' && zs?.group) {
+            subject = { kind: 'extramural', name: zs.group };
+        } else if (oldGroup && Number.isFinite(oldGroup.id)) {
+            subject = { kind: 'group', id: oldGroup.id, name: oldGroup.name };
+        }
+        if (subject) await store.setJson(STORE_KEYS.selectedSubject, subject);
+    }
+    if (subject) appState.selectedSubject.set(subject);
+    appState.selectedGroup.set(deriveGroup(subject));
 
     // Сохраняем в store на каждое изменение.
     appState.settings.subscribe(v => store.setJson(STORE_KEYS.settings, v));
@@ -55,6 +83,14 @@ async function bootSettings() {
         if (v) store.setJson(STORE_KEYS.customColors, v);
         else   store.remove(STORE_KEYS.customColors);
     });
+    appState.selectedSubject.subscribe(v => {
+        if (v) store.setJson(STORE_KEYS.selectedSubject, v);
+        else   store.remove(STORE_KEYS.selectedSubject);
+        // Держим производный атom в синхроне.
+        appState.selectedGroup.set(deriveGroup(v));
+    });
+    // Производную группу тоже персистим — на неё смотрит analytics
+    // (app_started читает app.selectedGroup для панели «Топ групп»).
     appState.selectedGroup.subscribe(v => {
         if (v) store.setJson(STORE_KEYS.selectedGroup, v);
         else   store.remove(STORE_KEYS.selectedGroup);
@@ -88,7 +124,6 @@ function registerScreens() {
     registerScreen('/settings/curriculum/setup', renderCurriculumSetup);
     registerScreen('/settings/compare',     renderCompare);
     registerScreen('/settings/room',        renderRoomSearch);
-    registerScreen('/settings/zaoch',       renderZaoch);
     registerScreen('/settings/privacy',     renderPrivacy);
     registerScreen('/news',                  renderNewsList);
     registerScreen('/news/{slug}',           renderNewsArticle);
@@ -96,9 +131,8 @@ function registerScreens() {
 }
 
 async function decideRoot() {
-    const sg = appState.selectedGroup.get();
-    if (sg) navigate('#/schedule');
-    else    navigate('#/groups');
+    if (appState.selectedSubject.get()) navigate('#/schedule');
+    else navigate('#/groups');
     // Пока редирект ещё не отработал, отдаём заглушку — роутер сразу
     // её заменит при следующей итерации.
     const el = document.createElement('section');
@@ -177,7 +211,7 @@ async function main() {
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     if (Number.isFinite(groupId) && groupName) {
-        appState.selectedGroup.set({ id: groupId, name: decodeURIComponent(groupName) });
+        appState.selectedSubject.set({ kind: 'group', id: groupId, name: decodeURIComponent(groupName) });
     }
 
     // QR-сценарий: гость кликнул прямую ссылку вида
@@ -196,8 +230,8 @@ async function main() {
     const startParam = platform.startParam();
     if (startParam && startParam.startsWith('group-')) {
         const id = parseInt(startParam.slice('group-'.length), 10);
-        if (Number.isFinite(id) && !appState.selectedGroup.get()) {
-            appState.selectedGroup.set({ id, name: '#' + id });
+        if (Number.isFinite(id) && !appState.selectedSubject.get()) {
+            appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
         }
     }
 
@@ -221,14 +255,14 @@ async function main() {
 }
 
 function healPlaceholderGroup() {
-    const sg = appState.selectedGroup.get();
-    if (!sg || typeof sg.name !== 'string' || !sg.name.startsWith('#')) return;
+    const subj = appState.selectedSubject.get();
+    if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string' || !subj.name.startsWith('#')) return;
     api.groups().then(groups => {
-        const found = groups.find(g => g.id === sg.id);
+        const found = groups.find(g => g.id === subj.id);
         if (found?.name) {
-            appState.selectedGroup.set({ id: sg.id, name: found.name });
+            appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
-            appState.selectedGroup.set(null);
+            appState.selectedSubject.set(null);
             navigate('#/groups');
         }
     }).catch(() => {});

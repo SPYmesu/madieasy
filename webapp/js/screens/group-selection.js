@@ -4,19 +4,26 @@ import { t } from '../i18n.js';
 import { appState } from '../main.js';
 import { navigate, back } from '../router.js';
 import { event as analyticsEvent } from '../analytics.js';
+import {
+    mergeGroupChoices, mergeTeachers,
+    loadZaochGroupKeys, loadZaochTeacherKeys,
+} from '../subject.js';
 
+// Экран выбора субъекта расписания — зеркало mobile GroupSelectionScreen.
+// Роль СТУДЕНТ: единый список групп (очные + заочные). Роль ПРЕПОДАВАТЕЛЬ:
+// единый список преподавателей (очные из API + заочные из скрапера,
+// сматченные по ФИО с полным именем).
 export async function renderGroupSelection() {
-    // Кнопку «назад» показываем, только когда экран открыт для СМЕНЫ
-    // группы (из настроек или расписания) — тогда группа уже выбрана и
-    // есть куда вернуться. На онбординге (корневой экран, группа ещё не
-    // выбрана) возвращаться некуда, кнопки нет. В мобилке роль «назад»
-    // играет системная кнопка/свайп; в вебе и VK её нужно рисовать в
-    // topBar самим.
-    const showBack = appState.selectedGroup.get() != null;
+    // Кнопку «назад» показываем только при смене субъекта (из настроек/
+    // расписания) — на онбординге возвращаться некуда.
+    const showBack = appState.selectedSubject.get() != null;
 
     const state = {
+        role: 'student', // 'student' | 'teacher'
         query: '',
-        all: [],
+        groups: [],       // GroupChoice[] { name, fullTimeId, isExtramural }
+        teachers: [],     // { displayName, fullTimeId, fullTimeName, extramuralKey }
+        teachersLoaded: false,
         loading: true,
         error: null,
     };
@@ -25,25 +32,63 @@ export async function renderGroupSelection() {
     const errorBox = el('div');
     const loader = el('div.center-pad', null, spinner());
 
+    const isTeacher = () => state.role === 'teacher';
+
     function rerenderList() {
         const q = state.query.trim().toLowerCase();
-        const filtered = q ? state.all.filter(g => g.name.toLowerCase().includes(q)) : state.all;
         listEl.replaceChildren();
-        if (filtered.length === 0 && !state.loading) {
-            listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
-            return;
+        if (isTeacher()) {
+            const items = q
+                ? state.teachers.filter(x => x.displayName.toLowerCase().includes(q))
+                : state.teachers;
+            if (items.length === 0 && !state.loading) {
+                listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
+                return;
+            }
+            for (const teacher of items) listEl.appendChild(teacherCard(teacher));
+        } else {
+            const items = q
+                ? state.groups.filter(g => g.name.toLowerCase().includes(q))
+                : state.groups;
+            if (items.length === 0 && !state.loading) {
+                listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
+                return;
+            }
+            for (const g of items) listEl.appendChild(groupCard(g));
         }
-        for (const g of filtered) {
-            listEl.appendChild(
-                el('div.card.clickable.group-card', {
-                    onClick: async () => {
-                        try { analyticsEvent('group_selected', 'GroupSelection', { groupId: g.id, groupName: g.name }); } catch {}
-                        appState.selectedGroup.set({ id: g.id, name: g.name });
-                        navigate('#/schedule');
-                    },
-                }, el('span.group-name', null, g.name)),
-            );
-        }
+    }
+
+    function groupCard(g) {
+        return el('div.card.clickable.group-card', {
+            onClick: () => {
+                try { analyticsEvent('group_selected', 'GroupSelection', { groupName: g.name, extramural: g.isExtramural }); } catch {}
+                appState.selectedSubject.set(g.isExtramural
+                    ? { kind: 'extramural', name: g.name }
+                    : { kind: 'group', id: g.fullTimeId, name: g.name });
+                navigate('#/schedule');
+            },
+        },
+            el('div.group-card-col', null,
+                el('span.group-name', null, g.name),
+                g.isExtramural ? el('span.group-sub', null, t('educationExtramural')) : null,
+            ),
+        );
+    }
+
+    function teacherCard(teacher) {
+        return el('div.card.clickable.group-card', {
+            onClick: () => {
+                try { analyticsEvent('teacher_selected', 'GroupSelection', { teacher: teacher.displayName }); } catch {}
+                appState.selectedSubject.set({
+                    kind: 'teacher',
+                    displayName: teacher.displayName,
+                    fullTimeId: teacher.fullTimeId,
+                    fullTimeName: teacher.fullTimeName,
+                    extramuralKey: teacher.extramuralKey,
+                });
+                navigate('#/schedule');
+            },
+        }, el('span.group-name', null, teacher.displayName));
     }
 
     function rerenderShell() {
@@ -54,13 +99,11 @@ export async function renderGroupSelection() {
         } else if (state.error) {
             loader.style.display = 'none';
             listEl.style.display = 'none';
-            errorBox.appendChild(
-                emptyState({
-                    title: t('loadingError'),
-                    subtitle: state.error,
-                    action: button({ label: t('retry'), onClick: load }),
-                }),
-            );
+            errorBox.appendChild(emptyState({
+                title: t('loadingError'),
+                subtitle: state.error,
+                action: button({ label: t('retry'), onClick: load }),
+            }));
         } else {
             loader.style.display = 'none';
             listEl.style.display = '';
@@ -68,12 +111,16 @@ export async function renderGroupSelection() {
         }
     }
 
-    async function load() {
+    async function loadGroups() {
         state.loading = true;
         state.error = null;
         rerenderShell();
         try {
-            state.all = await api.groups();
+            const [fullTime, extramural] = await Promise.all([
+                api.groups(),
+                loadZaochGroupKeys(api),
+            ]);
+            state.groups = mergeGroupChoices(fullTime, extramural);
         } catch (e) {
             state.error = e instanceof ApiError && e.code === 'madi_unavailable'
                 ? t('networkErrorMessage')
@@ -84,6 +131,29 @@ export async function renderGroupSelection() {
         }
     }
 
+    async function loadTeachers() {
+        state.loading = true;
+        state.error = null;
+        rerenderShell();
+        try {
+            const [fullTime, extramural] = await Promise.all([
+                api.teachers(),
+                loadZaochTeacherKeys(api),
+            ]);
+            state.teachers = mergeTeachers(fullTime, extramural);
+            state.teachersLoaded = true;
+        } catch (e) {
+            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
+                ? t('networkErrorMessage')
+                : (e.message || t('loadingError'));
+        } finally {
+            state.loading = false;
+            rerenderShell();
+        }
+    }
+
+    const load = () => (isTeacher() ? loadTeachers() : loadGroups());
+
     const search = textField({
         placeholder: t('searchGroupHint'),
         onInput: (v) => {
@@ -92,10 +162,36 @@ export async function renderGroupSelection() {
         },
     });
 
+    // Сегмент роли: студент выбирает группу, преподаватель — себя.
+    const roleTabs = el('div.zaoch-tabs');
+    function renderRoleTabs() {
+        roleTabs.replaceChildren(
+            el(`div.zaoch-tab${!isTeacher() ? '.active' : ''}`, {
+                onClick: () => switchRole('student'),
+            }, t('roleStudent')),
+            el(`div.zaoch-tab${isTeacher() ? '.active' : ''}`, {
+                onClick: () => switchRole('teacher'),
+            }, t('roleTeacher')),
+        );
+    }
+
+    function switchRole(role) {
+        if (role === state.role) return;
+        state.role = role;
+        state.query = '';
+        search.value = '';
+        search.placeholder = isTeacher() ? t('searchTeacherHint') : t('searchGroupHint');
+        renderRoleTabs();
+        // Преподавателей грузим лениво при первом переключении.
+        if (isTeacher() && !state.teachersLoaded) load();
+        else rerenderShell();
+    }
+
+    renderRoleTabs();
     load();
 
     return scaffold({
         topBar: topBar({ title: t('groupSelectionTitle'), onBack: showBack ? back : undefined }),
-        children: [search, loader, errorBox, listEl],
+        children: [roleTabs, search, loader, errorBox, listEl],
     });
 }

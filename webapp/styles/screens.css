@@ -60,6 +60,15 @@
     font-size: 15px;
     font-weight: 500;
 }
+.group-card-col {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.group-sub {
+    font-size: 12px;
+    color: var(--md-primary);
+}
 
 /* ---------- Настройки ---------- */
 
@@ -359,6 +368,10 @@
 .lesson-chip-muted {
     background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
     color: var(--md-on-surface-variant);
+}
+.lesson-chip-error {
+    background: color-mix(in srgb, var(--md-error) 15%, transparent);
+    color: var(--md-error);
 }
 
 .lesson-freq {
@@ -709,19 +722,13 @@
     flex: 0 0 auto;
 }
 
-/* Кнопка-стрелка в карточке пары на расписании. */
-.lesson-nav-btn {
-    background: transparent;
-    border: none;
-    color: var(--md-primary);
-    font-size: 16px;
+/* Кабинет-бейдж с навигацией: стрелка внутри, рядом с номером (как android). */
+.lesson-room-nav {
     cursor: pointer;
-    padding: 2px 6px;
-    border-radius: 6px;
-    margin-left: 4px;
+    white-space: nowrap;
 }
-.lesson-nav-btn:hover, .lesson-nav-btn:active {
-    background: color-mix(in srgb, var(--md-primary) 12%, transparent);
+.lesson-room-nav:hover, .lesson-room-nav:active {
+    background: color-mix(in srgb, var(--md-primary) 22%, var(--md-secondary-container));
 }
 
 /* Standalone-режим (гость по QR): ни нижней панели, ни Telegram BackButton

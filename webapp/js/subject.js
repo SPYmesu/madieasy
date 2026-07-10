@@ -1,0 +1,118 @@
+// Субъект расписания и объединение источников — зеркало
+// shared/.../data/model/ScheduleSubject.kt. Субъект в webapp:
+//   { kind: 'group',      name, id }          — очная группа
+//   { kind: 'extramural', name }              — заочная группа
+//   { kind: 'teacher', displayName, fullTimeId, fullTimeName, extramuralKey }
+
+export function subjectDisplayName(s) {
+    if (!s) return null;
+    return s.kind === 'teacher' ? s.displayName : s.name;
+}
+
+// Ключ «фамилия|инициалы» для матчинга «Аббасов Э.М.» и
+// «Аббасов Эльшан Магеррам оглы (Кафедра)» (зеркало normalizeTeacherKey).
+export function normalizeTeacherKey(name) {
+    const clean = name.split('(')[0].trim();
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (!parts.length) return name.trim().toLowerCase();
+    const surname = parts[0].toLowerCase();
+    const initials = parts.slice(1).flatMap(tok =>
+        tok.includes('.')
+            ? [...tok].filter(c => /\p{L}/u.test(c))
+            : (tok.match(/\p{L}/u) ? [tok.match(/\p{L}/u)[0]] : [])
+    ).map(c => c.toLowerCase()).slice(0, 2).join('');
+    return surname + '|' + initials;
+}
+
+// Очные (api.groups(): {id,name}) + заочные имена → единый список выбора.
+export function mergeGroupChoices(fullTime, extramural) {
+    const known = new Set(fullTime.map(g => g.name));
+    const out = fullTime.map(g => ({ name: g.name, fullTimeId: g.id, isExtramural: false }));
+    for (const name of extramural) {
+        if (!known.has(name)) out.push({ name, fullTimeId: null, isExtramural: true });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+}
+
+// Очные (api.teachers(): {id,name}) + заочные ключи → единый список,
+// матч по ФИО, полное имя из заочного источника.
+export function mergeTeachers(fullTime, extramuralKeys) {
+    const byKey = new Map();
+    for (const t of fullTime) {
+        byKey.set(normalizeTeacherKey(t.name), {
+            displayName: t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
+        });
+    }
+    for (const raw of extramuralKeys) {
+        const key = normalizeTeacherKey(raw);
+        const ex = byKey.get(key);
+        byKey.set(key, ex
+            ? { ...ex, displayName: raw, extramuralKey: raw }
+            : { displayName: raw, fullTimeId: null, fullTimeName: null, extramuralKey: raw });
+    }
+    return [...byKey.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, 'ru'));
+}
+
+const RU_DATE = /(\d{2})\.(\d{2})\.(\d{4})/;
+
+// Дата вида «22.09.2025» из строки-раздела → ключ 'YYYY-MM-DD'.
+export function parseZaochDate(raw) {
+    const m = RU_DATE.exec(raw || '');
+    if (!m) return null;
+    return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+// Сырая таблица (строка 0 — заголовки) → пары с датами.
+// Колонки: 0 день+дата, 1 время, 2 дисциплина, 3 препод/группа, 4 аудитория.
+export function parseZaochLessons(table, isExam = false) {
+    const out = [];
+    for (const row of (table || []).slice(1)) {
+        const date = parseZaochDate(row[0]);
+        if (!date) continue;
+        out.push({
+            date,
+            time: (row[1] || '').trim(),
+            subject: (row[2] || '').trim(),
+            who: (row[3] || '').trim(),
+            room: (row[4] || '').trim(),
+            isExam,
+        });
+    }
+    return out;
+}
+
+export const ZAOCH_GROUP_SECTIONS = ['17', '18'];
+export const ZAOCH_TEACHER_SECTIONS = ['15', '16'];
+const EXAM_SECTIONS = new Set(['18', '16']);
+
+// Уникальные ключи секции по обоим периодам — зеркало
+// ZaochRepository.keysOf. index.sections[section].periods = { period: [key] }.
+function zaochKeysOf(index, section) {
+    const periods = index?.sections?.[section]?.periods || {};
+    const set = new Set();
+    for (const arr of Object.values(periods)) for (const k of (arr || [])) set.add(k);
+    return [...set].sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+// Заочные группы (секция 17) и преподаватели (секция 15) — для единых
+// списков выбора. При отсутствии индекса возвращают пустой список.
+export async function loadZaochGroupKeys(api) {
+    try { return zaochKeysOf(await api.zaochIndex(), ZAOCH_GROUP_SECTIONS[0]); } catch { return []; }
+}
+export async function loadZaochTeacherKeys(api) {
+    try { return zaochKeysOf(await api.zaochIndex(), ZAOCH_TEACHER_SECTIONS[0]); } catch { return []; }
+}
+
+// Все заочные пары ключа по секциям и обоим периодам (через api.zaochTables).
+export async function loadZaochLessons(api, sections, key) {
+    const out = [];
+    for (const section of sections) {
+        for (const period of ['1', '2']) {
+            let tables;
+            try { tables = await api.zaochTables(section, period); } catch { continue; }
+            const t = tables && tables[key];
+            if (t) out.push(...parseZaochLessons(t, EXAM_SECTIONS.has(section)));
+        }
+    }
+    return out;
+}

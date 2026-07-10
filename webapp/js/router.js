@@ -18,7 +18,6 @@
  *   #/settings/teacher/{id}?name=...
  *   #/settings/compare
  *   #/settings/room
- *   #/settings/zaoch
  *   #/settings/privacy
  *   #/news
  *   #/news/{slug}
@@ -146,7 +145,6 @@ function canonicalScreenName(path) {
     if (/^\/settings\/teacher\/[^/]+$/.test(path)) return 'TeacherSchedule';
     if (path === '/settings/compare') return 'Compare';
     if (path === '/settings/room') return 'RoomSearch';
-    if (path === '/settings/zaoch') return 'Zaoch';
     if (path === '/settings/privacy') return 'PrivacyPolicy';
     if (path === '/news') return 'News';
     if (/^\/news\/[^/]+$/.test(path)) return 'NewsArticle';

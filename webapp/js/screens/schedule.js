@@ -22,6 +22,9 @@ import { haptic } from '../platform.js';
 import { icons } from '../icons.js';
 import { tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
 import { event as analyticsEvent } from '../analytics.js';
+import {
+    loadZaochLessons, ZAOCH_GROUP_SECTIONS, ZAOCH_TEACHER_SECTIONS,
+} from '../subject.js';
 
 const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
 const LONG_PRESS_MS = 450;
@@ -69,12 +72,62 @@ export async function renderSchedule() {
         allGroups: [],
         yearTransitionSeen: null,
         yearTransitionPrompt: null,
+        // Заочка/препод — пары по конкретным датам, не недельная сетка.
+        zaochLessons: [],
+        teacherWeek: null,
+        teacherExams: [],
     };
 
-    const selectedGroup = appState.selectedGroup.get();
-    if (!selectedGroup) {
+    const subject = appState.selectedSubject.get();
+    if (!subject) {
         navigate('#/groups');
         return el('div');
+    }
+    const isGroup = subject.kind === 'group';
+    const nonGroup = !isGroup;
+    // Очная группа рендерится прежней логикой из state.schedule; заочка и
+    // преподаватель — через subjectLessonsForDate по датам.
+    const selectedGroup = isGroup ? { id: subject.id, name: subject.name } : null;
+    const subjectTitle = subject.kind === 'teacher' ? subject.displayName : subject.name;
+    const subjectDataReady = () => state.zaochLessons.length > 0 || state.teacherWeek != null;
+
+    const WEEKDAYS_RU = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+    const toDateKey = (d) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const startMin = (time) => { const r = parseTimeRange(time); return r ? r.start : 0; };
+
+    // Пары субъекта на дату — зеркало ScheduleViewModel.subjectLessonsForDate.
+    // Заочные сессии и очные экзамены препода привязаны к своим датам всегда;
+    // очная недельная сетка препода — только в учебные дни (isRegular).
+    function subjectLessonsForDate(date, weekType, isRegular) {
+        const key = toDateKey(date);
+        const out = [];
+        for (const z of state.zaochLessons) if (z.date === key) {
+            out.push({ time: z.time, subject: z.subject, type: z.isExam ? 'EXAM' : 'OTHER',
+                frequency: 'WEEKLY', room: z.room, teacher: z.who });
+        }
+        for (const e of state.teacherExams) {
+            const d = new Date(e.dateTime);
+            if (d.getFullYear() === date.getFullYear() && d.getMonth() === date.getMonth()
+                && d.getDate() === date.getDate()) {
+                const hh = String(d.getHours()).padStart(2, '0');
+                const mm = String(d.getMinutes()).padStart(2, '0');
+                out.push({ time: `${hh}:${mm}`, subject: e.subject, type: 'EXAM',
+                    frequency: 'WEEKLY', room: e.room || '', teacher: e.teacher || '' });
+            }
+        }
+        if (isRegular && state.teacherWeek) {
+            const target = WEEKDAYS_RU[isoDayNumber(date) - 1];
+            const day = target && (state.teacherWeek.days || [])
+                .find(dd => (dd.dayOfWeek || '').toLowerCase().includes(target));
+            if (day) for (const l of day.lessons) {
+                if (shouldShowLesson(l, weekType)) {
+                    out.push({ time: l.time, subject: l.subject, type: l.type,
+                        frequency: l.frequency, room: l.room, teacher: (l.groups || []).join(', ') });
+                }
+            }
+        }
+        return out.sort((a, b) => startMin(a.time) - startMin(b.time));
     }
 
     const tabsRowEl   = el('div.date-tabs-row');
@@ -119,7 +172,7 @@ export async function renderSchedule() {
             bannerHostEl.appendChild(renderYearTransitionBanner(state.yearTransitionPrompt));
             return;
         }
-        if (!state.academicCalendar) {
+        if (isGroup && !state.academicCalendar) {
             bannerHostEl.appendChild(
                 el('div.banner.banner-info.clickable', {
                     onClick: () => navigate('#/settings/calendar/setup'),
@@ -141,7 +194,7 @@ export async function renderSchedule() {
 
         const onAccept = async () => {
             if (isNext) {
-                appState.selectedGroup.set(prompt.nextGroup);
+                appState.selectedSubject.set({ kind: 'group', id: prompt.nextGroup.id, name: prompt.nextGroup.name });
                 await markSeenYear(prompt.year);
                 await store.remove(CALENDAR_CACHE_KEY);
                 state.academicCalendar = null;
@@ -267,10 +320,10 @@ export async function renderSchedule() {
         }
         const cardClass = `lesson-card lesson-${stateOfLesson.toLowerCase()}`;
         const typeChipColor = ({
-            LECTURE: 'secondary', PRACTICE: 'primary', LAB: 'tertiary', OTHER: 'muted',
+            LECTURE: 'secondary', PRACTICE: 'primary', LAB: 'tertiary', OTHER: 'muted', EXAM: 'error',
         })[lesson.type] || 'muted';
         const typeChipLabel = ({
-            LECTURE: s.lecture, PRACTICE: s.practice, LAB: s.lab, OTHER: s.lesson,
+            LECTURE: s.lecture, PRACTICE: s.practice, LAB: s.lab, OTHER: s.lesson, EXAM: s.examLabel,
         })[lesson.type] || s.lesson;
         const freqLabel = ({
             WEEKLY: '',
@@ -287,15 +340,18 @@ export async function renderSchedule() {
             el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
                 timeHint ? el('span.lesson-time-hint', null, timeHint) : null,
-                lesson.room ? el('span.lesson-room', null, lesson.room) : null,
-                navTo ? el('button.lesson-nav-btn', {
-                    'aria-label': t('navHowToGet'),
-                    title: t('navHowToGet'),
-                    onClick: (e) => {
-                        e.stopPropagation();
-                        navigate(`#/nav?from=${encodeURIComponent(navFrom)}&to=${encodeURIComponent(navTo)}`);
-                    },
-                }, '→') : null,
+                lesson.room ? el('span.lesson-room' + (navTo ? '.lesson-room-nav' : ''),
+                    navTo ? {
+                        role: 'button',
+                        'aria-label': t('navHowToGet'),
+                        title: t('navHowToGet'),
+                        onClick: (e) => {
+                            e.stopPropagation();
+                            navigate(`#/nav?from=${encodeURIComponent(navFrom)}&to=${encodeURIComponent(navTo)}`);
+                        },
+                    } : null,
+                    // Стрелка внутри бейджа кабинета — как в android.
+                    lesson.room + (navTo ? '  →' : '')) : null,
             ),
             isLessonToday && stateOfLesson !== 'UPCOMING'
                 ? el('div.lesson-progress', null,
@@ -326,9 +382,81 @@ export async function renderSchedule() {
         return card;
     }
 
+    // Страница субъекта (заочка/препод) — пары по датам, зеркало
+    // nonGroup-ветки mobile ScheduleScreen. Статусные страницы
+    // (каникулы/сессия/выходной) не показываем: заочные сессии идут и по
+    // выходным, поэтому кладём их поверх календаря.
+    function renderSubjectPage(date) {
+        const s = currentStrings();
+        if (state.loading && !subjectDataReady()) return el('div.center-pad', null, spinner());
+        if (state.error && !subjectDataReady()) {
+            return emptyState({
+                title: t('loadingError'),
+                subtitle: state.error,
+                action: button({ label: t('retry'), onClick: () => loadAll(true) }),
+            });
+        }
+        const status = resolveDayStatus(date, state.academicCalendar);
+        const pageWeekType = weekTypeForDate(today, date, state.weekType, state.weekCalendar);
+        const lessons = subjectLessonsForDate(date, pageWeekType, status.kind === 'Regular');
+        if (lessons.length === 0) {
+            // Ближайший будущий день с парами — учитываем и недельную сетку
+            // препода, и календарь (каникулы/сессия) с числ/знам.
+            let nextDate = null;
+            let d = addDays(date, 1);
+            for (let i = 0; i < 400 && !nextDate; i++) {
+                const st = resolveDayStatus(d, state.academicCalendar);
+                const wt = weekTypeForDate(today, d, state.weekType, state.weekCalendar);
+                if (subjectLessonsForDate(d, wt, st.kind === 'Regular').length > 0) nextDate = d;
+                else d = addDays(d, 1);
+            }
+            const wrap = el('div.status-page');
+            wrap.appendChild(el('div.status-date', null, `${date.getDate()} ${s.monthsGenitive[date.getMonth()]}`));
+            wrap.appendChild(el('div.status-subtitle', null, s.noLessons));
+            if (nextDate) {
+                wrap.appendChild(el('div.next-exam-card.clickable', {
+                    onClick: () => animateTo(nextDate),
+                },
+                    el('div.next-exam-label', null, s.nextLessonDayLabel),
+                    el('div.next-exam-when', null, `${nextDate.getDate()} ${s.monthsGenitive[nextDate.getMonth()]}`),
+                ));
+            }
+            return wrap;
+        }
+        return subjectLessonList(date, lessons);
+    }
+
+    function subjectLessonList(date, lessons) {
+        const s = currentStrings();
+        const notes = notesAtom.get() || [];
+        const isToday = isSameDate(date, today);
+        const dayMinutesNow = state.currentMinute;
+        const dayIso = isoDayNumber(date);
+        const firstUpcomingIdx = isToday
+            ? lessons.findIndex(l => { const r = parseTimeRange(l.time); return r && dayMinutesNow < r.start; })
+            : -1;
+        const list = el('div.lesson-list');
+        let prevEnd = null;
+        lessons.forEach((lesson, index) => {
+            const range = parseTimeRange(lesson.time);
+            if (range && prevEnd != null && range.start - prevEnd >= 30) {
+                list.appendChild(el('div.lesson-gap', null,
+                    el('span', null, `${s.lessonGap} · ${formatGap(range.start - prevEnd, s)}`)));
+            }
+            const hasNote = notes.some(n => n.subject === lesson.subject && n.dayOfWeek === dayIso);
+            list.appendChild(renderLessonCard(lesson, date, {
+                dayMinutesNow, isLessonToday: isToday, isFirstUpcoming: index === firstUpcomingIdx,
+                conflicts: [lesson], isPinned: false, hasNote, previousLesson: lessons[index - 1] || null,
+            }));
+            if (range) prevEnd = range.end;
+        });
+        return list;
+    }
+
     /** Рендерит содержимое страницы расписания на дату `date`. Возвращает DOM-узел, без побочных эффектов. */
     function renderPageContent(date) {
         const s = currentStrings();
+        if (nonGroup) return renderSubjectPage(date);
         if (state.loading && !state.schedule) {
             return el('div.center-pad', null, spinner());
         }
@@ -577,7 +705,7 @@ export async function renderSchedule() {
     }
 
     function renderWeekType() {
-        if (!weekTypeTextEl) return;
+        if (nonGroup || !weekTypeTextEl) return;
         const s = currentStrings();
         const wt = weekTypeForDate(today, pivot, state.weekType, state.weekCalendar);
         weekTypeTextEl.textContent =
@@ -593,7 +721,48 @@ export async function renderSchedule() {
         updateHomeBtnVisibility();
     }
 
+    // Загрузка данных субъекта (заочка/препод): пары по датам + при
+    // наличии очного источника — недельная сетка и экзамены преподавателя.
+    async function loadSubjectData() {
+        state.loading = true;
+        state.error = null;
+        refillPagerSlots();
+        const cached = await store.getJson(CALENDAR_CACHE_KEY, null);
+        state.academicCalendar = cached?.calendar || null;
+        try {
+            const [weekType, weekCalendar] = await Promise.all([
+                api.weekType().catch(() => ({ type: 'UNKNOWN' })),
+                api.weekCalendar().catch(() => []),
+            ]);
+            state.weekType = weekType.type || 'UNKNOWN';
+            state.weekCalendar = Array.isArray(weekCalendar) ? weekCalendar : [];
+            if (subject.kind === 'extramural') {
+                state.zaochLessons = await loadZaochLessons(api, ZAOCH_GROUP_SECTIONS, subject.name);
+            } else {
+                state.zaochLessons = subject.extramuralKey
+                    ? await loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, subject.extramuralKey)
+                    : [];
+                if (Number.isFinite(subject.fullTimeId) && subject.fullTimeName) {
+                    const [week, exams] = await Promise.all([
+                        api.teacherSchedule(subject.fullTimeId, subject.fullTimeName).catch(() => null),
+                        api.teacherExams(subject.fullTimeId, subject.fullTimeName).catch(() => null),
+                    ]);
+                    state.teacherWeek = week;
+                    state.teacherExams = exams?.exams || [];
+                }
+            }
+        } catch (e) {
+            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
+                ? t('networkErrorMessage')
+                : (e.message || t('loadingError'));
+        } finally {
+            state.loading = false;
+            refresh();
+        }
+    }
+
     async function loadAll(force = false) {
+        if (nonGroup) return loadSubjectData();
         state.loading = true;
         state.error = null;
         refillPagerSlots();
@@ -664,10 +833,13 @@ export async function renderSchedule() {
     }
 
     weekTypeTextEl = el('span');
-    const titleNode = el('div', null,
-        el('div', null, selectedGroup.name),
-        el('div.topbar-title-sub', null, weekTypeTextEl),
-    );
+    // Числитель/знаменатель — только у очной группы.
+    const titleNode = nonGroup
+        ? el('div', null, el('div', null, subjectTitle))
+        : el('div', null,
+            el('div', null, subjectTitle),
+            el('div.topbar-title-sub', null, weekTypeTextEl),
+        );
     const homeBtn = el('button.icon-btn', {
         onClick: () => { if (!isSameDate(pivot, today)) animateTo(new Date(today), 'home'); },
         'aria-label': t('today'),

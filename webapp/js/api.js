@@ -63,8 +63,10 @@ export const api = {
     teacherSchedule: (id, name)   => request(`/api/teachers/${id}/schedule`, { query: { name } }),
     teacherExams:    (id, name)   => request(`/api/teachers/${id}/exams`, { query: { name } }),
 
-    // Заочка
-    zaoch:           (taskId)     => request(`/api/zaoch/${taskId}`),
+    // Заочка — статические JSON, сгенерированные скрапером
+    // (tools/zaoch-scraper). Отдаются как обычная статика webapp.
+    zaochIndex:      ()               => request('/assets/generated/zaoch/index.json'),
+    zaochTables:     (section, period) => request(`/assets/generated/zaoch/${section}_${period}.json`),
 
     // Новости
     news:            ()           => request('/api/news'),

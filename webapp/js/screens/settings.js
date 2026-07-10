@@ -65,7 +65,6 @@ export async function renderSettings() {
             settingsRow({ icon: icons.calendarMonth(), title: t('roomSearchMenu'),       onClick: () => navigate('#/settings/room') }),
             settingsRow({ icon: icons.swapHoriz(),     title: t('compareMenu'),          onClick: () => navigate('#/settings/compare') }),
             settingsRow({ icon: icons.eventNote(),     title: t('exportSchedule'),       onClick: onExport }),
-            settingsRow({ icon: icons.eventNote(),     title: t('zaochMenu'),            onClick: () => navigate('#/settings/zaoch') }),
             settingsRow({ icon: icons.calendarMonth(), title: t('academicCalendarMenu'), onClick: () => navigate('#/settings/calendar') }),
             settingsRow({ icon: icons.menuBook(),      title: t('curriculumMenu'),       onClick: () => navigate('#/settings/curriculum') }),
 

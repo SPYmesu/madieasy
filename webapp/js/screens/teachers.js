@@ -6,30 +6,50 @@ import { store } from '../cache.js';
 import { attachPullRefresh } from '../pull-refresh.js';
 import { icons } from '../icons.js';
 import { event as analyticsEvent } from '../analytics.js';
+import {
+    mergeTeachers, loadZaochTeacherKeys, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
+} from '../subject.js';
 
 const FAVORITES_KEY = 'app.favoriteTeachers';
 
+// Избранное — только для очных преподавателей (у заочного-only нет id).
+// Храним субъект-подобный объект; старую схему {id,name} мигрируем на чтении.
 async function getFavorites() {
-    return await store.getJson(FAVORITES_KEY, []) || [];
+    const raw = await store.getJson(FAVORITES_KEY, []) || [];
+    return raw.map(f => (f.displayName != null || f.fullTimeId != null)
+        ? f
+        : { displayName: f.name, fullTimeId: f.id, fullTimeName: f.name, extramuralKey: '' });
 }
-async function isFavorite(id) {
+async function isFavorite(fullTimeId) {
+    if (fullTimeId == null) return false;
     const list = await getFavorites();
-    return list.some(t => t.id === id);
+    return list.some(f => f.fullTimeId === fullTimeId);
 }
 async function toggleFavorite(teacher) {
     const list = await getFavorites();
-    const idx = list.findIndex(t => t.id === teacher.id);
+    const idx = list.findIndex(f => f.fullTimeId === teacher.fullTimeId);
     if (idx >= 0) list.splice(idx, 1);
     else list.push(teacher);
     await store.setJson(FAVORITES_KEY, list);
-    return idx < 0; // new state: true if added
+    return idx < 0; // новое состояние: true если добавили
+}
+
+// Роут расписания несёт весь субъект: id (или '_' если очного нет),
+// а полное имя / очное имя / заочный ключ — в query.
+function teacherHref(teacher) {
+    const q = new URLSearchParams();
+    q.set('name', teacher.displayName);
+    if (teacher.fullTimeName) q.set('ftName', teacher.fullTimeName);
+    if (teacher.extramuralKey) q.set('exKey', teacher.extramuralKey);
+    const id = teacher.fullTimeId != null ? teacher.fullTimeId : '_';
+    return `#/settings/teacher/${id}?${q.toString()}`;
 }
 
 export async function renderTeacherSearch(params) {
     const initialQuery = params?.query || '';
     const state = {
         query: initialQuery,
-        all: [],
+        all: [],       // ScheduleSubject.Teacher-подобные
         favs: [],
         loading: true,
         error: null,
@@ -40,31 +60,25 @@ export async function renderTeacherSearch(params) {
     function renderList() {
         listEl.replaceChildren();
         const q = state.query.trim().toLowerCase();
-        const all = q ? state.all.filter(tc => tc.name.toLowerCase().includes(q)) : state.all;
+        const all = q ? state.all.filter(x => x.displayName.toLowerCase().includes(q)) : state.all;
 
         if (!q && state.favs.length > 0) {
             listEl.appendChild(el('div.section-title', null, '★ ' + t('teacherScheduleMenu')));
-            for (const teacher of state.favs) {
-                listEl.appendChild(makeTeacherCard(teacher, true));
-            }
+            for (const teacher of state.favs) listEl.appendChild(makeTeacherCard(teacher, true));
         }
         if (all.length === 0 && !state.loading) {
             listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
             return;
         }
-        for (const teacher of all) {
-            listEl.appendChild(makeTeacherCard(teacher, false));
-        }
+        for (const teacher of all) listEl.appendChild(makeTeacherCard(teacher, false));
     }
 
     function makeTeacherCard(teacher, isFav) {
         return el('div.card.clickable.group-card', {
-            onClick: () => {
-                navigate(`#/settings/teacher/${teacher.id}?name=${encodeURIComponent(teacher.name)}`);
-            },
+            onClick: () => navigate(teacherHref(teacher)),
         },
             isFav ? el('span.fav-star', null, icons.star()) : null,
-            el('span.group-name', null, teacher.name),
+            el('span.group-name', null, teacher.displayName),
         );
     }
 
@@ -73,8 +87,12 @@ export async function renderTeacherSearch(params) {
         state.error = null;
         renderList();
         try {
-            const [all, favs] = await Promise.all([api.teachers(), getFavorites()]);
-            state.all = all;
+            const [fullTime, extramural, favs] = await Promise.all([
+                api.teachers(),
+                loadZaochTeacherKeys(api),
+                getFavorites(),
+            ]);
+            state.all = mergeTeachers(fullTime, extramural);
             state.favs = favs;
         } catch (e) {
             state.error = e instanceof ApiError && e.code === 'madi_unavailable'
@@ -101,74 +119,95 @@ export async function renderTeacherSearch(params) {
 }
 
 export async function renderTeacherSchedule(params) {
-    const id = parseInt(params?.id, 10);
-    const name = params?.name || '';
-    if (Number.isFinite(id)) {
-        try { analyticsEvent('teacher_schedule_viewed', 'TeacherSchedule', { teacherId: id, teacherName: name }); } catch {}
-    }
+    const rawId = params?.id;
+    const fullTimeId = parseInt(rawId, 10);
+    const displayName = params?.name || '';
+    const fullTimeName = params?.ftName || '';
+    const extramuralKey = params?.exKey || '';
+    const hasFullTime = Number.isFinite(fullTimeId) && !!fullTimeName;
+
+    try { analyticsEvent('teacher_schedule_viewed', 'TeacherSchedule', { teacher: displayName }); } catch {}
+
     const state = {
         mode: 'schedule', // 'schedule' | 'exams'
         schedule: null,
+        zaoch: [],
         exams: null,
+        loaded: false,
         loading: true,
         error: null,
-        isFav: await isFavorite(id),
+        isFav: hasFullTime ? await isFavorite(fullTimeId) : false,
     };
 
     const body = el('div');
-    const starBtn = el('button.icon-btn', {
+
+    const starBtn = hasFullTime ? el('button.icon-btn', {
         onClick: async () => {
-            state.isFav = await toggleFavorite({ id, name });
+            state.isFav = await toggleFavorite({ displayName, fullTimeId, fullTimeName, extramuralKey });
             starBtn.replaceChildren(state.isFav ? icons.star() : icons.starOutline());
             starBtn.classList.toggle('starred', state.isFav);
         },
         'aria-label': 'favorite',
-    }, state.isFav ? icons.star() : icons.starOutline());
-    if (state.isFav) starBtn.classList.add('starred');
+    }, state.isFav ? icons.star() : icons.starOutline()) : null;
+    if (starBtn && state.isFav) starBtn.classList.add('starred');
 
-    const toggleBtn = el('button.btn.btn-text.topbar-toggle', {
+    const toggleBtn = hasFullTime ? el('button.btn.btn-text.topbar-toggle', {
         onClick: () => {
             state.mode = state.mode === 'schedule' ? 'exams' : 'schedule';
             toggleBtn.textContent = state.mode === 'schedule' ? t('examScheduleTitle') : t('scheduleTitle');
             render();
-            ensureLoaded();
+            ensureExams();
         },
-    }, t('examScheduleTitle'));
+    }, t('examScheduleTitle')) : null;
 
-    async function ensureLoaded() {
+    async function load() {
+        state.loading = true;
+        state.error = null;
+        render();
         try {
-            if (state.mode === 'schedule' && !state.schedule) {
-                state.loading = true; render();
-                state.schedule = await api.teacherSchedule(id, name);
-            } else if (state.mode === 'exams' && !state.exams) {
-                state.loading = true; render();
-                state.exams = await api.teacherExams(id, name);
-            }
+            const tasks = [];
+            if (hasFullTime) tasks.push(api.teacherSchedule(fullTimeId, fullTimeName).then(x => state.schedule = x));
+            if (extramuralKey) tasks.push(loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, extramuralKey).then(x => state.zaoch = x));
+            await Promise.all(tasks);
+            if (!state.schedule && state.zaoch.length === 0) state.error = t('noLessons');
         } catch (e) {
             state.error = e instanceof ApiError && e.code === 'madi_unavailable'
                 ? t('networkErrorMessage')
                 : (e.message || t('loadingError'));
         } finally {
             state.loading = false;
+            state.loaded = true;
             render();
+        }
+    }
+
+    async function ensureExams() {
+        if (state.mode !== 'exams' || state.exams || !hasFullTime) return;
+        state.loading = true; render();
+        try {
+            state.exams = await api.teacherExams(fullTimeId, fullTimeName);
+        } catch (e) {
+            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
+                ? t('networkErrorMessage')
+                : (e.message || t('loadingError'));
+        } finally {
+            state.loading = false; render();
         }
     }
 
     function renderLesson(lesson) {
         const s = currentStrings();
-        const typeChipColor = ({ LECTURE: 'secondary', PRACTICE: 'primary', LAB: 'tertiary', OTHER: 'muted' })[lesson.type] || 'muted';
-        const typeChipLabel = ({ LECTURE: s.lecture, PRACTICE: s.practice, LAB: s.lab, OTHER: s.lesson })[lesson.type] || s.lesson;
+        const typeChipColor = ({ LECTURE: 'secondary', PRACTICE: 'primary', LAB: 'tertiary', OTHER: 'muted', EXAM: 'error' })[lesson.type] || 'muted';
+        const typeChipLabel = ({ LECTURE: s.lecture, PRACTICE: s.practice, LAB: s.lab, OTHER: s.lesson, EXAM: s.examLabel })[lesson.type] || s.lesson;
         const freqLabel = ({ WEEKLY: '', NUMERATOR: s.numerator, DENOMINATOR: s.denominator, NUMERATOR_MONTHLY: s.numeratorMonthly, DENOMINATOR_MONTHLY: s.denominatorMonthly })[lesson.frequency] || '';
         return el('div.lesson-card',
             null,
-            el('div.lesson-time-row',
-                null,
+            el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
                 lesson.room ? el('span.lesson-room', null, lesson.room) : null,
             ),
             el('div.lesson-subject', null, lesson.subject),
-            el('div.lesson-meta-row',
-                null,
+            el('div.lesson-meta-row', null,
                 el(`span.lesson-chip lesson-chip-${typeChipColor}`, null, typeChipLabel),
                 freqLabel ? el('span.lesson-freq', null, freqLabel) : null,
             ),
@@ -178,24 +217,48 @@ export async function renderTeacherSchedule(params) {
         );
     }
 
+    // Заочные пары препода по датам — зеркало mobile ZaochDateCard.
+    function zaochDateCard(dateKey, lessons) {
+        const s = currentStrings();
+        const [, m, d] = dateKey.split('-').map(Number);
+        const container = el('div');
+        container.appendChild(el('div.zaoch-day', null, `${d} ${s.monthsGenitive[m - 1]}`));
+        for (const l of lessons.slice().sort((a, b) => a.time.localeCompare(b.time))) {
+            container.appendChild(el('div.zaoch-lesson', null,
+                el('div.zaoch-lesson-time', null, l.time),
+                el('div.zaoch-lesson-body', null,
+                    el('div.zaoch-lesson-subject', null, l.subject),
+                    l.who ? el('div.zaoch-lesson-meta', null, l.who) : null,
+                    l.room ? el('div.zaoch-lesson-meta', null, l.room) : null,
+                    l.isExam ? el('div.zaoch-lesson-exam', null, s.examLabel) : null,
+                ),
+            ));
+        }
+        return container;
+    }
+
     function render() {
         body.replaceChildren();
-        if (state.loading) {
+        if (state.loading && !state.loaded) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
         }
-        if (state.error) {
+        if (state.error && !state.schedule && state.zaoch.length === 0) {
             body.appendChild(emptyState({
                 title: t('loadingError'),
                 subtitle: state.error,
-                action: button({ label: t('retry'), onClick: ensureLoaded }),
+                action: button({ label: t('retry'), onClick: load }),
             }));
             return;
         }
 
         if (state.mode === 'exams') {
             const exams = state.exams?.exams || [];
-            if (state.exams && state.exams.type && state.exams.type.endsWith('NotYet')) {
+            if (state.loading && !state.exams) {
+                body.appendChild(el('div.center-pad', null, spinner()));
+                return;
+            }
+            if (state.exams?.type && state.exams.type.endsWith('NotYet')) {
                 body.appendChild(emptyState({
                     title: t('dayStatusExamSession'),
                     subtitle: t('examsAvailableFrom').replace('{date}', state.exams.availableFrom),
@@ -208,13 +271,12 @@ export async function renderTeacherSchedule(params) {
             }
             const list = el('div.lesson-list');
             for (const exam of exams) {
-                const d = new Date(exam.dateTime);
-                const hh = String(d.getHours()).padStart(2, '0');
-                const mm = String(d.getMinutes()).padStart(2, '0');
-                list.appendChild(el('div.lesson-card',
-                    null,
+                const dt = new Date(exam.dateTime);
+                const hh = String(dt.getHours()).padStart(2, '0');
+                const mm = String(dt.getMinutes()).padStart(2, '0');
+                list.appendChild(el('div.lesson-card', null,
                     el('div.lesson-time-row', null,
-                        el('span.lesson-time.exam-time', null, `${d.getDate()}.${d.getMonth() + 1} ${hh}:${mm}`),
+                        el('span.lesson-time.exam-time', null, `${dt.getDate()}.${dt.getMonth() + 1} ${hh}:${mm}`),
                         exam.room ? el('span.lesson-room', null, exam.room) : null,
                     ),
                     el('div.lesson-subject', null, exam.subject),
@@ -224,30 +286,39 @@ export async function renderTeacherSchedule(params) {
             return;
         }
 
-        // mode === 'schedule'
+        // mode === 'schedule': очная недельная сетка + заочные пары по датам.
         const days = state.schedule?.days || [];
-        if (days.length === 0) {
+        const byDate = {};
+        for (const z of state.zaoch) (byDate[z.date] ||= []).push(z);
+        const dates = Object.keys(byDate).sort();
+
+        if (days.length === 0 && dates.length === 0) {
             body.appendChild(emptyState({ subtitle: t('noLessons') }));
             return;
         }
+
         const list = el('div.teacher-day-list');
         const s = currentStrings();
         for (const day of days) {
             list.appendChild(el('div.section-title', null, day.dayOfWeek));
             const dayBlock = el('div.lesson-list');
-            for (const lesson of day.lessons) {
-                dayBlock.appendChild(renderLesson(lesson));
-            }
+            for (const lesson of day.lessons) dayBlock.appendChild(renderLesson(lesson));
             list.appendChild(dayBlock);
+        }
+        if (dates.length > 0) {
+            list.appendChild(el('div.section-title', null, t('educationExtramural')));
+            const zaochBlock = el('div.zaoch-schedule');
+            for (const dk of dates) zaochBlock.appendChild(zaochDateCard(dk, byDate[dk]));
+            list.appendChild(zaochBlock);
         }
         body.appendChild(list);
     }
 
     const screen = scaffold({
         topBar: topBar({
-            title: name,
+            title: displayName,
             onBack: back,
-            actions: [toggleBtn, starBtn],
+            actions: [toggleBtn, starBtn].filter(Boolean),
         }),
         children: [body],
     });
@@ -255,13 +326,11 @@ export async function renderTeacherSchedule(params) {
     queueMicrotask(() => {
         const scrollEl = screen.querySelector('.screen-body');
         if (scrollEl) attachPullRefresh(scrollEl, async () => {
-            // Форсируем повторную загрузку, очищая тот кэш, что сейчас на экране.
-            if (state.mode === 'schedule') state.schedule = null;
-            else state.exams = null;
-            await ensureLoaded();
+            if (state.mode === 'schedule') { state.schedule = null; state.zaoch = []; state.loaded = false; await load(); }
+            else { state.exams = null; await ensureExams(); }
         });
     });
 
-    ensureLoaded();
+    load();
     return screen;
 }
