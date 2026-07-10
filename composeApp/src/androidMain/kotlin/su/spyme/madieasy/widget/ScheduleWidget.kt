@@ -17,6 +17,11 @@ import kotlinx.coroutines.launch
 import su.spyme.madieasy.MainActivity
 import su.spyme.madieasy.R
 import su.spyme.madieasy.di.AppDependencies
+import su.spyme.madieasy.data.model.AcademicCalendar
+import su.spyme.madieasy.data.model.DayStatus
+import su.spyme.madieasy.data.model.DayStatusResolver
+import su.spyme.madieasy.data.model.Exam
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.WeekSchedule
@@ -127,72 +132,47 @@ class ScheduleWidget : AppWidgetProvider() {
                 return
             }
 
-            val calendar = repo.getCachedWeekCalendar()
+            val weekCalendar = repo.getCachedWeekCalendar()
             val cachedType = repo.getCachedWeekType()
             fun typeFor(date: LocalDate): WeekType =
-                if (!calendar.isNullOrEmpty()) repo.getWeekTypeFromCalendar(date, calendar) else cachedType
+                if (!weekCalendar.isNullOrEmpty()) repo.getWeekTypeFromCalendar(date, weekCalendar) else cachedType
+
+            // График учебного процесса — сессия/каникулы/практика/праздники.
+            // Если не настроен, resolveDay всё сведёт к Regular — поведение
+            // остаётся прежним.
+            val academicCal = AppDependencies.calendarRepository.getCachedCalendar()?.calendar
 
             val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
             val today = now.date
             val currentMin = now.hour * 60 + now.minute
-            val todayType = typeFor(today)
-            val todaySlots = slotsForDate(today, schedule, todayType)
 
-            val ongoing = todaySlots.firstOrNull { currentMin in it.startMin..it.endMin }
-            val upcoming = todaySlots.filter { it.startMin > currentMin }
+            when (val todayView = resolveDay(today, schedule, academicCal, typeFor(today))) {
+                // Сегодня особый день — сессия/каникулы/практика/праздник/вне семестра.
+                is DayView.Status -> renderStatus(views, "", enrichStatus(todayView, today, academicCal))
 
-            var display: List<Slot>
-            var displayType = todayType
-            var dayLabel = ""            // "" = сегодня, иначе метка будущего дня
-            var sameDay = true
-
-            when {
-                // Идёт пара — текущая + следующая.
-                ongoing != null -> display = listOf(ongoing) + upcoming.take(1)
-                // Ещё не начались (или окно между парами) — две следующие.
-                upcoming.isNotEmpty() -> display = upcoming.take(2)
-                // Пары на сегодня кончились.
-                else -> {
-                    val lastEnd = todaySlots.maxOfOrNull { it.endMin }
-                    if (lastEnd != null && currentMin < lastEnd + GRACE_MIN) {
-                        // Первый час после последней пары — ещё «сегодня».
-                        setEmpty(views, "Пары закончились", headerLabel("", todayType))
-                        manager.updateAppWidget(widgetId, views)
-                        return
+                is DayView.Pairs -> {
+                    val slots = todayView.slots
+                    val ongoing = slots.firstOrNull { currentMin in it.startMin..it.endMin }
+                    val upcoming = slots.filter { it.startMin > currentMin }
+                    val header = headerLabel("", typeFor(today))
+                    when {
+                        // Идёт пара — текущая + следующая.
+                        ongoing != null ->
+                            renderPairs(views, listOf(ongoing) + upcoming.take(1), currentMin, true, singleRow, header)
+                        // Ещё не начались (или окно между парами) — две следующие.
+                        upcoming.isNotEmpty() ->
+                            renderPairs(views, upcoming.take(2), currentMin, true, singleRow, header)
+                        // Пары кончились: первый час держим «сегодня», потом — что дальше.
+                        currentMin < slots.maxOf { it.endMin } + GRACE_MIN ->
+                            setEmpty(views, "Пары закончились", header)
+                        else ->
+                            renderNextDay(views, today, schedule, academicCal, ::typeFor, currentMin, singleRow)
                     }
-                    val nd = nextDayWithLessons(today, schedule, ::typeFor)
-                    if (nd == null) {
-                        setEmpty(views, "Нет пар", "")
-                        manager.updateAppWidget(widgetId, views)
-                        return
-                    }
-                    display = nd.slots.take(2)
-                    displayType = nd.type
-                    dayLabel = dayLabel(today, nd.date)
-                    sameDay = false
                 }
-            }
 
-            // Высота 1 клетка — только первая пара (текущая / первая следующая).
-            if (singleRow) display = display.take(1)
-
-            views.setTextViewText(R.id.widget_week_type, headerLabel(dayLabel, displayType))
-            views.setViewVisibility(R.id.widget_empty, View.GONE)
-
-            bindSlot(
-                views, R.id.widget_time1, R.id.widget_countdown1, R.id.widget_subject1,
-                R.id.widget_room1, R.id.widget_teacher1, display[0], currentMin, sameDay
-            )
-            views.setViewVisibility(R.id.widget_lesson1, View.VISIBLE)
-
-            if (display.size >= 2) {
-                bindSlot(
-                    views, R.id.widget_time2, R.id.widget_countdown2, R.id.widget_subject2,
-                    R.id.widget_room2, R.id.widget_teacher2, display[1], currentMin, sameDay
-                )
-                views.setViewVisibility(R.id.widget_lesson2, View.VISIBLE)
-            } else {
-                views.setViewVisibility(R.id.widget_lesson2, View.GONE)
+                // Сегодня без пар (выходной / пустой день) — показываем, что дальше.
+                DayView.Empty ->
+                    renderNextDay(views, today, schedule, academicCal, ::typeFor, currentMin, singleRow)
             }
 
         } catch (_: Exception) {
@@ -229,17 +209,77 @@ class ScheduleWidget : AppWidgetProvider() {
         views.setTextViewText(R.id.widget_week_type, weekLabel)
     }
 
-    /** Ближайший будущий день (до недели вперёд), где есть пары. */
-    private fun nextDayWithLessons(
-        today: LocalDate,
-        schedule: WeekSchedule,
-        typeFor: (LocalDate) -> WeekType
-    ): NextDay? {
-        for (i in 1..8) {
+    private fun renderPairs(
+        views: RemoteViews, slots: List<Slot>, currentMin: Int,
+        sameDay: Boolean, singleRow: Boolean, weekLabel: String
+    ) {
+        // Высота 1 клетка — только первая пара (текущая / первая следующая).
+        val display = if (singleRow) slots.take(1) else slots.take(2)
+        views.setTextViewText(R.id.widget_week_type, weekLabel)
+        views.setViewVisibility(R.id.widget_empty, View.GONE)
+        bindSlot(
+            views, R.id.widget_time1, R.id.widget_countdown1, R.id.widget_subject1,
+            R.id.widget_room1, R.id.widget_teacher1, display[0], currentMin, sameDay
+        )
+        views.setViewVisibility(R.id.widget_lesson1, View.VISIBLE)
+        if (display.size >= 2) {
+            bindSlot(
+                views, R.id.widget_time2, R.id.widget_countdown2, R.id.widget_subject2,
+                R.id.widget_room2, R.id.widget_teacher2, display[1], currentMin, sameDay
+            )
+            views.setViewVisibility(R.id.widget_lesson2, View.VISIBLE)
+        } else {
+            views.setViewVisibility(R.id.widget_lesson2, View.GONE)
+        }
+    }
+
+    private fun renderStatus(views: RemoteViews, dayLabel: String, status: DayView.Status) {
+        val head = if (dayLabel.isEmpty()) status.title else "$dayLabel — ${status.title}"
+        val msg = if (status.subtitle.isNullOrBlank()) head else "$head\n${status.subtitle}"
+        setEmpty(views, msg, "")
+    }
+
+    /** В день сессии подставляем в подзаголовок ближайший экзамен. */
+    private suspend fun enrichStatus(
+        status: DayView.Status, today: LocalDate, academicCal: AcademicCalendar?
+    ): DayView.Status {
+        if (DayStatusResolver.resolve(today, academicCal) != DayStatus.ExamSession) return status
+        val exams = (AppDependencies.scheduleRepository.getCachedExamSchedule()?.state
+            as? ExamScheduleState.Ready)?.exams.orEmpty()
+        val text = nextExamText(exams, today) ?: return status
+        return status.copy(subtitle = text)
+    }
+
+    /** Ближайший будущий день с содержимым: пары или особый статус. */
+    private fun renderNextDay(
+        views: RemoteViews, today: LocalDate, schedule: WeekSchedule,
+        academicCal: AcademicCalendar?, typeFor: (LocalDate) -> WeekType,
+        currentMin: Int, singleRow: Boolean
+    ) {
+        val nd = nextDay(today, schedule, academicCal, typeFor)
+        if (nd == null) {
+            setEmpty(views, "Нет пар", "")
+            return
+        }
+        val (date, view) = nd
+        val label = dayLabel(today, date)
+        when (view) {
+            is DayView.Status -> renderStatus(views, label, view)
+            is DayView.Pairs ->
+                renderPairs(views, view.slots, currentMin, false, singleRow, headerLabel(label, typeFor(date)))
+            DayView.Empty -> setEmpty(views, "Нет пар", "")
+        }
+    }
+
+    /** Первый будущий день (до 2 недель), у которого есть что показать. */
+    private fun nextDay(
+        today: LocalDate, schedule: WeekSchedule,
+        academicCal: AcademicCalendar?, typeFor: (LocalDate) -> WeekType
+    ): Pair<LocalDate, DayView>? {
+        for (i in 1..14) {
             val date = today.plus(i, DateTimeUnit.DAY)
-            val type = typeFor(date)
-            val slots = slotsForDate(date, schedule, type)
-            if (slots.isNotEmpty()) return NextDay(date, type, slots)
+            val view = resolveDay(date, schedule, academicCal, typeFor(date))
+            if (view !is DayView.Empty) return date to view
         }
         return null
     }
@@ -298,6 +338,18 @@ class ScheduleWidget : AppWidgetProvider() {
         private const val SINGLE_ROW_MAX_DP = 130 // ниже этой высоты показываем одну пару
         private val DAY_NAMES = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
         private val SHORT_WEEKDAYS = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+        private val MONTHS_GEN = listOf(
+            "января", "февраля", "марта", "апреля", "мая", "июня",
+            "июля", "августа", "сентября", "октября", "ноября", "декабря"
+        )
+
+        /** «Предмет — 15 июня, 10:00» для ближайшего с [date] экзамена. */
+        private fun nextExamText(exams: List<Exam>, date: LocalDate): String? {
+            val next = exams.sortedBy { it.dateTime }.firstOrNull { it.date >= date } ?: return null
+            val t = next.dateTime
+            val time = "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
+            return "${next.subject} — ${next.date.dayOfMonth} ${MONTHS_GEN[next.date.monthNumber - 1]}, $time"
+        }
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -324,8 +376,33 @@ class ScheduleWidget : AppWidgetProvider() {
         /** Пара с распарсенными границами (минуты от начала суток). */
         private data class Slot(val lesson: Lesson, val startMin: Int, val endMin: Int)
 
-        /** Ближайший день с парами: дата, её тип недели, отсортированные пары. */
-        private data class NextDay(val date: LocalDate, val type: WeekType, val slots: List<Slot>)
+        /** Что показывать за дату: пары, особый статус (сессия/каникулы/…) или ничего. */
+        private sealed interface DayView {
+            data class Pairs(val slots: List<Slot>) : DayView
+            data class Status(val title: String, val subtitle: String?) : DayView
+            object Empty : DayView
+        }
+
+        /**
+         * Сводит расписание и график учебного процесса к одному ответу.
+         * Особые статусы (сессия/каникулы/практика/праздник/вне семестра)
+         * важнее недельного шаблона: в эти дни пар нет, показываем статус.
+         */
+        private fun resolveDay(
+            date: LocalDate, schedule: WeekSchedule,
+            academicCal: AcademicCalendar?, weekType: WeekType
+        ): DayView = when (val status = DayStatusResolver.resolve(date, academicCal)) {
+            DayStatus.Weekend -> DayView.Empty
+            is DayStatus.Holiday -> DayView.Status("Праздничный день", status.rangeText)
+            is DayStatus.Vacation -> DayView.Status("Каникулы", status.rawTitle)
+            is DayStatus.Internship -> DayView.Status("Практика", status.rawTitle)
+            DayStatus.ExamSession -> DayView.Status("Экзаменационная сессия", null)
+            DayStatus.NotInSemester -> DayView.Status("Семестр ещё не начался или уже закончился", null)
+            DayStatus.Regular -> {
+                val slots = slotsForDate(date, schedule, weekType)
+                if (slots.isEmpty()) DayView.Empty else DayView.Pairs(slots)
+            }
+        }
 
         /** Отфильтрованные по типу недели пары конкретной даты, по времени. */
         private fun slotsForDate(date: LocalDate, schedule: WeekSchedule, weekType: WeekType): List<Slot> {
@@ -391,10 +468,16 @@ class ScheduleWidget : AppWidgetProvider() {
 
             val repo = AppDependencies.scheduleRepository
             val schedule = repo.getCachedSchedule()?.schedule ?: return nextMidnightMillis(tz)
-            val calendar = repo.getCachedWeekCalendar()
-            val todayType = if (!calendar.isNullOrEmpty())
-                repo.getWeekTypeFromCalendar(today, calendar) else repo.getCachedWeekType()
-            val slots = slotsForDate(today, schedule, todayType)
+            val weekCalendar = repo.getCachedWeekCalendar()
+            val todayType = if (!weekCalendar.isNullOrEmpty())
+                repo.getWeekTypeFromCalendar(today, weekCalendar) else repo.getCachedWeekType()
+            val academicCal = AppDependencies.calendarRepository.getCachedCalendar()?.calendar
+
+            // Особый день (сессия/каникулы/…) — границ пар нет, ждём полночь.
+            val slots = when (val view = resolveDay(today, schedule, academicCal, todayType)) {
+                is DayView.Pairs -> view.slots
+                else -> return nextMidnightMillis(tz)
+            }
 
             // Границы — все начала и концы пар строго после текущей минуты.
             val boundaries = slots.flatMap { listOf(it.startMin, it.endMin) }
