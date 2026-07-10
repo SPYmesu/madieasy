@@ -334,7 +334,9 @@ export async function renderSchedule() {
             OTHER: '',
         })[lesson.frequency] || '';
 
-        const navTo = lesson.room ? firstRoomToken(lesson.room) : null;
+        // Стрелку «как пройти» показываем только когда навигация доступна
+        // (рантайм-гейт). Пока бэкенд не готов — бейдж кабинета без стрелки.
+        const navTo = (appState.navAvailable.get() && lesson.room) ? firstRoomToken(lesson.room) : null;
         const navFrom = pickNavFrom(previousLesson, lesson);
         const card = el(`div.${cardClass}`, null,
             el('div.lesson-time-row', null,

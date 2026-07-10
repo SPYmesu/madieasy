@@ -2,6 +2,7 @@ import { el, topBar, emptyState } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
+import { appState } from '../main.js';
 import { createFloorRenderer } from '../floor-renderer.js';
 import { event as analyticsEvent } from '../analytics.js';
 
@@ -16,6 +17,12 @@ const BUILDING_SHORT_NAMES = { glk: 'ГК', nk: 'НК', lab: 'Лаб' };
  * ссылку можно было поделиться.
  */
 export async function renderNavigation(params) {
+    // Навигация ещё не готова на бэкенде — экран недоступен. Уводим на
+    // корень (там решится расписание/выбор группы).
+    if (!appState.navAvailable.get()) {
+        navigate('#/');
+        return el('div');
+    }
     const state = {
         from: params.from || '',
         to: params.to || '',

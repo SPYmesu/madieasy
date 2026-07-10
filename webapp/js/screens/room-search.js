@@ -81,9 +81,13 @@ export async function renderRoomSearch() {
             const block = el('div.card.room-card', null,
                 el('div.room-card-header', null,
                     el('div.room-card-title', null, room),
-                    el('button.btn.btn-secondary.room-card-route', {
-                        onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}`),
-                    }, t('navBuild')),
+                    // Кнопку «как пройти» показываем только когда навигация
+                    // доступна (рантайм-гейт).
+                    appState.navAvailable.get()
+                        ? el('button.btn.btn-secondary.room-card-route', {
+                            onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}`),
+                        }, t('navBuild'))
+                        : null,
                 ),
             );
             for (const slot of slots) {

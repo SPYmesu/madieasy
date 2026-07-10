@@ -38,6 +38,12 @@ export const appState = {
     // сравнения, поиска аудиторий работают только с очной группой — им
     // достаточно этого атома, поэтому их не пришлось трогать.
     selectedGroup:   atom(null),
+    // Доступна ли indoor-навигация. Определяется рантайм-пробой сервера
+    // (см. probeNavAvailability): бэкенд отдаёт каталог корпусов только
+    // когда навигация готова. По умолчанию false — пока сигнала нет, вся
+    // nav-UI (стрелки «как пройти», экран маршрута, QR-deeplink) скрыта.
+    // Включится сама, без релиза, как только сервер начнёт отдавать данные.
+    navAvailable:    atom(false),
 };
 
 const STORE_KEYS = {
@@ -181,6 +187,14 @@ async function main() {
     dbg.step(`${envInfo} — bootSettings…`);
     await withTimeout('bootSettings', 8000, bootSettings());
 
+    // Рантайм-проба доступности навигации. Гоняем параллельно с i18n/темой
+    // (результат нужен только к моменту роутинга ниже), чтобы не тормозить
+    // холодный старт. Каталог корпусов приходит только когда навигация
+    // готова; пустой ответ / ошибка / 404 → навигация скрыта.
+    const navProbe = api.navigation.buildings()
+        .then(b => Array.isArray(b) && b.length > 0)
+        .catch(() => false);
+
     // Подключаем телеметрию как можно раньше — чтобы любые ошибки в
     // оставшейся части бутстрапа (фейл загрузки i18n, поломанный
     // theme.json и т.п.) сразу попали в аналитику. Версия лежит в
@@ -214,13 +228,18 @@ async function main() {
         appState.selectedSubject.set({ kind: 'group', id: groupId, name: decodeURIComponent(groupName) });
     }
 
+    // Ждём результат пробы навигации — до роутинга, чтобы gate был известен
+    // всем экранам с первого рендера. По таймауту / ошибке — false (скрыта).
+    appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
+
     // QR-сценарий: гость кликнул прямую ссылку вида
     // `https://madieasy.spyme.su/?from=...&to=...` без хэш-роута.
     // Hash в превью мессенджеров обрезается, поэтому ссылку шарим
     // в query — а здесь переносим параметры в хэш и идём на /nav.
+    // Пока навигация недоступна, deep-link игнорируем.
     const navFrom = urlParams.get('from');
     const navTo = urlParams.get('to');
-    if (navFrom || navTo) {
+    if ((navFrom || navTo) && appState.navAvailable.get()) {
         const q = new URLSearchParams();
         if (navFrom) q.set('from', navFrom);
         if (navTo) q.set('to', navTo);
@@ -241,7 +260,7 @@ async function main() {
     // Standalone-сценарий: гость попал на /nav по QR — у него нет
     // выбранной группы, лезть за списком групп бессмысленно. CSS-класс
     // standalone-nav прячет нижнюю панель и BackButton Telegram.
-    if (location.hash.startsWith('#/nav')) {
+    if (location.hash.startsWith('#/nav') && appState.navAvailable.get()) {
         document.body.classList.add('standalone-nav');
     } else {
         // Fire-and-forget самоисцеление: имя вида `#NNNN` означает, что
