@@ -19,10 +19,17 @@ import su.spyme.madieasy.data.repository.PinRepository
 import su.spyme.madieasy.data.repository.ScheduleRepository
 import su.spyme.madieasy.data.repository.SettingsRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
+import su.spyme.madieasy.data.repository.ZaochRepository
 import su.spyme.madieasy.getPlatformName
 import su.spyme.madieasy.platformShortName
 
 object AppDependencies {
+    // Прод-хост нашего бэкенда. НЕ путать с BuildInfo.NAV_WEBAPP_URL —
+    // тот берётся из local.properties (nav.url) и в дебаге указывает на
+    // локальный dev-сервер для indoor-навигации. Аналитика и заочная
+    // статика должны ходить на реальный прод независимо от этого.
+    private const val PROD_BASE_URL = "https://madieasy.spyme.su"
+
     private val dataStore by lazy { createDataStore() }
 
     private val httpClient by lazy {
@@ -56,6 +63,9 @@ object AppDependencies {
 
     val teacherRepository by lazy { TeacherRepository(madiApi) }
 
+    // Заочка — статика с прода (не с nav.url, который в дебаге локальный).
+    val zaochRepository by lazy { ZaochRepository(httpClient, PROD_BASE_URL) }
+
     val favoriteTeacherRepository by lazy { FavoriteTeacherRepository(dataStore) }
 
     /**
@@ -71,7 +81,7 @@ object AppDependencies {
         }
         AnalyticsClient(
             httpClient = httpClient,
-            endpoint = "https://madieasy.spyme.su/api/_events",
+            endpoint = "$PROD_BASE_URL/api/_events",
             app = platformShortName(),
             appVersion = BuildInfo.VERSION_NAME,
             buildNumber = BuildInfo.BUILD_NUMBER,

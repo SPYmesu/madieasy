@@ -19,7 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import su.spyme.madieasy.data.model.Teacher
+import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -29,7 +29,7 @@ import su.spyme.madieasy.ui.strings.resolveErrorText
 fun TeacherSearchScreen(
     viewModel: TeacherSearchViewModel,
     onBack: () -> Unit,
-    onTeacherSelected: (Teacher) -> Unit
+    onTeacherSelected: (ScheduleSubject.Teacher) -> Unit
 ) {
     val s = LocalStrings.current
     TrackScreenView("TeacherSearch")
@@ -112,7 +112,15 @@ fun TeacherSearchScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = 4.dp)
-                                        .clickable { onTeacherSelected(teacher) },
+                                        .clickable {
+                                            onTeacherSelected(
+                                                ScheduleSubject.Teacher(
+                                                    displayName = teacher.name,
+                                                    fullTimeId = teacher.id,
+                                                    fullTimeName = teacher.name
+                                                )
+                                            )
+                                        },
                                     shape = RoundedCornerShape(10.dp),
                                     colors = CardDefaults.cardColors(
                                         containerColor = MaterialTheme.colorScheme.tertiaryContainer
@@ -140,7 +148,7 @@ fun TeacherSearchScreen(
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
-                        items(teachers, key = { it.id }) { teacher ->
+                        items(teachers, key = { it.displayName }) { teacher ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -149,7 +157,7 @@ fun TeacherSearchScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
-                                    text = teacher.name,
+                                    text = teacher.displayName,
                                     modifier = Modifier.padding(16.dp),
                                     style = MaterialTheme.typography.bodyLarge
                                 )

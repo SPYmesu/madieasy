@@ -21,10 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.TeacherDaySchedule
 import su.spyme.madieasy.data.model.TeacherLesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Frequency
+import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
@@ -40,14 +42,15 @@ fun TeacherScheduleScreen(
 ) {
     val s = LocalStrings.current
     TrackScreenView("TeacherSchedule")
-    LaunchedEffect(viewModel.prId) {
+    LaunchedEffect(viewModel.displayName) {
         track(
             name = "teacher_schedule_viewed",
             screen = "TeacherSchedule",
-            extra = extraOf("teacherId" to viewModel.prId, "teacherName" to viewModel.prName),
+            extra = extraOf("teacher" to viewModel.displayName),
         )
     }
     val schedule by viewModel.schedule.collectAsState()
+    val zaochLessons by viewModel.zaochLessons.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
     val isFavorite by viewModel.isFavorite.collectAsState()
@@ -59,7 +62,7 @@ fun TeacherScheduleScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = viewModel.prName,
+                        text = viewModel.displayName,
                         style = MaterialTheme.typography.titleMedium
                     )
                 },
@@ -69,20 +72,24 @@ fun TeacherScheduleScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = viewModel::toggleFavorite) {
-                        Icon(
-                            Icons.Filled.Star,
-                            contentDescription = null,
-                            tint = if (isFavorite) MaterialTheme.colorScheme.tertiary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                        )
-                    }
-                    TextButton(onClick = viewModel::toggleExams) {
-                        Text(
-                            text = if (showExams) s.scheduleTitle else s.examScheduleTitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    // Избранное и переключение на экзамены доступны только
+                    // при наличии очного расписания (у заочного-only препода нет).
+                    if (viewModel.canFavorite) {
+                        IconButton(onClick = viewModel::toggleFavorite) {
+                            Icon(
+                                Icons.Filled.Star,
+                                contentDescription = null,
+                                tint = if (isFavorite) MaterialTheme.colorScheme.tertiary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                            )
+                        }
+                        TextButton(onClick = viewModel::toggleExams) {
+                            Text(
+                                text = if (showExams) s.scheduleTitle else s.examScheduleTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -120,7 +127,7 @@ fun TeacherScheduleScreen(
                         }
                     }
                 }
-                schedule != null -> {
+                schedule != null || zaochLessons.isNotEmpty() -> {
                     if (showExams) {
                         when (val es = examState) {
                             is su.spyme.madieasy.data.model.ExamScheduleState.Ready -> {
@@ -154,9 +161,27 @@ fun TeacherScheduleScreen(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            schedule!!.days.forEach { day ->
-                                item(key = day.dayOfWeek) {
+                            schedule?.days?.forEach { day ->
+                                item(key = "day-${day.dayOfWeek}") {
                                     TeacherDayCard(day, s)
+                                }
+                            }
+                            // Заочные пары преподавателя — по конкретным датам.
+                            val byDate = zaochLessons.groupBy { it.date }.toSortedMap()
+                            if (byDate.isNotEmpty()) {
+                                item(key = "zaoch-header") {
+                                    Text(
+                                        text = s.educationExtramural,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 8.dp)
+                                    )
+                                }
+                                byDate.forEach { (date, lessons) ->
+                                    item(key = "zaoch-$date") {
+                                        ZaochDateCard(date, lessons, s)
+                                    }
                                 }
                             }
                         }
@@ -273,12 +298,57 @@ private fun TeacherLessonRow(lesson: TeacherLesson, s: Strings) {
 }
 
 @Composable
+private fun ZaochDateCard(date: LocalDate, lessons: List<ZaochLesson>, s: Strings) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(8.dp))
+            lessons.sortedBy { it.time }.forEachIndexed { index, l ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = l.time,
+                        modifier = Modifier.width(96.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(l.subject, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        if (l.who.isNotEmpty()) Text(l.who, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (l.room.isNotEmpty()) Text(l.room, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (l.isExam) Text(s.examLabel, style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (index < lessons.lastIndex) HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun LessonTypeChip(type: LessonType, s: Strings) {
     val (label, color) = when (type) {
         LessonType.LECTURE -> s.lecture to MaterialTheme.colorScheme.secondary
         LessonType.PRACTICE -> s.practice to MaterialTheme.colorScheme.primary
         LessonType.LAB -> s.lab to MaterialTheme.colorScheme.tertiary
         LessonType.OTHER -> s.lesson to MaterialTheme.colorScheme.onSurfaceVariant
+        LessonType.EXAM -> s.examLabel to MaterialTheme.colorScheme.error
     }
     Surface(
         shape = RoundedCornerShape(4.dp),

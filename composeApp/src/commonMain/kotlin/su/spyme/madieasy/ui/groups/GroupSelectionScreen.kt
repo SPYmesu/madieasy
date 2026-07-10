@@ -12,9 +12,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.GroupChoice
+import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
@@ -25,84 +27,90 @@ import su.spyme.madieasy.ui.strings.resolveErrorText
 @Composable
 fun GroupSelectionScreen(
     viewModel: GroupSelectionViewModel,
-    onGroupSelected: (Group) -> Unit
+    onSubjectSelected: () -> Unit
 ) {
     val s = LocalStrings.current
     TrackScreenView("GroupSelection")
+    val role by viewModel.role.collectAsState()
     val groups by viewModel.filteredGroups.collectAsState()
+    val teachers by viewModel.filteredTeachers.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(s.groupSelectionTitle) }
-            )
-        }
+        topBar = { TopAppBar(title = { Text(s.groupSelectionTitle) }) }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            // Роль: студент выбирает группу, преподаватель — себя.
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                SegmentedButton(
+                    selected = role == SubjectRole.STUDENT,
+                    onClick = { viewModel.setRole(SubjectRole.STUDENT) },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2)
+                ) { Text(s.roleStudent) }
+                SegmentedButton(
+                    selected = role == SubjectRole.TEACHER,
+                    onClick = { viewModel.setRole(SubjectRole.TEACHER) },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2)
+                ) { Text(s.roleTeacher) }
+            }
+
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = viewModel::onSearchQueryChanged,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text(s.searchGroupHint) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                placeholder = {
+                    Text(if (role == SubjectRole.STUDENT) s.searchGroupHint else s.searchTeacherHint)
+                },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true
             )
 
             when {
-                isLoading -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
+                isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                error != null -> Box(
+                    Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(s.resolveErrorText(error), color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = viewModel::retry) { Text(s.retry) }
                     }
                 }
-                error != null -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = s.resolveErrorText(error),
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyLarge,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(onClick = viewModel::loadGroups) {
-                                Text(s.retry)
-                            }
+                role == SubjectRole.STUDENT -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    items(groups, key = { it.name }) { group ->
+                        SubjectItem(
+                            title = group.name,
+                            subtitle = if (group.isExtramural) s.educationExtramural else null,
+                        ) {
+                            track("group_selected", screen = "GroupSelection",
+                                extra = extraOf("groupName" to group.name,
+                                    "extramural" to group.isExtramural))
+                            viewModel.selectGroup(group)
+                            onSubjectSelected()
                         }
                     }
                 }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        items(groups, key = { it.id }) { group ->
-                            GroupItem(group = group) {
-                                track(
-                                    name = "group_selected",
-                                    screen = "GroupSelection",
-                                    extra = extraOf(
-                                        "groupId" to group.id,
-                                        "groupName" to group.name,
-                                    ),
-                                )
-                                viewModel.selectGroup(group)
-                                onGroupSelected(group)
-                            }
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    items(teachers, key = { it.displayName }) { teacher ->
+                        SubjectItem(title = teacher.displayName, subtitle = null) {
+                            track("teacher_selected", screen = "GroupSelection",
+                                extra = extraOf("teacher" to teacher.displayName))
+                            viewModel.selectTeacher(teacher)
+                            onSubjectSelected()
                         }
                     }
                 }
@@ -112,20 +120,17 @@ fun GroupSelectionScreen(
 }
 
 @Composable
-private fun GroupItem(
-    group: Group,
-    onClick: () -> Unit
-) {
+private fun SubjectItem(title: String, subtitle: String?, onClick: () -> Unit) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick)
     ) {
-        Text(
-            text = group.name,
-            modifier = Modifier.padding(16.dp),
-            style = MaterialTheme.typography.bodyLarge
-        )
+        Column(Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }

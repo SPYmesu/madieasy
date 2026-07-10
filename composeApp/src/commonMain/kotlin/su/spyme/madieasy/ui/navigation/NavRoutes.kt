@@ -42,16 +42,19 @@ object RoomSearchRoute
 object PrivacyPolicyRoute
 
 @Serializable
-object ZaochRoute
-
-@Serializable
 object NewsRoute
 
 @Serializable
 data class TeacherSearchRoute(val query: String = "")
 
 @Serializable
-data class TeacherScheduleRoute(val prId: Int, val prName: String)
+data class TeacherScheduleRoute(
+    val displayName: String,
+    // -1 / "" означают «нет очного/заочного источника» (Route не несёт null).
+    val fullTimeId: Int = -1,
+    val fullTimeName: String = "",
+    val extramuralKey: String = "",
+)
 
 @Serializable
 data class NavigationRoute(

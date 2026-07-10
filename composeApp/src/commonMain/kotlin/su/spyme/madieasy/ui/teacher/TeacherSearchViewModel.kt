@@ -8,12 +8,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.Teacher
+import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
+import su.spyme.madieasy.data.repository.ZaochRepository
 
 class TeacherSearchViewModel(
     private val repository: TeacherRepository,
+    private val zaochRepository: ZaochRepository,
     private val favoriteRepository: FavoriteTeacherRepository,
     initialQuery: String = ""
 ) : ViewModel() {
@@ -24,7 +28,7 @@ class TeacherSearchViewModel(
         initialValue = emptyList()
     )
 
-    private val _allTeachers = MutableStateFlow<List<Teacher>>(emptyList())
+    private val _allTeachers = MutableStateFlow<List<ScheduleSubject.Teacher>>(emptyList())
     private val _searchQuery = MutableStateFlow(initialQuery)
     private val _isLoading = MutableStateFlow(false)
     private val _error = MutableStateFlow<String?>(null)
@@ -33,15 +37,17 @@ class TeacherSearchViewModel(
     val isLoading: StateFlow<Boolean> = _isLoading
     val error: StateFlow<String?> = _error
 
-    private val _filteredTeachers = MutableStateFlow<List<Teacher>>(emptyList())
-    val filteredTeachers: StateFlow<List<Teacher>> = _filteredTeachers
+    // Единый список: очные (API) + заочные (скрапер), сматченные по ФИО,
+    // с полным именем, как в выборе субъекта.
+    private val _filteredTeachers = MutableStateFlow<List<ScheduleSubject.Teacher>>(emptyList())
+    val filteredTeachers: StateFlow<List<ScheduleSubject.Teacher>> = _filteredTeachers
 
     init {
         loadTeachers()
         viewModelScope.launch {
             combine(_allTeachers, _searchQuery) { teachers, query ->
                 if (query.isBlank()) teachers
-                else teachers.filter { it.name.contains(query, ignoreCase = true) }
+                else teachers.filter { it.displayName.contains(query, ignoreCase = true) }
             }.collect { _filteredTeachers.value = it }
         }
     }
@@ -55,7 +61,9 @@ class TeacherSearchViewModel(
             _isLoading.value = true
             _error.value = null
             try {
-                _allTeachers.value = repository.getTeachers()
+                val fullTime = repository.getTeachers()
+                val extramural = runCatching { zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
+                _allTeachers.value = mergeTeachers(fullTime, extramural)
             } catch (e: Exception) {
                 _error.value = e.message ?: "Ошибка загрузки"
             } finally {

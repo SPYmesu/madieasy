@@ -86,9 +86,6 @@ import su.spyme.madieasy.ui.navigation.ScheduleRoute
 import su.spyme.madieasy.ui.navigation.SettingsRoute
 import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
 import su.spyme.madieasy.ui.navigation.TeacherScheduleRoute
-import su.spyme.madieasy.ui.navigation.ZaochRoute
-import su.spyme.madieasy.ui.zaoch.ZaochScreen
-import su.spyme.madieasy.ui.zaoch.ZaochViewModel
 import su.spyme.madieasy.ui.schedule.ScheduleScreen
 import su.spyme.madieasy.ui.schedule.ScheduleViewModel
 import su.spyme.madieasy.ui.settings.SettingsScreen
@@ -121,6 +118,8 @@ fun App() {
             .first()
         val group = AppDependencies.scheduleRepository.selectedGroupFlow()
             .first()
+        val subject = AppDependencies.scheduleRepository.selectedSubjectFlow()
+            .first()
         AppDependencies.analytics.event(
             name = "app_started",
             extra = buildMap {
@@ -145,7 +144,21 @@ fun App() {
                 put("notifAfterGap", kotlinx.serialization.json.JsonPrimitive(notifs.afterGapEnabled))
                 put("notifBefore", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonMinutes))
                 group?.id?.let { put("groupId", kotlinx.serialization.json.JsonPrimitive(it)) }
-                group?.name?.let { put("groupName", kotlinx.serialization.json.JsonPrimitive(it)) }
+                // Субъект расписания: очная/заочная группа или преподаватель —
+                // для продуктовых панелей (заочка, режим преподавателя).
+                when (val subj = subject) {
+                    is su.spyme.madieasy.data.model.ScheduleSubject.FullTimeGroup -> {
+                        put("groupName", kotlinx.serialization.json.JsonPrimitive(subj.name))
+                        put("extramural", kotlinx.serialization.json.JsonPrimitive(false))
+                    }
+                    is su.spyme.madieasy.data.model.ScheduleSubject.ExtramuralGroup -> {
+                        put("groupName", kotlinx.serialization.json.JsonPrimitive(subj.name))
+                        put("extramural", kotlinx.serialization.json.JsonPrimitive(true))
+                    }
+                    is su.spyme.madieasy.data.model.ScheduleSubject.Teacher ->
+                        put("teacher", kotlinx.serialization.json.JsonPrimitive(subj.displayName))
+                    null -> {}
+                }
             },
         )
     }
@@ -176,18 +189,21 @@ fun App() {
                         AppDependencies.settingsRepository,
                         AppDependencies.curriculumRepository,
                         AppDependencies.pinRepository,
-                        AppDependencies.noteRepository
+                        AppDependencies.noteRepository,
+                        AppDependencies.zaochRepository,
+                        AppDependencies.teacherRepository
                     )
                 }
                 val isReady by scheduleViewModel.isReady.collectAsState()
-                val selectedGroup by scheduleViewModel.selectedGroup.collectAsState()
+                val selectedSubject by scheduleViewModel.selectedSubject.collectAsState()
 
                 if (!isReady) {
                     SplashScreen()
                     return@Surface
                 }
 
-                val startDestination: Any = if (selectedGroup != null) ScheduleRoute else GroupSelectionRoute
+                val startDestination: Any =
+                    if (selectedSubject != null) ScheduleRoute else GroupSelectionRoute
 
                 NavHost(
                     modifier = Modifier.fillMaxSize(),
@@ -208,11 +224,15 @@ fun App() {
                 ) {
                     composable<GroupSelectionRoute> {
                         val groupViewModel = viewModel {
-                            GroupSelectionViewModel(AppDependencies.scheduleRepository)
+                            GroupSelectionViewModel(
+                                AppDependencies.scheduleRepository,
+                                AppDependencies.zaochRepository,
+                                AppDependencies.teacherRepository
+                            )
                         }
                         GroupSelectionScreen(
                             viewModel = groupViewModel,
-                            onGroupSelected = {
+                            onSubjectSelected = {
                                 navController.navigate(ScheduleRoute) {
                                     popUpTo(GroupSelectionRoute) { inclusive = true }
                                     popUpTo(SettingsRoute) { inclusive = true }
@@ -236,7 +256,13 @@ fun App() {
                                     val clean = teacherName.trim().replace(Regex("\\s+"), " ")
                                     val teacher = teachers.firstOrNull { it.name == clean }
                                     if (teacher != null) {
-                                        navController.navigate(TeacherScheduleRoute(teacher.id, teacher.name))
+                                        navController.navigate(
+                                            TeacherScheduleRoute(
+                                                displayName = teacher.name,
+                                                fullTimeId = teacher.id,
+                                                fullTimeName = teacher.name
+                                            )
+                                        )
                                     } else {
                                         navController.navigate(TeacherSearchRoute(query = teacherName))
                                     }
@@ -286,9 +312,6 @@ fun App() {
                             },
                             onOpenPrivacyPolicy = {
                                 navController.navigate(PrivacyPolicyRoute)
-                            },
-                            onOpenZaoch = {
-                                navController.navigate(ZaochRoute)
                             },
                             onOpenNews = {
                                 navController.navigate(NewsRoute)
@@ -418,15 +441,6 @@ fun App() {
                         )
                     }
 
-                    composable<ZaochRoute> {
-                        val zaochVm = viewModel {
-                            ZaochViewModel(AppDependencies.madiApi)
-                        }
-                        ZaochScreen(
-                            viewModel = zaochVm,
-                            onBack = { navController.popBackStack() }
-                        )
-                    }
 
                     composable<NewsRoute> {
                         NewsScreen(
@@ -439,6 +453,7 @@ fun App() {
                         val searchVm = viewModel {
                             TeacherSearchViewModel(
                                 AppDependencies.teacherRepository,
+                                AppDependencies.zaochRepository,
                                 AppDependencies.favoriteTeacherRepository,
                                 initialQuery = route.query
                             )
@@ -448,7 +463,12 @@ fun App() {
                             onBack = { navController.popBackStack() },
                             onTeacherSelected = { teacher ->
                                 navController.navigate(
-                                    TeacherScheduleRoute(prId = teacher.id, prName = teacher.name)
+                                    TeacherScheduleRoute(
+                                        displayName = teacher.displayName,
+                                        fullTimeId = teacher.fullTimeId ?: -1,
+                                        fullTimeName = teacher.fullTimeName ?: "",
+                                        extramuralKey = teacher.extramuralKey ?: ""
+                                    )
                                 )
                             }
                         )
@@ -459,9 +479,12 @@ fun App() {
                         val schedVm = viewModel {
                             TeacherScheduleViewModel(
                                 AppDependencies.teacherRepository,
+                                AppDependencies.zaochRepository,
                                 AppDependencies.favoriteTeacherRepository,
-                                prId = route.prId,
-                                prName = route.prName
+                                displayName = route.displayName,
+                                fullTimeId = route.fullTimeId,
+                                fullTimeName = route.fullTimeName,
+                                extramuralKey = route.extramuralKey
                             )
                         }
                         TeacherScheduleScreen(

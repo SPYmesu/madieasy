@@ -41,7 +41,6 @@ fun SettingsScreen(
     onOpenCompare: () -> Unit,
     onOpenRoomSearch: () -> Unit,
     onExportSchedule: () -> Unit,
-    onOpenZaoch: () -> Unit,
     onOpenNews: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit
 ) {
@@ -210,13 +209,6 @@ fun SettingsScreen(
                     title = s.exportSchedule,
                     subtitle = null,
                     onClick = onExportSchedule
-                )
-                // 8 — Заочное отделение
-                ExtraEntry(
-                    icon = LocalIcons.EventNote,
-                    title = s.zaochMenu,
-                    subtitle = null,
-                    onClick = onOpenZaoch
                 )
                 // 1 — График учебного процесса
                 ExtraEntry(

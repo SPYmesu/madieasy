@@ -66,6 +66,16 @@ fun ScheduleScreen(
     val examState by viewModel.examState.collectAsState()
     val lessonPins by viewModel.lessonPins.collectAsState()
     val lessonNotes by viewModel.lessonNotes.collectAsState()
+    // Субъект: очная группа рендерится из [schedule], заочная группа и
+    // преподаватель — из сессионных пар по датам (collectAsState нужны,
+    // чтобы пейджер перерисовался, когда данные догрузятся).
+    val selectedSubject by viewModel.selectedSubject.collectAsState()
+    val zaochLessons by viewModel.zaochLessons.collectAsState()
+    val teacherWeek by viewModel.teacherWeek.collectAsState()
+    val teacherExams by viewModel.teacherExams.collectAsState()
+    val nonGroupSubject = selectedSubject != null &&
+        selectedSubject !is su.spyme.madieasy.data.model.ScheduleSubject.FullTimeGroup
+    val subjectDataReady = zaochLessons.isNotEmpty() || teacherWeek != null
 
     // Состояние диалога заметки.
     var noteDialogLesson by remember { mutableStateOf<Lesson?>(null) }
@@ -179,10 +189,11 @@ fun ScheduleScreen(
                 title = {
                     Column {
                         Text(
-                            text = selectedGroup?.name ?: s.scheduleTitle,
+                            text = selectedSubject?.displayName ?: s.scheduleTitle,
                             style = MaterialTheme.typography.titleMedium
                         )
-                        if (displayedWeekType != WeekType.UNKNOWN) {
+                        // Числитель/знаменатель — только у очной группы.
+                        if (!nonGroupSubject && displayedWeekType != WeekType.UNKNOWN) {
                             Text(
                                 text = when (displayedWeekType) {
                                     WeekType.NUMERATOR -> s.numerator
@@ -262,7 +273,7 @@ fun ScheduleScreen(
             }
 
             when {
-                isLoading && schedule == null -> {
+                isLoading && schedule == null && !subjectDataReady -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -270,7 +281,7 @@ fun ScheduleScreen(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
-                error != null && schedule == null -> {
+                error != null && schedule == null && !subjectDataReady -> {
                     Box(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center
@@ -289,7 +300,7 @@ fun ScheduleScreen(
                         }
                     }
                 }
-                schedule != null -> {
+                schedule != null || nonGroupSubject -> {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize()
@@ -304,7 +315,65 @@ fun ScheduleScreen(
                         val isToday = date == today
                         val status = DayStatusResolver.resolve(date, calendar)
 
-                        when (status) {
+                        if (nonGroupSubject) {
+                            // Заочные сессии и экзамены препода кладём на их даты
+                            // мимо календарных статусов (сессии бывают по выходным),
+                            // а очные занятия препода — только в учебные дни.
+                            val pageWeekType = weekTypeForDate(today, date, weekType, weekCalendarEntries)
+                            val subjectLessons = viewModel.subjectLessonsForDate(
+                                date, pageWeekType, status is DayStatus.Regular
+                            )
+                            if (subjectLessons.isEmpty()) {
+                                // Ищем ближайший будущий день, где у субъекта
+                                // реально есть пары — учитывая и недельную
+                                // сетку препода (не только заочные даты), и
+                                // календарь (каникулы/сессия) с числ/знам.
+                                val nextDate = remember(
+                                    date, zaochLessons, teacherWeek, teacherExams, calendar, weekType
+                                ) {
+                                    var d = date.plus(1, DateTimeUnit.DAY)
+                                    var result: LocalDate? = null
+                                    var i = 0
+                                    while (i < 400 && result == null) {
+                                        val st = DayStatusResolver.resolve(d, calendar)
+                                        val wt = weekTypeForDate(today, d, weekType, weekCalendarEntries)
+                                        if (viewModel.subjectLessonsForDate(
+                                                d, wt, st is DayStatus.Regular
+                                            ).isNotEmpty()
+                                        ) result = d else d = d.plus(1, DateTimeUnit.DAY)
+                                        i++
+                                    }
+                                    result
+                                }
+                                NoLessonsPage(
+                                    date = date,
+                                    nextDate = nextDate,
+                                    strings = s,
+                                    onNavigateToDate = { target ->
+                                        val offset = target.toEpochDays() - today.toEpochDays()
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(CENTER_PAGE + offset.toInt())
+                                        }
+                                    }
+                                )
+                            } else DayPage(
+                                daySchedule = DaySchedule(s.daysFull[dayIndex], subjectLessons),
+                                dayName = s.daysFull[dayIndex],
+                                weekType = WeekType.UNKNOWN,
+                                isToday = isToday,
+                                currentTime = currentTime,
+                                strings = s,
+                                pins = lessonPins,
+                                notes = lessonNotes,
+                                date = date,
+                                onLessonLongPress = { lesson, conflicts ->
+                                    sheetLesson = lesson
+                                    sheetConflicts = conflicts
+                                    sheetDate = date
+                                },
+                                onOpenRoute = onOpenRoute,
+                            )
+                        } else when (status) {
                             is DayStatus.Weekend -> SundayPage(date, s)
                             is DayStatus.Holiday -> StatusPage(
                                 title = s.dayStatusHoliday,
@@ -803,6 +872,63 @@ private fun formatDate(date: LocalDate): String {
     return "$d.$m.${date.year}"
 }
 
+// Пустой день заочки/препода — с быстрым переходом к следующему дню с
+// занятиями (как переход к следующему экзамену в сессии).
+@Composable
+private fun NoLessonsPage(
+    date: LocalDate,
+    nextDate: LocalDate?,
+    strings: Strings,
+    onNavigateToDate: (LocalDate) -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(32.dp)
+        ) {
+            Text(
+                text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = strings.noLessons,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (nextDate != null) {
+                Spacer(Modifier.height(20.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigateToDate(nextDate) },
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.nextLessonDayLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${nextDate.dayOfMonth} ${strings.monthsGenitive[nextDate.monthNumber - 1]}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SundayPage(date: LocalDate, s: Strings) {
     Box(
@@ -1228,6 +1354,7 @@ private fun LessonTypeChip(type: LessonType, alpha: Float, strings: Strings) {
         LessonType.PRACTICE -> strings.practice to MaterialTheme.colorScheme.primary
         LessonType.LAB -> strings.lab to MaterialTheme.colorScheme.tertiary
         LessonType.OTHER -> strings.lesson to MaterialTheme.colorScheme.onSurfaceVariant
+        LessonType.EXAM -> strings.examLabel to MaterialTheme.colorScheme.error
     }
 
     Surface(

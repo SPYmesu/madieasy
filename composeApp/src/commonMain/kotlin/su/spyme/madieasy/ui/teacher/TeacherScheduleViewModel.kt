@@ -11,18 +11,31 @@ import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Teacher
 import su.spyme.madieasy.data.model.TeacherSchedule
+import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
+import su.spyme.madieasy.data.repository.ZaochRepository
 
+/**
+ * Расписание преподавателя для просмотра (из поиска / из пары). Показывает
+ * и очную недельную сетку, и заочные пары по датам. `fullTimeId == -1`
+ * означает «нет очного источника», `extramuralKey.isEmpty()` — «нет заочного».
+ */
 class TeacherScheduleViewModel(
     private val repository: TeacherRepository,
+    private val zaochRepository: ZaochRepository,
     private val favoriteRepository: FavoriteTeacherRepository,
-    val prId: Int,
-    val prName: String
+    val displayName: String,
+    val fullTimeId: Int,
+    val fullTimeName: String,
+    val extramuralKey: String,
 ) : ViewModel() {
 
     private val _schedule = MutableStateFlow<TeacherSchedule?>(null)
     val schedule: StateFlow<TeacherSchedule?> = _schedule
+
+    private val _zaochLessons = MutableStateFlow<List<ZaochLesson>>(emptyList())
+    val zaochLessons: StateFlow<List<ZaochLesson>> = _zaochLessons
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
@@ -36,30 +49,32 @@ class TeacherScheduleViewModel(
     private val _showExams = MutableStateFlow(false)
     val showExams: StateFlow<Boolean> = _showExams
 
+    private val hasFullTime get() = fullTimeId != -1 && fullTimeName.isNotEmpty()
+
     fun toggleExams() {
         _showExams.value = !_showExams.value
-        if (_showExams.value && _examState.value == null) loadExams()
+        if (_showExams.value && _examState.value == null && hasFullTime) loadExams()
     }
 
     private fun loadExams() {
         viewModelScope.launch {
             try {
-                _examState.value = repository.getExamSchedule(prId, prName)
+                _examState.value = repository.getExamSchedule(fullTimeId, fullTimeName)
             } catch (_: Exception) { }
         }
     }
 
     val isFavorite: StateFlow<Boolean> = favoriteRepository.favoritesFlow
-        .map { list -> list.any { it.id == prId } }
+        .map { list -> hasFullTime && list.any { it.id == fullTimeId } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val canFavorite: Boolean get() = hasFullTime
+
     fun toggleFavorite() {
+        if (!hasFullTime) return
         viewModelScope.launch {
-            if (isFavorite.value) {
-                favoriteRepository.removeFavorite(prId)
-            } else {
-                favoriteRepository.addFavorite(Teacher(prId, prName))
-            }
+            if (isFavorite.value) favoriteRepository.removeFavorite(fullTimeId)
+            else favoriteRepository.addFavorite(Teacher(fullTimeId, fullTimeName))
         }
     }
 
@@ -72,8 +87,12 @@ class TeacherScheduleViewModel(
             _isLoading.value = true
             _error.value = null
             try {
-                _schedule.value = repository.getSchedule(prId, prName)
-                if (_schedule.value == null) {
+                if (hasFullTime) _schedule.value = repository.getSchedule(fullTimeId, fullTimeName)
+                if (extramuralKey.isNotEmpty()) {
+                    _zaochLessons.value =
+                        zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, extramuralKey)
+                }
+                if (_schedule.value == null && _zaochLessons.value.isEmpty()) {
                     _error.value = "Расписание не найдено"
                 }
             } catch (e: Exception) {

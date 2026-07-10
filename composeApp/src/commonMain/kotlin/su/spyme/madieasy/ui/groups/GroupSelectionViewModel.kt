@@ -4,45 +4,85 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.GroupChoice
+import su.spyme.madieasy.data.model.ScheduleSubject
+import su.spyme.madieasy.data.model.mergeGroupChoices
+import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.repository.ScheduleRepository
+import su.spyme.madieasy.data.repository.TeacherRepository
+import su.spyme.madieasy.data.repository.ZaochRepository
 
+enum class SubjectRole { STUDENT, TEACHER }
+
+/**
+ * Выбор субъекта расписания. Роль СТУДЕНТ — единый список групп (очные +
+ * заочные), роль ПРЕПОДАВАТЕЛЬ — единый список преподавателей (очные из
+ * API + заочные из скрапера, сматченные по ФИО с полным именем).
+ */
 class GroupSelectionViewModel(
-    private val repository: ScheduleRepository
+    private val repository: ScheduleRepository,
+    private val zaochRepository: ZaochRepository,
+    private val teacherRepository: TeacherRepository,
 ) : ViewModel() {
 
-    private val _allGroups = MutableStateFlow<List<Group>>(emptyList())
-    private val _searchQuery = MutableStateFlow("")
-    private val _isLoading = MutableStateFlow(false)
-    private val _error = MutableStateFlow<String?>(null)
+    private val _role = MutableStateFlow(SubjectRole.STUDENT)
+    val role: StateFlow<SubjectRole> = _role
 
+    private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
+
+    private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
+
+    private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    private val _filteredGroups = MutableStateFlow<List<Group>>(emptyList())
-    val filteredGroups: StateFlow<List<Group>> = _filteredGroups
+    private var allGroups = listOf<GroupChoice>()
+    private var allTeachers = listOf<ScheduleSubject.Teacher>()
+
+    private val _filteredGroups = MutableStateFlow<List<GroupChoice>>(emptyList())
+    val filteredGroups: StateFlow<List<GroupChoice>> = _filteredGroups
+
+    private val _filteredTeachers = MutableStateFlow<List<ScheduleSubject.Teacher>>(emptyList())
+    val filteredTeachers: StateFlow<List<ScheduleSubject.Teacher>> = _filteredTeachers
 
     init {
         loadGroups()
-        viewModelScope.launch {
-            combine(_allGroups, _searchQuery) { groups, query ->
-                if (query.isBlank()) groups
-                else groups.filter { it.name.contains(query, ignoreCase = true) }
-            }.collect { _filteredGroups.value = it }
-        }
+    }
+
+    fun setRole(role: SubjectRole) {
+        if (role == _role.value) return
+        _role.value = role
+        _searchQuery.value = ""
+        applyFilter()
+        if (role == SubjectRole.TEACHER && allTeachers.isEmpty()) loadTeachers()
     }
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
+        applyFilter()
     }
 
-    fun selectGroup(group: Group) {
+    private fun applyFilter() {
+        val q = _searchQuery.value.trim()
+        _filteredGroups.value = if (q.isBlank()) allGroups
+            else allGroups.filter { it.name.contains(q, ignoreCase = true) }
+        _filteredTeachers.value = if (q.isBlank()) allTeachers
+            else allTeachers.filter { it.displayName.contains(q, ignoreCase = true) }
+    }
+
+    fun selectGroup(choice: GroupChoice) {
         viewModelScope.launch {
-            repository.saveSelectedGroup(group)
+            repository.saveSelectedSubject(
+                if (choice.isExtramural) ScheduleSubject.ExtramuralGroup(choice.name)
+                else ScheduleSubject.FullTimeGroup(choice.fullTimeId!!, choice.name)
+            )
         }
+    }
+
+    fun selectTeacher(teacher: ScheduleSubject.Teacher) {
+        viewModelScope.launch { repository.saveSelectedSubject(teacher) }
     }
 
     fun loadGroups() {
@@ -50,7 +90,10 @@ class GroupSelectionViewModel(
             _isLoading.value = true
             _error.value = null
             try {
-                _allGroups.value = repository.getGroups()
+                val fullTime = repository.getGroups()
+                val extramural = runCatching { zaochRepository.getGroupKeys() }.getOrDefault(emptyList())
+                allGroups = mergeGroupChoices(fullTime, extramural)
+                applyFilter()
             } catch (e: Exception) {
                 _error.value = e.message ?: "Ошибка загрузки групп"
             } finally {
@@ -59,17 +102,24 @@ class GroupSelectionViewModel(
         }
     }
 
-    fun refreshGroups() {
+    private fun loadTeachers() {
         viewModelScope.launch {
             _isLoading.value = true
             _error.value = null
             try {
-                _allGroups.value = repository.refreshGroups()
+                val fullTime = teacherRepository.getTeachers()
+                val extramural = runCatching { zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
+                allTeachers = mergeTeachers(fullTime, extramural)
+                applyFilter()
             } catch (e: Exception) {
-                _error.value = e.message ?: "Ошибка загрузки групп"
+                _error.value = e.message ?: "Ошибка загрузки"
             } finally {
                 _isLoading.value = false
             }
         }
+    }
+
+    fun retry() {
+        if (_role.value == SubjectRole.STUDENT) loadGroups() else loadTeachers()
     }
 }

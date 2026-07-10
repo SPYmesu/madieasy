@@ -25,6 +25,8 @@ import su.spyme.madieasy.data.repository.NoteRepository
 import su.spyme.madieasy.data.repository.PinRepository
 import su.spyme.madieasy.data.repository.ScheduleRepository
 import su.spyme.madieasy.data.repository.SettingsRepository
+import su.spyme.madieasy.data.repository.TeacherRepository
+import su.spyme.madieasy.data.repository.ZaochRepository
 
 class ScheduleViewModel(
     private val repository: ScheduleRepository,
@@ -32,7 +34,9 @@ class ScheduleViewModel(
     private val settingsRepository: SettingsRepository,
     private val curriculumRepository: CurriculumRepository,
     private val pinRepository: PinRepository,
-    private val noteRepository: NoteRepository
+    private val noteRepository: NoteRepository,
+    private val zaochRepository: ZaochRepository,
+    private val teacherRepository: TeacherRepository
 ) : ViewModel() {
 
     private val _schedule = MutableStateFlow<WeekSchedule?>(null)
@@ -52,6 +56,21 @@ class ScheduleViewModel(
 
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady
+
+    // Выбранный субъект: очная группа (рендерится из [schedule] прежней
+    // логикой) либо заочная группа / преподаватель (пары по датам ниже).
+    private val _selectedSubject = MutableStateFlow<ScheduleSubject?>(null)
+    val selectedSubject: StateFlow<ScheduleSubject?> = _selectedSubject
+
+    // Заочные пары субъекта (заочная группа или заочный препод) и очная
+    // недельная сетка преподавателя. Пусты для очной группы.
+    private val _zaochLessons = MutableStateFlow<List<ZaochLesson>>(emptyList())
+    val zaochLessons: StateFlow<List<ZaochLesson>> = _zaochLessons
+    private val _teacherWeek = MutableStateFlow<TeacherSchedule?>(null)
+    val teacherWeek: StateFlow<TeacherSchedule?> = _teacherWeek
+    // Очные экзамены преподавателя (по датам, показываются в сессию).
+    private val _teacherExams = MutableStateFlow<List<Exam>>(emptyList())
+    val teacherExams: StateFlow<List<Exam>> = _teacherExams
 
     private val _cachedAt = MutableStateFlow<Long?>(null)
     val cachedAt: StateFlow<Long?> = _cachedAt
@@ -164,14 +183,131 @@ class ScheduleViewModel(
             val cachedExams = repository.getCachedExamSchedule()
             if (cachedExams != null) _examState.value = cachedExams.state
 
-            repository.selectedGroupFlow().collect { group ->
-                _selectedGroup.value = group
+            repository.selectedSubjectFlow().collect { subject ->
+                _selectedSubject.value = subject
+                loadSubject(subject)
                 _isReady.value = true
-                if (group != null) {
-                    loadFromCacheOrFetch(group.id)
-                }
             }
         }
+    }
+
+    // Загружает данные под выбранный субъект. Очная группа идёт прежним
+    // путём (кэш/сеть недельной сетки); заочная группа и преподаватель —
+    // сессионные пары по датам (+ очная недельная сетка препода).
+    private suspend fun loadSubject(subject: ScheduleSubject?) {
+        when (subject) {
+            is ScheduleSubject.FullTimeGroup -> {
+                _zaochLessons.value = emptyList()
+                _teacherWeek.value = null
+                _teacherExams.value = emptyList()
+                _selectedGroup.value = Group(subject.id, subject.name)
+                loadFromCacheOrFetch(subject.id)
+            }
+            is ScheduleSubject.ExtramuralGroup -> {
+                _selectedGroup.value = null
+                _schedule.value = null
+                _teacherWeek.value = null
+                _teacherExams.value = emptyList()
+                loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name)
+            }
+            is ScheduleSubject.Teacher -> {
+                _selectedGroup.value = null
+                _schedule.value = null
+                loadTeacherSubject(subject)
+            }
+            null -> {
+                _selectedGroup.value = null
+                _schedule.value = null
+                _zaochLessons.value = emptyList()
+                _teacherWeek.value = null
+                _teacherExams.value = emptyList()
+            }
+        }
+    }
+
+    private suspend fun loadZaoch(sections: List<String>, key: String) {
+        _isLoading.value = true
+        _error.value = null
+        try {
+            _zaochLessons.value = zaochRepository.getLessons(sections, key)
+        } catch (e: Exception) {
+            _error.value = e.message ?: "Ошибка загрузки"
+        }
+        _isLoading.value = false
+    }
+
+    private suspend fun loadTeacherSubject(subject: ScheduleSubject.Teacher) {
+        _isLoading.value = true
+        _error.value = null
+        try {
+            _zaochLessons.value = subject.extramuralKey
+                ?.let { zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, it) }
+                .orEmpty()
+            val ftId = subject.fullTimeId
+            val ftName = subject.fullTimeName
+            if (ftId != null && ftName != null) {
+                _teacherWeek.value = teacherRepository.getSchedule(ftId, ftName)
+                _teacherExams.value =
+                    (teacherRepository.getExamSchedule(ftId, ftName) as? ExamScheduleState.Ready)
+                        ?.exams.orEmpty()
+            } else {
+                _teacherWeek.value = null
+                _teacherExams.value = emptyList()
+            }
+        } catch (e: Exception) {
+            _error.value = e.message ?: "Ошибка загрузки"
+        }
+        _isLoading.value = false
+    }
+
+    /**
+     * Пары субъекта на конкретную дату — для заочной группы и препода.
+     * Очная группа рендерится из [schedule] прежней логикой экрана.
+     * Заочные сессии и очные экзамены преподавателя привязаны к своим
+     * датам (показываются всегда); очная недельная сетка препода — только
+     * в учебные дни ([isRegular] по календарю), а не в каникулы/практику/сессию.
+     */
+    fun subjectLessonsForDate(date: LocalDate, weekType: WeekType, isRegular: Boolean): List<Lesson> {
+        val out = mutableListOf<Lesson>()
+        for (z in _zaochLessons.value) if (z.date == date) {
+            val type = if (z.isExam) LessonType.EXAM else LessonType.OTHER
+            out += Lesson(z.time, z.subject, type, Frequency.WEEKLY, z.room, z.who)
+        }
+        for (e in _teacherExams.value) if (e.date == date) {
+            val time = e.dateTime.time.toString().take(5)
+            out += Lesson(time, e.subject, LessonType.EXAM, Frequency.WEEKLY, e.room, e.teacher)
+        }
+        if (isRegular) _teacherWeek.value?.let { ts ->
+            val target = weekdayRuName(date)
+            if (target != null) {
+                ts.days.firstOrNull { it.dayOfWeek.lowercase().contains(target) }
+                    ?.lessons?.filter { showByWeekType(it.frequency, weekType) }
+                    ?.forEach {
+                        out += Lesson(it.time, it.subject, it.type, it.frequency, it.room,
+                            it.groups.joinToString(", "))
+                    }
+            }
+        }
+        return out.sortedBy { startMinutesOf(it.time) }
+    }
+
+
+    private fun weekdayRuName(date: LocalDate): String? = listOf(
+        "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"
+    ).getOrNull(date.dayOfWeek.isoDayNumber - 1)
+
+    private fun showByWeekType(freq: Frequency, weekType: WeekType): Boolean = when (freq) {
+        Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY ->
+            weekType == WeekType.NUMERATOR || weekType == WeekType.UNKNOWN
+        Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY ->
+            weekType == WeekType.DENOMINATOR || weekType == WeekType.UNKNOWN
+        else -> true
+    }
+
+    private fun startMinutesOf(time: String): Int {
+        val hm = time.substringBefore("-").substringBefore("–").trim().split(":")
+        return (hm.getOrNull(0)?.trim()?.toIntOrNull() ?: 0) * 60 +
+            (hm.getOrNull(1)?.trim()?.toIntOrNull() ?: 0)
     }
 
     /** Показывает расписание из кэша, а если кэша нет — идёт в сеть. */
