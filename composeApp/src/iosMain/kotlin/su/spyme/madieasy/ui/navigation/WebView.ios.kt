@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.interop.UIKitView
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCSignatureOverride
+import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSError
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
@@ -14,6 +17,7 @@ import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebpagePreferences
 import platform.darwin.NSObject
 
+@OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun MadiWebView(
     url: String,
@@ -27,8 +31,9 @@ actual fun MadiWebView(
         factory = {
             val pagePrefs = WKWebpagePreferences().apply { allowsContentJavaScript = true }
             val config = WKWebViewConfiguration().apply { defaultWebpagePreferences = pagePrefs }
-            val webView = WKWebView(frame = platform.CoreGraphics.CGRectZero.readValue(), configuration = config)
+            val webView = WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config)
             webView.navigationDelegate = object : NSObject(), WKNavigationDelegateProtocol {
+                @ObjCSignatureOverride
                 override fun webView(
                     webView: WKWebView,
                     didFailNavigation: WKNavigation?,
@@ -37,6 +42,7 @@ actual fun MadiWebView(
                     errorCallback(withError.localizedDescription)
                 }
 
+                @ObjCSignatureOverride
                 override fun webView(
                     webView: WKWebView,
                     didFailProvisionalNavigation: WKNavigation?,

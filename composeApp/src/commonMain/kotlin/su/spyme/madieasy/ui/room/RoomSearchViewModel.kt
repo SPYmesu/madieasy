@@ -45,6 +45,6 @@ class RoomSearchViewModel : ViewModel() {
                 result.getOrPut(lesson.room) { mutableListOf() }.add(slot)
             }
         }
-        return result.toSortedMap()
+        return result.toList().sortedBy { it.first }.toMap()
     }
 }
