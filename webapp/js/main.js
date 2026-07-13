@@ -235,17 +235,19 @@ async function main() {
         appState.selectedSubject.set({ kind: 'group', id: groupId, name: decodeURIComponent(groupName) });
     }
 
-    // Ждём результат пробы навигации — до роутинга, чтобы gate был известен
-    // всем экранам с первого рендера. По таймауту / ошибке — false (скрыта).
-    appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
+    // Демо-навигация доступна ТОЛЬКО по прямой ссылке (`?from`/`?to`) или на `#/nav`.
+    // В обычном UI приложения навигации нет: без deep-link backend даже не пробуем,
+    // поэтому gate остаётся false и nav-кнопки в расписании/поиске не показываются.
+    // Кто знает ссылку — тот открывает.
+    const navFrom = urlParams.get('from');
+    const navTo = urlParams.get('to');
+    const navByLink = !!(navFrom || navTo) || location.hash.startsWith('#/nav');
+    appState.navAvailable.set(navByLink && await withTimeout('navProbe', 3000, navProbe).catch(() => false));
 
     // QR-сценарий: гость кликнул прямую ссылку вида
     // `https://madieasy.spyme.su/?from=...&to=...` без хэш-роута.
     // Hash в превью мессенджеров обрезается, поэтому ссылку шарим
     // в query — а здесь переносим параметры в хэш и идём на /nav.
-    // Пока навигация недоступна, deep-link игнорируем.
-    const navFrom = urlParams.get('from');
-    const navTo = urlParams.get('to');
     if ((navFrom || navTo) && appState.navAvailable.get()) {
         const q = new URLSearchParams();
         if (navFrom) q.set('from', navFrom);
