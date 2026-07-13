@@ -42,12 +42,21 @@ fun Application.configureNavigationRateLimit() {
 
 fun Route.navigationRoutes(service: NavigationService) {
     route("/api/navigation") {
+        // Демо-фаза: навигация отдаётся только webapp-клиенту (метку client=web
+        // шлёт webapp по deep-link). Нативное приложение метку не шлёт → у него
+        // навигация остаётся скрытой (проба /buildings получает 404). Снять этот
+        // гейт, когда навигация выкатывается на всех.
+        val webOnly: suspend io.ktor.server.application.ApplicationCall.() -> Boolean = {
+            if (request.queryParameters["client"] != "web") { respond(HttpStatusCode.NotFound); false } else true
+        }
 
         get("/buildings") {
+            if (!call.webOnly()) return@get
             call.respond(service.buildings())
         }
 
         get("/search") {
+            if (!call.webOnly()) return@get
             val q = call.request.queryParameters["q"].orEmpty()
             val limit = call.request.queryParameters["limit"]?.toIntOrNull()
                 ?.coerceIn(1, SEARCH_LIMIT_MAX)
@@ -57,6 +66,7 @@ fun Route.navigationRoutes(service: NavigationService) {
 
         rateLimit(RateLimitName("nav-route")) {
             get("/route") {
+                if (!call.webOnly()) return@get
                 val from = call.request.queryParameters["from"]
                 val to = call.request.queryParameters["to"]
                 val accessible = call.request.queryParameters["accessible"].toBoolean()

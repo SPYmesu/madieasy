@@ -72,11 +72,13 @@ export const api = {
     news:            ()           => request('/api/news'),
     newsArticle:     (slug)       => request(`/api/news/${encodeURIComponent(slug)}`),
 
-    // Indoor-навигация. Эндпоинты доступны только если на сервере
-    // подключён NAV_DATA_DIR; в dev без данных все три вернут 404.
+    // Indoor-навигация. Эндпоинты доступны только если на сервере подключён
+    // NAV_DATA_DIR; в dev без данных все три вернут 404. Метка client=web —
+    // демо-гейт: сервер отдаёт навигацию только webapp-клиенту (нативное
+    // приложение метку не шлёт, поэтому у него навигация скрыта).
     navigation: {
-        buildings: ()                                => request('/api/navigation/buildings'),
-        search:    (q, limit = 10)                   => request('/api/navigation/search', { query: { q, limit } }),
-        route:     (from, to, accessible = false)    => request('/api/navigation/route', { query: { from, to, accessible } }),
+        buildings: ()                                => request('/api/navigation/buildings', { query: { client: 'web' } }),
+        search:    (q, limit = 10)                   => request('/api/navigation/search', { query: { q, limit, client: 'web' } }),
+        route:     (from, to, accessible = false)    => request('/api/navigation/route', { query: { from, to, accessible, client: 'web' } }),
     },
 };
