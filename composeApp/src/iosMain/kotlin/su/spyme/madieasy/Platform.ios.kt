@@ -7,6 +7,7 @@ import io.ktor.client.*
 import io.ktor.client.engine.darwin.*
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.staticCFunction
+import kotlinx.datetime.Clock
 import okio.Path.Companion.toPath
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
@@ -60,7 +61,7 @@ actual fun scheduleNotification(id: Int, title: String, body: String, triggerAtM
         setBody(body)
         setSound(platform.UserNotifications.UNNotificationSound.defaultSound)
     }
-    val nowMillis = platform.Foundation.NSDate().timeIntervalSince1970 * 1000
+    val nowMillis = Clock.System.now().toEpochMilliseconds()
     val delaySeconds = ((triggerAtMillis - nowMillis) / 1000.0).coerceAtLeast(1.0)
     val trigger = platform.UserNotifications.UNTimeIntervalNotificationTrigger.triggerWithTimeInterval(
         delaySeconds, repeats = false
@@ -90,7 +91,7 @@ actual fun shareText(text: String, fileName: String) {
     val fileUrl = NSURL.fileURLWithPath(path)
 
     val scene = UIApplication.sharedApplication.connectedScenes.firstOrNull() as? platform.UIKit.UIWindowScene
-    val rootVc = scene?.windows?.firstOrNull { (it as? platform.UIKit.UIWindow)?.isKeyWindow == true }
+    val rootVc = scene?.windows?.firstOrNull { (it as? platform.UIKit.UIWindow)?.isKeyWindow() == true }
         ?.let { (it as platform.UIKit.UIWindow).rootViewController }
         ?: UIApplication.sharedApplication.keyWindow?.rootViewController
         ?: return
@@ -116,16 +117,13 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
 // всё время жизни приложения — лишняя сложность, которая пока не нужна. Вернуть
 // "unknown" нормально — покрытие на Android уже есть, а webapp может прочитать
 // navigator.connection из JS отдельным проходом позже.
-@OptIn(ExperimentalForeignApi::class)
 actual fun millisSinceStart(): Long {
-    // ProcessInfo.systemUptime возвращает секунды с момента загрузки; нам нужны секунды
-    // с момента старта процесса. У NSProcessInfo нет аксессора "время старта
-    // процесса"; ближайшее — Date() в момент static init, захвачен ниже.
-    val now = platform.Foundation.NSDate().timeIntervalSince1970
-    return ((now - iosLaunchEpochSec) * 1000).toLong().coerceAtLeast(0)
+    // Миллисекунды с момента старта процесса: эпоху захватываем в static init
+    // (iosLaunchEpochMs) и вычитаем из текущего времени.
+    return (Clock.System.now().toEpochMilliseconds() - iosLaunchEpochMs).coerceAtLeast(0)
 }
 
-private val iosLaunchEpochSec: Double = platform.Foundation.NSDate().timeIntervalSince1970
+private val iosLaunchEpochMs: Long = Clock.System.now().toEpochMilliseconds()
 
 actual fun networkType(): String = "unknown"
 
@@ -138,6 +136,7 @@ actual fun getPlatformName(): String {
 
 private var iosCrashHandlerInstalled = false
 
+@OptIn(ExperimentalForeignApi::class)
 actual fun installAnalyticsCrashHandler() {
     if (iosCrashHandlerInstalled) return
     iosCrashHandlerInstalled = true

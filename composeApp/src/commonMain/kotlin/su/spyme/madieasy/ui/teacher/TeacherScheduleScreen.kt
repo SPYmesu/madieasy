@@ -167,7 +167,7 @@ fun TeacherScheduleScreen(
                                 }
                             }
                             // Заочные пары преподавателя — по конкретным датам.
-                            val byDate = zaochLessons.groupBy { it.date }.toSortedMap()
+                            val byDate = zaochLessons.groupBy { it.date }.toList().sortedBy { it.first }
                             if (byDate.isNotEmpty()) {
                                 item(key = "zaoch-header") {
                                     Text(
