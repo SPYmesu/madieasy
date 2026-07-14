@@ -12,7 +12,11 @@ import {
 
 const FAVORITES_KEY = 'app.favoriteTeachers';
 
-// Избранное — только для очных преподавателей (у заочного-only нет id).
+// Стабильный ключ избранного: очный id, а у заочного-only препода — его ключ.
+function favKey(t) {
+    return t.fullTimeId != null ? `id:${t.fullTimeId}` : `ex:${t.extramuralKey}`;
+}
+
 // Храним субъект-подобный объект; старую схему {id,name} мигрируем на чтении.
 async function getFavorites() {
     const raw = await store.getJson(FAVORITES_KEY, []) || [];
@@ -20,14 +24,13 @@ async function getFavorites() {
         ? f
         : { displayName: f.name, fullTimeId: f.id, fullTimeName: f.name, extramuralKey: '' });
 }
-async function isFavorite(fullTimeId) {
-    if (fullTimeId == null) return false;
+async function isFavorite(teacher) {
     const list = await getFavorites();
-    return list.some(f => f.fullTimeId === fullTimeId);
+    return list.some(f => favKey(f) === favKey(teacher));
 }
 async function toggleFavorite(teacher) {
     const list = await getFavorites();
-    const idx = list.findIndex(f => f.fullTimeId === teacher.fullTimeId);
+    const idx = list.findIndex(f => favKey(f) === favKey(teacher));
     if (idx >= 0) list.splice(idx, 1);
     else list.push(teacher);
     await store.setJson(FAVORITES_KEY, list);
@@ -126,6 +129,15 @@ export async function renderTeacherSchedule(params) {
     const extramuralKey = params?.exKey || '';
     const hasFullTime = Number.isFinite(fullTimeId) && !!fullTimeName;
 
+    // Субъект для избранного — id только у очных, у заочных-only ключ.
+    const subject = {
+        displayName,
+        fullTimeId: hasFullTime ? fullTimeId : null,
+        fullTimeName: hasFullTime ? fullTimeName : null,
+        extramuralKey,
+    };
+    const canFavorite = hasFullTime || !!extramuralKey;
+
     try { analyticsEvent('teacher_schedule_viewed', 'TeacherSchedule', { teacher: displayName }); } catch {}
 
     const state = {
@@ -136,14 +148,14 @@ export async function renderTeacherSchedule(params) {
         loaded: false,
         loading: true,
         error: null,
-        isFav: hasFullTime ? await isFavorite(fullTimeId) : false,
+        isFav: canFavorite ? await isFavorite(subject) : false,
     };
 
     const body = el('div');
 
-    const starBtn = hasFullTime ? el('button.icon-btn', {
+    const starBtn = canFavorite ? el('button.icon-btn', {
         onClick: async () => {
-            state.isFav = await toggleFavorite({ displayName, fullTimeId, fullTimeName, extramuralKey });
+            state.isFav = await toggleFavorite(subject);
             starBtn.replaceChildren(state.isFav ? icons.star() : icons.starOutline());
             starBtn.classList.toggle('starred', state.isFav);
         },
