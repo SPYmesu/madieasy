@@ -252,7 +252,14 @@ async function main() {
         const q = new URLSearchParams();
         if (navFrom) q.set('from', navFrom);
         if (navTo) q.set('to', navTo);
-        location.hash = '#/nav?' + q.toString();
+        // from/to вычищаем из query после переноса в hash: navigation.js
+        // пишет маршрут только в hash, а оставшийся `?from=&to=` копится
+        // рядом и накладывается на последующие переходы. Прочие параметры
+        // (ref=… для атрибуции) сохраняем.
+        urlParams.delete('from');
+        urlParams.delete('to');
+        const rest = urlParams.toString();
+        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
     }
 
     const startParam = platform.startParam();
