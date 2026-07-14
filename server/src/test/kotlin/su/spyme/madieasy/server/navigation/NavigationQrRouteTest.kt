@@ -1,0 +1,116 @@
+package su.spyme.madieasy.server.navigation
+
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.install
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import su.spyme.madieasy.data.export.QrEncoder
+import su.spyme.madieasy.data.export.QrSvgRenderer
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class NavigationQrRouteTest {
+
+    private val service = NavigationService.fromClasspath("navigation")
+    private val baseUrl = "https://madieasy.example"
+
+    private fun ApplicationTestBuilder.configure() {
+        application {
+            install(ContentNegotiation) { json() }
+            configureNavigationRateLimit()
+            routing { navigationRoutes(service, baseUrl) }
+        }
+    }
+
+    @Test
+    fun `GET qr отдаёт самодостаточный SVG`() = testApplication {
+        configure()
+        val response = client.get("/api/navigation/qr?from=room-101-glk&to=room-201-glk&client=web")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("image/svg+xml", response.headers[HttpHeaders.ContentType]?.substringBefore(';'))
+
+        val body = response.bodyAsText()
+        assertTrue(body.startsWith("<svg"), "ожидали SVG, получили: ${body.take(40)}")
+        assertTrue("linearGradient" in body, "градиент — часть фирменного стиля")
+        // Логотип обязан быть вшит: SVG показывается через <img> и растеризуется на canvas,
+        // внешняя картинка там не загрузится и «испортит» canvas.
+        assertTrue("data:image/png;base64," in body, "логотип должен быть data:-URI")
+        // Любая внешняя картинка не загрузится в <img>-режиме и «испортит» canvas, поэтому
+        // все href обязаны быть data:-URI (xmlns не в счёт — это не загружаемый ресурс).
+        val hrefs = Regex("""\bhref="([^"]*)"""").findAll(body).map { it.groupValues[1] }.toList()
+        assertTrue(hrefs.isNotEmpty(), "логотип должен подключаться через href")
+        assertTrue(hrefs.all { it.startsWith("data:") }, "внешние ссылки в SVG: $hrefs")
+
+        assertNotNull(response.headers[HttpHeaders.CacheControl], "ответ детерминирован — надо кэшировать")
+    }
+
+    /**
+     * Пинит всю цепочку разом: что в QR попадает ссылка на наш origin, с `ref=nav-qr`
+     * и percent-encoded параметрами — а не что-то другое.
+     */
+    @Test
+    fun `в QR зашита ссылка нашего origin с ref=nav-qr`() = testApplication {
+        configure()
+        val body = client.get("/api/navigation/qr?from=room-101-glk&to=room-201-glk&client=web").bodyAsText()
+
+        val expectedUrl = "$baseUrl/?from=room-101-glk&to=room-201-glk&ref=nav-qr"
+        val expected = QrSvgRenderer.render(QrEncoder.encode(expectedUrl), logoDataUri = QrLogo.dataUri)
+        assertEquals(expected, body)
+    }
+
+    @Test
+    fun `кириллица в параметрах кодируется, а не ломает ссылку`() = testApplication {
+        configure()
+        val response = client.get("/api/navigation/qr?from=Б-317&to=Актовый&client=web")
+        assertEquals(HttpStatusCode.OK, response.status)
+
+        val expectedUrl = navShareUrl(baseUrl, "Б-317", "Актовый")
+        assertTrue("%D0%91-317" in expectedUrl, "кириллица должна уйти в percent-encoding: $expectedUrl")
+        assertEquals(
+            QrSvgRenderer.render(QrEncoder.encode(expectedUrl), logoDataUri = QrLogo.dataUri),
+            response.bodyAsText(),
+        )
+    }
+
+    @Test
+    fun `GET qr без параметров возвращает 400`() = testApplication {
+        configure()
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.get("/api/navigation/qr?to=room-201-glk&client=web").status,
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.get("/api/navigation/qr?from=room-101-glk&client=web").status,
+        )
+    }
+
+    @Test
+    fun `слишком длинный параметр возвращает 400`() = testApplication {
+        configure()
+        val long = "я".repeat(65)
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.get("/api/navigation/qr?from=$long&to=room-201-glk&client=web").status,
+        )
+    }
+
+    /** Гейт демо-фазы: навигация отдаётся только webapp-клиенту. */
+    @Test
+    fun `GET qr без client=web возвращает 404`() = testApplication {
+        configure()
+        assertEquals(
+            HttpStatusCode.NotFound,
+            client.get("/api/navigation/qr?from=room-101-glk&to=room-201-glk").status,
+        )
+    }
+}

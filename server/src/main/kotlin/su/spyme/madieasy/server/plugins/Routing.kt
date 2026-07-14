@@ -87,7 +87,7 @@ fun Application.configureRouting(
         curriculumRoutes(service)
         teacherRoutes(service)
         eventsRoutes(registry, service)
-        navigation?.let { navigationRoutes(it) }
+        navigation?.let { navigationRoutes(it, config.webappUrl) }
         newsRoutes(news)
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.

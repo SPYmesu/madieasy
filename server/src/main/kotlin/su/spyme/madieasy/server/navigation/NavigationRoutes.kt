@@ -1,20 +1,33 @@
 package su.spyme.madieasy.server.navigation
 
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.encodeURLParameter
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
+import su.spyme.madieasy.data.export.QrEncoder
+import su.spyme.madieasy.data.export.QrSvgRenderer
 import su.spyme.madieasy.server.navigation.model.RouteError
 import kotlin.time.Duration.Companion.minutes
 
 private const val SEARCH_LIMIT_DEFAULT = 10
 private const val SEARCH_LIMIT_MAX = 50
+
+/**
+ * Ограничение длины `from`/`to` для QR. Держит версию кода в разумных рамках (при 64 символах
+ * кириллицы в каждом параметре — не больше 32-й версии) и заодно режет абьюз эндпоинта.
+ */
+private const val QR_PARAM_MAX_LENGTH = 64
 
 /**
  * Регистрирует лимитер "nav-route" (60 запросов в минуту на IP) внутри
@@ -40,7 +53,14 @@ fun Application.configureNavigationRateLimit() {
     install(RateLimit) { registerNavRouteLimiter() }
 }
 
-fun Route.navigationRoutes(service: NavigationService) {
+/**
+ * @param publicBaseUrl origin, который зашивается в QR-код (`WEBAPP_URL`). Дефолт нужен тестам,
+ *   которым сам origin не важен.
+ */
+fun Route.navigationRoutes(
+    service: NavigationService,
+    publicBaseUrl: String = "https://madieasy.spyme.su",
+) {
     route("/api/navigation") {
         // Демо-фаза: навигация отдаётся только webapp-клиенту (метку client=web
         // шлёт webapp по deep-link). Нативное приложение метку не шлёт → у него
@@ -94,5 +114,45 @@ fun Route.navigationRoutes(service: NavigationService) {
                 }
             }
         }
+
+        get("/qr") {
+            if (!call.webOnly()) return@get
+            val from = call.request.queryParameters["from"]?.trim()
+            val to = call.request.queryParameters["to"]?.trim()
+            if (from.isNullOrBlank() || to.isNullOrBlank() ||
+                from.length > QR_PARAM_MAX_LENGTH || to.length > QR_PARAM_MAX_LENGTH
+            ) {
+                call.respond(
+                    HttpStatusCode.BadRequest,
+                    RouteError("invalid_room", unresolved = if (from.isNullOrBlank()) "from" else "to"),
+                )
+                return@get
+            }
+
+            val svg = QrSvgRenderer.render(
+                QrEncoder.encode(navShareUrl(publicBaseUrl, from, to)),
+                logoDataUri = QrLogo.dataUri,
+            )
+            // Чистая функция от (from, to, WEBAPP_URL) — кэшировать можно смело.
+            call.response.header(HttpHeaders.CacheControl, "public, max-age=604800, immutable")
+            call.respondText(svg, ContentType.Image.SVG)
+        }
     }
+}
+
+/**
+ * Ссылка, которая зашивается в QR. Собирается **на сервере** из `from`/`to`, а не принимается
+ * готовой: иначе эндпоинт стал бы открытым QR-прокси, штампующим коды на чужие URL с нашего домена.
+ * Параметры уходят только в percent-encoded query нашего же origin.
+ *
+ * `ref=nav-qr` отличает переходы по отсканированному коду от переходов по скопированной ссылке
+ * (`ref=nav-share`, см. `webapp/js/screens/navigation.js`).
+ */
+internal fun navShareUrl(baseUrl: String, from: String, to: String): String = buildString {
+    append(baseUrl.trimEnd('/'))
+    append("/?from=")
+    append(from.encodeURLParameter())
+    append("&to=")
+    append(to.encodeURLParameter())
+    append("&ref=nav-qr")
 }

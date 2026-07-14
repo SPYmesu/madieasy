@@ -644,6 +644,59 @@
 .lesson-sheet-action.action-danger:hover {
     background: color-mix(in srgb, var(--md-error) 8%, transparent);
 }
+
+/* Шит с QR-кодом маршрута (qr-sheet.js). */
+.qr-sheet-title {
+    font-size: 16px;
+    font-weight: 700;
+    text-align: center;
+}
+.qr-sheet-caption {
+    font-size: 13px;
+    color: var(--md-on-surface-variant);
+    text-align: center;
+    margin-top: 2px;
+}
+.qr-sheet-image {
+    display: block;
+    width: 100%;
+    max-width: 280px;
+    aspect-ratio: 1;
+    margin: 12px auto 4px;
+    border-radius: 16px;
+    /* Код всегда на белом: на тёмной теме тёмные модули иначе сливаются с фоном. */
+    background: #fff;
+    opacity: 0;
+    transition: opacity 160ms ease;
+}
+.qr-sheet-image.is-loaded {
+    opacity: 1;
+}
+.qr-sheet-note {
+    font-size: 12px;
+    color: var(--md-on-surface-variant);
+    text-align: center;
+}
+/* Место под подсказку держим всегда — иначе кнопки прыгают, когда она появляется. */
+.qr-sheet-hint {
+    min-height: 18px;
+    font-size: 13px;
+    text-align: center;
+    color: var(--md-primary);
+}
+.qr-sheet-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+}
+/* flex:1 обязателен: .lesson-sheet-action тянет width:100%, и во флекс-строке две такие
+   кнопки ужались бы по длине текста, получив разную ширину. */
+.qr-sheet-action {
+    flex: 1;
+    width: auto;
+    text-align: center;
+    font-weight: 600;
+}
 .lesson-sheet-divider {
     height: 1px;
     background: var(--md-outline-variant);

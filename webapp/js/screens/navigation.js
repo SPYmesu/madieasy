@@ -5,6 +5,8 @@ import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { createFloorRenderer } from '../floor-renderer.js';
 import { event as analyticsEvent } from '../analytics.js';
+import { icons } from '../icons.js';
+import { openQrSheet } from '../qr-sheet.js';
 
 const BUILDING_SHORT_NAMES = { glk: 'ГК', nk: 'НК', lab: 'Лаб' };
 
@@ -401,7 +403,28 @@ function buildShareActions(getState) {
             }
         },
     }, '🔗');
-    return [copyBtn];
+
+    const qrBtn = el('button.icon-btn', {
+        'aria-label': t('navShareQr'),
+        title: t('navShareQr'),
+        onClick: () => {
+            const { from, to } = getState();
+            if (!from || !to) return;
+            openQrSheet({ from, to, caption: routeCaption(getState()) });
+        },
+    }, icons.qrCode());
+
+    return [copyBtn, qrBtn];
+}
+
+/**
+ * Подпись под кодом. В state.from/to лежат стабильные id («room-101-glk»), а человеку нужны
+ * имена из маршрута («101 → Актовый зал»). Если маршрут ещё не посчитан — показываем id.
+ */
+function routeCaption(state) {
+    const route = state.route;
+    if (!route) return `${state.from} → ${state.to}`;
+    return `${route.from.displayName} → ${route.to.displayName}`;
 }
 
 function flashTitle(btn, marker) {

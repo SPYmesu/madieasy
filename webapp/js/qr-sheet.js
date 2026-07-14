@@ -1,0 +1,174 @@
+/**
+ * Нижний шит с QR-кодом маршрута: показать, поделиться картинкой, скачать.
+ *
+ * Сам QR рисует сервер (Kotlin-генератор в `:shared`, эндпоинт `/api/navigation/qr`), сюда
+ * приходит готовый SVG. Он самодостаточный — логотип внутри вшит как `data:`-URI, поэтому
+ * картинку можно перенести на canvas и получить PNG: будь там внешняя ссылка, canvas стал бы
+ * «испорченным» и `toBlob()` бросил бы SecurityError.
+ */
+import { el, spinner, emptyState } from './components.js';
+import { t } from './i18n.js';
+import { api } from './api.js';
+import { event as analyticsEvent } from './analytics.js';
+
+/** Сторона PNG, который уходит в шаринг и в скачивание. */
+const PNG_SIZE = 1024;
+
+/** Сколько держим подсказку под кнопками (снекбара в webapp нет). */
+const HINT_MS = 1600;
+
+/**
+ * @param {object} opts
+ * @param {string} opts.from  id точки отправления
+ * @param {string} opts.to    id точки назначения
+ * @param {string} [opts.caption]  подпись под кодом, по умолчанию `from → to`
+ */
+export function openQrSheet({ from, to, caption }) {
+    const scrim = el('div.bottom-sheet-scrim', {
+        onClick: (e) => { if (e.target === scrim) close(); },
+    });
+    const sheet = el('div.bottom-sheet.qr-sheet');
+
+    function close() {
+        scrim.remove();
+        document.removeEventListener('keydown', onKey);
+    }
+    function onKey(e) {
+        if (e.key === 'Escape') close();
+    }
+    document.addEventListener('keydown', onKey);
+
+    const text = caption || `${from} → ${to}`;
+    // Ссылка та же, что у кнопки «скопировать», но с ref=nav-qr — чтобы в дашборде отличать
+    // переходы по отсканированному коду от переходов по скопированной ссылке.
+    const linkUrl = `${location.origin}/?from=${encodeURIComponent(from)}`
+        + `&to=${encodeURIComponent(to)}&ref=nav-qr`;
+
+    const hint = el('div.qr-sheet-hint');
+    let hintTimer = 0;
+    function showHint(message) {
+        hint.textContent = message;
+        clearTimeout(hintTimer);
+        hintTimer = setTimeout(() => { hint.textContent = ''; }, HINT_MS);
+    }
+
+    const image = el('img.qr-sheet-image', {
+        src: api.navigation.qrUrl(from, to),
+        alt: t('navQrTitle'),
+    });
+
+    const shareBtn = el('button.lesson-sheet-action.qr-sheet-action', {
+        onClick: () => share(),
+    }, t('navShare'));
+    const downloadBtn = el('button.lesson-sheet-action.qr-sheet-action', {
+        onClick: () => download(),
+    }, t('navDownloadQr'));
+    const actions = el('div.qr-sheet-actions', null, shareBtn, downloadBtn);
+
+    const loader = spinner();
+    let ready = false;
+    image.addEventListener('load', () => {
+        ready = true;
+        loader.remove();
+        image.classList.add('is-loaded');
+    });
+    image.addEventListener('error', () => {
+        // Показываем ошибку вместо кода: без картинки делиться нечем.
+        loader.remove();
+        image.remove();
+        actions.remove();
+        sheet.insertBefore(emptyState({ title: t('navQrError') }), hint);
+    });
+
+    sheet.appendChild(el('div.bottom-sheet-handle'));
+    sheet.appendChild(el('div.qr-sheet-title', null, t('navQrTitle')));
+    sheet.appendChild(el('div.qr-sheet-caption', null, text));
+    sheet.appendChild(loader);
+    sheet.appendChild(image);
+    sheet.appendChild(el('div.qr-sheet-note', null, t('navQrHint')));
+    sheet.appendChild(hint);
+    sheet.appendChild(actions);
+
+    scrim.appendChild(sheet);
+    document.body.appendChild(scrim);
+    analyticsEvent('nav_qr_opened', null, { navFrom: from, navTo: to });
+
+    /** PNG считаем один раз на открытие шита — обе кнопки берут один и тот же блоб. */
+    let pngPromise = null;
+    function toPng() {
+        if (!pngPromise) pngPromise = rasterize(image);
+        return pngPromise;
+    }
+
+    async function share() {
+        if (!ready) return;
+        try {
+            const blob = await toPng();
+            const file = blob && new File([blob], fileName(from, to), { type: 'image/png' });
+            if (file && navigator.canShare?.({ files: [file] })) {
+                await navigator.share({ files: [file], title: t('navQrTitle'), text });
+                analyticsEvent('nav_qr_shared', null, { navFrom: from, navTo: to, outcome: 'file' });
+                return;
+            }
+            if (navigator.share) {
+                // Картинку шарить нельзя — отдаём хотя бы ссылку.
+                await navigator.share({ title: t('navQrTitle'), text, url: linkUrl });
+                analyticsEvent('nav_qr_shared', null, { navFrom: from, navTo: to, outcome: 'link' });
+                return;
+            }
+            // Десктоп: системного шаринга нет, кладём ссылку в буфер.
+            await navigator.clipboard.writeText(linkUrl);
+            showHint(t('navLinkCopied'));
+            analyticsEvent('nav_qr_shared', null, { navFrom: from, navTo: to, outcome: 'copy' });
+        } catch (e) {
+            // Пользователь мог просто закрыть системную шторку — это не ошибка.
+            if (e?.name !== 'AbortError') showHint(t('navQrError'));
+        }
+    }
+
+    async function download() {
+        if (!ready) return;
+        try {
+            const blob = await toPng();
+            if (!blob) throw new Error('нет PNG');
+            const url = URL.createObjectURL(blob);
+            const a = el('a', { href: url, download: fileName(from, to) });
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            analyticsEvent('nav_qr_downloaded', null, { navFrom: from, navTo: to });
+        } catch {
+            // WebView Telegram на Android умеет игнорировать download — открываем SVG вкладкой.
+            window.open(api.navigation.qrUrl(from, to), '_blank');
+        }
+    }
+}
+
+/**
+ * Переносит SVG-картинку на canvas и отдаёт PNG.
+ *
+ * SVG приходит с нашего origin и без внешних ссылок, поэтому canvas не «портится» и `toBlob()`
+ * разрешён. Белую подложку заливаем явно: у PNG иначе будет прозрачный фон, а прозрачность
+ * в мессенджерах часто становится чёрной — и код перестаёт читаться.
+ */
+function rasterize(image) {
+    return new Promise((resolve) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = PNG_SIZE;
+        canvas.height = PNG_SIZE;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, PNG_SIZE, PNG_SIZE);
+        ctx.drawImage(image, 0, 0, PNG_SIZE, PNG_SIZE);
+        canvas.toBlob(resolve, 'image/png');
+    });
+}
+
+function fileName(from, to) {
+    return `madieasy-qr-${slug(from)}-${slug(to)}.png`;
+}
+
+function slug(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'route';
+}

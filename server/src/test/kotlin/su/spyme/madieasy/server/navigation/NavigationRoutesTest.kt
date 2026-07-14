@@ -29,7 +29,7 @@ class NavigationRoutesTest {
         val client = createClient {
             install(ClientContentNegotiation) { json() }
         }
-        val response = client.get("/api/navigation/buildings")
+        val response = client.get("/api/navigation/buildings?client=web")
         assertEquals(HttpStatusCode.OK, response.status)
         val body: JsonArray = response.body()
         val ids = body.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
@@ -40,7 +40,7 @@ class NavigationRoutesTest {
     fun `GET search находит кабинет по номеру`() = testApplication {
         configureWithRateLimit(service)
         val client = createClient { install(ClientContentNegotiation) { json() } }
-        val response = client.get("/api/navigation/search?q=101")
+        val response = client.get("/api/navigation/search?q=101&client=web")
         assertEquals(HttpStatusCode.OK, response.status)
         val body: JsonArray = response.body()
         val ids = body.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
@@ -51,7 +51,7 @@ class NavigationRoutesTest {
     fun `GET route возвращает маршрут со шагами и polyline`() = testApplication {
         configureWithRateLimit(service)
         val client = createClient { install(ClientContentNegotiation) { json() } }
-        val response = client.get("/api/navigation/route?from=room-101-glk&to=room-201-glk")
+        val response = client.get("/api/navigation/route?from=room-101-glk&to=room-201-glk&client=web")
         assertEquals(HttpStatusCode.OK, response.status)
         val body: JsonObject = response.body()
 
@@ -76,7 +76,7 @@ class NavigationRoutesTest {
     fun `GET route без from возвращает 400`() = testApplication {
         configureWithRateLimit(service)
         val client = createClient { install(ClientContentNegotiation) { json() } }
-        val response = client.get("/api/navigation/route?to=room-201-glk")
+        val response = client.get("/api/navigation/route?to=room-201-glk&client=web")
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
@@ -84,7 +84,7 @@ class NavigationRoutesTest {
     fun `GET route с неизвестным кабинетом возвращает 400 invalid_room`() = testApplication {
         configureWithRateLimit(service)
         val client = createClient { install(ClientContentNegotiation) { json() } }
-        val response = client.get("/api/navigation/route?from=мусор&to=room-201-glk")
+        val response = client.get("/api/navigation/route?from=мусор&to=room-201-glk&client=web")
         assertEquals(HttpStatusCode.BadRequest, response.status)
         val body: JsonObject = response.body()
         assertEquals("invalid_room", body["code"]!!.jsonPrimitive.content)
@@ -96,7 +96,7 @@ class NavigationRoutesTest {
         configureWithRateLimit(service)
         val client = createClient { install(ClientContentNegotiation) { json() } }
         // 403л валиден по шаблону, но узла нет в тестовом графе.
-        val response = client.get("/api/navigation/route?from=room-101-glk&to=403л")
+        val response = client.get("/api/navigation/route?from=room-101-glk&to=403л&client=web")
         assertEquals(HttpStatusCode.BadRequest, response.status)
         val body: JsonObject = response.body()
         assertEquals("invalid_room", body["code"]!!.jsonPrimitive.content)

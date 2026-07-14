@@ -155,7 +155,7 @@ export function error(err, screen, extra) {
 // сервер отбросит при приёме (см. EXTRA_WHITELIST в EventsRoute.kt).
 const EXTRA_WHITELIST = new Set([
     'groupId', 'groupName', 'teacherId', 'teacherName', 'source', 'ref', 'count', 'lang',
-    'screen', 'from', 'to', 'weekType',
+    'screen', 'from', 'to', 'weekType', 'outcome',
     // субъект расписания: заочная форма (Boolean) и выбранный преподаватель
     'extramural', 'teacher',
     // indoor-навигация
