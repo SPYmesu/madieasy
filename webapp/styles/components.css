@@ -497,20 +497,20 @@
     font-size: 15px;
     font-weight: 600;
 }
-.zaoch-schedule { padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 6px; }
-.zaoch-day {
-    color: var(--md-primary);
-    font-weight: 700;
-    font-size: 14px;
-    padding: 10px 2px 2px;
-}
-.zaoch-lesson {
-    display: flex;
-    gap: 12px;
+.zaoch-schedule { padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+.zaoch-day-card {
     background: var(--md-surface-variant);
     border-radius: 12px;
-    padding: 12px;
+    padding: 16px;
 }
+.zaoch-day-title {
+    color: var(--md-primary);
+    font-weight: 700;
+    font-size: 15px;
+    margin-bottom: 8px;
+}
+.zaoch-lesson-row { display: flex; gap: 12px; align-items: flex-start; }
+.zaoch-lesson-divider { height: 1px; background: var(--md-outline-variant); margin: 8px 0; }
 .zaoch-lesson-time { color: var(--md-primary); font-weight: 600; font-size: 13px; min-width: 90px; }
 .zaoch-lesson-body { display: flex; flex-direction: column; gap: 2px; }
 .zaoch-lesson-subject { color: var(--md-on-surface); font-size: 14px; }

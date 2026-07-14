@@ -217,14 +217,15 @@ export async function renderTeacherSchedule(params) {
         );
     }
 
-    // Заочные пары препода по датам — зеркало mobile ZaochDateCard.
+    // Заочные пары препода за день — один общий блок, зеркало mobile ZaochDateCard.
     function zaochDateCard(dateKey, lessons) {
         const s = currentStrings();
         const [, m, d] = dateKey.split('-').map(Number);
-        const container = el('div');
-        container.appendChild(el('div.zaoch-day', null, `${d} ${s.monthsGenitive[m - 1]}`));
-        for (const l of lessons.slice().sort((a, b) => a.time.localeCompare(b.time))) {
-            container.appendChild(el('div.zaoch-lesson', null,
+        const card = el('div.zaoch-day-card');
+        card.appendChild(el('div.zaoch-day-title', null, `${d} ${s.monthsGenitive[m - 1]}`));
+        const sorted = lessons.slice().sort((a, b) => a.time.localeCompare(b.time));
+        sorted.forEach((l, i) => {
+            card.appendChild(el('div.zaoch-lesson-row', null,
                 el('div.zaoch-lesson-time', null, l.time),
                 el('div.zaoch-lesson-body', null,
                     el('div.zaoch-lesson-subject', null, l.subject),
@@ -233,8 +234,9 @@ export async function renderTeacherSchedule(params) {
                     l.isExam ? el('div.zaoch-lesson-exam', null, s.examLabel) : null,
                 ),
             ));
-        }
-        return container;
+            if (i < sorted.length - 1) card.appendChild(el('div.zaoch-lesson-divider'));
+        });
+        return card;
     }
 
     function render() {
