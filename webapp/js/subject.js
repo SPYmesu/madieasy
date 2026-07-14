@@ -9,6 +9,12 @@ export function subjectDisplayName(s) {
     return s.kind === 'teacher' ? s.displayName : s.name;
 }
 
+// ФИО без хвоста «(Кафедра)» — для показа. Ключ поиска в заочном
+// источнике остаётся сырым, а имя на экране — чистое.
+export function stripKafedra(name) {
+    return name.split('(')[0].trim();
+}
+
 // Ключ «фамилия|инициалы» для матчинга «Аббасов Э.М.» и
 // «Аббасов Эльшан Магеррам оглы (Кафедра)» (зеркало normalizeTeacherKey).
 export function normalizeTeacherKey(name) {
@@ -47,8 +53,8 @@ export function mergeTeachers(fullTime, extramuralKeys) {
         const key = normalizeTeacherKey(raw);
         const ex = byKey.get(key);
         byKey.set(key, ex
-            ? { ...ex, displayName: raw, extramuralKey: raw }
-            : { displayName: raw, fullTimeId: null, fullTimeName: null, extramuralKey: raw });
+            ? { ...ex, displayName: stripKafedra(raw), extramuralKey: raw }
+            : { displayName: stripKafedra(raw), fullTimeId: null, fullTimeName: null, extramuralKey: raw });
     }
     return [...byKey.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, 'ru'));
 }
