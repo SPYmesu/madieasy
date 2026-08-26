@@ -1,0 +1,100 @@
+package su.spyme.madieasy.data.model
+
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+class DayStatusResolverTest {
+
+    // Осенний семестр 2026-2027 в том виде, в каком его отдаёт МАДИ:
+    // теория, сессия, каникулы. Весенний ещё не заполнен.
+    private val calendar = AcademicCalendar(
+        meta = CalendarMeta(
+            standard = "3++",
+            level = "Бакалавриат",
+            year = "2026 - 2027",
+            form = "Дневная",
+            course = 2,
+            semester1Start = LocalDate(2026, 9, 1),
+            semester2Start = LocalDate(2027, 2, 1)
+        ),
+        holidays = listOf(DateRange(LocalDate(2026, 11, 4), LocalDate(2026, 11, 4))),
+        semesters = listOf(
+            SemesterSchedule(
+                number = 1,
+                activities = listOf(
+                    AcademicActivity(LocalDate(2026, 9, 1), null, ActivityType.SEMESTER_START, "Начало 1-го семестра"),
+                    AcademicActivity(LocalDate(2026, 9, 1), LocalDate(2026, 12, 29), ActivityType.THEORY, "Теоретические занятия"),
+                    AcademicActivity(LocalDate(2026, 12, 30), LocalDate(2027, 1, 23), ActivityType.EXAM_SESSION, "Экзаменационная сессия"),
+                    AcademicActivity(LocalDate(2027, 1, 25), LocalDate(2027, 1, 30), ActivityType.VACATION, "Каникулы"),
+                )
+            )
+        )
+    )
+
+    @Test
+    fun `день до начала занятий — вне семестра`() {
+        // Расписание на осень МАДИ публикует заранее, но пары идут с 1 сентября,
+        // поэтому до начала семестра день расписания не показывает.
+        assertEquals(DayStatus.NotInSemester, DayStatusResolver.resolve(LocalDate(2026, 8, 26), calendar))
+    }
+
+    @Test
+    fun `первый день семестра — обычный`() {
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2026, 9, 1), calendar))
+    }
+
+    @Test
+    fun `день после конца учебного года остаётся вне семестра`() {
+        assertEquals(DayStatus.NotInSemester, DayStatusResolver.resolve(LocalDate(2027, 9, 15), calendar))
+    }
+
+    // По части специальностей МАДИ выкладывает на осень только маркер начала
+    // семестра, интервалов теории и сессии нет.
+    private val bareAutumn = calendar.copy(
+        semesters = listOf(
+            SemesterSchedule(
+                number = 1,
+                activities = listOf(
+                    AcademicActivity(LocalDate(2026, 9, 1), null, ActivityType.SEMESTER_START, "Начало 1-го семестра"),
+                )
+            ),
+            calendar.semesters[0].copy(
+                number = 2,
+                activities = listOf(
+                    AcademicActivity(LocalDate(2027, 2, 1), null, ActivityType.SEMESTER_START, "Начало 2-го семестра"),
+                    AcademicActivity(LocalDate(2027, 2, 1), LocalDate(2027, 6, 3), ActivityType.THEORY, "Теоретические занятия"),
+                )
+            )
+        )
+    )
+
+    @Test
+    fun `семестр без интервалов идёт с даты своего начала`() {
+        assertEquals(DayStatus.NotInSemester, DayStatusResolver.resolve(LocalDate(2026, 8, 26), bareAutumn))
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2026, 9, 1), bareAutumn))
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2026, 12, 15), bareAutumn))
+    }
+
+    @Test
+    fun `семестр без интервалов кончается на начале следующего`() {
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2027, 2, 15), bareAutumn))
+        assertEquals(DayStatus.NotInSemester, DayStatusResolver.resolve(LocalDate(2027, 9, 15), bareAutumn))
+    }
+
+    @Test
+    fun `день внутри теории — обычный`() {
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2026, 10, 6), calendar))
+    }
+
+    @Test
+    fun `день сессии — сессия`() {
+        assertEquals(DayStatus.ExamSession, DayStatusResolver.resolve(LocalDate(2027, 1, 13), calendar))
+    }
+
+    @Test
+    fun `праздник важнее теории`() {
+        assertIs<DayStatus.Holiday>(DayStatusResolver.resolve(LocalDate(2026, 11, 4), calendar))
+    }
+}

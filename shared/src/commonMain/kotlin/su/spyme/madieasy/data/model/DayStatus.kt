@@ -1,7 +1,9 @@
 package su.spyme.madieasy.data.model
 
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 sealed class DayStatus {
     object Regular : DayStatus()
@@ -39,7 +41,11 @@ object DayStatusResolver {
         val match = activities.firstOrNull { act ->
             val end = act.end ?: act.start
             date in act.start..end
-        } ?: return DayStatus.NotInSemester
+        } ?: return if (inSemesterWithoutRanges(date, calendar)) {
+            DayStatus.Regular
+        } else {
+            DayStatus.NotInSemester
+        }
 
         return when (match.type) {
             ActivityType.EXAM_SESSION -> DayStatus.ExamSession
@@ -49,6 +55,30 @@ object DayStatusResolver {
             ActivityType.THEORY -> DayStatus.Regular
             ActivityType.SEMESTER_START,
             ActivityType.OTHER -> DayStatus.Regular
+        }
+    }
+
+    /**
+     * По части специальностей МАДИ выкладывает на семестр только маркер
+     * «Начало N-го семестра», без интервалов теории и сессии, — расписание
+     * при этом уже опубликовано. Такой семестр считается идущим от своего
+     * начала до начала следующего: иначе он целиком выглядел бы как «вне
+     * семестра», хотя пары идут.
+     */
+    private fun inSemesterWithoutRanges(date: LocalDate, calendar: AcademicCalendar): Boolean {
+        val starts = calendar.semesters
+            .mapNotNull { sem -> sem.activities.firstOrNull { it.type == ActivityType.SEMESTER_START }?.start }
+            .sorted()
+        // У последнего семестра следующего маркера нет, поэтому его край —
+        // начало следующего учебного года: сам маркер конца не задаёт.
+        val nextYearStart = (calendar.meta.semester1Start ?: starts.firstOrNull())
+            ?.plus(1, DateTimeUnit.YEAR)
+        return calendar.semesters.any { sem ->
+            if (sem.activities.any { it.end != null }) return@any false
+            val start = sem.activities
+                .firstOrNull { it.type == ActivityType.SEMESTER_START }?.start ?: return@any false
+            val limit = starts.firstOrNull { it > start } ?: nextYearStart ?: return@any false
+            date >= start && date < limit
         }
     }
 }
