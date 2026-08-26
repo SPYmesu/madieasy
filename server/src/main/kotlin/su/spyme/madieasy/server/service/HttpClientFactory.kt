@@ -18,6 +18,23 @@ import javax.net.ssl.SSLEngine
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedTrustManager
 
+/**
+ * Дополнительные trust anchors для raspisanie.madi.ru — пути к PEM в ресурсах.
+ * Отсутствующий файл роняет не старт, а только рукопожатие с МАДИ, поэтому
+ * список проверяется тестом `HttpClientFactoryTest`.
+ */
+internal val TRUST_ANCHOR_RESOURCES = listOf(
+    "certs/isrg_root_x1.pem",
+    "certs/letsencrypt_r10.pem",
+    "certs/letsencrypt_r11.pem",
+    "certs/letsencrypt_r12.pem",
+    "certs/letsencrypt_r13.pem",
+    "certs/letsencrypt_r14.pem",
+    "certs/letsencrypt_yr1.pem",
+    "certs/letsencrypt_yr2.pem",
+    "certs/letsencrypt_yr3.pem",
+)
+
 object HttpClientFactory {
     private val log = LoggerFactory.getLogger("HttpClientFactory")
 
@@ -46,8 +63,15 @@ object HttpClientFactory {
     /**
      * X509ExtendedTrustManager, который сначала пробует системные
      * корневые сертификаты, а если не получилось — лезет в свой keystore
-     * с Let's Encrypt R10..R14 и ISRG Root X1. Эти сертификаты использует
-     * raspisanie.madi.ru, но в системных cacerts у JVM их может не быть.
+     * с промежуточными сертификатами Let's Encrypt и ISRG Root X1.
+     *
+     * raspisanie.madi.ru отдаёт неполную цепочку: листовой сертификат плюс
+     * промежуточный из другой иерархии, издателя листа в цепочке нет. Путь по
+     * системным cacerts из-за этого не строится, поэтому промежуточные лежат у
+     * нас и добавляются как trust anchors — на них путь и замыкается.
+     * Список пополняется, когда МАДИ переезжает на новый промежуточный: имя
+     * издателя видно в `openssl s_client`, сам сертификат — на
+     * letsencrypt.org/certificates.
      * Тот же список лежит в `network_security_config.xml` у Android-приложения.
      */
     private fun compositeTrustManager(): X509ExtendedTrustManager {
@@ -100,14 +124,7 @@ object HttpClientFactory {
         val cf = CertificateFactory.getInstance("X.509")
         val keystore = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
 
-        listOf(
-            "certs/isrg_root_x1.pem",
-            "certs/letsencrypt_r10.pem",
-            "certs/letsencrypt_r11.pem",
-            "certs/letsencrypt_r12.pem",
-            "certs/letsencrypt_r13.pem",
-            "certs/letsencrypt_r14.pem",
-        ).forEach { path ->
+        TRUST_ANCHOR_RESOURCES.forEach { path ->
             val stream = HttpClientFactory::class.java.classLoader.getResourceAsStream(path)
                 ?: run {
                     log.warn("Сертификат $path не найден в classpath")

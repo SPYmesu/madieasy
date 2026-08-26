@@ -19,6 +19,9 @@
             <certificates src="@raw/letsencrypt_r12" />
             <certificates src="@raw/letsencrypt_r13" />
             <certificates src="@raw/letsencrypt_r14" />
+            <certificates src="@raw/letsencrypt_yr1" />
+            <certificates src="@raw/letsencrypt_yr2" />
+            <certificates src="@raw/letsencrypt_yr3" />
         </trust-anchors>
     </domain-config>
 </network-security-config>
