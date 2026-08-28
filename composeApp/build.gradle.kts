@@ -127,8 +127,8 @@ android {
         applicationId = "su.spyme.madieasy"
         minSdk = 28
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.7.14-BETA"
+        versionCode = 15
+        versionName = "0.7.15-BETA"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
