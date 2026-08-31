@@ -29,6 +29,7 @@ class SettingsRepository(
         private val NOTIFICATION_SETTINGS = stringPreferencesKey("notification_settings")
         private val ANONYMOUS_ID = stringPreferencesKey("anonymous_id")
         private val SHARE_ANALYTICS = booleanPreferencesKey("share_analytics")
+        private val AUTO_SETUP_GROUP = stringPreferencesKey("auto_setup_group")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -56,6 +57,19 @@ class SettingsRepository(
 
     suspend fun markYearTransitionSeen(year: String) {
         dataStore.edit { it[YEAR_TRANSITION_SEEN] = year }
+    }
+
+    /**
+     * Имя группы, под которую собраны кэши учебного плана и графика.
+     * План и график зависят от курса, а курс меняется вместе с группой,
+     * поэтому кэш от другой группы — всегда чужой учебный год, даже
+     * когда сам по себе он заполнен.
+     */
+    suspend fun getAutoSetupGroup(): String? =
+        dataStore.data.first()[AUTO_SETUP_GROUP]
+
+    suspend fun setAutoSetupGroup(groupName: String) {
+        dataStore.edit { it[AUTO_SETUP_GROUP] = groupName }
     }
 
     val customColorsFlow: Flow<CustomThemeColors> = dataStore.data.map { prefs ->

@@ -27,6 +27,11 @@ import {
 } from '../subject.js';
 
 const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
+const CURRICULUM_CACHE_KEY = 'app.cachedCurriculum';
+// Группа, под которую собраны кэши календаря и учебного плана. План и
+// график зависят от курса, а курс меняется вместе с группой, поэтому
+// кэш от другой группы — всегда чужой учебный год, даже заполненный.
+const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
 const LONG_PRESS_MS = 450;
 const SWIPE_THRESHOLD_PX = 60;
 const PAGE_ANIM_MS = 280;
@@ -196,7 +201,10 @@ export async function renderSchedule() {
             if (isNext) {
                 appState.selectedSubject.set({ kind: 'group', id: prompt.nextGroup.id, name: prompt.nextGroup.name });
                 await markSeenYear(prompt.year);
-                await store.remove(CALENDAR_CACHE_KEY);
+                // Кэши календаря и плана пересобирает loadAll: он видит смену
+                // группы по метке AUTO_SETUP_GROUP_KEY и чистит оба одинаково,
+                // откуда бы группу ни поменяли. Здесь снимаем только показанный
+                // календарь, чтобы баннер не остался с прошлым курсом на экране.
                 state.academicCalendar = null;
                 state.yearTransitionPrompt = null;
                 state.yearTransitionSeen = prompt.year;
@@ -807,7 +815,9 @@ export async function renderSchedule() {
         //
         // Прошлая версия кэшировала пустой placeholder, когда МАДИ не вернул
         // данных; считаем это тоже "не настроено" и пробуем снова.
-        if (!hasUsefulCalendar(state.academicCalendar)) {
+        const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
+        const groupChanged = builtForGroup !== selectedGroup.name;
+        if (groupChanged || !hasUsefulCalendar(state.academicCalendar)) {
             if (state.academicCalendar) await store.remove(CALENDAR_CACHE_KEY);
             state.academicCalendar = null;
             tryAutoSetupCalendar(selectedGroup.name).then(async (ok) => {
@@ -820,11 +830,12 @@ export async function renderSchedule() {
         }
         // Авто-настройка учебного плана идёт параллельно; обратной связи в UI не нужно, потому что
         // экран учебного плана читает из CloudStorage напрямую.
-        const cachedCur = await store.getJson('app.cachedCurriculum', null);
-        if (!hasUsefulCurriculum(cachedCur?.curriculum)) {
-            if (cachedCur) await store.remove('app.cachedCurriculum');
+        const cachedCur = await store.getJson(CURRICULUM_CACHE_KEY, null);
+        if (groupChanged || !hasUsefulCurriculum(cachedCur?.curriculum)) {
+            if (cachedCur) await store.remove(CURRICULUM_CACHE_KEY);
             tryAutoSetupCurriculum(selectedGroup.name);
         }
+        await store.setJson(AUTO_SETUP_GROUP_KEY, selectedGroup.name);
     }
 
     function hasUsefulCalendar(c) {

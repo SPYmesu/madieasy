@@ -364,9 +364,15 @@ class ScheduleViewModel(
         val group = _selectedGroup.value ?: return
         autoSetupAttemptedForGroup = groupId
         viewModelScope.launch {
+            // Кэш, собранный под другую группу, пересобирается целиком,
+            // даже когда он заполнен: план и график зависят от курса, а
+            // курс меняется вместе с группой — иначе после перехода на
+            // следующий курс оба экрана показывают прошлый учебный год.
+            val groupChanged = runCatching { settingsRepository.getAutoSetupGroup() }
+                .getOrNull() != group.name
             runCatching {
                 val cachedCal = calendarRepository.getCachedCalendar()
-                if (!hasUsefulCalendar(cachedCal?.calendar)) {
+                if (groupChanged || !hasUsefulCalendar(cachedCal?.calendar)) {
                     if (cachedCal != null) runCatching { calendarRepository.clearCache() }
                     val ok = runCatching { calendarRepository.tryAutoSetup(group.name) }.getOrDefault(false)
                     reportAutoSetup("calendar", ok)
@@ -374,12 +380,13 @@ class ScheduleViewModel(
             }
             runCatching {
                 val cachedCur = curriculumRepository.getCachedCurriculum()
-                if (!hasUsefulCurriculum(cachedCur?.curriculum)) {
+                if (groupChanged || !hasUsefulCurriculum(cachedCur?.curriculum)) {
                     if (cachedCur != null) runCatching { curriculumRepository.clearCache() }
                     val ok = runCatching { curriculumRepository.tryAutoSetup(group.name) }.getOrDefault(false)
                     reportAutoSetup("curriculum", ok)
                 }
             }
+            runCatching { settingsRepository.setAutoSetupGroup(group.name) }
         }
     }
 
@@ -490,9 +497,9 @@ class ScheduleViewModel(
     fun acceptYearTransition(prompt: YearTransitionPrompt.NextCourse) {
         viewModelScope.launch {
             settingsRepository.markYearTransitionSeen(prompt.academicYear)
-            // Сбрасываем кэш календаря — иначе авто-определение
-            // продолжит подтягивать данные за прошлый учебный год.
-            calendarRepository.clearCache()
+            // Кэши плана и графика сбрасывает ensureAutoSetup — он видит
+            // смену группы по метке auto_setup_group и пересобирает оба
+            // одинаково, независимо от того, откуда группу поменяли.
             repository.saveSelectedGroup(prompt.nextGroup)
         }
     }
