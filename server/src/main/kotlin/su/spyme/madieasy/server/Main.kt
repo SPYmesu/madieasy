@@ -61,7 +61,7 @@ fun main() {
         runBlocking {
             val username = telegramBot.resolveUsername()
             log.info("Username бота: ${username ?: "неизвестен"}")
-            val webhookUrl = config.webappUrl.trimEnd('/') + config.webhookPath
+            val webhookUrl = config.webhookBaseUrl.trimEnd('/') + config.webhookPath
             val ok = telegramBot.setWebhook(webhookUrl)
             log.info("Регистрация webhook: ${if (ok) "ok" else "FAILED"} → $webhookUrl")
         }

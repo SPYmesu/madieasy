@@ -8,6 +8,13 @@ data class ServerConfig(
     val botToken: String?,
     val webappUrl: String,
     val webhookPath: String,
+    /**
+     * База URL, по которой Telegram достучится до вебхука. Отдельна от
+     * [webappUrl]: WebApp отдаётся с российского адреса, а исходящие
+     * соединения к api.telegram.org оттуда не проходят, поэтому бот живёт
+     * на другом хосте и под своим именем.
+     */
+    val webhookBaseUrl: String,
     val webappDir: File,
     val telegramApiBaseUrl: String,
     /** Токен для /metrics. Если null — эндпоинт возвращает 503. */
@@ -32,6 +39,9 @@ data class ServerConfig(
             val botToken = System.getenv("BOT_TOKEN")?.takeIf { it.isNotBlank() }
             val webappUrl = System.getenv("WEBAPP_URL") ?: "https://madieasy.spyme.su"
             val webhookPath = System.getenv("WEBHOOK_PATH") ?: "/bot/webhook"
+            val webhookBaseUrl = System.getenv("WEBHOOK_BASE_URL")
+                ?.takeIf { it.isNotBlank() }
+                ?: webappUrl
             val webappDirEnv = System.getenv("WEBAPP_DIR")
             val webappDir = if (webappDirEnv != null) {
                 File(webappDirEnv)
@@ -61,6 +71,7 @@ data class ServerConfig(
                 botToken = botToken,
                 webappUrl = webappUrl,
                 webhookPath = webhookPath,
+                webhookBaseUrl = webhookBaseUrl,
                 webappDir = webappDir,
                 telegramApiBaseUrl = telegramApiBaseUrl,
                 metricsToken = metricsToken,
