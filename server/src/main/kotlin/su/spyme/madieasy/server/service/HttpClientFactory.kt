@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.logging.LogLevel
+import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
@@ -17,6 +18,16 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedTrustManager
+
+/**
+ * URL Telegram Bot API несёт токен бота прямо в пути, а плагин Logging
+ * печатает URL целиком. Логи контейнера уезжают в Loki и читаются из
+ * `docker logs`, поэтому токен вырезается до записи строки.
+ */
+private val TELEGRAM_TOKEN = Regex("""bot\d+:[A-Za-z0-9_-]+""")
+
+internal fun redactTelegramToken(message: String): String =
+    TELEGRAM_TOKEN.replace(message, "bot<токен>")
 
 /**
  * Дополнительные trust anchors для raspisanie.madi.ru — пути к PEM в ресурсах.
@@ -55,6 +66,10 @@ object HttpClientFactory {
             }
             install(Logging) {
                 level = LogLevel.INFO
+                logger = object : Logger {
+                    private val delegate = LoggerFactory.getLogger("io.ktor.client.HttpClient")
+                    override fun log(message: String) = delegate.info(redactTelegramToken(message))
+                }
             }
             expectSuccess = false
         }

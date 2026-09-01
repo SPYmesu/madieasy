@@ -3,6 +3,8 @@ package su.spyme.madieasy.server.service
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -17,5 +19,21 @@ class HttpClientFactoryTest {
             val cert = stream.use { cf.generateCertificate(it) }
             assertTrue(cert is X509Certificate, "$path — не X.509")
         }
+    }
+
+    @Test
+    fun `токен бота вырезается из строки лога`() {
+        val secret = "AAFakeTokenValue_with-dashes"
+        val redacted = redactTelegramToken(
+            "REQUEST: https://api.telegram.org/bot123456789:$secret/sendMessage",
+        )
+        assertFalse(redacted.contains(secret), "токен остался в строке: $redacted")
+        assertEquals("REQUEST: https://api.telegram.org/bot<токен>/sendMessage", redacted)
+    }
+
+    @Test
+    fun `строки без токена не трогаются`() {
+        val line = "REQUEST: https://raspisanie.madi.ru/rasp/rasp_view_pdf.php?group=1bot23"
+        assertEquals(line, redactTelegramToken(line))
     }
 }
