@@ -8,8 +8,10 @@
  *
  * Особенность МАДИ: `years` идут от новых к старым. Свежий год в
  * списке селекторов уже есть, а данных в нём ещё нет — на запрос наш
- * API возвращает 404. Поэтому идём по списку сверху вниз, пока
- * какой-нибудь год не отдаст осмысленный ответ.
+ * API возвращает 404. Поэтому пробуем текущий год, а следом
+ * предыдущий. Глубже одного года не отступаем: график и план
+ * позапрошлого года выглядят как настоящие, и отличить их в
+ * интерфейсе нельзя.
  */
 import { api, ApiError } from './api.js';
 import { store } from './cache.js';
@@ -44,7 +46,7 @@ export async function tryAutoSetupCalendar(groupName) {
     if (!common) { D('no spec match (code=' + info.specialtyCode + ')'); return false; }
     D(`form=${common.formId} spec=${common.specialtyId} course=${common.courseNo}`);
 
-    for (const year of (selectors.years || [])) {
+    for (const year of (selectors.years || []).slice(0, 2)) {
         D(`try year=${year.id} (${year.displayName})…`);
         try {
             const calendar = await api.calendar({
@@ -101,7 +103,7 @@ export async function tryAutoSetupCurriculum(groupName) {
         || selectors.courses?.[0];
     if (!course) return false;
 
-    for (const year of (selectors.years || [])) {
+    for (const year of (selectors.years || []).slice(0, 2)) {
         try {
             const curriculum = await api.curriculum({
                 levelId, yearId: year.id, formId,
