@@ -141,9 +141,11 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             val kind = parseNodeKind(n.kind)
             when (kind) {
                 NodeKind.STAIRS, NodeKind.ELEVATOR -> {
-                    // Лифт с `working: false` целиком вычеркиваем из графа —
-                    // и инстансы, и привязки к нему в edges.
-                    if (kind == NodeKind.ELEVATOR && !n.working) continue
+                    // Нерабочий вертикальный узел (`working: false`) целиком
+                    // вычеркиваем из графа — и поэтажные инстансы, и привязки
+                    // к нему в edges. Так помечаются служебные/пожарные лестницы
+                    // и сломанные лифты: маршруты по ним не строятся.
+                    if (!n.working) continue
                     poEtazhno[n.id] = n
                 }
                 else -> flat[n.id] = n
