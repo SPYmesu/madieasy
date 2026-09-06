@@ -10,6 +10,7 @@ import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import su.spyme.madieasy.BuildInfo
@@ -85,14 +86,22 @@ object AppDependencies {
      */
     val navAvailable: StateFlow<Boolean> = _navAvailable
 
+    /** Столько же ждёт проба навигации в webapp (main.js). */
+    private val NAV_PROBE_TIMEOUT_MS = 3_000L
+
     /** Разовая проба доступности навигации. Зовётся при старте из App.kt. */
     suspend fun refreshNavAvailability() {
-        _navAvailable.value = runCatching {
-            val url = BuildInfo.NAV_WEBAPP_URL.trimEnd('/') + "/api/navigation/buildings"
-            val resp = httpClient.get(url)
-            resp.status.isSuccess() &&
-                Json.parseToJsonElement(resp.bodyAsText()).jsonArray.isNotEmpty()
-        }.getOrDefault(false)
+        // Тот же трёхсекундный потолок, что и у пробы в webapp: проба
+        // висит на старте приложения, и зависший запрос задерживал бы его
+        // сколько угодно долго.
+        _navAvailable.value = withTimeoutOrNull(NAV_PROBE_TIMEOUT_MS) {
+            runCatching {
+                val url = BuildInfo.NAV_WEBAPP_URL.trimEnd('/') + "/api/navigation/buildings"
+                val resp = httpClient.get(url)
+                resp.status.isSuccess() &&
+                    Json.parseToJsonElement(resp.bodyAsText()).jsonArray.isNotEmpty()
+            }.getOrDefault(false)
+        } ?: false
     }
 
     /**
