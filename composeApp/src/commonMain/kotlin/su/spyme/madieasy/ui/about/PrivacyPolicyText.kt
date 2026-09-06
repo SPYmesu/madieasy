@@ -6,7 +6,7 @@ package su.spyme.madieasy.ui.about
 
 val PRIVACY_POLICY_RU = """
 Политика конфиденциальности MadiEasy
-Последнее обновление: 28 мая 2026 г.
+Последнее обновление: 6 сентября 2026 г.
 
 1. Общие положения
 Настоящая Политика конфиденциальности описывает, как сервис MadiEasy (далее — «Сервис») обрабатывает данные пользователей. Под Сервисом понимаются все его формы: мобильное приложение для Android, веб-версия на madieasy.spyme.su и мини-приложение в Telegram (@madieasy_bot). Используя любую из них, вы соглашаетесь с условиями данной Политики.
@@ -80,7 +80,7 @@ val PRIVACY_POLICY_RU = """
 
 val PRIVACY_POLICY_EN = """
 MadiEasy Privacy Policy
-Last updated: 28 May 2026
+Last updated: 6 September 2026
 
 1. General
 This Privacy Policy describes how the MadiEasy service (the "Service") handles user data. The Service means all of its forms: the Android application, the web version at madieasy.spyme.su and the Telegram mini app (@madieasy_bot). By using any of them you agree to this Policy.
