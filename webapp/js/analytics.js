@@ -168,6 +168,12 @@ export function error(err, screen, extra) {
 const EXTRA_WHITELIST = new Set([
     'groupId', 'groupName', 'teacherId', 'teacherName', 'source', 'ref', 'count', 'lang',
     'screen', 'from', 'to', 'weekType', 'outcome',
+    // Состояние тумблеров и настроек, тип сети и тема — сервер их принимает,
+    // а без них webapp-половина дашбордов пустая. Например,
+    // share_analytics_changed без `enabled` не говорит, включили или выключили.
+    'network', 'theme', 'trigger', 'enabled',
+    'notifEnabled', 'notifBefore', 'notifFirstLesson', 'notifAfterGap',
+    'section', 'tab',
     // субъект расписания: заочная форма (Boolean) и выбранный преподаватель
     'extramural', 'teacher',
     // indoor-навигация
@@ -265,10 +271,17 @@ async function reportStartup() {
         } else if (subj?.kind === 'teacher') {
             subjectExtra.teacher = subj.displayName;
         }
+        // theme и lang здесь не для красоты: распределения тем и языков в
+        // дашборде строятся именно по `app_started`, и без них webapp в
+        // них не попадает вовсе — как и в мобильном App.kt.
+        const settings = await store.getJson('app.settings', null).catch(() => null);
         event('app_started', '#/', {
             source,
             ...(ref ? { ref } : {}),
             count: coldStartMs,
+            theme: settings?.themeMode || 'DARK',
+            lang: settings?.language || 'ru',
+            network: navigator.connection?.effectiveType || 'unknown',
             ...subjectExtra,
         });
         // Размер CloudStorage отдаём отдельным событием — так его

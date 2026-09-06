@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.CustomThemeColors
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 
@@ -34,6 +35,7 @@ fun CustomThemeEditorScreen(
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("AppearanceEditor")
     val colors by viewModel.customColors.collectAsState()
 
     var editingEntry by remember { mutableStateOf<ColorEntry?>(null) }

@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.EducationLevel
 import su.spyme.madieasy.data.model.StudyForm
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -31,6 +32,7 @@ fun CalendarSetupScreen(
     onFinished: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("CalendarSetup")
     val state by viewModel.setupState.collectAsState()
 
     LaunchedEffect(state.finished) {

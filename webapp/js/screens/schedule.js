@@ -583,7 +583,7 @@ export async function renderSchedule() {
         // Телеметрия: помогает ответить "листают ли пользователи дни свайпом и
         // в какую сторону?". `source` несёт триггер, чтобы прыжки по кнопкам
         // (Home, календарь) не выглядели в дашборде как обычный свайп.
-        analyticsEvent('day_swipe', '#/schedule', {
+        analyticsEvent('day_swipe', 'Schedule', {
             source: source || (direction > 0 ? 'next' : 'prev'),
         });
         const targetSlot = direction > 0 ? slotNext : slotPrev;
