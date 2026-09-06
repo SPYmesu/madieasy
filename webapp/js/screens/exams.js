@@ -7,6 +7,11 @@ import { attachPullRefresh } from '../pull-refresh.js';
 import { dateFromIso, formatDateDot } from '../dateutil.js';
 import { icons } from '../icons.js';
 import { firstRoomToken, DEFAULT_NAV_FROM } from '../nav-helpers.js';
+import { store } from '../cache.js';
+
+// Кэш расписания, который пишет экран расписания: сессия лежит там же,
+// в поле examState.
+const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 
 export async function renderExamSchedule() {
     const selectedGroup = appState.selectedGroup.get();
@@ -23,12 +28,25 @@ export async function renderExamSchedule() {
         loading = true;
         error = null;
         render();
+        // Сессию показываем из кэша, а сеть догоняет — как в мобилке, где
+        // экран подписан на кэш и без него экзамены офлайн не открыть.
+        if (!state) {
+            const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+            if (cached && cached.groupId === selectedGroup.id && cached.examState) {
+                state = cached.examState;
+                loading = false;
+                render();
+            }
+        }
         try {
             state = await api.exams(selectedGroup.id);
         } catch (e) {
-            error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            // Ошибку показываем, только когда показать больше нечего.
+            if (!state) {
+                error = e instanceof ApiError && e.code === 'madi_unavailable'
+                    ? t('networkErrorMessage')
+                    : (e.message || t('loadingError'));
+            }
         } finally {
             loading = false;
             render();
