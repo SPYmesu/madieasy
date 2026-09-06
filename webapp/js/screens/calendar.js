@@ -150,7 +150,7 @@ function activityColor(type) {
         INTERNSHIP_PRODUCTION: 'tertiary',
         INTERNSHIP_ACADEMIC: 'tertiary',
         VACATION: 'secondary',
-        SEMESTER_START: 'primary',
+        SEMESTER_START: 'muted',
         OTHER: 'muted',
     })[type] || 'muted';
 }
