@@ -65,7 +65,7 @@ export async function renderGroupSelection() {
                 appState.selectedSubject.set(g.isExtramural
                     ? { kind: 'extramural', name: g.name }
                     : { kind: 'group', id: g.fullTimeId, name: g.name });
-                navigate('#/schedule');
+                navigate('#/schedule', { replace: true });
             },
         },
             el('div.group-card-col', null,
@@ -86,7 +86,7 @@ export async function renderGroupSelection() {
                     fullTimeName: teacher.fullTimeName,
                     extramuralKey: teacher.extramuralKey,
                 });
-                navigate('#/schedule');
+                navigate('#/schedule', { replace: true });
             },
         }, el('span.group-name', null, teacher.displayName));
     }

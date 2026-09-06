@@ -240,6 +240,11 @@ fun App() {
                         }
                         GroupSelectionScreen(
                             viewModel = groupViewModel,
+                            // Уходить назад некуда, пока субъект не выбран:
+                            // выбор группы — стартовый экран первого запуска.
+                            onBack = if (selectedSubject != null) {
+                                { navController.popBackStack() }
+                            } else null,
                             onSubjectSelected = {
                                 navController.navigate(ScheduleRoute) {
                                     popUpTo(GroupSelectionRoute) { inclusive = true }

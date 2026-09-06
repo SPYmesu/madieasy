@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -27,7 +28,8 @@ import su.spyme.madieasy.ui.strings.resolveErrorText
 @Composable
 fun GroupSelectionScreen(
     viewModel: GroupSelectionViewModel,
-    onSubjectSelected: () -> Unit
+    onSubjectSelected: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val s = LocalStrings.current
     TrackScreenView("GroupSelection")
@@ -39,7 +41,20 @@ fun GroupSelectionScreen(
     val error by viewModel.error.collectAsState()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(s.groupSelectionTitle) }) }
+        topBar = {
+            TopAppBar(
+                title = { Text(s.groupSelectionTitle) },
+                navigationIcon = {
+                    // Стрелки нет только при первом запуске, когда уходить
+                    // отсюда ещё некуда: субъект не выбран.
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        }
+                    }
+                },
+            )
+        }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             // Роль: студент выбирает группу, преподаватель — себя.

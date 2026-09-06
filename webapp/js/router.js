@@ -37,9 +37,15 @@ export function onBeforeRoute(fn) {
     before.push(fn);
 }
 
-export function navigate(hash) {
+export function navigate(hash, { replace = false } = {}) {
     if (!hash.startsWith('#')) hash = '#' + hash;
     if (location.hash === hash) {
+        renderCurrent();
+    } else if (replace) {
+        // Экран, с которого уходят навсегда (выбор группы), не должен
+        // оставаться в истории: иначе «назад» с расписания возвращает
+        // в него. Мобилка чистит бэкстек тем же образом.
+        history.replaceState(null, '', hash);
         renderCurrent();
     } else {
         location.hash = hash;
