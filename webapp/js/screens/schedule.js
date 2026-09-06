@@ -10,6 +10,7 @@ import {
     formatDateDot, dateFromIso,
 } from '../dateutil.js';
 import { store } from '../cache.js';
+import { firstRoomToken, pickNavFrom } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom,
     applyPinRotation, isLessonPinned,
@@ -40,30 +41,6 @@ const LONG_PRESS_MS = 450;
 const SWIPE_THRESHOLD_PX = 60;
 const PAGE_ANIM_MS = 280;
 
-/** Главный вход ГК — дефолт `from`, когда предыдущей пары нет или она слишком давно. */
-const DEFAULT_NAV_FROM = 'main-entrance-glk';
-/** Свыше этого разрыва (в минутах) кабинет предыдущей пары перестаёт быть «откуда я иду». */
-const NAV_PREV_LESSON_MAX_GAP_MIN = 30;
-
-/** Берёт первый кабинет из строки вида "403л, 405л" или "242; 244". */
-function firstRoomToken(raw) {
-    const t = String(raw || '').split(/[,;]/)[0].trim();
-    return t || null;
-}
-
-/**
- * Возвращает строку для подстановки в `from` кнопки «Как пройти»:
- * кабинет предыдущей пары, если она была недавно и в ней указан
- * кабинет; иначе — главный вход.
- */
-function pickNavFrom(previousLesson, currentLesson) {
-    if (!previousLesson?.room) return DEFAULT_NAV_FROM;
-    const prevRange = parseTimeRange(previousLesson.time);
-    const curRange = parseTimeRange(currentLesson.time);
-    if (!prevRange || !curRange) return DEFAULT_NAV_FROM;
-    if (curRange.start - prevRange.end > NAV_PREV_LESSON_MAX_GAP_MIN) return DEFAULT_NAV_FROM;
-    return firstRoomToken(previousLesson.room) || DEFAULT_NAV_FROM;
-}
 
 export async function renderSchedule() {
     const today = todayLocal();

@@ -1,11 +1,12 @@
 import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
-import { back } from '../router.js';
+import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { attachPullRefresh } from '../pull-refresh.js';
 import { dateFromIso, formatDateDot } from '../dateutil.js';
 import { icons } from '../icons.js';
+import { firstRoomToken, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 
 export async function renderExamSchedule() {
     const selectedGroup = appState.selectedGroup.get();
@@ -90,13 +91,26 @@ export async function renderExamSchedule() {
 
         const list = el('div.lesson-list');
         for (const exam of exams) {
+            // Стрелку «как пройти» показываем только когда навигация доступна
+            // (рантайм-гейт) — так же, как на карточке пары и в мобилке.
+            const navTo = (appState.navAvailable.get() && exam.room)
+                ? firstRoomToken(exam.room)
+                : null;
             list.appendChild(
                 el('div.lesson-card',
                     null,
                     el('div.lesson-time-row',
                         null,
                         el('span.lesson-time.exam-time', null, formatDateTime(exam.dateTime)),
-                        exam.room ? el('span.lesson-room', null, exam.room) : null,
+                        exam.room ? el('span.lesson-room' + (navTo ? '.lesson-room-nav' : ''),
+                            navTo ? {
+                                role: 'button',
+                                'aria-label': t('navHowToGet'),
+                                title: t('navHowToGet'),
+                                onClick: () => navigate(
+                                    `#/nav?from=${encodeURIComponent(DEFAULT_NAV_FROM)}&to=${encodeURIComponent(navTo)}`),
+                            } : null,
+                            exam.room + (navTo ? '  →' : '')) : null,
                     ),
                     el('div.lesson-subject', null, exam.subject),
                     exam.teacher ? el('div.lesson-teacher', null, exam.teacher) : null,
