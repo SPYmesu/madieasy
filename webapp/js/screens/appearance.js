@@ -89,6 +89,13 @@ const DEFAULT_DARK = {
     outline: '#404040', outlineVariant: '#303030',
 };
 
+/**
+ * «onSurfaceVariant» → «On Surface Variant»: подписи цветов те же, что в
+ * мобильном редакторе темы, только выводятся из имени ключа, а не
+ * перечисляются вторым списком.
+ */
+const colorLabel = (key) => key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+
 const COLOR_GROUPS = [
     { titleKey: 'colorGroupMain',      keys: ['primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer'] },
     { titleKey: 'colorGroupSecondary', keys: ['secondary', 'onSecondary', 'secondaryContainer', 'onSecondaryContainer'] },
@@ -108,7 +115,9 @@ export async function renderThemeEditor() {
     }
 
     function openColorPicker(key) {
-        showColorPickerDialog(palette[key], (newColor) => {
+        // Ключа может не быть, если палитра сохранена версией, где цвета
+        // было меньше: берём дефолт этого цвета, а не общий синий.
+        showColorPickerDialog(palette[key] || DEFAULT_DARK[key], (newColor) => {
             palette[key] = newColor;
             commit();
             rerender();
@@ -125,7 +134,7 @@ export async function renderThemeEditor() {
                 body.appendChild(
                     el('div.card.clickable.color-row', { onClick: () => openColorPicker(key) },
                         el('div.color-swatch', { style: { background: palette[key] } }),
-                        el('div.color-row-label', null, key),
+                        el('div.color-row-label', null, colorLabel(key)),
                         el('div.color-row-value', null, palette[key]),
                     ),
                 );
