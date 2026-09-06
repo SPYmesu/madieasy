@@ -100,23 +100,31 @@ class TeacherScheduleViewModel(
         viewModelScope.launch {
             _isLoading.value = true
             _error.value = null
-            try {
-                if (hasFullTime) _schedule.value = repository.getSchedule(fullTimeId, fullTimeName)
-                if (extramuralKey.isNotEmpty()) {
+            // Источники независимы: падение очного расписания не должно
+            // прятать заочные пары того же преподавателя, и наоборот.
+            var failure: String? = null
+            if (hasFullTime) {
+                try {
+                    _schedule.value = repository.getSchedule(fullTimeId, fullTimeName)
+                } catch (e: Exception) {
+                    failure = e.message
+                }
+            }
+            if (extramuralKey.isNotEmpty()) {
+                try {
                     _zaochLessons.value =
                         zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, extramuralKey)
+                } catch (e: Exception) {
+                    failure = e.message
                 }
-                if (_schedule.value == null && _zaochLessons.value.isEmpty()) {
-                    // Пустая строка — сигнал экрану показать локализованный
-                    // текст через resolveErrorText(); русский литерал здесь
-                    // уезжал в UI как есть на всех четырёх языках.
-                    _error.value = ""
-                }
-            } catch (e: Exception) {
-                _error.value = e.message
-            } finally {
-                _isLoading.value = false
             }
+            if (_schedule.value == null && _zaochLessons.value.isEmpty()) {
+                // Пустая строка — сигнал экрану показать локализованный
+                // текст через resolveErrorText(); русский литерал здесь
+                // уезжал в UI как есть на всех четырёх языках.
+                _error.value = failure ?: ""
+            }
+            _isLoading.value = false
         }
     }
 }
