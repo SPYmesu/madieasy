@@ -5,11 +5,39 @@ import { openLink } from '../platform.js';
 
 const PRIVACY_URL = 'https://spyme.su/jobs/madieasy/privacy.html';
 
+// Тот же текст, что в мобильном экране: собирается из
+// shared/.../PrivacyPolicyText.kt таском :server:generateWebappAssets.
+let policyBundle = null;
+
+async function loadPolicy() {
+    if (policyBundle) return policyBundle;
+    const res = await fetch('/assets/generated/privacy.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`privacy.json HTTP ${res.status}`);
+    policyBundle = await res.json();
+    return policyBundle;
+}
+
 export async function renderPrivacy() {
     const lang = getLanguage();
-    const linkLabel = lang === 'en' || lang === 'fr'
-        ? 'Open online version'
-        : 'Открыть онлайн-версию';
+    const linkLabel = {
+        en: 'Open online version',
+        fr: 'Ouvrir la version en ligne',
+        ar: 'فتح النسخة عبر الإنترنت',
+    }[lang] || 'Открыть онлайн-версию';
+
+    // Русский текст только для ru: остальные локали читают английскую
+    // редакцию, как и мобилка — переведённой политики просто нет.
+    const body = el('div.privacy-text');
+    loadPolicy()
+        .then(bundle => {
+            const text = lang === 'ru' ? bundle.ru : bundle.en;
+            body.replaceChildren(...text.split('\n\n').map(p => el('p', null, p)));
+        })
+        .catch(() => {
+            // Без текста остаётся ссылка на опубликованную редакцию —
+            // она и так первая на экране.
+            body.replaceChildren(el('p', null, t('loadingError')));
+        });
 
     return scaffold({
         topBar: topBar({ title: t('privacyPolicy'), onBack: back }),
@@ -20,26 +48,7 @@ export async function renderPrivacy() {
                 el('div.settings-row-title', null, linkLabel),
                 el('div.settings-row-sub', null, PRIVACY_URL),
             ),
-            el('div.privacy-summary', null,
-                el('p', null, t('privacyPolicy') + '.'),
-                el('p', null,
-                    lang === 'en'
-                        ? 'MadiEasy stores your data only on your device (your messenger\'s cloud storage — Telegram or VK — and browser localStorage) and proxies requests to raspisanie.madi.ru for schedule data. We do not collect personal information on our servers.'
-                        : 'MadiEasy хранит ваши данные только на вашем устройстве (облачное хранилище мессенджера — Telegram или VK — и localStorage браузера) и проксирует запросы к raspisanie.madi.ru для получения расписания. Мы не собираем персональные данные на наших серверах.',
-                ),
-                // Второй абзац — про статистику: без него выжимка
-                // умалчивает ровно то, о чём политика говорит в разделе 4.
-                el('p', null,
-                    lang === 'en'
-                        ? 'To find and fix failures the app sends anonymous technical statistics: errors with stack traces, which screens are opened, app version, platform, language and theme, and an anonymous identifier. It is stored on infrastructure owned by the developer for up to 90 days and can be turned off in settings.'
-                        : 'Чтобы находить и чинить сбои, приложение отправляет анонимную техническую статистику: ошибки со стектрейсами, какие экраны открываются, версию приложения, платформу, язык и тему, а также анонимный идентификатор. Данные лежат на собственной инфраструктуре разработчика не дольше 90 дней и отключаются в настройках.',
-                ),
-                el('p', null,
-                    lang === 'en'
-                        ? 'For the full policy please open the link above.'
-                        : 'Полная версия политики доступна по ссылке выше.',
-                ),
-            ),
+            body,
         ],
     });
 }

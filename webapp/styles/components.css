@@ -534,13 +534,14 @@
 /* ---------- Конфиденциальность ---------- */
 
 .privacy-link { display: flex; flex-direction: column; gap: 2px; }
-.privacy-summary {
+.privacy-text {
     padding: 0 16px 24px;
     color: var(--md-on-surface);
     font-size: 14px;
     line-height: 1.5;
 }
-.privacy-summary p { margin-bottom: 12px; }
+/* Списки внутри абзаца разделены одиночным переводом строки. */
+.privacy-text p { margin-bottom: 12px; white-space: pre-line; }
 
 /* ---------- Новости ---------- */
 

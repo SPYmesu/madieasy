@@ -3,6 +3,10 @@ package su.spyme.madieasy.ui.about
 // Текст повторяет опубликованную политику на
 // https://spyme.su/jobs/madieasy/privacy.html — при её изменении править
 // здесь тоже, иначе в приложении останется устаревшая редакция.
+//
+// Лежит в :shared, потому что читают его обе стороны: мобильный экран
+// напрямую, а webapp — через privacy.json, который собирает
+// :server:generateWebappAssets.
 
 val PRIVACY_POLICY_RU = """
 Политика конфиденциальности MadiEasy

@@ -8,6 +8,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.encodeToString
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.CustomThemeColors
+import su.spyme.madieasy.ui.about.PRIVACY_POLICY_EN
+import su.spyme.madieasy.ui.about.PRIVACY_POLICY_RU
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.stringsAr
 import su.spyme.madieasy.ui.strings.stringsEn
@@ -49,6 +51,15 @@ fun main(args: Array<String>) {
         put("dark", DefaultThemeColors.Dark.toHexJson())
     }
     File(outDir, "theme.json").writeText(json.encodeToString(JsonObject.serializer(), theme))
+
+    // ---- политика конфиденциальности ----
+    // Тот же текст, что показывает мобильный экран. Арабская и
+    // французская локали читают английскую редакцию — как в мобилке.
+    val privacy = buildJsonObject {
+        put("ru", JsonPrimitive(PRIVACY_POLICY_RU))
+        put("en", JsonPrimitive(PRIVACY_POLICY_EN))
+    }
+    File(outDir, "privacy.json").writeText(json.encodeToString(JsonObject.serializer(), privacy))
 
     // ---- версия ----
     // Версия приходит вторым аргументом из gradle.properties — тем же,
