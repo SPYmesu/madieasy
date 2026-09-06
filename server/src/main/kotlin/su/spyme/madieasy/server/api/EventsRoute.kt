@@ -50,6 +50,10 @@ private val EXTRA_WHITELIST = setOf(
     "newsSlug", "newsTitle", "readMs",
 )
 
+// Событие формы «Сообщить об ошибке»: текст пользователя в errorMessage,
+// приложенная диагностика — в stackTrace.
+private const val BUG_REPORT_EVENT = "bug_report"
+
 // Допустимые значения лейбла `app`. Всё остальное превращается в
 // "unknown" — иначе кто-нибудь нечестный мог бы раздуть кардинальность
 // метрики.
@@ -289,7 +293,11 @@ private fun buildEvent(
         "app_version", appVersion,
     )?.increment()
 
-    return cleanedCopy(raw, hasStack = false)
+    // У события «сообщить об ошибке» в stackTrace лежит диагностика,
+    // которую пользователь приложил осознанно, — храним её так же, как
+    // стектрейс у обычной ошибки. Текст самого обращения приходит в
+    // errorMessage и становится строкой лога в Loki.
+    return cleanedCopy(raw, hasStack = name == BUG_REPORT_EVENT)
 }
 
 /**

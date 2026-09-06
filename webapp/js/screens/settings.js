@@ -4,8 +4,12 @@ import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { api } from '../api.js';
 import { icons } from '../icons.js';
-import { isShareAnalyticsEnabled, setShareAnalytics, event as analyticsEvent } from '../analytics.js';
+import {
+    isShareAnalyticsEnabled, setShareAnalytics, event as analyticsEvent, appVersionLabel,
+} from '../analytics.js';
 import { openLink } from '../platform.js';
+import { openBugReportDialog } from '../bug-report.js';
+import { store } from '../cache.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
@@ -93,20 +97,24 @@ export async function renderSettings() {
             // О приложении
             sectionTitle(t('aboutSection')),
             settingsRow({
+                title: t('bugReportMenu'),
+                onClick: () => openBugReportDialog('Settings'),
+            }),
+            settingsRow({
                 title: t('privacyPolicy'),
                 onClick: () => {
-                    analyticsEvent('privacy_policy_opened', '#/settings');
+                    analyticsEvent('privacy_policy_opened', 'Settings');
                     navigate('#/settings/privacy');
                 },
             }),
             settingsRow({
                 title: t('supportAuthor'),
                 onClick: () => {
-                    analyticsEvent('support_author_clicked', '#/settings');
+                    analyticsEvent('support_author_clicked', 'Settings');
                     openLink(DONATE_URL);
                 },
             }),
-            el('div.settings-version', null, `${t('appVersion')}: 0.7.3-BETA`),
+            el('div.settings-version', null, `${t('appVersion')} ${appVersionLabel()}`),
         ],
     });
 }

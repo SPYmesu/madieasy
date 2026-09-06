@@ -229,6 +229,19 @@ data class Strings(
     val privacySection: String,
     val shareAnalyticsTitle: String,
     val shareAnalyticsDescription: String,
+
+    /** «— {group} свободен» в сравнении расписаний. */
+    val compareGroupFree: String,
+    /** Пустой результат в списках поиска (группы, преподаватели, аудитории). */
+    val nothingFound: String,
+
+    val bugReportMenu: String,
+    val bugReportHint: String,
+    val bugReportAttachTitle: String,
+    val bugReportAttachDescription: String,
+    val bugReportSend: String,
+    val bugReportSent: String,
+    val bugReportFailed: String,
     // Расписание преподавателя
     val teacherScheduleMenu: String,
     val teacherSearchTitle: String,
@@ -491,6 +504,17 @@ fun stringsRu() = Strings(
     privacySection = "Конфиденциальность",
     shareAnalyticsTitle = "Делиться статистикой и отчётами об ошибках",
     shareAnalyticsDescription = "Анонимно отправляет ошибки и метрики использования. Никаких личных данных — только версия приложения, экран и стектрейс. Можно отключить в любой момент.",
+
+    compareGroupFree = "— {group} свободен",
+    nothingFound = "Ничего не найдено",
+
+    bugReportMenu = "Сообщить об ошибке",
+    bugReportHint = "Опишите, что пошло не так: что делали и что увидели",
+    bugReportAttachTitle = "Приложить данные приложения",
+    bugReportAttachDescription = "Обезличенно: версия, устройство, размер экрана, язык, выбранная группа и состояние кэша. С этими данными причину находят быстрее.",
+    bugReportSend = "Отправить",
+    bugReportSent = "Спасибо! Отчёт отправлен",
+    bugReportFailed = "Не удалось отправить. Попробуйте позже",
     teacherScheduleMenu = "Расписание преподавателей",
     teacherSearchTitle = "Поиск преподавателя",
     teacherSearchHint = "Введите фамилию...",
@@ -718,6 +742,17 @@ fun stringsEn() = Strings(
     privacySection = "Privacy",
     shareAnalyticsTitle = "Share usage statistics and error reports",
     shareAnalyticsDescription = "Anonymously sends crashes and usage metrics. No personal data — only app version, screen, and stack trace. You can turn it off at any time.",
+
+    compareGroupFree = "— {group} is free",
+    nothingFound = "Nothing found",
+
+    bugReportMenu = "Report a problem",
+    bugReportHint = "Describe what went wrong: what you did and what you saw",
+    bugReportAttachTitle = "Attach app data",
+    bugReportAttachDescription = "Anonymised: version, device, screen size, language, selected group and cache state. With it the cause is found faster.",
+    bugReportSend = "Send",
+    bugReportSent = "Thanks! Report sent",
+    bugReportFailed = "Could not send. Please try again later",
     appVersion = "Version",
     teacherScheduleMenu = "Teacher schedule",
     teacherSearchTitle = "Find teacher",
@@ -946,6 +981,17 @@ fun stringsAr() = Strings(
     privacySection = "الخصوصية",
     shareAnalyticsTitle = "مشاركة إحصاءات الاستخدام وتقارير الأخطاء",
     shareAnalyticsDescription = "يرسل تقارير الأعطال ومقاييس الاستخدام بشكل مجهول. لا توجد بيانات شخصية — فقط إصدار التطبيق والشاشة وتتبع الأخطاء. يمكنك إيقاف التشغيل في أي وقت.",
+
+    compareGroupFree = "— {group} خالٍ",
+    nothingFound = "لا توجد نتائج",
+
+    bugReportMenu = "الإبلاغ عن مشكلة",
+    bugReportHint = "صِف ما حدث: ماذا كنت تفعل وماذا رأيت",
+    bugReportAttachTitle = "إرفاق بيانات التطبيق",
+    bugReportAttachDescription = "بشكل مجهول: الإصدار والجهاز وحجم الشاشة واللغة والمجموعة المختارة وحالة التخزين المؤقت. تساعد هذه البيانات على معرفة السبب بسرعة.",
+    bugReportSend = "إرسال",
+    bugReportSent = "شكرًا! تم إرسال التقرير",
+    bugReportFailed = "تعذّر الإرسال. حاول مرة أخرى لاحقًا",
     appVersion = "الإصدار",
     teacherScheduleMenu = "جدول المدرّسين",
     teacherSearchTitle = "بحث عن مدرّس",
@@ -1174,6 +1220,17 @@ fun stringsFr() = Strings(
     privacySection = "Confidentialité",
     shareAnalyticsTitle = "Partager les statistiques d'usage et les rapports d'erreur",
     shareAnalyticsDescription = "Envoie de manière anonyme les plantages et les métriques d'usage. Aucune donnée personnelle — uniquement la version de l'app, l'écran et la trace de pile. Désactivable à tout moment.",
+
+    compareGroupFree = "— {group} est libre",
+    nothingFound = "Aucun résultat",
+
+    bugReportMenu = "Signaler un problème",
+    bugReportHint = "Décrivez ce qui s'est passé : ce que vous faisiez et ce que vous avez vu",
+    bugReportAttachTitle = "Joindre les données de l'application",
+    bugReportAttachDescription = "De façon anonyme : version, appareil, taille d'écran, langue, groupe sélectionné et état du cache. Avec ces données, la cause se trouve plus vite.",
+    bugReportSend = "Envoyer",
+    bugReportSent = "Merci ! Rapport envoyé",
+    bugReportFailed = "Échec de l'envoi. Réessayez plus tard",
     appVersion = "Version",
     teacherScheduleMenu = "Emploi du temps des enseignants",
     teacherSearchTitle = "Rechercher un enseignant",

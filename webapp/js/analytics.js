@@ -133,8 +133,20 @@ export function event(name, screen, extra) {
     });
 }
 
+// Последние ошибки клиента — их прикладывает к себе форма «Сообщить об
+// ошибке». Живут только в памяти вкладки и уходят на сервер, лишь если
+// человек сам поставил галочку «приложить данные приложения».
+const MAX_RECENT_ERRORS = 5;
+const _recentErrors = [];
+
+export function recentErrors() {
+    return _recentErrors.slice();
+}
+
 export function error(err, screen, extra) {
     const e = err instanceof Error ? err : new Error(String(err));
+    if (_recentErrors.length >= MAX_RECENT_ERRORS) _recentErrors.shift();
+    _recentErrors.push(`${e.name || 'Error'}: ${(e.message || '').slice(0, 200)} @${screen || '?'}`);
     enqueue({
         kind: 'error',
         app: 'webapp',
@@ -190,15 +202,16 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
 
     _anonymousId = await resolveAnonymousId();
 
+    // Обработчики зовут error() и при выключенной аналитике: отправку
+    // отсечёт enqueue(), а в память последних ошибок запись попадёт —
+    // она нужна форме «Сообщить об ошибке», которая работает всегда.
     window.addEventListener('error', (evt) => {
-        if (!_enabled) return;
         const err = evt.error || new Error(evt.message || 'unknown error');
         error(err, /*screen*/ document.location.hash || '/', {
             source: 'window.error',
         });
     });
     window.addEventListener('unhandledrejection', (evt) => {
-        if (!_enabled) return;
         const reason = evt.reason;
         const err = reason instanceof Error
             ? reason
@@ -289,4 +302,45 @@ export async function setShareAnalytics(enabled) {
 
 export function isShareAnalyticsEnabled() {
     return _enabled;
+}
+
+/** «0.7.15-BETA (1757148000000)» — то же, что мобилка пишет в настройках. */
+export function appVersionLabel() {
+    return `${_appVersion} (${_buildNumber})`;
+}
+
+/**
+ * Отправляет отчёт формы «Сообщить об ошибке» — сразу и мимо очереди,
+ * чтобы сказать человеку, дошло или нет. Уходит и при выключенной
+ * аналитике: это осознанное действие, и кроме текста с приложенной
+ * диагностикой мы ничего не отправляем.
+ *
+ * Текст обращения кладём в `errorMessage` (в Loki он становится
+ * строкой лога), снимок состояния — в `stackTrace`; сервер хранит его
+ * для события с именем `bug_report` так же, как стектрейс у ошибки.
+ */
+export async function sendBugReport({ text, screen, diagnostics }) {
+    const record = {
+        kind: 'event',
+        app: 'webapp',
+        appVersion: _appVersion,
+        buildNumber: _buildNumber,
+        platform: _platform,
+        anonymousId: _anonymousId,
+        ts: Date.now(),
+        name: 'bug_report',
+        screen: (screen || '#/').slice(0, 40),
+        errorMessage: String(text || '').slice(0, 1024),
+        stackTrace: diagnostics ? String(diagnostics).slice(0, 4096) : undefined,
+    };
+    try {
+        const res = await fetch(ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify([record]),
+        });
+        return res.ok;
+    } catch {
+        return false;
+    }
 }

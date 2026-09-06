@@ -66,6 +66,9 @@ class AnalyticsClient(
 
         private const val MAX_MSG = 1024
         private const val MAX_STACK = 4096
+
+        /** Имя события формы «Сообщить об ошибке» — то же, что знает сервер. */
+        const val BUG_REPORT_EVENT = "bug_report"
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -172,6 +175,43 @@ class AnalyticsClient(
                 setBody(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(AnalyticsEvent.serializer()), batch))
             }
         }
+    }
+
+    /**
+     * Отправляет отчёт формы «Сообщить об ошибке» — сразу и мимо
+     * очереди, чтобы сказать человеку, дошло или нет. Уходит и при
+     * выключенной аналитике: это осознанное действие, и кроме текста с
+     * приложенной диагностикой мы ничего не отправляем.
+     *
+     * Текст обращения кладём в `errorMessage` (в Loki он становится
+     * строкой лога), снимок состояния — в `stackTrace`: сервер хранит
+     * его для события `bug_report` так же, как стектрейс у ошибки.
+     */
+    suspend fun reportBug(text: String, diagnostics: String?, screen: String? = null): Boolean {
+        val record = AnalyticsEvent(
+            kind = "event",
+            app = app,
+            appVersion = appVersion,
+            buildNumber = buildNumber,
+            platform = platform,
+            anonymousId = anonymousId,
+            ts = Clock.System.now().toEpochMilliseconds(),
+            screen = screen,
+            name = BUG_REPORT_EVENT,
+            errorMessage = text.take(MAX_MSG),
+            stackTrace = diagnostics?.take(MAX_STACK),
+        )
+        return runCatching {
+            httpClient.post(endpoint) {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    json.encodeToString(
+                        kotlinx.serialization.builtins.ListSerializer(AnalyticsEvent.serializer()),
+                        listOf(record),
+                    )
+                )
+            }.status.value in 200..299
+        }.getOrDefault(false)
     }
 
     /** Opt-out: перестаём принимать новые события и выкидываем всё, что было в очереди. */

@@ -7,6 +7,7 @@ import io.ktor.client.*
 import io.ktor.client.engine.darwin.*
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.staticCFunction
+import kotlinx.cinterop.useContents
 import kotlinx.datetime.Clock
 import okio.Path.Companion.toPath
 import platform.Foundation.NSDocumentDirectory
@@ -132,6 +133,13 @@ actual fun platformShortName(): String = "ios"
 actual fun getPlatformName(): String {
     val device = platform.UIKit.UIDevice.currentDevice
     return "iOS ${device.systemVersion}"
+}
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun screenMetrics(): String {
+    val screen = platform.UIKit.UIScreen.mainScreen
+    val size = screen.bounds.useContents { "${size.width.toInt()}x${size.height.toInt()}" }
+    return "${size}pt scale=${screen.scale} model=${platform.UIKit.UIDevice.currentDevice.model}"
 }
 
 private var iosCrashHandlerInstalled = false

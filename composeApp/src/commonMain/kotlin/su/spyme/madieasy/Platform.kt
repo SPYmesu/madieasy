@@ -30,6 +30,13 @@ expect fun platformShortName(): String
 expect fun getPlatformName(): String
 
 /**
+ * Размеры экрана и системный масштаб — их прикладывает к себе форма
+ * «Сообщить об ошибке»: часть жалоб на вёрстку воспроизводится только
+ * на узком экране или при увеличенном системном шрифте.
+ */
+expect fun screenMetrics(): String
+
+/**
  * Ставит обработчик неперехваченных исключений (JVM на Android,
  * NSException на iOS), который сначала сообщает о падении через
  * [su.spyme.madieasy.di.AppDependencies.analytics], а потом передаёт

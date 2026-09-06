@@ -747,6 +747,17 @@
     align-items: center;
 }
 
+/* ---------- Диалог «Сообщить об ошибке» ---------- */
+
+/* Тот же диалог, что и у заметки, но выше: под текстом ещё тумблер с
+   пояснением, поэтому на низких экранах разрешаем прокрутку. */
+.bug-report-dialog {
+    max-height: 85dvh;
+    overflow-y: auto;
+}
+.bug-report-attach { margin-top: 14px; }
+.bug-report-status { margin-top: 10px; }
+
 @keyframes dialog-enter {
     from { opacity: 0; transform: scale(0.92); }
     to   { opacity: 1; transform: scale(1); }

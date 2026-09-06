@@ -75,6 +75,84 @@ class SettingsViewModel(
         initialValue = true,
     )
 
+    /** Состояние формы «Сообщить об ошибке»: null — ничего не отправляли. */
+    enum class BugReportState { SENDING, SENT, FAILED }
+
+    private val _bugReportState = kotlinx.coroutines.flow.MutableStateFlow<BugReportState?>(null)
+    val bugReportState: StateFlow<BugReportState?> = _bugReportState
+
+    fun resetBugReportState() {
+        _bugReportState.value = null
+    }
+
+    /** Отправляет обращение из формы «Сообщить об ошибке». */
+    fun sendBugReport(text: String, attachDiagnostics: Boolean) {
+        viewModelScope.launch {
+            _bugReportState.value = BugReportState.SENDING
+            val diagnostics = if (attachDiagnostics) {
+                runCatching { collectDiagnostics() }.getOrNull()
+            } else null
+            val ok = AppDependencies.analytics.reportBug(text, diagnostics, screen = "Settings")
+            _bugReportState.value = if (ok) BugReportState.SENT else BugReportState.FAILED
+        }
+    }
+
+    /**
+     * Обезличенный снимок состояния приложения строками `ключ=значение`.
+     * Зеркалит `collectDiagnostics()` из webapp (webapp/js/bug-report.js).
+     * Ничего, что указывает на конкретного человека, сюда не попадает.
+     */
+    private suspend fun collectDiagnostics(): String {
+        val lines = mutableListOf<String>()
+        fun put(key: String, value: Any?) {
+            val text = value?.toString().orEmpty()
+            if (text.isNotEmpty()) lines += "$key=$text"
+        }
+
+        put("app", "${su.spyme.madieasy.getAppVersion()} (${su.spyme.madieasy.getAppBuildNumber()})")
+        put("platform", su.spyme.madieasy.getPlatformName())
+        put("device", su.spyme.madieasy.screenMetrics())
+        put("net", su.spyme.madieasy.networkType())
+
+        val appSettings = settings.value
+        put("lang", appSettings.language.code)
+        put("theme", appSettings.themeMode.name)
+        put("analytics", AppDependencies.analytics.isEnabled())
+
+        val notif = notificationSettings.value
+        put("notifications", "first=${notif.firstLessonEnabled}/${notif.firstLessonMinutes} " +
+            "gap=${notif.afterGapEnabled}/${notif.afterGapMinutes}")
+
+        put("subject", when (val subject = scheduleRepository.getSelectedSubject()) {
+            is su.spyme.madieasy.data.model.ScheduleSubject.FullTimeGroup ->
+                "group ${subject.name} (${subject.id})"
+            is su.spyme.madieasy.data.model.ScheduleSubject.ExtramuralGroup ->
+                "extramural ${subject.name}"
+            is su.spyme.madieasy.data.model.ScheduleSubject.Teacher ->
+                "teacher ${subject.displayName}"
+            null -> "none"
+        })
+
+        val cachedSchedule = scheduleRepository.getCachedSchedule()
+        put("schedule", cachedSchedule?.let {
+            "group=${it.group.id} days=${it.schedule.days.size} cachedAt=${it.cachedAt}"
+        } ?: "none")
+        put("weekType", scheduleRepository.getCachedWeekType().name)
+        put("weekCalendar", scheduleRepository.getCachedWeekCalendar()?.size ?: 0)
+
+        put("calendar", cachedCalendar.value?.let {
+            "year=${it.calendar.meta.year} course=${it.calendar.meta.course} " +
+                "semesters=${it.calendar.semesters.size} yearId=${it.selection.yearId}"
+        } ?: "none")
+        put("curriculum", cachedCurriculum.value?.let {
+            "year=${it.curriculum.meta.year} disciplines=${it.curriculum.disciplines.size} " +
+                "yearId=${it.selection.yearId}"
+        } ?: "none")
+        put("autoSetupGroup", runCatching { settingsRepository.getAutoSetupGroup() }.getOrNull() ?: "none")
+
+        return lines.joinToString("\n")
+    }
+
     fun setNotificationSettings(settings: NotificationSettings) {
         viewModelScope.launch { settingsRepository.setNotificationSettings(settings) }
     }

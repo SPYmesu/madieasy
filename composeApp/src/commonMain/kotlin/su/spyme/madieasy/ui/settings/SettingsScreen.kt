@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import su.spyme.madieasy.ui.icons.LocalIcons
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.strings.LocalStrings
+import su.spyme.madieasy.ui.strings.Strings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -267,6 +269,29 @@ fun SettingsScreen(
 
             // О приложении
             SettingsSection(title = s.aboutSection) {
+                // Сообщить об ошибке
+                var bugReportOpen by remember { mutableStateOf(false) }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { bugReportOpen = true },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = s.bugReportMenu,
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (bugReportOpen) {
+                    BugReportDialog(
+                        viewModel = viewModel,
+                        strings = s,
+                        onDismiss = { bugReportOpen = false }
+                    )
+                }
                 // Политика конфиденциальности
                 Card(
                     modifier = Modifier
@@ -317,6 +342,98 @@ fun SettingsScreen(
         }
     }
 }
+
+/**
+ * Форма «Сообщить об ошибке»: текст обращения и тумблер, прикладывать
+ * ли обезличенный снимок состояния приложения. Зеркалит диалог из
+ * webapp (webapp/js/bug-report.js).
+ */
+@Composable
+private fun BugReportDialog(
+    viewModel: SettingsViewModel,
+    strings: Strings,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    var attach by remember { mutableStateOf(true) }
+    val state by viewModel.bugReportState.collectAsState()
+
+    fun close() {
+        viewModel.resetBugReportState()
+        onDismiss()
+    }
+
+    // Отправилось — даём увидеть подтверждение и закрываем сами.
+    LaunchedEffect(state) {
+        if (state == SettingsViewModel.BugReportState.SENT) {
+            kotlinx.coroutines.delay(1500)
+            close()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { close() },
+        title = { Text(strings.bugReportMenu) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= BUG_REPORT_MAX_TEXT) text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(strings.bugReportHint) },
+                    minLines = 3,
+                    maxLines = 6,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.bugReportAttachTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = strings.bugReportAttachDescription,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = attach, onCheckedChange = { attach = it })
+                }
+                val status = when (state) {
+                    SettingsViewModel.BugReportState.SENT -> strings.bugReportSent
+                    SettingsViewModel.BugReportState.FAILED -> strings.bugReportFailed
+                    else -> null
+                }
+                if (status != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state == SettingsViewModel.BugReportState.FAILED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { viewModel.sendBugReport(text.trim(), attach) },
+                enabled = text.isNotBlank() && state != SettingsViewModel.BugReportState.SENDING,
+            ) { Text(strings.bugReportSend) }
+        },
+        dismissButton = {
+            TextButton(onClick = { close() }) { Text(strings.colorCancel) }
+        },
+    )
+}
+
+private const val BUG_REPORT_MAX_TEXT = 1000
 
 @Composable
 private fun NotifCard(
