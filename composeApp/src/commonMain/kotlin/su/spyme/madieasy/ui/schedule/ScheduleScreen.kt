@@ -146,6 +146,7 @@ fun ScheduleScreen(
             conflicts = sheetConflicts,
             date = sheetDate!!,
             pins = lessonPins,
+            canPin = !nonGroupSubject,
             strings = s,
             onPin = { pin -> viewModel.pinLesson(pin); sheetLesson = null },
             onUnpin = { ws, d, t -> viewModel.unpinLesson(ws, d, t); sheetLesson = null },
@@ -364,7 +365,10 @@ fun ScheduleScreen(
                                 isToday = isToday,
                                 currentTime = currentTime,
                                 strings = s,
-                                pins = lessonPins,
+                                // Пины привязаны к слоту, а не к субъекту:
+                                // закреплённая пара своей группы иначе
+                                // схлопывает чужие пары в тот же слот.
+                                pins = emptyList(),
                                 notes = lessonNotes,
                                 date = date,
                                 onLessonLongPress = { lesson, conflicts ->
@@ -1469,6 +1473,7 @@ private fun LessonBottomSheet(
     conflicts: List<Lesson>,
     date: LocalDate,
     pins: List<LessonPin>,
+    canPin: Boolean,
     strings: Strings,
     onPin: (LessonPin) -> Unit,
     onUnpin: (Int, Int, String) -> Unit,
@@ -1485,7 +1490,7 @@ private fun LessonBottomSheet(
     val isPinnedHere = if (existingPin != null) {
         isLessonPinned(lesson, conflicts, pins, weekStart, dayIso)
     } else false
-    val hasConflicts = conflicts.size > 1
+    val hasConflicts = canPin && conflicts.size > 1
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
