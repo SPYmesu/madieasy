@@ -65,7 +65,17 @@ export function topBar({ title, subtitle, onBack, actions = [] } = {}) {
     // кнопкой назад, иначе получаются два заголовка и мёртвая стрелка.
     // Флаг ставит main.js по ?native=1. Читаем DOM, чтобы не тянуть сюда
     // зависимости на другие модули (см. коммент к backArrowSvg).
-    if (document.documentElement.classList.contains('native-embed')) return null;
+    //
+    // Кнопки действий при этом оставляем: у экрана навигации только в них
+    // живут QR маршрута и «поделиться», и вместе с заголовком они пропадали
+    // — в приложении шаринг маршрута был недоступен вовсе.
+    if (document.documentElement.classList.contains('native-embed')) {
+        if (actions.length === 0) return null;
+        return el('header.topbar.topbar-actions-only',
+            null,
+            el('div.topbar-actions', null, ...actions),
+        );
+    }
     return el('header.topbar',
         null,
         onBack ? el('button.topbar-back', { onClick: onBack, 'aria-label': 'Back' }, backArrowSvg()) : null,

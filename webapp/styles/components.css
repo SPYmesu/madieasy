@@ -67,6 +67,15 @@
     z-index: 10;
 }
 
+/* Внутри нативного WebView заголовок рисует хост, у нас остаются только
+   кнопки действий — прижимаем их вправо и не занимаем высоту заголовка. */
+.topbar-actions-only {
+    min-height: 0;
+    padding: 4px 8px;
+    justify-content: flex-end;
+    background: transparent;
+}
+
 .topbar-back {
     width: 40px;
     height: 40px;
