@@ -34,7 +34,7 @@ const STORE_ANON_ID  = 'app.analytics.anonId';
 
 let _enabled = true;
 let _anonymousId = 'webapp-bootstrap';
-let _appVersion = '0.7.3-BETA';
+let _appVersion = 'unknown';
 let _buildNumber = 'unknown';
 const _platform = platformLabel(navigator.userAgent.slice(0, 60));
 const _queue = [];
@@ -275,7 +275,7 @@ async function reportStartup() {
         // дашборде строятся именно по `app_started`, и без них webapp в
         // них не попадает вовсе — как и в мобильном App.kt.
         const settings = await store.getJson('app.settings', null).catch(() => null);
-        event('app_started', '#/', {
+        event('app_started', undefined, {
             source,
             ...(ref ? { ref } : {}),
             count: coldStartMs,
@@ -289,7 +289,7 @@ async function reportStartup() {
         // ~1024 ключей на пользователя, всё, что выше 80% от любого
         // из этих лимитов, заслуживает внимания.
         if (usage) {
-            event('cloudstorage_size', '#/', {
+            event('cloudstorage_size', undefined, {
                 count: usage.bytes,
                 source: isVk ? 'vk' : 'tg',
             });
@@ -302,10 +302,10 @@ export async function setShareAnalytics(enabled) {
     if (enabled) {
         _enabled = true;
         scheduleFlushTimer();
-        event('share_analytics_changed', '#/settings', { enabled: true });
+        event('share_analytics_changed', 'Settings', { enabled: true });
         await flush();
     } else {
-        event('share_analytics_changed', '#/settings', { enabled: false });
+        event('share_analytics_changed', 'Settings', { enabled: false });
         await flush();
         _enabled = false;
         clearFlushTimer();

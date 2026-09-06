@@ -54,7 +54,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
                 close();
                 // Точное совпадение ФИО открываем сразу, как в мобилке;
                 // поиск остаётся запасным путём.
-                const clean = lesson.teacher.trim().replace(/s+/g, ' ');
+                const clean = lesson.teacher.trim().replace(/\s+/g, ' ');
                 const found = await api.teachers()
                     .then(list => (list || []).find(x => x.name === clean))
                     .catch(() => null);

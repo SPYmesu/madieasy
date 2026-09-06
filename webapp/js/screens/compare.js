@@ -42,6 +42,7 @@ export async function renderCompare() {
 
     async function chooseGroup(g) {
         state.other = g;
+        state.query = '';
         state.loading = true;
         render();
         try {
@@ -57,6 +58,7 @@ export async function renderCompare() {
     function clearOther() {
         state.other = null;
         state.otherSchedule = null;
+        state.query = '';
         render();
     }
 

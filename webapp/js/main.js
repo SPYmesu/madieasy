@@ -141,8 +141,10 @@ function registerScreens() {
 }
 
 async function decideRoot() {
-    if (appState.selectedSubject.get()) navigate('#/schedule');
-    else navigate('#/groups');
+    // replace, а не push: корень — техническая запись, возвращаться на неё
+    // некуда, она сразу редиректит обратно.
+    if (appState.selectedSubject.get()) navigate('#/schedule', { replace: true });
+    else navigate('#/groups', { replace: true });
     // Пока редирект ещё не отработал, отдаём заглушку — роутер сразу
     // её заменит при следующей итерации.
     const el = document.createElement('section');

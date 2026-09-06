@@ -774,6 +774,20 @@ export async function renderSchedule() {
         }
     }
 
+    // Складываем то, что показываем, чтобы следующий заход начался
+    // мгновенно и пережил отсутствие сети. Запись не ждём.
+    function cacheSchedule() {
+        if (!isGroup || !(state.schedule?.days || []).length) return;
+        store.setJsonChunked(SCHEDULE_CACHE_KEY, {
+            groupId: selectedGroup.id,
+            schedule: state.schedule,
+            weekType: state.weekType,
+            weekCalendar: state.weekCalendar,
+            examState: state.examState,
+            cachedAt: Date.now(),
+        }).catch(() => {});
+    }
+
     // Итог загрузки кладём в общее состояние — его прикладывает к себе
     // форма «Сообщить об ошибке».
     function noteLoad() {
@@ -824,30 +838,21 @@ export async function renderSchedule() {
                 api.groups().catch(() => []),
             ]);
             state.schedule = schedule;
-            state.weekType = weekType.type || 'UNKNOWN';
+            // Порядок важен и повторяет ScheduleViewModel.refreshFromNetwork:
+            // UNKNOWN от эндпоинта не затирает уже известное (например, из
+            // кэша), календарь точнее эндпоинта и перебивает его, и только
+            // если оба молчат — считаем сами. Иначе shouldShowLesson при
+            // UNKNOWN пропускает и числитель, и знаменатель, и день
+            // показывает вдвое больше пар, чем есть.
+            const fetchedWeekType = weekType.type || 'UNKNOWN';
+            if (fetchedWeekType !== 'UNKNOWN') state.weekType = fetchedWeekType;
             state.weekCalendar = Array.isArray(weekCalendar) ? weekCalendar : [];
-            // Ни эндпоинт, ни календарь не сказали, числитель сейчас или
-            // знаменатель — считаем сами. Иначе shouldShowLesson при
-            // UNKNOWN пропускает и то и другое, и день показывает вдвое
-            // больше пар, чем есть. Так же поступает мобилка.
-            if (state.weekType === 'UNKNOWN'
-                && weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar) === 'UNKNOWN') {
-                state.weekType = fallbackWeekType(today);
-            }
+            const calendarWeekType = weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar);
+            if (calendarWeekType !== 'UNKNOWN') state.weekType = calendarWeekType;
+            if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
             state.examState = examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
-            // Складываем то, что показываем, чтобы следующий заход начался
-            // мгновенно и пережил отсутствие сети. Не ждём записи.
-            if ((state.schedule?.days || []).length) {
-                store.setJsonChunked(SCHEDULE_CACHE_KEY, {
-                    groupId: selectedGroup.id,
-                    schedule: state.schedule,
-                    weekType: state.weekType,
-                    weekCalendar: state.weekCalendar,
-                    examState: state.examState,
-                    cachedAt: Date.now(),
-                }).catch(() => {});
-            }
+            cacheSchedule();
         } catch (e) {
             // Сеть отвалилась, но кэш уже нарисован — молчим и оставляем
             // его: экран с ошибкой вместо расписания тут только мешает.
@@ -874,6 +879,9 @@ export async function renderSchedule() {
                 selectedGroup.id = fresh.id;
                 state.schedule = await api.schedule(fresh.id).catch(() => state.schedule);
                 state.examState = await api.exams(fresh.id).catch(() => null);
+                // Кэш перезаписываем под новый id — иначе следующий холодный
+                // старт снова начнётся с сети, а старая запись останется мусором.
+                cacheSchedule();
                 noteLoad();
                 refresh();
             }
