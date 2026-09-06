@@ -315,29 +315,30 @@ class DataLoader private constructor(private val read: (String) -> String?) {
     ): Map<NodeId, Node> {
         val byId = aliases.associateBy { it.id }
         return nodes.mapValues { (_, node) ->
-            if (node.kind != NodeKind.ROOM) return@mapValues node
             val entry = byId[node.id]
-            if (entry == null) {
-                // Нет в aliases — выводим имя из id по каноничной схеме МАДИ:
-                //   room-302-glk → "302",   room-302a-glk → "302а"
-                //   room-302-nk  → "302н",  room-1015-nk → "1015н"
-                //   room-403-lab → "403л"
-                val base = node.id.removePrefix("room-").substringBeforeLast('-')
-                val suffix = when (node.building) {
-                    "nk" -> "н"
-                    "lab" -> "л"
-                    else -> ""
-                }
-                // Подкабинеты «а»/«б» в id хранятся латинской «a»/«b» —
-                // на выводе возвращаем кириллицу, как привычно студенту.
-                val withRussianSub = base
-                    .replace(Regex("(\\d)a$"), "$1а")
-                    .replace(Regex("(\\d)b$"), "$1б")
-                val short = withRussianSub + suffix
-                node.copy(canonicalName = short, displayName = short)
-            } else {
-                node.copy(canonicalName = entry.canonicalName, displayName = entry.displayName)
+            // Имя из aliases.json ставим любому узлу: вход — не кабинет,
+            // но в поле маршрута он должен называться «Главный вход»,
+            // а не своим id.
+            if (entry != null) {
+                return@mapValues node.copy(canonicalName = entry.canonicalName, displayName = entry.displayName)
             }
+            if (node.kind != NodeKind.ROOM) return@mapValues node
+            // Нет в aliases — выводим имя из id по каноничной схеме МАДИ:
+            //   room-302-glk → "302",   room-302a-glk → "302а"
+            //   room-302-nk  → "302н",  room-1015-nk → "1015н"
+            //   room-403-lab → "403л"
+            val base = node.id.removePrefix("room-").substringBeforeLast('-')
+            val suffix = when (node.building) {
+                "nk" -> "н"
+                "lab" -> "л"
+                else -> ""
+            }
+            // Подкабинеты «а»/«б» в id хранятся латинской «a»/«b» —
+            // на выводе возвращаем кириллицу, как привычно студенту.
+            val short = base
+                .replace(Regex("(\\d)a$"), "$1а")
+                .replace(Regex("(\\d)b$"), "$1б") + suffix
+            node.copy(canonicalName = short, displayName = short)
         }
     }
 
