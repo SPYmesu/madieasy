@@ -916,6 +916,7 @@ export async function renderSchedule() {
             if (state.academicCalendar) await store.remove(CALENDAR_CACHE_KEY);
             state.academicCalendar = null;
             tryAutoSetupCalendar(selectedGroup.name).then(async (ok) => {
+                reportAutoSetup('calendar', ok);
                 if (!ok) return;
                 const fresh = await store.getJson(CALENDAR_CACHE_KEY, null);
                 state.academicCalendar = fresh?.calendar || null;
@@ -928,9 +929,15 @@ export async function renderSchedule() {
         const cachedCur = await store.getJson(CURRICULUM_CACHE_KEY, null);
         if (groupChanged || !hasUsefulCurriculum(cachedCur?.curriculum)) {
             if (cachedCur) await store.remove(CURRICULUM_CACHE_KEY);
-            tryAutoSetupCurriculum(selectedGroup.name);
+            tryAutoSetupCurriculum(selectedGroup.name).then(ok => reportAutoSetup('curriculum', ok));
         }
         await store.setJson(AUTO_SETUP_GROUP_KEY, selectedGroup.name);
+    }
+
+    // Зеркало reportAutoSetup из ScheduleViewModel: без него в дашборде
+    // «сколько групп настраивается само» видно только мобилку.
+    function reportAutoSetup(source, ok) {
+        analyticsEvent('auto_setup', 'Schedule', { source, outcome: ok ? 'ok' : 'failed' });
     }
 
     function hasUsefulCalendar(c) {
