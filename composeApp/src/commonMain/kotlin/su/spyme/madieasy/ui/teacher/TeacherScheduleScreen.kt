@@ -72,8 +72,8 @@ fun TeacherScheduleScreen(
                     }
                 },
                 actions = {
-                    // Избранное и переключение на экзамены доступны только
-                    // при наличии очного расписания (у заочного-only препода нет).
+                    // Звезда — у любого преподавателя, включая заочного-only:
+                    // у него есть свой ключ избранного.
                     if (viewModel.canFavorite) {
                         IconButton(onClick = viewModel::toggleFavorite) {
                             Icon(
@@ -83,6 +83,10 @@ fun TeacherScheduleScreen(
                                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
                             )
                         }
+                    }
+                    // А экзамены есть только у очного: без очного источника
+                    // кнопка вела бы в вечную заглушку.
+                    if (viewModel.hasFullTime) {
                         TextButton(onClick = viewModel::toggleExams) {
                             Text(
                                 text = if (showExams) s.scheduleTitle else s.examScheduleTitle,

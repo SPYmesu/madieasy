@@ -49,7 +49,8 @@ class TeacherScheduleViewModel(
     private val _showExams = MutableStateFlow(false)
     val showExams: StateFlow<Boolean> = _showExams
 
-    private val hasFullTime get() = fullTimeId != -1 && fullTimeName.isNotEmpty()
+    /** Есть ли очный источник: от него зависит недельная сетка и экзамены. */
+    val hasFullTime get() = fullTimeId != -1 && fullTimeName.isNotEmpty()
 
     fun toggleExams() {
         _showExams.value = !_showExams.value
