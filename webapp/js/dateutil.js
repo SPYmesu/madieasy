@@ -42,6 +42,17 @@ export function startOfWeek(date) {
     return addDays(date, -dayIndex(date));
 }
 
+/**
+ * Разбирает «YYYY-MM-DD» в локальную дату. `new Date(iso)` для строки
+ * без времени даёт UTC-полночь, и в поясах западнее Гринвича день
+ * съезжает назад.
+ */
+export function dateFromIso(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    if (!m) return new Date(iso);
+    return new Date(+m[1], +m[2] - 1, +m[3]);
+}
+
 /** Форматирует дату как «01.09.2025». */
 export function formatDateDot(date) {
     const dd = String(date.getDate()).padStart(2, '0');
@@ -88,6 +99,20 @@ export function weekTypeForDate(today, date, currentWeekType, weekCalendar) {
     const weeksDiff   = Math.floor((epochDays(dateMonday) - epochDays(todayMonday)) / 7);
     if (weeksDiff % 2 === 0) return currentWeekType;
     return currentWeekType === 'NUMERATOR' ? 'DENOMINATOR' : 'NUMERATOR';
+}
+
+/**
+ * Считает тип недели «руками», когда ни эндпоинт, ни календарь не
+ * помогли. Якорь — 1 сентября, это неделя 1 (числитель); дальше
+ * отсчитываем целые недели от понедельника и смотрим чётность. Это
+ * лучше, чем показать разом и числитель, и знаменатель. Зеркалит
+ * `fallbackWeekType()` из ScheduleViewModel.
+ */
+export function fallbackWeekType(date) {
+    const academicYear = date.getMonth() + 1 >= 9 ? date.getFullYear() : date.getFullYear() - 1;
+    const sep1 = new Date(academicYear, 8, 1);
+    const weeks = Math.floor((epochDays(startOfWeek(date)) - epochDays(startOfWeek(sep1))) / 7);
+    return weeks % 2 === 0 ? 'NUMERATOR' : 'DENOMINATOR';
 }
 
 function dateInEntry(day, month, e) {
@@ -150,7 +175,11 @@ export function resolveDayStatus(date, calendar) {
     if (activities.length === 0) return { kind: 'Regular' };
 
     const match = activities.find(a => isDateInRange(date, a.start, a.end || a.start));
-    if (!match) return { kind: 'NotInSemester' };
+    if (!match) {
+        return inSemesterWithoutRanges(date, calendar)
+            ? { kind: 'Regular' }
+            : { kind: 'NotInSemester' };
+    }
 
     switch (match.type) {
         case 'EXAM_SESSION':           return { kind: 'ExamSession' };
@@ -162,6 +191,37 @@ export function resolveDayStatus(date, calendar) {
         case 'OTHER':
         default:                       return { kind: 'Regular' };
     }
+}
+
+/**
+ * Зеркалит `DayStatusResolver.inSemesterWithoutRanges()`: по части
+ * специальностей МАДИ выкладывает на семестр только маркер «Начало N-го
+ * семестра», без интервалов теории и сессии, — расписание при этом уже
+ * опубликовано. Такой семестр считается идущим от своего начала до
+ * начала следующего, иначе он целиком выглядел бы как «вне семестра».
+ */
+function inSemesterWithoutRanges(date, calendar) {
+    const semesters = calendar.semesters || [];
+    const startOf = (sem) => parseIso(
+        (sem.activities || []).find(a => a.type === 'SEMESTER_START')?.start);
+    const starts = semesters.map(startOf).filter(s => s != null).sort((a, b) => a - b);
+    // У последнего семестра следующего маркера нет, поэтому его край —
+    // начало следующего учебного года: сам маркер конца не задаёт.
+    const anchor = parseIso(calendar.meta?.semester1Start) ?? starts[0] ?? null;
+    const nextYearStart = anchor == null ? null : plusYear(anchor);
+    const d = isoToDate(date);
+    return semesters.some(sem => {
+        if ((sem.activities || []).some(a => a.end != null)) return false;
+        const start = startOf(sem);
+        if (start == null) return false;
+        const limit = starts.find(s => s > start) ?? nextYearStart;
+        return limit != null && d >= start && d < limit;
+    });
+}
+
+function plusYear(ms) {
+    const d = new Date(ms);
+    return Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate());
 }
 
 function isDateInRange(date, startIso, endIso) {

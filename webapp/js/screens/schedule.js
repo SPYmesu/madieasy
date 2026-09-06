@@ -6,7 +6,8 @@ import { navigate } from '../router.js';
 import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
     currentMinutes, weekTypeForDate, findDaySchedule, shouldShowLesson,
-    resolveDayStatus, epochDays, startOfWeek, isoDayNumber,
+    resolveDayStatus, epochDays, startOfWeek, isoDayNumber, fallbackWeekType,
+    formatDateDot, dateFromIso,
 } from '../dateutil.js';
 import { store } from '../cache.js';
 import {
@@ -769,6 +770,17 @@ export async function renderSchedule() {
             state.loading = false;
             refresh();
         }
+    }
+
+    // Итог загрузки кладём в общее состояние — его прикладывает к себе
+    // форма «Сообщить об ошибке».
+    function noteLoad() {
+        appState.lastLoad.set({
+            groupId: selectedGroup?.id,
+            days: (state.schedule?.days || []).length,
+            weekType: state.weekType,
+            error: state.error,
+        });
     }
 
     async function loadAll(force = false) {
