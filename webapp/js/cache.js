@@ -15,14 +15,19 @@
  * помечаем (на сессию), что облако ненадёжно, чтобы не ждать на каждом
  * следующем вызове.
  *
- * Все значения — строки. JSON.stringify делают вызывающие.
+ * `get`/`set` работают с сырыми строками один-к-одному. `getJson`/
+ * `setJson` режут значение на куски: у Telegram CloudStorage потолок
+ * около 4096 символов на ключ, а недельное расписание, график и десяток
+ * заметок его перебирают. Отказ записи там не локальный — он выключает
+ * облако на всю сессию для всех ключей, поэтому режем всё, что ходит
+ * через JSON, а не отдельные «заведомо большие» ключи.
  */
 
 import { hasCloud, cloud } from './platform.js';
 
 let cloudIsDead = false;        // ставим в true при первом таймауте и больше не снимаем
 
-/** Кусок значения для setJsonChunked. С запасом под лимит Telegram (~4096 символов на ключ). */
+/** Кусок значения для setJson. С запасом под лимит Telegram (~4096 символов на ключ). */
 const CHUNK_SIZE = 3500;
 
 function cloudUsable() {
@@ -54,44 +59,26 @@ export const store = {
         try { localStorage.setItem(key, value); } catch {}
     },
 
+    /** Убирает и сам ключ, и все его куски. */
     async remove(key) {
-        if (cloudUsable()) {
-            try { await cloud.removeItem(key); } catch (e) { markCloudDead(e); }
-        }
-        try { localStorage.removeItem(key); } catch {}
-    },
-
-    async getJson(key, fallback = null) {
-        const raw = await this.get(key);
-        if (!raw) return fallback;
-        try { return JSON.parse(raw); } catch { return fallback; }
-    },
-
-    async setJson(key, value) {
-        await this.set(key, JSON.stringify(value));
+        const count = parseInt(await this.get(`${key}.n`), 10) || 0;
+        for (let i = 0; i < count; i++) await removeRaw(`${key}.${i}`);
+        if (count) await removeRaw(`${key}.n`);
+        await removeRaw(key);
     },
 
     /**
-     * То же, что setJson, но для значений, которые не влезают в один ключ:
-     * у Telegram CloudStorage потолок около 4096 символов на ключ, а
-     * недельное расписание больше. Режем на куски: `key.n` — сколько их,
-     * `key.0…key.N-1` — сами куски.
+     * Читает значение, записанное `setJson`: `key.n` — число кусков,
+     * `key.0…key.N-1` — сами куски. Записи, сделанные до перехода на
+     * нарезку, лежат одним куском под самим `key` — их тоже подхватываем.
      */
-    async setJsonChunked(key, value) {
-        const raw = JSON.stringify(value);
-        const parts = [];
-        for (let i = 0; i < raw.length; i += CHUNK_SIZE) parts.push(raw.slice(i, i + CHUNK_SIZE));
-        const previous = parseInt(await this.get(`${key}.n`), 10) || 0;
-        await this.set(`${key}.n`, String(parts.length));
-        for (let i = 0; i < parts.length; i++) await this.set(`${key}.${i}`, parts[i]);
-        // Хвост от прошлой, более длинной записи убираем — иначе он висит
-        // в облаке и занимает ключи (у Telegram их не больше 1024).
-        for (let i = parts.length; i < previous; i++) await this.remove(`${key}.${i}`);
-    },
-
-    async getJsonChunked(key, fallback = null) {
+    async getJson(key, fallback = null) {
         const count = parseInt(await this.get(`${key}.n`), 10);
-        if (!Number.isFinite(count) || count <= 0) return fallback;
+        if (!Number.isFinite(count) || count <= 0) {
+            const raw = await this.get(key);
+            if (!raw) return fallback;
+            try { return JSON.parse(raw); } catch { return fallback; }
+        }
         const parts = [];
         for (let i = 0; i < count; i++) {
             const part = await this.get(`${key}.${i}`);
@@ -101,6 +88,21 @@ export const store = {
             parts.push(part);
         }
         try { return JSON.parse(parts.join('')); } catch { return fallback; }
+    },
+
+    async setJson(key, value) {
+        const raw = JSON.stringify(value) ?? 'null';
+        const parts = [];
+        for (let i = 0; i < raw.length; i += CHUNK_SIZE) parts.push(raw.slice(i, i + CHUNK_SIZE));
+        const previous = parseInt(await this.get(`${key}.n`), 10) || 0;
+        await this.set(`${key}.n`, String(parts.length));
+        for (let i = 0; i < parts.length; i++) await this.set(`${key}.${i}`, parts[i]);
+        // Хвост от прошлой, более длинной записи убираем — иначе он висит
+        // в облаке и занимает ключи (у Telegram их не больше 1024).
+        for (let i = parts.length; i < previous; i++) await removeRaw(`${key}.${i}`);
+        // Первая нарезанная запись поверх старой цельной — старую убираем,
+        // иначе она останется висеть и всплывёт, если куски потеряются.
+        if (!previous) await removeRaw(key);
     },
 
     /**
@@ -126,6 +128,14 @@ export const store = {
         return { keys: keys.length, bytes };
     },
 };
+
+/** Удаление одного конкретного ключа, без разбора кусков. */
+async function removeRaw(key) {
+    if (cloudUsable()) {
+        try { await cloud.removeItem(key); } catch (e) { markCloudDead(e); }
+    }
+    try { localStorage.removeItem(key); } catch {}
+}
 
 /**
  * Первый же таймаут/сбой облака помечает его мёртвым на всю сессию —

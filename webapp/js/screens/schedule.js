@@ -35,7 +35,7 @@ const CURRICULUM_CACHE_KEY = 'app.cachedCurriculum';
 // кэш от другой группы — всегда чужой учебный год, даже заполненный.
 const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
 // Кэш расписания группы. Лежит в облаке мессенджера, поэтому пишется
-// кусками (setJsonChunked): неделя пар не влезает в один ключ.
+// кусками (см. setJson в cache.js): неделя пар не влезает в один ключ.
 const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 // Группа, для которой автонастройку графика и плана уже пробовали в этой
 // сессии. Зеркалит `autoSetupAttemptedForGroup` из ScheduleViewModel.
@@ -778,7 +778,7 @@ export async function renderSchedule() {
     // мгновенно и пережил отсутствие сети. Запись не ждём.
     function cacheSchedule() {
         if (!isGroup || !(state.schedule?.days || []).length) return;
-        store.setJsonChunked(SCHEDULE_CACHE_KEY, {
+        store.setJson(SCHEDULE_CACHE_KEY, {
             groupId: selectedGroup.id,
             schedule: state.schedule,
             weekType: state.weekType,
@@ -816,7 +816,7 @@ export async function renderSchedule() {
         // обновляем в фоне — как loadFromCacheOrFetch в мобилке. Пустое
         // расписание за кэш не считаем: обычно оно осталось от мёртвого
         // id группы, и чинит его только поход в сеть.
-        const cachedSchedule = await store.getJsonChunked(SCHEDULE_CACHE_KEY, null).catch(() => null);
+        const cachedSchedule = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
         const hasUsableCache = !!cachedSchedule
             && cachedSchedule.groupId === selectedGroup.id
             && (cachedSchedule.schedule?.days || []).length > 0;
