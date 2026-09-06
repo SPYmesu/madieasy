@@ -203,7 +203,12 @@ class MadiService(
     suspend fun getTeacherExams(prId: Int, prName: String): ExamScheduleState =
         cache.getOrLoad("teacherExams:$prId", 30.minutes) {
             timedUpstream("teacherExams") {
-                ExamScheduleParser.parse(api.getTeacherExamScheduleHtml(prId, prName, yearId = 25, semNo = 2))
+                // У преподавательской таблицы своя раскладка колонок:
+                // без флага в «дисциплину» попадает группа.
+                ExamScheduleParser.parse(
+                    api.getTeacherExamScheduleHtml(prId, prName, yearId = 25, semNo = 2),
+                    teacherLayout = true,
+                )
             }
         }
 
