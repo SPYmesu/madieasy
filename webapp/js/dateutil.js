@@ -71,6 +71,7 @@ export function parseTimeRange(timeStr) {
         const h = parseInt(hm[0].trim(), 10);
         const m = parseInt(hm[1].trim(), 10);
         if (isNaN(h) || isNaN(m)) return null;
+        if (h < 0 || h > 23 || m < 0 || m > 59) return null;
         return h * 60 + m;
     };
     const s = toMin(parts[0]);
@@ -221,7 +222,12 @@ function inSemesterWithoutRanges(date, calendar) {
 
 function plusYear(ms) {
     const d = new Date(ms);
-    return Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate());
+    const year = d.getUTCFullYear() + 1;
+    const month = d.getUTCMonth();
+    // 29 февраля прижимаем к последнему дню месяца, как kotlinx-datetime:
+    // без этого Date.UTC переносит дату на 1 марта.
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return Date.UTC(year, month, Math.min(d.getUTCDate(), lastDay));
 }
 
 function isDateInRange(date, startIso, endIso) {
