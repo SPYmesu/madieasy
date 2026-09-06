@@ -40,6 +40,7 @@ class GroupSelectionViewModel(
 
     private var allGroups = listOf<GroupChoice>()
     private var allTeachers = listOf<ScheduleSubject.Teacher>()
+    private var teachersLoaded = false
 
     private val _filteredGroups = MutableStateFlow<List<GroupChoice>>(emptyList())
     val filteredGroups: StateFlow<List<GroupChoice>> = _filteredGroups
@@ -56,7 +57,10 @@ class GroupSelectionViewModel(
         _role.value = role
         _searchQuery.value = ""
         applyFilter()
-        if (role == SubjectRole.TEACHER && allTeachers.isEmpty()) loadTeachers()
+        // Флаг, а не пустота списка: если преподавателей у МАДИ вернулось
+        // ноль, по пустому списку мы бы ходили в сеть на каждое
+        // переключение тумблера.
+        if (role == SubjectRole.TEACHER && !teachersLoaded) loadTeachers()
     }
 
     fun onSearchQueryChanged(query: String) {
@@ -95,7 +99,7 @@ class GroupSelectionViewModel(
                 allGroups = mergeGroupChoices(fullTime, extramural)
                 applyFilter()
             } catch (e: Exception) {
-                _error.value = e.message ?: "Ошибка загрузки групп"
+                _error.value = e.message
             } finally {
                 _isLoading.value = false
             }
@@ -110,9 +114,10 @@ class GroupSelectionViewModel(
                 val fullTime = teacherRepository.getTeachers()
                 val extramural = runCatching { zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
                 allTeachers = mergeTeachers(fullTime, extramural)
+                teachersLoaded = true
                 applyFilter()
             } catch (e: Exception) {
-                _error.value = e.message ?: "Ошибка загрузки"
+                _error.value = e.message
             } finally {
                 _isLoading.value = false
             }

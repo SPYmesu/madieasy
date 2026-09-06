@@ -46,7 +46,9 @@ fun NavigationScreen(
     TrackScreenView("Navigation")
 
     val url = remember(from, to) { buildNavUrl(from, to) }
-    var lastError by remember { mutableStateOf<String?>(null) }
+    // Ошибку держим на конкретный адрес: без сброса одна неудачная
+    // загрузка навсегда закрывала бы заглушкой уже открытую карту.
+    var lastError by remember(url) { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {

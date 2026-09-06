@@ -39,12 +39,19 @@ class CompareViewModel(
 
     init {
         viewModelScope.launch {
-            _allGroups.value = repository.getGroups()
-            _myGroup.value = repository.getSelectedGroup()
-            _mySchedule.value = repository.getCachedSchedule()?.schedule
+            val my = repository.getSelectedGroup()
+            _myGroup.value = my
+            // Свою группу из списка убираем — сравнивать её с собой незачем.
+            _allGroups.value = repository.getGroups().filter { it.id != my?.id }
+            val cached = repository.getCachedSchedule()?.schedule
+            // Кэша может не быть (или он пустой) — тогда без похода в сеть
+            // экран навсегда останется пустым: показать нечего, а ошибки нет.
+            _mySchedule.value = if (cached != null && cached.days.isNotEmpty()) cached
+            else my?.let { runCatching { repository.refreshSchedule(it.id) }.getOrNull() }
         }
         viewModelScope.launch {
-            combine(_allGroups, _searchQuery) { groups, q ->
+            combine(_allGroups, _searchQuery) { groups, rawQuery ->
+                val q = rawQuery.trim()
                 if (q.isBlank()) groups else groups.filter { it.name.contains(q, ignoreCase = true) }
             }.collect { _filteredGroups.value = it }
         }

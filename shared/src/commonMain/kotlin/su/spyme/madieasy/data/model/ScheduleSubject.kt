@@ -65,12 +65,23 @@ fun normalizeTeacherKey(name: String): String {
     return "$surname|$initials"
 }
 
+/** Отбрасывает «(Кафедра …)» из заочного имени преподавателя. */
+fun stripKafedra(name: String): String = name.substringBefore('(').trim().ifEmpty { name.trim() }
+
+/**
+ * Ключ сортировки списков на русском. Простое сравнение по код-пойнтам
+ * уносит «Ё» (U+0401) в начало списка и разводит «1БАК» с «1бак» —
+ * поэтому приводим к нижнему регистру и схлопываем «ё» в «е».
+ * Соответствует `localeCompare(…, 'ru')` в webapp.
+ */
+fun ruSortKey(value: String): String = value.lowercase().replace('ё', 'е')
+
 /** Объединяет очные и заочные группы в один список (заочные — id=null). */
 fun mergeGroupChoices(fullTime: List<Group>, extramural: List<String>): List<GroupChoice> {
     val result = fullTime.map { GroupChoice(it.name, it.id) }.toMutableList()
     val known = fullTime.mapTo(mutableSetOf()) { it.name }
     for (name in extramural) if (name !in known) result += GroupChoice(name, null)
-    return result.sortedBy { it.name }
+    return result.sortedBy { ruSortKey(it.name) }
 }
 
 /**
@@ -89,8 +100,11 @@ fun mergeTeachers(fullTime: List<Teacher>, extramuralKeys: List<String>): List<S
     for (raw in extramuralKeys) {
         val key = normalizeTeacherKey(raw)
         val existing = byKey[key]
-        byKey[key] = existing?.copy(displayName = raw, extramuralKey = raw)
-            ?: ScheduleSubject.Teacher(displayName = raw, extramuralKey = raw)
+        // В заголовке экрана и в аналитике — ФИО без кафедры в скобках;
+        // сам ключ (`extramuralKey`) остаётся сырым, по нему ищем пары.
+        val displayName = stripKafedra(raw)
+        byKey[key] = existing?.copy(displayName = displayName, extramuralKey = raw)
+            ?: ScheduleSubject.Teacher(displayName = displayName, extramuralKey = raw)
     }
-    return byKey.values.sortedBy { it.displayName }
+    return byKey.values.sortedBy { ruSortKey(it.displayName) }
 }

@@ -49,7 +49,8 @@ class ZaochRepository(
     /** Уникальные ключи секции по обоим периодам (для списков выбора). */
     private suspend fun keysOf(section: String): List<String> {
         val periods = getIndex().sections[section]?.periods ?: return emptyList()
-        return periods.values.flatten().distinct().sorted()
+        return periods.values.flatten().distinct()
+            .sortedBy { su.spyme.madieasy.data.model.ruSortKey(it) }
     }
 
     /** Заочные группы (секция 17). */

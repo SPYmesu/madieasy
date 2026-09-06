@@ -30,8 +30,11 @@ fun firstRoomToken(raw: String?): String? {
  * кабинет предыдущей пары, если она закончилась недавно (≤ 30 мин назад)
  * и в ней указан кабинет. Иначе — главный вход.
  */
-fun pickNavFromForLesson(currentLesson: Lesson, dayLessons: List<Lesson>): String {
-    val idx = dayLessons.indexOf(currentLesson)
+fun pickNavFromForLesson(currentLesson: Lesson, dayLessons: List<Lesson>, index: Int = -1): String {
+    // Индекс приходит от вызывающего (список рисуется через forEachIndexed):
+    // indexOf у data-класса вернул бы первую структурно равную пару, и при
+    // двух одинаковых парах в дне «откуда» бралось бы от чужой.
+    val idx = if (index >= 0) index else dayLessons.indexOf(currentLesson)
     if (idx <= 0) return DEFAULT_NAV_FROM
     val prev = dayLessons[idx - 1]
     val prevRange = parseTimeRange(prev.time) ?: return DEFAULT_NAV_FROM

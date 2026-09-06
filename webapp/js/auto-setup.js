@@ -13,7 +13,7 @@
  * позапрошлого года выглядят как настоящие, и отличить их в
  * интерфейсе нельзя.
  */
-import { api, ApiError } from './api.js';
+import { api } from './api.js';
 import { store } from './cache.js';
 import {
     parseGroupName, extractSpecialtyCode, LEVEL_ID, FORM_ID,
@@ -64,9 +64,11 @@ export async function tryAutoSetupCalendar(groupName) {
             D('OK year=' + year.id);
             return true;
         } catch (e) {
-            if (e instanceof ApiError && e.status === 404) { D(`  year=${year.id} 404, next…`); continue; }
-            D('  FAIL ' + (e?.message || e));
-            return false;
+            // Любая ошибка, не только 404, — повод попробовать предыдущий
+            // год: мобильные tryAutoSetup поступают так же (runCatching
+            // без разбора причины), а МАДИ на пустой год отвечает по-разному.
+            D(`  year=${year.id} ${e?.status || e?.message || e}, next…`);
+            continue;
         }
     }
     D('all years 404');
@@ -119,9 +121,10 @@ export async function tryAutoSetupCurriculum(groupName) {
             D('OK year=' + year.id);
             return true;
         } catch (e) {
-            if (e instanceof ApiError && e.status === 404) continue;
-            D('FAIL ' + (e?.message || e));
-            return false;
+            // См. tryAutoSetupCalendar: следующий год пробуем на любой
+            // ошибке, а не только на 404.
+            D(`year=${year.id} ${e?.status || e?.message || e}, next…`);
+            continue;
         }
     }
     D('all years 404');

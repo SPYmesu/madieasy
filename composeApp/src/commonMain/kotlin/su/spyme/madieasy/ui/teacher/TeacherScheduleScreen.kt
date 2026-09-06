@@ -150,8 +150,14 @@ fun TeacherScheduleScreen(
                                 }
                             }
                             else -> {
+                                // NoData / null: расписания сессии нет. Спиннер
+                                // тут крутился бы вечно — ошибка загрузки уже
+                                // проглочена во ViewModel.
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
+                                    Text(
+                                        s.dayStatusExamSessionStub,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }

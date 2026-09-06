@@ -33,6 +33,9 @@ const CURRICULUM_CACHE_KEY = 'app.cachedCurriculum';
 // график зависят от курса, а курс меняется вместе с группой, поэтому
 // кэш от другой группы — всегда чужой учебный год, даже заполненный.
 const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
+// Группа, для которой автонастройку графика и плана уже пробовали в этой
+// сессии. Зеркалит `autoSetupAttemptedForGroup` из ScheduleViewModel.
+let autoSetupTriedFor = null;
 const LONG_PRESS_MS = 450;
 const SWIPE_THRESHOLD_PX = 60;
 const PAGE_ANIM_MS = 280;
@@ -871,6 +874,14 @@ export async function renderSchedule() {
         //
         // Прошлая версия кэшировала пустой placeholder, когда МАДИ не вернул
         // данных; считаем это тоже "не настроено" и пробуем снова.
+        // Кнопка «Обновить» и pull-to-refresh автонастройку не дёргают —
+        // как и мобильный refresh(), он передаёт autoSetupCalendar = false.
+        // Один заход на группу за сессию: если МАДИ данных не отдаёт,
+        // иначе три запроса уходили бы на каждое открытие расписания
+        // (мобилка помнит попытку в autoSetupAttemptedForGroup).
+        if (force || autoSetupTriedFor === selectedGroup.name) return;
+        autoSetupTriedFor = selectedGroup.name;
+
         const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
         const groupChanged = builtForGroup !== selectedGroup.name;
         if (groupChanged || !hasUsefulCalendar(state.academicCalendar)) {

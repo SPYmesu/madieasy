@@ -61,6 +61,7 @@ actual fun MadiWebView(
                         errorCallback("HTTP ${error.errorCode}: ${error.description}")
                     }
                 }
+                tag = url
                 loadUrl(url)
             }
             backState?.let { bs ->
@@ -70,7 +71,15 @@ actual fun MadiWebView(
             webView
         },
         update = { view ->
-            if (view.url != url) view.loadUrl(url)
+            // Сравниваем с тем, что просили загрузить в прошлый раз, а не с
+            // текущим адресом: страница сама меняет его через
+            // history.replaceState, когда пользователь правит маршрут, — и
+            // сверка с view.url возвращала бы исходный маршрут на каждой
+            // рекомпозиции.
+            if (view.tag != url) {
+                view.tag = url
+                view.loadUrl(url)
+            }
         },
     )
 }

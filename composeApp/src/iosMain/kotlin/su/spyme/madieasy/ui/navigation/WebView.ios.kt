@@ -26,6 +26,11 @@ actual fun MadiWebView(
     backState: WebViewBackState?,
 ) {
     val errorCallback = remember(onError) { onError }
+    // Что просили загрузить в прошлый раз. Сверяться с текущим адресом
+    // страницы нельзя: она меняет его через history.replaceState, когда
+    // пользователь правит маршрут, и любая рекомпозиция возвращала бы
+    // исходный.
+    val lastRequested = remember { arrayOfNulls<String>(1) }
     UIKitView(
         modifier = modifier,
         factory = {
@@ -53,6 +58,7 @@ actual fun MadiWebView(
             }
             val nsUrl = NSURL.URLWithString(url)
             if (nsUrl != null) {
+                lastRequested[0] = url
                 webView.loadRequest(NSURLRequest.requestWithURL(nsUrl))
             }
             backState?.let { bs ->
@@ -62,9 +68,9 @@ actual fun MadiWebView(
             webView
         },
         update = { webView ->
-            val currentUrl = webView.URL?.absoluteString
-            if (currentUrl != url) {
+            if (lastRequested[0] != url) {
                 val nsUrl = NSURL.URLWithString(url) ?: return@UIKitView
+                lastRequested[0] = url
                 webView.loadRequest(NSURLRequest.requestWithURL(nsUrl))
             }
         },

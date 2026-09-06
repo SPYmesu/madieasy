@@ -33,8 +33,9 @@ class RoomSearchViewModel : ViewModel() {
 
     private fun applyFilter(rooms: Map<String, List<RoomSlot>>, query: String) {
         val keys = rooms.keys.toList()
-        _filteredRoomKeys.value = if (query.isBlank()) keys
-        else keys.filter { it.contains(query, ignoreCase = true) }
+        val trimmed = query.trim()
+        _filteredRoomKeys.value = if (trimmed.isBlank()) keys
+        else keys.filter { it.contains(trimmed, ignoreCase = true) }
     }
 
     private fun buildRoomMap(schedule: WeekSchedule?): Map<String, List<RoomSlot>> {
@@ -42,7 +43,13 @@ class RoomSearchViewModel : ViewModel() {
         schedule?.days?.forEach { day ->
             day.lessons.filter { it.room.isNotEmpty() }.forEach { lesson ->
                 val slot = RoomSlot(day.dayOfWeek, lesson.time, lesson.subject, lesson.teacher)
-                result.getOrPut(lesson.room) { mutableListOf() }.add(slot)
+                // «403л, 405л» — это две аудитории, а не одна с составным
+                // именем: иначе поиск по «405л» её не находит, а в навигацию
+                // уходит несуществующая точка.
+                lesson.room.split(',', ';')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { room -> result.getOrPut(room) { mutableListOf() }.add(slot) }
             }
         }
         return result.toList().sortedBy { it.first }.toMap()

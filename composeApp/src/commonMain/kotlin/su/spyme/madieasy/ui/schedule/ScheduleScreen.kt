@@ -947,7 +947,7 @@ private fun SundayPage(date: LocalDate, s: Strings) {
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}",
+                text = "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -995,6 +995,14 @@ private fun DayPage(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
+                if (date != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = strings.noLessons,
@@ -1066,7 +1074,7 @@ private fun DayPage(
                         { onLessonLongPress(lesson, allAtTime) }
                     } else null,
                     onOpenRoute = if (navTo != null) {
-                        { onOpenRoute(pickNavFromForLesson(lesson, filteredLessons), navTo) }
+                        { onOpenRoute(pickNavFromForLesson(lesson, filteredLessons, index), navTo) }
                     } else null,
                 )
             }
@@ -1640,19 +1648,10 @@ private fun findDaySchedule(schedule: WeekSchedule, dayIndex: Int): DaySchedule?
     return schedule.days.find { it.dayOfWeek.lowercase().contains(target) }
 }
 
-private fun parseTimeRange(timeStr: String): Pair<Int, Int>? {
-    val parts = timeStr.split("-", "–", "—").map { it.trim() }
-    if (parts.size != 2) return null
-    fun toMinutes(t: String): Int? {
-        val hm = t.split(":")
-        if (hm.size != 2) return null
-        return (hm[0].trim().toIntOrNull() ?: return null) * 60 +
-                (hm[1].trim().toIntOrNull() ?: return null)
-    }
-    val start = toMinutes(parts[0]) ?: return null
-    val end = toMinutes(parts[1]) ?: return null
-    return start to end
-}
+// Разбор времени пары один на весь модуль — в NavigationHelpers.kt, там
+// же проверка диапазона часов и минут.
+private fun parseTimeRange(timeStr: String): Pair<Int, Int>? =
+    su.spyme.madieasy.ui.navigation.parseTimeRange(timeStr)
 
 private fun getCurrentMinutes(time: Instant): Int {
     val local = time.toLocalDateTime(TimeZone.currentSystemDefault())
