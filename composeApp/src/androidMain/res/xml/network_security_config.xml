@@ -11,10 +11,14 @@
                 raspisanie.madi.ru отдаёт неполную цепочку (лист плюс
                 промежуточный из другой иерархии, издателя листа в цепочке нет),
                 поэтому путь замыкается на промежуточный из этого списка.
-                Список пополняется, когда МАДИ переезжает на новый промежуточный:
-                имя издателя видно в `openssl s_client`, сам сертификат — на
-                letsencrypt.org/certificates. Тот же список лежит в
-                HttpClientFactory на сервере.
+
+                Для запросов приложения это резерв: MadiTrustManager добирает
+                настоящего издателя по ссылке caIssuers, и смена промежуточного
+                у Let's Encrypt сама по себе список менять не требует. Он
+                выручает, когда за caIssuers сходить не удалось, и работает для
+                тех запросов, что идут мимо HTTP-клиента (WebView).
+
+                Тот же список лежит в HttpClientFactory на сервере.
             -->
             <certificates src="@raw/letsencrypt_r10" />
             <certificates src="@raw/letsencrypt_r11" />
@@ -25,5 +29,16 @@
             <certificates src="@raw/letsencrypt_yr2" />
             <certificates src="@raw/letsencrypt_yr3" />
         </trust-anchors>
+    </domain-config>
+
+    <!--
+        Хосты, откуда Let's Encrypt раздаёт промежуточные сертификаты по
+        ссылке caIssuers. Ссылки эти всегда http:// — иначе за сертификатом
+        пришлось бы идти по соединению, которое сам этот сертификат и
+        проверяет. Скачанное звено принимается только если сходится подпись,
+        поэтому открытый канал ничего не решает.
+    -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">lencr.org</domain>
     </domain-config>
 </network-security-config>

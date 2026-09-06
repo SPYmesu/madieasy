@@ -103,6 +103,10 @@ kotlin {
             implementation(libs.slf4j.android)
         }
 
+        androidUnitTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
+
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }

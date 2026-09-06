@@ -104,7 +104,19 @@ actual fun shareText(text: String, fileName: String) {
 }
 
 actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
+    // Своя проверка сертификатов вместо платформенной: она достраивает
+    // неполную цепочку МАДИ по caIssuers. Для остальных хостов ведёт себя
+    // как системная. Подробности — в MadiTrustManager.kt.
+    val trustManager = madiTrustManager(appContext)
+    val sslContext = javax.net.ssl.SSLContext.getInstance("TLS").apply {
+        init(null, arrayOf<javax.net.ssl.TrustManager>(trustManager), java.security.SecureRandom())
+    }
     return HttpClient(OkHttp) {
+        engine {
+            config {
+                sslSocketFactory(sslContext.socketFactory, trustManager)
+            }
+        }
         block()
     }
 }
@@ -137,6 +149,14 @@ actual fun platformShortName(): String = "android"
 
 actual fun getPlatformName(): String =
     "Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})"
+
+actual fun screenMetrics(): String {
+    val metrics = appContext.resources.displayMetrics
+    val fontScale = appContext.resources.configuration.fontScale
+    return "${metrics.widthPixels}x${metrics.heightPixels}px " +
+        "density=${metrics.density} fontScale=$fontScale " +
+        "model=${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+}
 
 @Volatile private var crashHandlerInstalled = false
 
