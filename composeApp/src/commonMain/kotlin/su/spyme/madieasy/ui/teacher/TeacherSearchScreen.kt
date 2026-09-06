@@ -77,7 +77,9 @@ fun TeacherSearchScreen(
                         CircularProgressIndicator()
                     }
                 }
-                error != null -> {
+                // Избранное лежит локально и от списка не зависит — прячем
+                // его за ошибкой, только когда показывать больше нечего.
+                error != null && favorites.isEmpty() -> {
                     Box(
                         Modifier.fillMaxSize().padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center
@@ -98,6 +100,19 @@ fun TeacherSearchScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                     ) {
+                        if (error != null) item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = s.resolveErrorText(error),
+                                    color = MaterialTheme.colorScheme.error,
+                                    textAlign = TextAlign.Center
+                                )
+                                TextButton(onClick = viewModel::loadTeachers) { Text(s.retry) }
+                            }
+                        }
                         if (favorites.isNotEmpty() && searchQuery.isBlank()) {
                             item {
                                 Text(
@@ -143,7 +158,7 @@ fun TeacherSearchScreen(
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
-                        if (teachers.isEmpty()) item {
+                        if (teachers.isEmpty() && error == null) item {
                             su.spyme.madieasy.ui.groups.EmptyListHint(s.nothingFound)
                         }
                         items(teachers, key = { it.displayName }) { teacher ->
