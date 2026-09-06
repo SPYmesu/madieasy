@@ -3,6 +3,7 @@ import { t, setLanguage } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { icons } from '../icons.js';
+import { loadTheme } from '../theme.js';
 
 const THEME_MODES = [
     { id: 'SYSTEM', labelKey: 'themeSystem' },
@@ -31,6 +32,12 @@ export async function renderAppearance() {
     }
 
     function rerender() {
+        // Заголовки тоже переписываем: язык меняется прямо на этом экране,
+        // и созданные один раз подписи оставались на прежнем.
+        themeTitle.textContent = t('themeSection');
+        langTitle.textContent = t('languageSection');
+        const barTitle = bar?.querySelector('.topbar-title-main');
+        if (barTitle) barTitle.textContent = t('appearanceMenu');
         themeSection.replaceChildren();
         langSection.replaceChildren();
         const cur = appState.settings.get();
@@ -62,32 +69,16 @@ export async function renderAppearance() {
 
     const themeSection = el('div');
     const langSection = el('div');
+    const themeTitle = sectionTitle(t('themeSection'));
+    const langTitle = sectionTitle(t('languageSection'));
+    const bar = topBar({ title: t('appearanceMenu'), onBack: back });
     rerender();
 
     return scaffold({
-        topBar: topBar({ title: t('appearanceMenu'), onBack: back }),
-        children: [
-            sectionTitle(t('themeSection')),
-            themeSection,
-            sectionTitle(t('languageSection')),
-            langSection,
-        ],
+        topBar: bar,
+        children: [themeTitle, themeSection, langTitle, langSection],
     });
 }
-
-const DEFAULT_DARK = {
-    primary: '#5b9bd5', onPrimary: '#ffffff',
-    primaryContainer: '#274c75', onPrimaryContainer: '#cde3f8',
-    secondary: '#4caf50', onSecondary: '#ffffff',
-    secondaryContainer: '#1b3a1b', onSecondaryContainer: '#a5d6a7',
-    tertiary: '#ff9800', onTertiary: '#ffffff',
-    tertiaryContainer: '#3e2723', onTertiaryContainer: '#ffcc80',
-    error: '#e57373', onError: '#ffffff',
-    background: '#0f0f0f', onBackground: '#e8e8e8',
-    surface: '#1a1a1a', onSurface: '#e8e8e8',
-    surfaceVariant: '#252525', onSurfaceVariant: '#b0b0b0',
-    outline: '#404040', outlineVariant: '#303030',
-};
 
 /**
  * «onSurfaceVariant» → «On Surface Variant»: подписи цветов те же, что в
@@ -106,9 +97,13 @@ const COLOR_GROUPS = [
 ];
 
 export async function renderThemeEditor() {
+    // Дефолтную тёмную палитру берём из theme.json — того же, что собран
+    // из DefaultThemeColors.Dark. Своя копия здесь тихо расходилась с ней
+    // при каждой правке палитры в Kotlin.
+    const defaultDark = (await loadTheme())?.dark || {};
     // Рабочую палитру берём из customColors, если она есть, иначе —
     // дефолтную тёмную тему.
-    let palette = appState.customColors.get() || { ...DEFAULT_DARK };
+    let palette = appState.customColors.get() || { ...defaultDark };
 
     function commit() {
         appState.customColors.set({ ...palette });
@@ -117,7 +112,7 @@ export async function renderThemeEditor() {
     function openColorPicker(key) {
         // Ключа может не быть, если палитра сохранена версией, где цвета
         // было меньше: берём дефолт этого цвета, а не общий синий.
-        showColorPickerDialog(palette[key] || DEFAULT_DARK[key], (newColor) => {
+        showColorPickerDialog(colorLabel(key), palette[key] || defaultDark[key], (newColor) => {
             palette[key] = newColor;
             commit();
             rerender();
@@ -145,7 +140,7 @@ export async function renderThemeEditor() {
 
     const resetBtn = el('button.icon-btn', {
         onClick: () => {
-            palette = { ...DEFAULT_DARK };
+            palette = { ...defaultDark };
             appState.customColors.set(null);
             rerender();
         },
@@ -162,7 +157,7 @@ export async function renderThemeEditor() {
     });
 }
 
-function showColorPickerDialog(initial, onApply) {
+function showColorPickerDialog(title, initial, onApply) {
     let { r, g, b } = hexToRgb(initial) || { r: 91, g: 155, b: 213 };
     let hex = rgbToHex(r, g, b);
 
@@ -200,6 +195,9 @@ function showColorPickerDialog(initial, onApply) {
     bSlider = sliderRow('B', b, (v) => { b = v; refreshUi(); });
 
     sheet.appendChild(el('div.bottom-sheet-handle'));
+    // Заголовок с именем цвета — иначе непонятно, какой из двух десятков
+    // сейчас правится: в мобильном диалоге он есть.
+    sheet.appendChild(el('div.note-dialog-title', null, title));
     sheet.appendChild(swatch);
     sheet.appendChild(hexInput);
     sheet.appendChild(rSlider);
