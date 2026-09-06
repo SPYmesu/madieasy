@@ -83,7 +83,14 @@ export async function renderSchedule() {
     const WEEKDAYS_RU = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
     const toDateKey = (d) =>
         `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const startMin = (time) => { const r = parseTimeRange(time); return r ? r.start : 0; };
+    // Берём начало из первой половины строки: у заочных экзаменов время
+    // одиночное («16:00»), без диапазона, и parseTimeRange на нём молчит —
+    // такой экзамен уезжал в начало дня. Зеркалит startMinutesOf из
+    // ScheduleViewModel.
+    const startMin = (time) => {
+        const hm = String(time || '').split(/[-–—]/)[0].trim().split(':');
+        return (parseInt(hm[0], 10) || 0) * 60 + (parseInt(hm[1], 10) || 0);
+    };
 
     // Пары субъекта на дату — зеркало ScheduleViewModel.subjectLessonsForDate.
     // Заочные сессии и очные экзамены препода привязаны к своим датам всегда;
