@@ -138,7 +138,9 @@ export async function renderGroupSelection() {
         try {
             const [fullTime, extramural] = await Promise.all([
                 api.teachers(),
-                loadZaochTeacherKeys(api),
+                // Заочная статика может быть не выложена — терять из-за
+                // этого весь очный список не за что.
+                loadZaochTeacherKeys(api).catch(() => []),
             ]);
             state.teachers = mergeTeachers(fullTime, extramural);
             state.teachersLoaded = true;

@@ -57,8 +57,14 @@ export async function renderTeacherSearch(params) {
         const all = q ? state.all.filter(x => x.displayName.toLowerCase().includes(q)) : state.all;
 
         if (!q && state.favs.length > 0) {
-            listEl.appendChild(el('div.section-title', null, '★ ' + t('teacherScheduleMenu')));
+            listEl.appendChild(el('div.section-title', null, '★'));
             for (const teacher of state.favs) listEl.appendChild(makeTeacherCard(teacher, true));
+        }
+        if (state.loading) {
+            // Пока список едет, экран был пустым: ни списка, ни признака
+            // загрузки. В мобильном поиске на этом месте крутилка.
+            listEl.appendChild(el('div.center-pad', null, spinner()));
+            return;
         }
         if (state.error && all.length === 0 && !state.loading) {
             // Без этой ветки при упавшем api.teachers() человек видел
@@ -93,7 +99,9 @@ export async function renderTeacherSearch(params) {
         try {
             const [fullTime, extramural, favs] = await Promise.all([
                 api.teachers(),
-                loadZaochTeacherKeys(api),
+                // Заочная статика может быть не выложена — это не повод
+                // терять весь очный список, как было с общим Promise.all.
+                loadZaochTeacherKeys(api).catch(() => []),
                 getFavorites(),
             ]);
             state.all = mergeTeachers(fullTime, extramural);
@@ -149,6 +157,7 @@ export async function renderTeacherSchedule(params) {
         loaded: false,
         loading: true,
         error: null,
+        empty: false,
         isFav: canFavorite ? await isFavorite(subject) : false,
     };
 
@@ -177,21 +186,31 @@ export async function renderTeacherSchedule(params) {
         state.loading = true;
         state.error = null;
         render();
-        try {
-            const tasks = [];
-            if (hasFullTime) tasks.push(api.teacherSchedule(fullTimeId, fullTimeName).then(x => state.schedule = x));
-            if (extramuralKey) tasks.push(loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, extramuralKey).then(x => state.zaoch = x));
-            await Promise.all(tasks);
-            if (!state.schedule && state.zaoch.length === 0) state.error = t('noLessons');
-        } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
+        // Источники независимы: падение одного не должно уносить пары
+        // другого, поэтому ошибку каждый ловит себе.
+        let failure = null;
+        const fail = (e) => {
+            failure = e instanceof ApiError && e.code === 'madi_unavailable'
                 ? t('networkErrorMessage')
                 : (e.message || t('loadingError'));
-        } finally {
-            state.loading = false;
-            state.loaded = true;
-            render();
+        };
+        const tasks = [];
+        if (hasFullTime) {
+            tasks.push(api.teacherSchedule(fullTimeId, fullTimeName)
+                .then(x => state.schedule = x).catch(fail));
         }
+        if (extramuralKey) {
+            tasks.push(loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, extramuralKey)
+                .then(x => state.zaoch = x).catch(fail));
+        }
+        await Promise.all(tasks);
+        // «Пар нет» — не ошибка загрузки, и подписывать её заголовком
+        // «Ошибка загрузки» с кнопкой повтора незачем.
+        state.error = failure;
+        state.empty = !failure && !state.schedule && state.zaoch.length === 0;
+        state.loading = false;
+        state.loaded = true;
+        render();
     }
 
     async function ensureExams() {
@@ -264,6 +283,10 @@ export async function renderTeacherSchedule(params) {
                 subtitle: state.error,
                 action: button({ label: t('retry'), onClick: load }),
             }));
+            return;
+        }
+        if (state.empty) {
+            body.appendChild(emptyState({ subtitle: t('noLessons') }));
             return;
         }
 
