@@ -20,7 +20,8 @@ const STUDY_FORMS = [
 
 export async function renderCurriculum() {
     const body = el('div');
-    const cached = await store.getJson(CURRICULUM_CACHE_KEY, null);
+    let cached = await store.getJson(CURRICULUM_CACHE_KEY, null);
+    let refreshing = false;
 
     function render() {
         body.replaceChildren();
@@ -82,13 +83,34 @@ export async function renderCurriculum() {
 
     render();
 
+    // Перезагрузка плана по сохранённой выборке — как кнопка «Обновить»
+    // в мобильном экране.
+    async function refresh() {
+        if (!cached?.selection || refreshing) return;
+        refreshing = true;
+        refreshBtn.disabled = true;
+        try {
+            const curriculum = await api.curriculum(cached.selection);
+            cached = { ...cached, curriculum, cachedAt: Date.now() };
+            await store.setJson(CURRICULUM_CACHE_KEY, cached);
+        } catch { /* не вышло — оставляем прежний план */ }
+        refreshing = false;
+        refreshBtn.disabled = false;
+        render();
+    }
+
+    const refreshBtn = el('button.icon-btn', {
+        onClick: refresh,
+        'aria-label': t('refresh'),
+    }, icons.refresh());
+
     const editBtn = el('button.icon-btn', {
         onClick: () => navigate('#/settings/curriculum/setup'),
         'aria-label': 'edit',
     }, icons.edit());
 
     return scaffold({
-        topBar: topBar({ title: t('curriculumTitle'), onBack: back, actions: [editBtn] }),
+        topBar: topBar({ title: t('curriculumTitle'), onBack: back, actions: [refreshBtn, editBtn] }),
         children: [body],
     });
 }

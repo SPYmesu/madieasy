@@ -5,6 +5,7 @@ import { back } from '../router.js';
 import { appState } from '../main.js';
 import { attachPullRefresh } from '../pull-refresh.js';
 import { dateFromIso, formatDateDot } from '../dateutil.js';
+import { icons } from '../icons.js';
 
 export async function renderExamSchedule() {
     const selectedGroup = appState.selectedGroup.get();
@@ -105,11 +106,19 @@ export async function renderExamSchedule() {
         body.appendChild(list);
     }
 
+    // Кнопка «Обновить» рядом с заголовком — как в мобильном экране;
+    // раньше в webapp расписание сессии обновлялось только потягиванием.
+    const refreshBtn = el('button.icon-btn', {
+        onClick: load,
+        'aria-label': t('refresh'),
+    }, icons.refresh());
+
     const screen = scaffold({
         topBar: topBar({
             title: t('examScheduleTitle'),
             subtitle: selectedGroup?.name,
             onBack: back,
+            actions: [refreshBtn],
         }),
         children: [body],
     });

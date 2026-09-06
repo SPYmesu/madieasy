@@ -13,7 +13,8 @@ const fmt = (iso) => (iso ? formatDateDot(dateFromIso(iso)) : '');
 
 export async function renderCalendar() {
     const body = el('div');
-    const cached = await store.getJson(CALENDAR_CACHE_KEY, null);
+    let cached = await store.getJson(CALENDAR_CACHE_KEY, null);
+    let refreshing = false;
 
     function render() {
         body.replaceChildren();
@@ -93,13 +94,35 @@ export async function renderCalendar() {
 
     render();
 
+    // Перезагрузка графика по сохранённой выборке — то же, что делает
+    // кнопка «Обновить» в мобильном экране: без неё обновить график можно
+    // было только пройдя мастер заново.
+    async function refresh() {
+        if (!cached?.selection || refreshing) return;
+        refreshing = true;
+        refreshBtn.disabled = true;
+        try {
+            const calendar = await api.calendar(cached.selection);
+            cached = { ...cached, calendar, cachedAt: Date.now() };
+            await store.setJson(CALENDAR_CACHE_KEY, cached);
+        } catch { /* не вышло — оставляем прежний график */ }
+        refreshing = false;
+        refreshBtn.disabled = false;
+        render();
+    }
+
+    const refreshBtn = el('button.icon-btn', {
+        onClick: refresh,
+        'aria-label': t('refresh'),
+    }, icons.refresh());
+
     const editBtn = el('button.icon-btn', {
         onClick: () => navigate('#/settings/calendar/setup'),
         'aria-label': 'edit',
     }, icons.edit());
 
     return scaffold({
-        topBar: topBar({ title: t('calendarTitle'), onBack: back, actions: [editBtn] }),
+        topBar: topBar({ title: t('calendarTitle'), onBack: back, actions: [refreshBtn, editBtn] }),
         children: [body],
     });
 }
