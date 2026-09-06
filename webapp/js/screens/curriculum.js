@@ -18,6 +18,11 @@ const STUDY_FORMS = [
     { id: 2, key: 'studyFormEvening' },
 ];
 
+/** Недоступность МАДИ показываем подсказкой про VPN, а не сырым текстом ошибки. */
+const madiError = (e) => (e instanceof ApiError && e.code === 'madi_unavailable')
+    ? t('networkErrorMessage')
+    : (e?.message || t('loadingError'));
+
 export async function renderCurriculum() {
     const body = el('div');
     let cached = await store.getJson(CURRICULUM_CACHE_KEY, null);
@@ -117,6 +122,7 @@ export async function renderCurriculum() {
 
 export async function renderCurriculumSetup() {
     const wiz = {
+        levels: EDUCATION_LEVELS,
         levelId: null,
         selectors: null,
         yearId: null,
@@ -143,7 +149,7 @@ export async function renderCurriculumSetup() {
             // значит показать чужой учебный план как свой.
             wiz.course = wiz.selectors.courses?.[0] || null;
         } catch (e) {
-            wiz.error = e.message || t('loadingError');
+            wiz.error = madiError(e);
         } finally {
             wiz.loading = false;
             render();
@@ -174,7 +180,7 @@ export async function renderCurriculumSetup() {
         } catch (e) {
             wiz.error = (e instanceof ApiError && e.status === 404)
                 ? t('noDataForSelection')
-                : (e?.message || t('loadingError'));
+                : madiError(e);
         } finally {
             wiz.applying = false;
             render();
@@ -190,18 +196,18 @@ export async function renderCurriculumSetup() {
 
     function render() {
         body.replaceChildren();
-        if (wiz.loading) {
-            body.appendChild(el('div.center-pad', null, spinner()));
-            return;
-        }
         body.appendChild(sectionTitle(t('stepEducationLevel')));
-        for (const lvl of EDUCATION_LEVELS) {
+        for (const lvl of wiz.levels) {
             body.appendChild(optionRow(t(lvl.key), wiz.levelId === lvl.id, () => {
                 wiz.levelId = lvl.id;
                 loadSelectors();
             }));
         }
-        if (wiz.selectors) {
+        // Спиннер занимает место следующих шагов, а не всего экрана: уже
+        // сделанный выбор уровня прятать не за чем.
+        if (wiz.loading) {
+            body.appendChild(el('div.center-pad', null, spinner()));
+        } else if (wiz.selectors) {
             const sel = wiz.selectors;
             body.appendChild(sectionTitle(t('stepYear')));
             for (const y of sel.years || []) {
@@ -235,6 +241,17 @@ export async function renderCurriculumSetup() {
         ));
     }
     render();
+
+    // Набор уровней у МАДИ время от времени короче нашего. Подрезаем список
+    // по факту, но ждать ответа не заставляем: мастер открывается сразу.
+    api.curriculumLevels().then(list => {
+        const ids = new Set((list || []).map(l => l.id));
+        const known = EDUCATION_LEVELS.filter(l => ids.has(l.id));
+        if (known.length && known.length !== wiz.levels.length) {
+            wiz.levels = known;
+            render();
+        }
+    }).catch(() => {});
 
     return scaffold({
         topBar: topBar({ title: t('curriculumSetupTitle'), onBack: back }),
