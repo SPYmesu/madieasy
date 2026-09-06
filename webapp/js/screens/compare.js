@@ -60,7 +60,18 @@ export async function renderCompare() {
         render();
     }
 
+    // Кнопку сброса второй группы объявляем до первого render(): topBar
+    // собирает свои actions один раз, при создании экрана, когда вторая
+    // группа ещё не выбрана. Раньше из-за этого она не появлялась никогда,
+    // и снять выбранную группу было нечем.
+    const closeBtn = el('button.icon-btn', {
+        onClick: clearOther,
+        'aria-label': 'close',
+    }, icons.close());
+    closeBtn.hidden = true;
+
     function render() {
+        closeBtn.hidden = !state.other;
         body.replaceChildren();
         if (state.loading) {
             body.appendChild(el('div.center-pad', null, spinner()));
@@ -141,12 +152,11 @@ export async function renderCompare() {
 
     loadInitial();
 
-    const closeBtn = el('button.icon-btn', { onClick: clearOther, 'aria-label': 'close' }, icons.close());
     return scaffold({
         topBar: topBar({
             title: t('compareTitle'),
             onBack: back,
-            actions: state.other ? [closeBtn] : [],
+            actions: [closeBtn],
         }),
         children: [body],
     });
