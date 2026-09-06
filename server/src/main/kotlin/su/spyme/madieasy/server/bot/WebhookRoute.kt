@@ -279,9 +279,14 @@ private fun JsonArrayBuilder.addScheduleArticle(
         put("title", JsonPrimitive(title))
         put("description", JsonPrimitive(dateText))
         put("input_message_content", buildJsonObject {
-            put("message_text", JsonPrimitive(body))
-            put("parse_mode", JsonPrimitive("HTML"))
-            put("link_preview_options", buildJsonObject { put("is_disabled", JsonPrimitive(true)) })
+            // Rich-сообщение: заголовок, разделитель и карточка-цитата на
+            // каждую пару вместо сплошного текста. Автоопределение сущностей
+            // выключено — иначе номера аудиторий и групп Телеграм подсвечивает
+            // как телефоны и хэштеги.
+            put("rich_message", buildJsonObject {
+                put("html", JsonPrimitive(body))
+                put("skip_entity_detection", JsonPrimitive(true))
+            })
         })
         put("reply_markup", openAppKeyboard(bot, group))
     })
@@ -361,7 +366,7 @@ private fun openAppKeyboard(bot: TelegramBot, group: Group): JsonObject {
 
 // ---- Рендер расписания в HTML для сообщений Telegram ----
 
-private fun formatScheduleMessage(
+internal fun formatScheduleMessage(
     group: Group,
     date: LocalDate,
     weekType: WeekType,
@@ -371,47 +376,41 @@ private fun formatScheduleMessage(
     val dayName = DAY_NAMES_RU.getOrNull(dayIdx) ?: "?"
     val dateText = "${date.dayOfMonth} ${MONTHS_GENITIVE[date.monthNumber - 1]}"
     val weekLabel = when (weekType) {
-        WeekType.NUMERATOR -> " · Числитель"
-        WeekType.DENOMINATOR -> " · Знаменатель"
+        WeekType.NUMERATOR -> " · <i>числитель</i>"
+        WeekType.DENOMINATOR -> " · <i>знаменатель</i>"
         WeekType.UNKNOWN -> ""
     }
 
-    val header = "📚 <b>${escape(group.name)}</b> — $dayName, $dateText$weekLabel"
+    val header = "<h3>📚 ${escape(group.name)}</h3><p>$dayName, $dateText$weekLabel</p>"
 
     if (date.dayOfWeek == DayOfWeek.SUNDAY) {
-        return "$header\n\nВыходной день."
+        return "$header<p>Выходной день.</p>"
     }
 
     val daySchedule = findDay(schedule, dayIdx)
     val lessons = daySchedule?.lessons?.filter { showInWeek(it.frequency, weekType) }.orEmpty()
     if (lessons.isEmpty()) {
-        return "$header\n\nНет занятий."
+        return "$header<p>Нет занятий.</p>"
     }
 
-    val body = buildString {
-        for ((idx, lesson) in lessons.withIndex()) {
-            // Перед первой парой делаем пустую строку (отступ от шапки),
-            // между парами — просто перенос.
-            append(if (idx == 0) "\n\n" else "\n")
-            val parts = mutableListOf<String>()
-            parts += "<b>${escape(lesson.time)}</b>"
-            parts += "[${shortType(lesson.type)}]"
-            if (lesson.room.isNotBlank()) parts += "ауд. ${escape(lesson.room)}"
-            append(parts.joinToString(" "))
-            append('\n')
-            append("• <b>${escape(lesson.subject)}</b>")
+    return buildString {
+        append(header)
+        append("<table bordered striped compact>")
+        append("""<tr><th align="left">Время</th><th align="left">Пара</th><th align="center">Ауд.</th></tr>""")
+        for (lesson in lessons) {
+            append("""<tr><td valign="top"><b>${escape(lesson.time)}</b></td><td>""")
+            append("<b>${escape(lesson.subject)}</b>")
             if (lesson.frequency == Frequency.NUMERATOR || lesson.frequency == Frequency.DENOMINATOR ||
                 lesson.frequency == Frequency.NUMERATOR_MONTHLY || lesson.frequency == Frequency.DENOMINATOR_MONTHLY
             ) {
                 append(" <i>(${freqLabel(lesson.frequency)})</i>")
             }
-            if (lesson.teacher.isNotBlank()) {
-                append("\n👤 ${escape(lesson.teacher)}")
-            }
+            append("<br>${shortType(lesson.type)}")
+            if (lesson.teacher.isNotBlank()) append(" · ${escape(lesson.teacher)}")
+            append("""</td><td align="center" valign="top">${escape(lesson.room)}</td></tr>""")
         }
+        append("</table>")
     }
-
-    return header + body
 }
 
 private fun findDay(schedule: WeekSchedule?, dayIdx: Int): DaySchedule? {
