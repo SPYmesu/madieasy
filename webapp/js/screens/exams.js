@@ -69,6 +69,7 @@ export async function renderExamSchedule() {
     }
 
     function render() {
+        refreshBtn.disabled = loading;
         body.replaceChildren();
         if (!selectedGroup) {
             body.appendChild(emptyState({ subtitle: t('changeGroup') }));
@@ -103,7 +104,11 @@ export async function renderExamSchedule() {
 
         const exams = state.exams || [];
         if (exams.length === 0) {
-            body.appendChild(emptyState({ subtitle: t('dayStatusExamSessionStub') }));
+            // «Сессия ещё не опубликована» и «в сессии ничего нет» —
+            // разные вещи, и мобилка их различает.
+            body.appendChild(emptyState({
+                subtitle: stateType.endsWith('Ready') ? t('noExamsToday') : t('dayStatusExamSessionStub'),
+            }));
             return;
         }
 
