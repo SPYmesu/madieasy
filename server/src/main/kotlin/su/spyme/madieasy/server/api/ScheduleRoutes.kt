@@ -14,8 +14,14 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
+import io.ktor.http.encodeURLParameter
 import su.spyme.madieasy.data.export.IcsExporter
 import su.spyme.madieasy.server.service.MadiService
+
+// Учебная неделя у МАДИ московская, а контейнер живёт в UTC: по местному
+// времени сервера ночь с воскресенья на понедельник ещё принадлежит
+// прошлой неделе, и выгрузка уезжала на семь дней назад.
+private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 
 fun Route.scheduleRoutes(service: MadiService) {
     route("/api") {
@@ -51,14 +57,23 @@ fun Route.scheduleRoutes(service: MadiService) {
                 val groupName = call.request.queryParameters["name"] ?: id.toString()
 
                 val schedule = service.getSchedule(id)
-                val today = Clock.System.now()
-                    .toLocalDateTime(TimeZone.currentSystemDefault()).date
+                val today = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date
                 val monday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
                 val ics = IcsExporter.export(schedule, monday, groupName)
 
+                // Имя группы кириллическое и приходит из запроса: в кавычках
+                // оставляем ASCII-запаску, настоящее имя отдаём отдельным
+                // filename* по RFC 5987. Заодно чистим всё, чем можно
+                // подмешать в заголовок свои строки.
+                val safeName = groupName
+                    .filter { it.isLetterOrDigit() || it in " -_." }
+                    .trim()
+                    .take(64)
+                    .ifEmpty { id.toString() }
                 call.response.header(
                     HttpHeaders.ContentDisposition,
-                    """attachment; filename="$groupName.ics""""
+                    "attachment; filename=\"$id.ics\"; " +
+                        "filename*=UTF-8''${safeName.encodeURLParameter()}.ics"
                 )
                 call.respondText(ics, ContentType.parse("text/calendar; charset=utf-8"))
             }
