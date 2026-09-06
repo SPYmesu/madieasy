@@ -178,7 +178,11 @@ fun Route.eventsRoutes(registry: MeterRegistry?, service: MadiService? = null) {
  */
 private fun logEvent(payload: JsonObject) {
     val mdc = mutableMapOf<String, String>()
-    listOf("kind", "app", "appVersion", "platform", "screen", "name", "errorClass", "anonymousId")
+    // stackTrace тоже кладём в MDC: logback пишет в лог только MDC и
+    // сообщение, поэтому без этого ни стектрейс падения, ни снимок
+    // состояния из формы «Сообщить об ошибке» до Loki не доезжают.
+    // Размер уже ограничен выше (4 КБ).
+    listOf("kind", "app", "appVersion", "platform", "screen", "name", "errorClass", "anonymousId", "stackTrace")
         .forEach { key -> payload[key]?.jsonPrimitive?.contentOrNull?.let { mdc[key] = it } }
     (payload["extra"] as? JsonObject)?.forEach { (k, v) ->
         (v as? JsonPrimitive)?.contentOrNull?.let { mdc[k] = it }
