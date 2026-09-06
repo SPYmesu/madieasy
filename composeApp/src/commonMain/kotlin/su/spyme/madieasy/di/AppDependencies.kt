@@ -96,7 +96,11 @@ object AppDependencies {
         // сколько угодно долго.
         _navAvailable.value = withTimeoutOrNull(NAV_PROBE_TIMEOUT_MS) {
             runCatching {
-                val url = BuildInfo.NAV_WEBAPP_URL.trimEnd('/') + "/api/navigation/buildings"
+                // Метка client=web обязательна: пока навигация в демо-фазе,
+                // сервер отдаёт каталог только с ней, а без неё проба всегда
+                // получала 404 и nav-UI в приложении не включался никогда.
+                val url = BuildInfo.NAV_WEBAPP_URL.trimEnd('/') +
+                    "/api/navigation/buildings?client=web"
                 val resp = httpClient.get(url)
                 resp.status.isSuccess() &&
                     Json.parseToJsonElement(resp.bodyAsText()).jsonArray.isNotEmpty()
