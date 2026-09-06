@@ -10,6 +10,7 @@ import {
 import { openLink } from '../platform.js';
 import { openBugReportDialog } from '../bug-report.js';
 import { store } from '../cache.js';
+import { dateFromIso, formatDateDot } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
@@ -38,10 +39,17 @@ export async function renderSettings() {
 
     // Подписи «настроено / не настроено» под графиком и учебным планом —
     // как в мобильных настройках.
-    const [cachedCalendar, cachedCurriculum] = await Promise.all([
+    const [cachedCalendar, cachedCurriculum, cachedSchedule] = await Promise.all([
         store.getJson('app.cachedCalendar', null).catch(() => null),
         store.getJson('app.cachedCurriculum', null).catch(() => null),
+        store.getJson('app.cachedSchedule', null).catch(() => null),
     ]);
+    // Дату публикации сессии мобильные настройки показывают под пунктом,
+    // чтобы не заходить внутрь ради «ещё не опубликовано».
+    const examAvailableFrom = cachedSchedule?.examState?.availableFrom;
+    const examSubtitle = examAvailableFrom
+        ? t('examsAvailableFromShort').replace('{date}', formatDateDot(dateFromIso(examAvailableFrom)))
+        : null;
     const calendarSubtitle = cachedCalendar
         ? t('academicCalendarConfigured')
         : t('academicCalendarNotConfigured');
@@ -78,7 +86,7 @@ export async function renderSettings() {
 
             // Дополнительно
             sectionTitle(t('extraSection')),
-            settingsRow({ icon: icons.eventNote(),     title: t('examScheduleMenu'),     onClick: () => navigate('#/settings/exams') }),
+            settingsRow({ icon: icons.eventNote(),     title: t('examScheduleMenu'),     subtitle: examSubtitle, onClick: () => navigate('#/settings/exams') }),
             settingsRow({ icon: icons.person(),        title: t('teacherScheduleMenu'),  onClick: () => navigate('#/settings/teacher-search') }),
             settingsRow({ icon: icons.calendarMonth(), title: t('roomSearchMenu'),       onClick: () => navigate('#/settings/room') }),
             settingsRow({ icon: icons.swapHoriz(),     title: t('compareMenu'),          onClick: () => navigate('#/settings/compare') }),
