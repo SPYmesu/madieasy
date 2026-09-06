@@ -93,10 +93,13 @@ class TeacherScheduleViewModel(
                         zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, extramuralKey)
                 }
                 if (_schedule.value == null && _zaochLessons.value.isEmpty()) {
-                    _error.value = "Расписание не найдено"
+                    // Пустая строка — сигнал экрану показать локализованный
+                    // текст через resolveErrorText(); русский литерал здесь
+                    // уезжал в UI как есть на всех четырёх языках.
+                    _error.value = ""
                 }
             } catch (e: Exception) {
-                _error.value = e.message ?: "Ошибка"
+                _error.value = e.message
             } finally {
                 _isLoading.value = false
             }

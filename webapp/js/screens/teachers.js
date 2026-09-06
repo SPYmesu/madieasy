@@ -69,8 +69,18 @@ export async function renderTeacherSearch(params) {
             listEl.appendChild(el('div.section-title', null, '★ ' + t('teacherScheduleMenu')));
             for (const teacher of state.favs) listEl.appendChild(makeTeacherCard(teacher, true));
         }
+        if (state.error && all.length === 0 && !state.loading) {
+            // Без этой ветки при упавшем api.teachers() человек видел
+            // просто пустой список и не мог даже повторить попытку.
+            listEl.appendChild(emptyState({
+                title: t('loadingError'),
+                subtitle: state.error,
+                action: button({ label: t('retry'), onClick: load }),
+            }));
+            return;
+        }
         if (all.length === 0 && !state.loading) {
-            listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
+            listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
             return;
         }
         for (const teacher of all) listEl.appendChild(makeTeacherCard(teacher, false));

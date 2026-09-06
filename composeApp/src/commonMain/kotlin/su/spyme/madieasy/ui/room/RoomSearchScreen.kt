@@ -81,6 +81,9 @@ fun RoomSearchScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (filteredRooms.isEmpty()) item {
+                        su.spyme.madieasy.ui.groups.EmptyListHint(s.nothingFound)
+                    }
                     filteredRooms.forEach { room ->
                         item(key = room) {
                             RoomCard(

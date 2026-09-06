@@ -73,7 +73,7 @@ export async function renderRoomSearch() {
         const keys = Object.keys(state.rooms);
         const filtered = (q ? keys.filter(k => k.toLowerCase().includes(q)) : keys).sort();
         if (filtered.length === 0) {
-            listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
+            listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
             return;
         }
         for (const room of filtered) {

@@ -88,6 +88,7 @@ fun GroupSelectionScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 ) {
+                    if (groups.isEmpty()) item { EmptyListHint(s.nothingFound) }
                     items(groups, key = { it.name }) { group ->
                         SubjectItem(
                             title = group.name,
@@ -105,6 +106,7 @@ fun GroupSelectionScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 ) {
+                    if (teachers.isEmpty()) item { EmptyListHint(s.nothingFound) }
                     items(teachers, key = { it.displayName }) { teacher ->
                         SubjectItem(title = teacher.displayName, subtitle = null) {
                             track("teacher_selected", screen = "GroupSelection",
@@ -133,4 +135,16 @@ private fun SubjectItem(title: String, subtitle: String?, onClick: () -> Unit) {
             )
         }
     }
+}
+
+/** Заглушка пустого списка — общая для экранов выбора и поиска. */
+@Composable
+fun EmptyListHint(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.fillMaxWidth().padding(32.dp),
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

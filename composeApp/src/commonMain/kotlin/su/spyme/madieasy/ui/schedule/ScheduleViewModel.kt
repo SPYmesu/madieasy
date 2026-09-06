@@ -232,7 +232,7 @@ class ScheduleViewModel(
         try {
             _zaochLessons.value = zaochRepository.getLessons(sections, key)
         } catch (e: Exception) {
-            _error.value = e.message ?: "Ошибка загрузки"
+            _error.value = e.message
         }
         _isLoading.value = false
     }
@@ -256,7 +256,7 @@ class ScheduleViewModel(
                 _teacherExams.value = emptyList()
             }
         } catch (e: Exception) {
-            _error.value = e.message ?: "Ошибка загрузки"
+            _error.value = e.message
         }
         _isLoading.value = false
     }
@@ -474,7 +474,7 @@ class ScheduleViewModel(
                 _schedule.value = cached.schedule
                 _cachedAt.value = cached.cachedAt
             } else {
-                _error.value = scheduleError.message ?: "Ошибка загрузки"
+                _error.value = scheduleError.message
             }
         }
         _isLoading.value = false

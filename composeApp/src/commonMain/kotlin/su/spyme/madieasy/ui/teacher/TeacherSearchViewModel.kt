@@ -45,7 +45,8 @@ class TeacherSearchViewModel(
     init {
         loadTeachers()
         viewModelScope.launch {
-            combine(_allTeachers, _searchQuery) { teachers, query ->
+            combine(_allTeachers, _searchQuery) { teachers, rawQuery ->
+                val query = rawQuery.trim()
                 if (query.isBlank()) teachers
                 else teachers.filter { it.displayName.contains(query, ignoreCase = true) }
             }.collect { _filteredTeachers.value = it }
@@ -65,7 +66,7 @@ class TeacherSearchViewModel(
                 val extramural = runCatching { zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
                 _allTeachers.value = mergeTeachers(fullTime, extramural)
             } catch (e: Exception) {
-                _error.value = e.message ?: "Ошибка загрузки"
+                _error.value = e.message
             } finally {
                 _isLoading.value = false
             }

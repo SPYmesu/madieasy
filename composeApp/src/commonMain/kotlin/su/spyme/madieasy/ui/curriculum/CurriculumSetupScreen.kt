@@ -19,8 +19,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.EducationLevel
 import su.spyme.madieasy.data.model.StudyForm
+import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
+import su.spyme.madieasy.ui.strings.resolveErrorText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,6 +32,7 @@ fun CurriculumSetupScreen(
     onFinished: () -> Unit
 ) {
     val s = LocalStrings.current
+    TrackScreenView("CurriculumSetup")
     val state by viewModel.setupState.collectAsState()
 
     LaunchedEffect(state.finished) {
@@ -145,7 +148,7 @@ fun CurriculumSetupScreen(
                 } else if (state.error != null) {
                     item {
                         Text(
-                            text = state.error ?: "",
+                            text = s.resolveErrorText(state.error),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(vertical = 8.dp)

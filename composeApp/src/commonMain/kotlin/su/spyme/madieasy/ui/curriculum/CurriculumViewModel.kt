@@ -55,7 +55,7 @@ class CurriculumViewModel(
             } catch (e: Exception) {
                 _setupState.value = _setupState.value.copy(
                     isLoading = false,
-                    error = e.message ?: "Ошибка"
+                    error = e.message
                 )
             }
         }
@@ -86,7 +86,7 @@ class CurriculumViewModel(
             } catch (e: Exception) {
                 _setupState.value = _setupState.value.copy(
                     isLoading = false,
-                    error = e.message ?: "Ошибка"
+                    error = e.message
                 )
             }
         }
@@ -140,7 +140,7 @@ class CurriculumViewModel(
             } catch (e: Exception) {
                 _setupState.value = _setupState.value.copy(
                     isLoading = false,
-                    error = e.message ?: "Ошибка"
+                    error = e.message
                 )
             }
         }

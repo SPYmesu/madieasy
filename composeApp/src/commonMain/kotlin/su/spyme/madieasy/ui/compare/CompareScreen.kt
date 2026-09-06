@@ -100,13 +100,15 @@ fun CompareScreen(
             } else if (mySchedule != null && otherSchedule != null) {
                 // Вид сравнения
                 Text(
-                    text = "${myGroup?.name ?: ""} vs ${selectedGroup?.name ?: ""}",
+                    text = "${myGroup?.name ?: ""} ↔ ${selectedGroup?.name ?: ""}",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
 
+                // Ищем день в данных по русскому названию (так их отдаёт
+                // парсер), а показываем — локализованное.
                 val dayNames = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
 
                 LazyColumn(
@@ -114,14 +116,14 @@ fun CompareScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    dayNames.forEachIndexed { _, dayName ->
+                    dayNames.forEachIndexed { index, dayName ->
                         val myDay = mySchedule!!.days.find { it.dayOfWeek.lowercase().contains(dayName) }
                         val otherDay = otherSchedule!!.days.find { it.dayOfWeek.lowercase().contains(dayName) }
 
                         if (myDay != null || otherDay != null) {
                             item(key = dayName) {
                                 ComparisonDayCard(
-                                    dayName = dayName.replaceFirstChar { it.uppercase() },
+                                    dayName = s.daysFull[index],
                                     myLessons = myDay?.lessons.orEmpty(),
                                     otherLessons = otherDay?.lessons.orEmpty(),
                                     myGroupName = myGroup?.name ?: "",
@@ -193,7 +195,7 @@ private fun ComparisonDayCard(
                             if (myLesson == null || otherLesson == null) {
                                 val freeGroup = if (myLesson == null) myGroupName else otherGroupName
                                 Text(
-                                    text = "— $freeGroup свободен",
+                                    text = LocalStrings.current.compareGroupFree.replace("{group}", freeGroup),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                 )

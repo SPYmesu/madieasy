@@ -42,7 +42,7 @@ export async function renderGroupSelection() {
                 ? state.teachers.filter(x => x.displayName.toLowerCase().includes(q))
                 : state.teachers;
             if (items.length === 0 && !state.loading) {
-                listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
+                listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
                 return;
             }
             for (const teacher of items) listEl.appendChild(teacherCard(teacher));
@@ -51,7 +51,7 @@ export async function renderGroupSelection() {
                 ? state.groups.filter(g => g.name.toLowerCase().includes(q))
                 : state.groups;
             if (items.length === 0 && !state.loading) {
-                listEl.appendChild(emptyState({ subtitle: t('noLessons') }));
+                listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
                 return;
             }
             for (const g of items) listEl.appendChild(groupCard(g));

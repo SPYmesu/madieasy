@@ -148,6 +148,9 @@ fun TeacherSearchScreen(
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
+                        if (teachers.isEmpty()) item {
+                            su.spyme.madieasy.ui.groups.EmptyListHint(s.nothingFound)
+                        }
                         items(teachers, key = { it.displayName }) { teacher ->
                             Card(
                                 modifier = Modifier
