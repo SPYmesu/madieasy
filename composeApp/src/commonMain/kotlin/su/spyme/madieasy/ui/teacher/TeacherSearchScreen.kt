@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.ScheduleSubject
+import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -107,20 +108,14 @@ fun TeacherSearchScreen(
                                     modifier = Modifier.padding(vertical = 4.dp)
                                 )
                             }
-                            items(favorites, key = { "fav_${it.id}" }) { teacher ->
+                            items(favorites, key = { "fav_" + FavoriteTeacherRepository.favKey(it) }) { teacher ->
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = 4.dp)
-                                        .clickable {
-                                            onTeacherSelected(
-                                                ScheduleSubject.Teacher(
-                                                    displayName = teacher.name,
-                                                    fullTimeId = teacher.id,
-                                                    fullTimeName = teacher.name
-                                                )
-                                            )
-                                        },
+                                        // Субъект хранится целиком, поэтому из
+                                        // избранного открывается и заочная половина.
+                                        .clickable { onTeacherSelected(teacher) },
                                     shape = RoundedCornerShape(10.dp),
                                     colors = CardDefaults.cardColors(
                                         containerColor = MaterialTheme.colorScheme.tertiaryContainer
@@ -138,7 +133,7 @@ fun TeacherSearchScreen(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = teacher.name,
+                                            text = teacher.displayName,
                                             style = MaterialTheme.typography.bodyLarge
                                         )
                                     }

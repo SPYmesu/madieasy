@@ -22,7 +22,7 @@ class TeacherSearchViewModel(
     initialQuery: String = ""
 ) : ViewModel() {
 
-    val favorites: StateFlow<List<Teacher>> = favoriteRepository.favoritesFlow.stateIn(
+    val favorites: StateFlow<List<ScheduleSubject.Teacher>> = favoriteRepository.favoritesFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.ExamScheduleState
-import su.spyme.madieasy.data.model.Teacher
+import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.TeacherSchedule
 import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
@@ -64,17 +64,30 @@ class TeacherScheduleViewModel(
         }
     }
 
+    /** Субъект целиком — его же кладём в избранное, чтобы не терять заочный ключ. */
+    private val subject: ScheduleSubject.Teacher = ScheduleSubject.Teacher(
+        displayName = displayName,
+        fullTimeId = fullTimeId.takeIf { hasFullTime },
+        fullTimeName = fullTimeName.takeIf { hasFullTime },
+        extramuralKey = extramuralKey.takeIf { it.isNotEmpty() },
+    )
+
     val isFavorite: StateFlow<Boolean> = favoriteRepository.favoritesFlow
-        .map { list -> hasFullTime && list.any { it.id == fullTimeId } }
+        .map { list ->
+            canFavorite && list.any {
+                FavoriteTeacherRepository.favKey(it) == FavoriteTeacherRepository.favKey(subject)
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val canFavorite: Boolean get() = hasFullTime
+    /** Заочный преподаватель тоже попадает в избранное — у него есть свой ключ. */
+    val canFavorite: Boolean get() = hasFullTime || extramuralKey.isNotEmpty()
 
     fun toggleFavorite() {
-        if (!hasFullTime) return
+        if (!canFavorite) return
         viewModelScope.launch {
-            if (isFavorite.value) favoriteRepository.removeFavorite(fullTimeId)
-            else favoriteRepository.addFavorite(Teacher(fullTimeId, fullTimeName))
+            if (isFavorite.value) favoriteRepository.removeFavorite(subject)
+            else favoriteRepository.addFavorite(subject)
         }
     }
 
