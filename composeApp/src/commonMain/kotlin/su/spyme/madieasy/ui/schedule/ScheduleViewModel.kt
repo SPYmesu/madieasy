@@ -314,7 +314,10 @@ class ScheduleViewModel(
     /** Показывает расписание из кэша, а если кэша нет — идёт в сеть. */
     private suspend fun loadFromCacheOrFetch(groupId: Int) {
         val cached = repository.getCachedSchedule()
-        if (cached != null && cached.group.id == groupId) {
+        // Пустое расписание за кэш не считаем: обычно оно осталось от
+        // мёртвого id группы (МАДИ на такой отдаёт пустую таблицу), и без
+        // похода в сеть починить его некому — см. refreshSchedule.
+        if (cached != null && cached.group.id == groupId && cached.schedule.days.isNotEmpty()) {
             _schedule.value = cached.schedule
             _cachedAt.value = cached.cachedAt
             _error.value = null

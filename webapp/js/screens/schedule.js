@@ -795,6 +795,14 @@ export async function renderSchedule() {
             state.schedule = schedule;
             state.weekType = weekType.type || 'UNKNOWN';
             state.weekCalendar = Array.isArray(weekCalendar) ? weekCalendar : [];
+            // Ни эндпоинт, ни календарь не сказали, числитель сейчас или
+            // знаменатель — считаем сами. Иначе shouldShowLesson при
+            // UNKNOWN пропускает и то и другое, и день показывает вдвое
+            // больше пар, чем есть. Так же поступает мобилка.
+            if (state.weekType === 'UNKNOWN'
+                && weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar) === 'UNKNOWN') {
+                state.weekType = fallbackWeekType(today);
+            }
             state.examState = examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
         } catch (e) {
@@ -804,7 +812,24 @@ export async function renderSchedule() {
         } finally {
             state.loading = false;
             recomputeYearTransition();
+            noteLoad();
             refresh();
+        }
+
+        // МАДИ каждый учебный год заводит группы заново: id меняются все
+        // разом, а на прошлогодний id отдаёт пустую таблицу, а не ошибку.
+        // Сохранённый id мог протухнуть — ищем свою группу по имени в
+        // свежем списке, иначе человек видит «нет занятий».
+        if (isGroup && !(state.schedule?.days || []).length) {
+            const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
+            if (fresh && fresh.id !== selectedGroup.id) {
+                appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
+                selectedGroup.id = fresh.id;
+                state.schedule = await api.schedule(fresh.id).catch(() => state.schedule);
+                state.examState = await api.exams(fresh.id).catch(() => null);
+                noteLoad();
+                refresh();
+            }
         }
 
         // Авто-настройка при первом запуске: если кэша календаря/учебного плана ещё нет,

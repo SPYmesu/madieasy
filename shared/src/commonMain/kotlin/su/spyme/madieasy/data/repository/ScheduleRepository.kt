@@ -33,6 +33,9 @@ class ScheduleRepository(
         private val ZAOCH_GROUP = stringPreferencesKey("zaoch_group")
         private val CACHED_SCHEDULE = stringPreferencesKey("cached_schedule")
         private val CACHED_GROUPS = stringPreferencesKey("cached_groups")
+        private val CACHED_GROUPS_AT = longPreferencesKey("cached_groups_at")
+        // Столько же, сколько сервер держит список групп в своём кэше.
+        private const val GROUPS_TTL_MILLIS = 12L * 60 * 60 * 1000
         private val CACHED_WEEK_TYPE = stringPreferencesKey("cached_week_type")
         private val CACHED_WEEK_TYPE_AT = longPreferencesKey("cached_week_type_at")
         private val CACHED_EXAMS = stringPreferencesKey("cached_exams")
@@ -70,16 +73,31 @@ class ScheduleRepository(
     suspend fun refreshGroups(): List<Group> {
         val html = api.getGroupsHtml()
         val groups = ScheduleParser.parseGroups(html)
-        dataStore.edit { it[CACHED_GROUPS] = json.encodeToString(groups) }
+        dataStore.edit {
+            it[CACHED_GROUPS] = json.encodeToString(groups)
+            it[CACHED_GROUPS_AT] = nowMillis()
+        }
         return groups
     }
 
-    /** Берём из кэша, если есть; иначе грузим с МАДИ и кладём в кэш. */
+    /**
+     * Берём из кэша, пока он свежий; иначе идём в МАДИ, а на ошибке
+     * возвращаемся к кэшу. Вечно кэш держать нельзя: МАДИ каждый
+     * учебный год заводит группы заново, и все id разом становятся
+     * мёртвыми — по такому id расписание приходит пустым.
+     */
     suspend fun getGroups(): List<Group> {
         val cached = getCachedGroups()
-        if (!cached.isNullOrEmpty()) return cached
-        return refreshGroups()
+        if (!cached.isNullOrEmpty() && groupsCacheAgeMillis() < GROUPS_TTL_MILLIS) return cached
+        return try {
+            refreshGroups()
+        } catch (e: Exception) {
+            cached?.takeIf { it.isNotEmpty() } ?: throw e
+        }
     }
+
+    private suspend fun groupsCacheAgeMillis(): Long =
+        nowMillis() - (dataStore.data.first()[CACHED_GROUPS_AT] ?: 0L)
 
     // ----- Расписание -----
 
@@ -90,8 +108,21 @@ class ScheduleRepository(
     }
 
     suspend fun refreshSchedule(groupId: Int): WeekSchedule {
-        val html = api.getScheduleHtml(groupId)
-        val schedule = ScheduleParser.parseSchedule(html)
+        var schedule = ScheduleParser.parseSchedule(api.getScheduleHtml(groupId))
+        val selected = getSelectedGroup()
+        // МАДИ каждый учебный год заводит группы заново: id меняются все
+        // разом, а на прошлогодний id отдаёт пустую таблицу, а не ошибку.
+        // Список групп у нас лежит в кэше, поэтому пустое расписание —
+        // повод перечитать его и найти свою группу по имени. Иначе
+        // человек видит «нет занятий», пока не сотрёт данные приложения.
+        if (schedule.days.isEmpty() && selected != null && selected.id == groupId) {
+            val fresh = runCatching { refreshGroups() }.getOrDefault(emptyList())
+                .firstOrNull { it.name == selected.name }
+            if (fresh != null && fresh.id != groupId) {
+                saveSelectedGroup(fresh)
+                schedule = ScheduleParser.parseSchedule(api.getScheduleHtml(fresh.id))
+            }
+        }
         val group = getSelectedGroup()
         if (group != null) {
             val cached = CachedSchedule(
