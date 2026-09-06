@@ -75,6 +75,25 @@ fun Route.navigationRoutes(
             call.respond(service.buildings())
         }
 
+        // Сеть коридоров этажа для режима разбора маршрута в webapp.
+        // Наружу отдаётся то же, что уже видно в плане этажа, — новых
+        // данных не раскрывает.
+        get("/graph") {
+            if (!call.webOnly()) return@get
+            val building = call.request.queryParameters["building"].orEmpty()
+            val floor = call.request.queryParameters["floor"]?.toIntOrNull()
+            if (building.isBlank() || floor == null) {
+                call.respond(HttpStatusCode.BadRequest, RouteError("invalid_floor", input = building))
+                return@get
+            }
+            val floorGraph = service.floorGraph(building, floor)
+            if (floorGraph == null) {
+                call.respond(HttpStatusCode.NotFound, RouteError("unknown_building", input = building))
+                return@get
+            }
+            call.respond(floorGraph)
+        }
+
         get("/search") {
             if (!call.webOnly()) return@get
             val q = call.request.queryParameters["q"].orEmpty()
