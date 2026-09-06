@@ -20,6 +20,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 6;
 const ZOOM_STEP = 0.0015; // чувствительность колеса
+const TAP_SLOP = 6; // сдвиг в px, до которого жест ещё считается тапом
 
 export function createFloorRenderer(container) {
     container.classList.add('floor-renderer');
@@ -31,8 +32,10 @@ export function createFloorRenderer(container) {
     let dragging = null; // {pointerId, startX, startY, startTx, startTy} — pan одним пальцем
     const pointers = new Map(); // pointerId -> {x, y} — для pinch-зума
     let pinch = null; // {startDist, startScale, startTx, startTy, centerSvg:{x,y}, worldCenter:{x,y}}
+    let picker = null; // колбэк режима разбора: во что ткнули
+    let segments = []; // отрезки маршрута, по одному на ребро
 
-    async function show({ svgUrl, polyline, highlight }) {
+    async function show({ svgUrl, polyline, highlight, debug = false, onPick = null }) {
         const text = await fetch(svgUrl).then(r => {
             if (!r.ok) throw new Error(`SVG ${svgUrl}: ${r.status}`);
             return r.text();
@@ -40,6 +43,9 @@ export function createFloorRenderer(container) {
         container.innerHTML = text;
         const svg = container.querySelector('svg');
         if (!svg) throw new Error(`в ${svgUrl} нет корневого <svg>`);
+        picker = onPick;
+        segments = [];
+
 
         // Заворачиваем оригинальное содержимое в <g class="viewport">,
         // чтобы все pan/zoom-преобразования жили на одном элементе и
@@ -67,11 +73,56 @@ export function createFloorRenderer(container) {
             viewport.appendChild(path);
         }
 
+        // Режим разбора: показываем сеть коридоров (в плане она лежит
+        // скрытым слоем) и раскладываем маршрут на отдельные отрезки,
+        // чтобы по каждому можно было ткнуть.
+        container.classList.toggle('is-debug', !!debug);
+        if (debug) {
+            const layer = svg.querySelector('#nav-layer');
+            if (layer) layer.removeAttribute('style');
+            addSegments(polyline);
+        }
+
         scale = 1;
         tx = 0;
         ty = 0;
         applyTransform();
         bindPanZoom(svg);
+    }
+
+    /**
+     * Поверх маршрута кладём по отрезку на каждое ребро: видимый —
+     * для подсветки выбранного, и толстый прозрачный — чтобы попадать
+     * пальцем.
+     */
+    function addSegments(polyline) {
+        if (!polyline || polyline.length < 2) return;
+        const group = document.createElementNS(SVG_NS, 'g');
+        group.setAttribute('class', 'nav-segments');
+        for (let i = 0; i + 1 < polyline.length; i++) {
+            const [ax, ay] = polyline[i];
+            const [bx, by] = polyline[i + 1];
+            const d = `M${ax},${ay} L${bx},${by}`;
+            const hit = document.createElementNS(SVG_NS, 'path');
+            hit.setAttribute('class', 'nav-seg-hit');
+            hit.setAttribute('d', d);
+            hit.setAttribute('fill', 'none');
+            hit.dataset.index = String(i);
+            const line = document.createElementNS(SVG_NS, 'path');
+            line.setAttribute('class', 'nav-seg');
+            line.setAttribute('d', d);
+            line.setAttribute('fill', 'none');
+            line.setAttribute('vector-effect', 'non-scaling-stroke');
+            group.append(line, hit);
+            segments.push({ line, hit, index: i });
+        }
+        viewport.appendChild(group);
+    }
+
+    /** Подсвечивает отрезок маршрута; `null` снимает выделение. */
+    function selectSegment(index) {
+
+        for (const s of segments) s.line.classList.toggle('is-selected', s.index === index);
     }
 
     function markNode(svg, nodeId, klass) {
@@ -175,6 +226,12 @@ export function createFloorRenderer(container) {
     }
 
     function onPointerUp(e) {
+        // Тап или конец перетаскивания? Считаем тапом, если палец почти
+        // не сдвинулся: иначе каждый pan заканчивался бы выбором.
+        if (picker && dragging && e.pointerId === dragging.pointerId && pointers.size === 1) {
+            const moved = Math.hypot(e.clientX - dragging.startX, e.clientY - dragging.startY);
+            if (moved < TAP_SLOP) pick(e);
+        }
         pointers.delete(e.pointerId);
         if (pinch && pointers.size < 2) {
             pinch = null;
@@ -217,6 +274,67 @@ export function createFloorRenderer(container) {
         applyTransform();
     }
 
+    /**
+     * Из всех элементов под пальцем берём самый содержательный: узел
+     * или кабинет, а не контур этажа, который лежит поверх и накрывает
+     * собой всё. При прочих равных — самый мелкий: он и есть тот, во
+     * что целились.
+     */
+    function mostSpecific(under) {
+        const area = (n) => {
+            try {
+                const b = n.getBBox();
+                return b.width * b.height;
+            } catch {
+                return Infinity;
+            }
+        };
+        const rank = (n) => {
+            const id = n.getAttribute?.('id') || '';
+            if (/^(room|elev|stairs|main-entrance|corr)/.test(id)) return 0;
+            if (id) return 1;
+            return 2;
+        };
+        return under
+            .filter(n => n.tagName && n.tagName.toLowerCase() !== 'svg')
+            .map(n => (n.getAttribute?.('id') ? n : n.closest?.('[id]') || n))
+            .sort((a, b) => rank(a) - rank(b) || area(a) - area(b))[0];
+    }
+
+    /**
+     * Разбирает, во что ткнули: в отрезок маршрута или в элемент плана.
+     */
+    function pick(e) {
+        const under = document.elementsFromPoint(e.clientX, e.clientY).filter(n => container.contains(n));
+        if (!under.length) return;
+        const hit = under.find(n => n.classList?.contains('nav-seg-hit'));
+        if (hit) {
+            const index = Number(hit.dataset.index);
+            selectSegment(index);
+            picker({ kind: 'segment', index });
+            return;
+        }
+        const el = mostSpecific(under);
+        if (!el) return;
+        const point = clientToSvg(e.clientX, e.clientY);
+        let box = null;
+        try {
+            const b = el.getBBox();
+            box = { x: b.x, y: b.y, width: b.width, height: b.height };
+        } catch {
+            box = null;
+        }
+        selectSegment(null);
+        picker({
+            kind: 'element',
+            id: el.getAttribute('id') || null,
+            tag: el.tagName.toLowerCase(),
+            layer: el.closest('g[inkscape\\:label]')?.getAttribute('inkscape:label') || null,
+            box,
+            at: [point.x, point.y],
+        });
+    }
+
     function clientToSvg(clientX, clientY) {
         const svg = container.querySelector('svg');
         if (!svg) return { x: clientX, y: clientY };
@@ -233,7 +351,7 @@ export function createFloorRenderer(container) {
         return clientToSvg(e.clientX, e.clientY);
     }
 
-    return { show };
+    return { show, selectSegment };
 }
 
 function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }

@@ -706,6 +706,103 @@
     to { stroke-dashoffset: -28; }
 }
 
+/* Режим разбора маршрута (ссылка `?inspect=nav`). Показывает сеть
+   коридоров — в планах она лежит скрытым слоем `nav` — и раскладывает
+   маршрут на отрезки, чтобы можно было ткнуть в конкретное ребро.
+   Обычному пользователю ничего из этого не видно. */
+.floor-renderer.is-debug #nav-corridors path {
+    stroke: var(--md-on-surface-variant);
+    stroke-opacity: 0.45;
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+.floor-renderer.is-debug #nav-nodes circle {
+    fill: var(--md-on-surface-variant);
+    fill-opacity: 0.55;
+}
+.nav-seg {
+    stroke: transparent;
+    stroke-width: 6;
+    stroke-linecap: round;
+}
+.nav-seg.is-selected {
+    stroke: var(--md-tertiary);
+    stroke-opacity: 0.9;
+}
+/* Толстая невидимая линия поверх ребра: попасть пальцем в 4-пиксельную
+   полилинию иначе невозможно. `pointer-events: stroke` ловит клик по
+   штриху независимо от того, что он прозрачный. */
+.nav-seg-hit {
+    stroke: transparent;
+    stroke-width: 22;
+    stroke-linecap: round;
+    pointer-events: stroke;
+    cursor: pointer;
+}
+
+.nav-inspect {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 40vh;
+    padding: 8px 12px;
+    background: var(--md-surface);
+    border-top: 1px solid var(--md-surface-variant);
+    font-size: 12px;
+}
+.nav-inspect-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.nav-inspect-title {
+    font-weight: 600;
+    color: var(--md-on-surface);
+}
+.nav-inspect-copy {
+    flex: 0 0 auto;
+    border: none;
+    border-radius: 8px;
+    padding: 4px 10px;
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    font-size: 12px;
+    cursor: pointer;
+}
+.nav-inspect-body,
+.nav-inspect-step {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.nav-inspect-body {
+    color: var(--md-on-surface);
+    line-height: 1.45;
+    word-break: break-word;
+}
+.nav-inspect-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+}
+.nav-inspect-step {
+    text-align: left;
+    border: none;
+    border-radius: 6px;
+    padding: 3px 4px;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    cursor: pointer;
+}
+.nav-inspect-step:hover {
+    background: var(--md-surface-variant);
+}
+.nav-inspect-empty {
+    color: var(--md-on-surface-variant);
+}
+
 /* Подсветка узлов from/to: рисуем «гало» через filter — работает для
    любого SVG-элемента (circle, polygon, path) без необходимости
    менять разметку. */

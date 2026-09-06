@@ -10,6 +10,32 @@ import { openQrSheet } from '../qr-sheet.js';
 
 const BUILDING_SHORT_NAMES = { glk: 'ГК', nk: 'НК', lab: 'Лаб' };
 
+/** Ключ, которым режим разбора маршрута запоминается между экранами. */
+const INSPECT_KEY = 'navDebug';
+
+/**
+ * Режим разбора включается ссылкой `?debug=nav` и дальше живёт сам,
+ * пока не выключат `?debug=0`. Обычному пользователю он не покажется:
+ * сеть коридоров лежит в планах скрытым слоем.
+ */
+function inspectEnabled(params) {
+    const raw = params.inspect ?? new URLSearchParams(location.search).get('inspect');
+    try {
+        if (raw === '0' || raw === 'off') {
+            localStorage.removeItem(INSPECT_KEY);
+            return false;
+        }
+        if (raw) {
+            localStorage.setItem(INSPECT_KEY, '1');
+            return true;
+        }
+        return localStorage.getItem(INSPECT_KEY) === '1';
+    } catch {
+        // Приватный режим браузера — тогда только на текущую ссылку.
+        return !!raw && raw !== '0' && raw !== 'off';
+    }
+}
+
 /**
  * Экран `#/nav?from=...&to=...`.
  *
@@ -25,12 +51,15 @@ export async function renderNavigation(params) {
         navigate('#/');
         return el('div');
     }
+    const debug = inspectEnabled(params);
     const state = {
         from: params.from || '',
         to: params.to || '',
         route: null,
         layers: [],
         activeIdx: 0,
+        // Сеть коридоров по слоям — тянется только в режиме разбора.
+        graphs: new Map(),
     };
 
     const summary = el('div.nav-summary-chip');
@@ -105,7 +134,9 @@ export async function renderNavigation(params) {
         toInput.root,
     );
 
-    const screen = el('section.screen.nav-screen', null,
+    const inspector = debug ? createInspector({ onPickStep: (i) => renderer.selectSegment(i) }) : null;
+
+    const screen = el('section.screen.nav-screen', debug ? { class: 'is-debug' } : null,
         topBar({
             title: t('navigationTitle'),
             onBack: back,
@@ -115,6 +146,7 @@ export async function renderNavigation(params) {
         canvas,
         summary,
         pager,
+        ...(inspector ? [inspector.root] : []),
     );
 
     const renderer = createFloorRenderer(canvas);
@@ -138,12 +170,19 @@ export async function renderNavigation(params) {
         const highlight = {};
         if (layerOf(state.route.from) === layer) highlight.from = state.route.from.id;
         if (layerOf(state.route.to)   === layer) highlight.to   = state.route.to.id;
-        renderer.show({ svgUrl: layerSvgUrl(layer), polyline, highlight }).catch(err => {
+        renderer.show({
+            svgUrl: layerSvgUrl(layer),
+            polyline,
+            highlight,
+            debug,
+            onPick: inspector ? (pick) => inspector.show(pick) : null,
+        }).catch(err => {
             canvas.replaceChildren(emptyState({
                 title: t('navFloorLoadFailed'),
                 subtitle: err.message || '',
             }));
         });
+        if (inspector) loadFloorGraph(layer).then(graph => inspector.setLayer({ layer, polyline, graph }));
         pagerLabel.textContent = `${layerLabel(layer)} · ${idx + 1} из ${state.layers.length}`;
         prevBtn.disabled = idx === 0;
         nextBtn.disabled = idx === state.layers.length - 1;
@@ -215,6 +254,19 @@ export async function renderNavigation(params) {
         });
     }
 
+    /** Сеть коридоров слоя: тянем один раз и держим до ухода с экрана. */
+    function loadFloorGraph(layer) {
+        if (state.graphs.has(layer)) return Promise.resolve(state.graphs.get(layer));
+        const [building, floor] = layer.split(':');
+        if (!floor) return Promise.resolve(null); // слой двора — граф не поэтажный
+        return api.navigation.graph(building, Number(floor))
+            .then(graph => {
+                state.graphs.set(layer, graph);
+                return graph;
+            })
+            .catch(() => null);
+    }
+
     // Первый рендер
     if (state.from && state.to) {
         rebuild();
@@ -223,6 +275,156 @@ export async function renderNavigation(params) {
     }
 
     return screen;
+}
+
+// ---- Разбор маршрута (режим ?debug=nav) ----
+
+/**
+ * Панель разбора: во что ткнули на карте и из чего сложен маршрут на
+ * текущем этаже. Узлы определяются по координатам — вершины ломаной
+ * маршрута это и есть точки графа, а граф этажа приходит с сервера.
+ */
+function createInspector({ onPickStep }) {
+    let context = { layer: null, polyline: [], graph: null };
+    let lines = [];
+
+    const body = el('div.nav-inspect-body', null, 'Ткни в маршрут или в элемент плана.');
+    const steps = el('div.nav-inspect-steps');
+    const copyBtn = el('button.nav-inspect-copy', {
+        type: 'button',
+        onClick: () => copy(lines.join('\n')),
+    }, 'Скопировать');
+    // Панель занимает почти половину экрана, поэтому сворачивается
+    // нажатием на заголовок — карту тоже надо видеть.
+    const title = el('button.nav-inspect-title', {
+        type: 'button',
+        onClick: () => root.classList.toggle('is-collapsed'),
+    }, 'Разбор маршрута');
+    const root = el('div.nav-inspect', null,
+        el('div.nav-inspect-head', null, title, copyBtn),
+        body,
+        steps,
+    );
+
+    function setLayer(next) {
+        context = { layer: next.layer, polyline: next.polyline || [], graph: next.graph || null };
+        title.textContent = `Разбор · ${labelOf(context.layer)}`;
+        renderSteps();
+    }
+
+    function renderSteps() {
+        const rows = [];
+        for (let i = 0; i + 1 < context.polyline.length; i++) {
+            const a = nodeAt(context.graph, context.polyline[i]);
+            const b = nodeAt(context.graph, context.polyline[i + 1]);
+            const length = edgeLength(context.graph, a, b) ?? distance(context.polyline[i], context.polyline[i + 1]) / scaleOf(context.graph);
+            rows.push(el('button.nav-inspect-step', {
+                type: 'button',
+                onClick: () => {
+                    onPickStep?.(i);
+                    show({ kind: 'segment', index: i });
+                },
+            }, `${i + 1}. ${shortId(a)} → ${shortId(b)} · ${length.toFixed(1)} м`));
+        }
+        steps.replaceChildren(...(rows.length ? rows : [el('div.nav-inspect-empty', null, 'На этом этаже маршрута нет.')]));
+    }
+
+    function show(pick) {
+        lines = pick.kind === 'segment' ? describeSegment(context, pick.index) : describeElement(context, pick);
+        body.replaceChildren(...lines.map(line => el('div.nav-inspect-line', null, line)));
+    }
+
+    return { root, setLayer, show };
+}
+
+/** Подпись слоя, пока слой ещё не выбран, — прочерк. */
+const labelOf = layer => (layer ? layerLabel(layer) : '—');
+
+const scaleOf = graph => graph?.pxPerMeter || 10;
+const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const shortId = node => (node ? node.id : '?');
+
+/** Ближайший узел графа к точке ломаной — вершины ломаной это узлы. */
+function nodeAt(graph, point) {
+    if (!graph || !point) return null;
+    let best = null;
+    for (const node of graph.nodes) {
+        const d = distance([node.x, node.y], point);
+        if (!best || d < best.d) best = { d, node };
+    }
+    if (!best) return null;
+    return { ...best.node, off: best.d };
+}
+
+function edgeLength(graph, a, b) {
+    if (!graph || !a || !b) return null;
+    const edge = graph.edges.find(e => (e.a === a.id && e.b === b.id) || (e.a === b.id && e.b === a.id));
+    return edge ? edge.lengthM : null;
+}
+
+function describeSegment(context, index) {
+    const { polyline, graph } = context;
+    const a = nodeAt(graph, polyline[index]);
+    const b = nodeAt(graph, polyline[index + 1]);
+    const length = edgeLength(graph, a, b) ?? distance(polyline[index], polyline[index + 1]) / scaleOf(graph);
+    const point = (p) => `(${p[0].toFixed(0)}, ${p[1].toFixed(0)})`;
+    const side = (node, p) => node
+        ? `${node.id} · ${node.kind}${node.displayName ? ` · ${node.displayName}` : ''} · ${point(p)}${node.off > 1 ? ` · узел в ${node.off.toFixed(0)} ед от линии` : ''}`
+        : `узел не найден · ${point(p)}`;
+    return [
+        `${labelOf(context.layer)} · отрезок ${index + 1} из ${Math.max(0, polyline.length - 1)} · ${length.toFixed(1)} м`,
+        `из ${side(a, polyline[index])}`,
+        `в ${side(b, polyline[index + 1])}`,
+    ];
+}
+
+function describeElement(context, pick) {
+    const { graph } = context;
+    const out = [];
+    const where = pick.box
+        ? `(${(pick.box.x + pick.box.width / 2).toFixed(0)}, ${(pick.box.y + pick.box.height / 2).toFixed(0)})`
+        : `(${pick.at[0].toFixed(0)}, ${pick.at[1].toFixed(0)})`;
+    out.push(`${labelOf(context.layer)} · ${pick.id || 'без id'} · ${pick.tag}${pick.layer ? ` · слой ${pick.layer}` : ''}`);
+    if (pick.box) {
+        const m = scaleOf(graph);
+        out.push(`центр ${where} · ${(pick.box.width / m).toFixed(1)} × ${(pick.box.height / m).toFixed(1)} м`);
+    } else {
+        out.push(`точка ${where}`);
+    }
+
+    const node = graph?.nodes.find(n => n.id === pick.id)
+        ?? (pick.box ? nodeAt(graph, [pick.box.x + pick.box.width / 2, pick.box.y + pick.box.height / 2]) : null);
+    if (node) {
+        const own = node.off !== undefined && node.off > 1 ? `ближайший узел (в ${node.off.toFixed(0)} ед)` : 'узел';
+        out.push(`${own}: ${node.id} · ${node.kind} · (${node.x.toFixed(0)}, ${node.y.toFixed(0)})`);
+        const links = (graph?.edges || [])
+            .filter(e => e.a === node.id || e.b === node.id)
+            .map(e => `${e.a === node.id ? e.b : e.a} ${e.lengthM.toFixed(1)} м`);
+        out.push(links.length ? `рёбра: ${links.join(', ')}` : 'рёбер нет — узел вне сети');
+    }
+    return out;
+}
+
+function copy(text) {
+    if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+        return;
+    }
+    fallbackCopy(text);
+}
+
+function fallbackCopy(text) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try {
+        document.execCommand('copy');
+    } finally {
+        area.remove();
+    }
 }
 
 // ---- Поле ввода с автоподсказками ----

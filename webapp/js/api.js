@@ -80,6 +80,8 @@ export const api = {
         buildings: ()                                => request('/api/navigation/buildings', { query: { client: 'web' } }),
         search:    (q, limit = 10)                   => request('/api/navigation/search', { query: { q, limit, client: 'web' } }),
         route:     (from, to, accessible = false)    => request('/api/navigation/route', { query: { from, to, accessible, client: 'web' } }),
+        // Сеть коридоров этажа — только для режима разбора маршрута.
+        graph:     (building, floor)                 => request('/api/navigation/graph', { query: { building, floor, client: 'web' } }),
         // Не request(): тот парсит ответ как JSON, а тут SVG. Отдаём URL — его подставляют в <img>.
         qrUrl:     (from, to)                       =>
             '/api/navigation/qr?' + new URLSearchParams({ from, to, client: 'web' }),
