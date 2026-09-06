@@ -34,6 +34,9 @@ const CURRICULUM_CACHE_KEY = 'app.cachedCurriculum';
 // график зависят от курса, а курс меняется вместе с группой, поэтому
 // кэш от другой группы — всегда чужой учебный год, даже заполненный.
 const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
+// Кэш расписания группы. Лежит в облаке мессенджера, поэтому пишется
+// кусками (setJsonChunked): неделя пар не влезает в один ключ.
+const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 // Группа, для которой автонастройку графика и плана уже пробовали в этой
 // сессии. Зеркалит `autoSetupAttemptedForGroup` из ScheduleViewModel.
 let autoSetupTriedFor = null;
@@ -795,6 +798,23 @@ export async function renderSchedule() {
         state.academicCalendar = cached?.calendar || null;
         state.yearTransitionSeen = seen || null;
 
+        // Расписание из кэша показываем сразу, не дожидаясь сети, и
+        // обновляем в фоне — как loadFromCacheOrFetch в мобилке. Пустое
+        // расписание за кэш не считаем: обычно оно осталось от мёртвого
+        // id группы, и чинит его только поход в сеть.
+        const cachedSchedule = await store.getJsonChunked(SCHEDULE_CACHE_KEY, null).catch(() => null);
+        const hasUsableCache = !!cachedSchedule
+            && cachedSchedule.groupId === selectedGroup.id
+            && (cachedSchedule.schedule?.days || []).length > 0;
+        if (hasUsableCache) {
+            state.schedule = cachedSchedule.schedule;
+            state.weekType = cachedSchedule.weekType || 'UNKNOWN';
+            state.weekCalendar = cachedSchedule.weekCalendar || [];
+            state.examState = cachedSchedule.examState || null;
+            state.loading = false;
+            refresh();
+        }
+
         try {
             const [schedule, weekType, weekCalendar, examState, allGroups] = await Promise.all([
                 api.schedule(selectedGroup.id),
@@ -816,10 +836,26 @@ export async function renderSchedule() {
             }
             state.examState = examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
+            // Складываем то, что показываем, чтобы следующий заход начался
+            // мгновенно и пережил отсутствие сети. Не ждём записи.
+            if ((state.schedule?.days || []).length) {
+                store.setJsonChunked(SCHEDULE_CACHE_KEY, {
+                    groupId: selectedGroup.id,
+                    schedule: state.schedule,
+                    weekType: state.weekType,
+                    weekCalendar: state.weekCalendar,
+                    examState: state.examState,
+                    cachedAt: Date.now(),
+                }).catch(() => {});
+            }
         } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            // Сеть отвалилась, но кэш уже нарисован — молчим и оставляем
+            // его: экран с ошибкой вместо расписания тут только мешает.
+            if (!hasUsableCache) {
+                state.error = e instanceof ApiError && e.code === 'madi_unavailable'
+                    ? t('networkErrorMessage')
+                    : (e.message || t('loadingError'));
+            }
         } finally {
             state.loading = false;
             recomputeYearTransition();

@@ -22,6 +22,9 @@ import { hasCloud, cloud } from './platform.js';
 
 let cloudIsDead = false;        // ставим в true при первом таймауте и больше не снимаем
 
+/** Кусок значения для setJsonChunked. С запасом под лимит Telegram (~4096 символов на ключ). */
+const CHUNK_SIZE = 3500;
+
 function cloudUsable() {
     return hasCloud && cloud != null && !cloudIsDead;
 }
@@ -75,6 +78,38 @@ export const store = {
      * пользователя «вы упёрлись в лимит», пока запись и чтение не
      * начали тихо ломаться.
      */
+    /**
+     * То же, что setJson, но для значений, которые не влезают в один ключ:
+     * у Telegram CloudStorage потолок около 4096 символов на ключ, а
+     * недельное расписание больше. Режем на куски: `key.n` — сколько их,
+     * `key.0…key.N-1` — сами куски.
+     */
+    async setJsonChunked(key, value) {
+        const raw = JSON.stringify(value);
+        const parts = [];
+        for (let i = 0; i < raw.length; i += CHUNK_SIZE) parts.push(raw.slice(i, i + CHUNK_SIZE));
+        const previous = parseInt(await this.get(`${key}.n`), 10) || 0;
+        await this.set(`${key}.n`, String(parts.length));
+        for (let i = 0; i < parts.length; i++) await this.set(`${key}.${i}`, parts[i]);
+        // Хвост от прошлой, более длинной записи убираем — иначе он висит
+        // в облаке и занимает ключи (у Telegram их не больше 1024).
+        for (let i = parts.length; i < previous; i++) await this.remove(`${key}.${i}`);
+    },
+
+    async getJsonChunked(key, fallback = null) {
+        const count = parseInt(await this.get(`${key}.n`), 10);
+        if (!Number.isFinite(count) || count <= 0) return fallback;
+        const parts = [];
+        for (let i = 0; i < count; i++) {
+            const part = await this.get(`${key}.${i}`);
+            // Кусок потерялся (обрыв записи, чистка облака) — считаем, что
+            // кэша нет: собирать значение из половины нельзя.
+            if (part == null) return fallback;
+            parts.push(part);
+        }
+        try { return JSON.parse(parts.join('')); } catch { return fallback; }
+    },
+
     async cloudUsage() {
         if (!cloudUsable()) return null;
         let keys;
