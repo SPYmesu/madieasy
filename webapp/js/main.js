@@ -213,7 +213,7 @@ async function main() {
     let appVersion, buildNumber;
     try {
         const v = await fetch('/assets/generated/version.json').then(r => r.json());
-        appVersion = v?.versionName;
+        appVersion = v?.version;
         buildNumber = v?.buildNumber;
     } catch {}
     initAnalytics({ appVersion, buildNumber }).catch(() => {});

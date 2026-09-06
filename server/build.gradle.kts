@@ -75,7 +75,10 @@ val generateWebappAssets = tasks.register<JavaExec>("generateWebappAssets") {
     description = "Generate i18n.json, theme.json, version.json from shared Kotlin sources"
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("su.spyme.madieasy.server.tools.GenerateWebappAssetsKt")
-    args = listOf(webappGeneratedDir.asFile.absolutePath)
+    args = listOf(
+        webappGeneratedDir.asFile.absolutePath,
+        providers.gradleProperty("madieasyVersion").get(),
+    )
     dependsOn(tasks.named("classes"))
     outputs.dir(webappGeneratedDir)
 }

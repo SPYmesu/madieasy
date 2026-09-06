@@ -51,9 +51,14 @@ fun main(args: Array<String>) {
     File(outDir, "theme.json").writeText(json.encodeToString(JsonObject.serializer(), theme))
 
     // ---- версия ----
+    // Версия приходит вторым аргументом из gradle.properties — тем же,
+    // из которого собираются versionName и BuildInfo мобилки. Ключи
+    // читает webapp/js/main.js, менять их в одиночку нельзя.
+    val buildTime = System.currentTimeMillis()
     val version = buildJsonObject {
-        put("version", JsonPrimitive("0.7.3-BETA"))
-        put("buildTime", JsonPrimitive(System.currentTimeMillis()))
+        put("version", JsonPrimitive(args.getOrNull(1) ?: "dev"))
+        put("buildNumber", JsonPrimitive(buildTime.toString()))
+        put("buildTime", JsonPrimitive(buildTime))
     }
     File(outDir, "version.json").writeText(json.encodeToString(JsonObject.serializer(), version))
 

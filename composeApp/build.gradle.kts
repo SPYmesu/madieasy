@@ -15,6 +15,9 @@ fun generateBuildNumber(): String {
 
 val buildNumber: String = generateBuildNumber()
 
+// Единый источник версии для versionName, BuildInfo и version.json webapp'а.
+val appVersionName: String = providers.gradleProperty("madieasyVersion").get()
+
 // URL вебаппа indoor-навигации. По умолчанию — продакшен; для тестов
 // на телефоне через локальную сеть положи `nav.url=http://192.168.x.x:8080`
 // в `local.properties` (или передай `-Pnav.url=…` на gradle).
@@ -132,7 +135,7 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = 15
-        versionName = "0.7.15-BETA"
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -177,6 +180,7 @@ val generatedDir = layout.buildDirectory.dir("generated/buildinfo/kotlin")
 val generateBuildInfo = tasks.register("generateBuildInfo") {
     val outDir = generatedDir.get().asFile.resolve("su/spyme/madieasy")
     outputs.dir(generatedDir)
+    inputs.property("appVersionName", appVersionName)
     inputs.property("navWebappUrl", navWebappUrl)
     inputs.property("webappUrl", webappUrl)
     doLast {
@@ -186,7 +190,7 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
             package su.spyme.madieasy
 
             object BuildInfo {
-                const val VERSION_NAME = "0.7.14-BETA"
+                const val VERSION_NAME = "$appVersionName"
                 const val BUILD_NUMBER = "$buildNumber"
                 const val NAV_WEBAPP_URL = "$navWebappUrl"
                 const val WEBAPP_URL = "$webappUrl"
