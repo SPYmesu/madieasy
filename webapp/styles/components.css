@@ -434,12 +434,18 @@
 
 /* ---------- Сравнение ---------- */
 
-.compare-header {
-    padding: 12px 16px;
+/* Шапка с именами групп едет вместе со списком — без неё на середине
+   недели уже не помнишь, какая колонка чья. */
+.compare-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0 16px;
+    background: var(--md-background);
     color: var(--md-primary);
     font-weight: 600;
-    text-align: center;
 }
+.compare-head-cell { cursor: pointer; }
 .compare-day { padding: 0 16px 16px; }
 .compare-row {
     display: grid;

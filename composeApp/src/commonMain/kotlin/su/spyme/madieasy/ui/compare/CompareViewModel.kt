@@ -3,8 +3,10 @@ package su.spyme.madieasy.ui.compare
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.WeekSchedule
@@ -25,55 +27,88 @@ class CompareViewModel(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
 
-    private val _selectedGroup = MutableStateFlow<Group?>(null)
-    val selectedGroup: StateFlow<Group?> = _selectedGroup
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error
 
-    private val _mySchedule = MutableStateFlow<WeekSchedule?>(null)
-    val mySchedule: StateFlow<WeekSchedule?> = _mySchedule
+    // Обе стороны равноправны: слева по умолчанию своя группа, но у
+    // преподавателя и заочки её нет — тогда человек выбирает обе руками,
+    // а не смотрит на пустой экран.
+    private val _leftGroup = MutableStateFlow<Group?>(null)
+    val leftGroup: StateFlow<Group?> = _leftGroup
 
-    private val _otherSchedule = MutableStateFlow<WeekSchedule?>(null)
-    val otherSchedule: StateFlow<WeekSchedule?> = _otherSchedule
+    private val _rightGroup = MutableStateFlow<Group?>(null)
+    val rightGroup: StateFlow<Group?> = _rightGroup
 
-    private val _myGroup = MutableStateFlow<Group?>(null)
-    val myGroup: StateFlow<Group?> = _myGroup
+    private val _leftSchedule = MutableStateFlow<WeekSchedule?>(null)
+    val leftSchedule: StateFlow<WeekSchedule?> = _leftSchedule
+
+    private val _rightSchedule = MutableStateFlow<WeekSchedule?>(null)
+    val rightSchedule: StateFlow<WeekSchedule?> = _rightSchedule
+
+    /** Сторона, для которой сейчас выбирают группу: 0, 1 или -1, когда обе заданы. */
+    val pickingSide: StateFlow<Int> = combine(_leftGroup, _rightGroup) { left, right ->
+        when {
+            left == null -> 0
+            right == null -> 1
+            else -> -1
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     init {
         viewModelScope.launch {
             val my = repository.getSelectedGroup()
-            _myGroup.value = my
-            // Свою группу из списка убираем — сравнивать её с собой незачем.
-            _allGroups.value = repository.getGroups().filter { it.id != my?.id }
-            val cached = repository.getCachedSchedule()?.schedule
-            // Кэша может не быть (или он пустой) — тогда без похода в сеть
-            // экран навсегда останется пустым: показать нечего, а ошибки нет.
-            _mySchedule.value = if (cached != null && cached.days.isNotEmpty()) cached
-            else my?.let { runCatching { repository.refreshSchedule(it.id) }.getOrNull() }
+            _leftGroup.value = my
+            _allGroups.value = runCatching { repository.getGroups() }.getOrDefault(emptyList())
+            if (my != null) {
+                val cached = repository.getCachedSchedule()?.schedule
+                // Кэша может не быть (или он пустой) — тогда без похода в сеть
+                // экран навсегда останется пустым: показать нечего, а ошибки нет.
+                _leftSchedule.value = if (cached != null && cached.days.isNotEmpty()) cached
+                else runCatching { repository.refreshSchedule(my.id) }.getOrNull()
+            }
         }
         viewModelScope.launch {
-            combine(_allGroups, _searchQuery) { groups, rawQuery ->
+            // Группу, уже занятую другой стороной, из списка убираем —
+            // сравнивать её с собой незачем.
+            combine(_allGroups, _searchQuery, _leftGroup, _rightGroup) { groups, rawQuery, left, right ->
+                val taken = listOfNotNull(left?.id, right?.id)
                 val q = rawQuery.trim()
-                if (q.isBlank()) groups else groups.filter { it.name.contains(q, ignoreCase = true) }
+                groups.filter {
+                    it.id !in taken && (q.isBlank() || it.name.contains(q, ignoreCase = true))
+                }
             }.collect { _filteredGroups.value = it }
         }
     }
 
     fun onSearchQueryChanged(query: String) { _searchQuery.value = query }
 
-    fun selectGroup(group: Group) {
-        _selectedGroup.value = group
+    fun selectGroup(side: Int, group: Group) {
+        if (side == 0) _leftGroup.value = group else _rightGroup.value = group
         _searchQuery.value = ""
+        _error.value = null
         viewModelScope.launch {
             _isLoading.value = true
             try {
                 val html = su.spyme.madieasy.di.AppDependencies.madiApi.getScheduleHtml(group.id)
-                _otherSchedule.value = ScheduleParser.parseSchedule(html)
-            } catch (_: Exception) { }
+                val parsed = ScheduleParser.parseSchedule(html)
+                if (side == 0) _leftSchedule.value = parsed else _rightSchedule.value = parsed
+            } catch (e: Exception) {
+                // Молчаливый catch оставлял экран пустым без объяснений.
+                _error.value = e.message ?: ""
+            }
             _isLoading.value = false
         }
     }
 
-    fun clearSelection() {
-        _selectedGroup.value = null
-        _otherSchedule.value = null
+    fun clearSide(side: Int) {
+        _error.value = null
+        _searchQuery.value = ""
+        if (side == 0) {
+            _leftGroup.value = null
+            _leftSchedule.value = null
+        } else {
+            _rightGroup.value = null
+            _rightSchedule.value = null
+        }
     }
 }

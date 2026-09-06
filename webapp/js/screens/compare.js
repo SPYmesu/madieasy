@@ -3,83 +3,105 @@ import { api, ApiError } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
+import { store } from '../cache.js';
 import { findDaySchedule } from '../dateutil.js';
 import { icons } from '../icons.js';
 
 const DAY_INDEXES = [0, 1, 2, 3, 4, 5]; // Mon..Sat
+const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 
 export async function renderCompare() {
-    const myGroup = appState.selectedGroup.get();
+    // Обе стороны равноправны: слева по умолчанию своя группа, но если
+    // выбран преподаватель или заочка, её просто нет — тогда человек
+    // выбирает обе руками, а не смотрит на пустой экран.
     const state = {
         groups: [],
         loading: true,
         error: null,
         query: '',
-        other: null,           // chosen group object
-        mySchedule: null,
-        otherSchedule: null,
+        sides: [
+            { group: appState.selectedGroup.get() || null, schedule: null },
+            { group: null, schedule: null },
+        ],
     };
     const body = el('div');
 
+    /** Индекс стороны, для которой сейчас выбирают группу, или -1. */
+    const pickingSide = () => state.sides.findIndex(s => !s.group);
+
+    // Расписание своей группы лежит в кэше — за ним в сеть не ходим.
+    async function scheduleFor(group) {
+        const my = appState.selectedGroup.get();
+        if (my && my.id === group.id) {
+            const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+            if (cached && cached.groupId === group.id && (cached.schedule?.days || []).length > 0) {
+                return cached.schedule;
+            }
+        }
+        return api.schedule(group.id);
+    }
+
+    function describeError(e) {
+        return e instanceof ApiError && e.code === 'madi_unavailable'
+            ? t('networkErrorMessage')
+            : (e.message || t('loadingError'));
+    }
+
     async function loadInitial() {
-        state.loading = true; render();
+        state.loading = true; state.error = null; render();
         try {
-            const [groups, mine] = await Promise.all([
-                api.groups(),
-                myGroup ? api.schedule(myGroup.id) : Promise.resolve(null),
-            ]);
-            state.groups = groups;
-            state.mySchedule = mine;
+            state.groups = await api.groups();
+            const mine = state.sides[0].group;
+            if (mine) state.sides[0].schedule = await scheduleFor(mine);
         } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            state.error = describeError(e);
         } finally {
             state.loading = false;
             render();
         }
     }
 
-    async function chooseGroup(g) {
-        state.other = g;
+    async function chooseGroup(index, group) {
+        state.sides[index] = { group, schedule: null };
         state.query = '';
         state.loading = true;
+        state.error = null;
         render();
         try {
-            state.otherSchedule = await api.schedule(g.id);
+            state.sides[index].schedule = await scheduleFor(group);
         } catch (e) {
-            state.error = e.message;
+            // Группу оставляем выбранной: иначе экран отбрасывает назад и
+            // непонятно, что именно не загрузилось.
+            state.error = describeError(e);
         } finally {
             state.loading = false;
             render();
         }
     }
 
-    function clearOther() {
-        state.other = null;
-        state.otherSchedule = null;
+    function clearSide(index) {
+        state.sides[index] = { group: null, schedule: null };
         state.query = '';
+        state.error = null;
         render();
     }
 
-    // Кнопку сброса второй группы объявляем до первого render(): topBar
-    // собирает свои actions один раз, при создании экрана, когда вторая
-    // группа ещё не выбрана. Раньше из-за этого она не появлялась никогда,
-    // и снять выбранную группу было нечем.
+    // Кнопку сброса объявляем до первого render(): topBar собирает свои
+    // actions один раз, при создании экрана.
     const closeBtn = el('button.icon-btn', {
-        onClick: clearOther,
+        onClick: () => clearSide(1),
         'aria-label': 'close',
     }, icons.close());
     closeBtn.hidden = true;
 
     function render() {
-        closeBtn.hidden = !state.other;
+        closeBtn.hidden = !state.sides[1].group;
         body.replaceChildren();
         if (state.loading) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
         }
-        if (state.error) {
+        if (state.error && state.groups.length === 0) {
             body.appendChild(emptyState({
                 title: t('loadingError'),
                 subtitle: state.error,
@@ -88,7 +110,9 @@ export async function renderCompare() {
             return;
         }
 
-        if (!state.other) {
+        const picking = pickingSide();
+        if (picking >= 0) {
+            if (state.error) body.appendChild(el('div.error-banner', null, state.error));
             const search = textField({
                 placeholder: t('compareSearchHint'),
                 onInput: v => { state.query = v; renderList(); },
@@ -96,13 +120,14 @@ export async function renderCompare() {
             const list = el('div.group-list');
             body.appendChild(search);
             body.appendChild(list);
+            const taken = state.sides.map(s => s.group?.id).filter(id => id != null);
             const renderList = () => {
                 list.replaceChildren();
                 const q = state.query.trim().toLowerCase();
                 const items = (q ? state.groups.filter(g => g.name.toLowerCase().includes(q)) : state.groups)
-                    .filter(g => !myGroup || g.id !== myGroup.id);
+                    .filter(g => !taken.includes(g.id));
                 for (const g of items) {
-                    list.appendChild(el('div.card.clickable.group-card', { onClick: () => chooseGroup(g) },
+                    list.appendChild(el('div.card.clickable.group-card', { onClick: () => chooseGroup(picking, g) },
                         el('span.group-name', null, g.name)));
                 }
             };
@@ -110,42 +135,41 @@ export async function renderCompare() {
             return;
         }
 
-        // Вид сравнения
+        // Вид сравнения: две колонки под закреплённой шапкой с именами
+        // групп — иначе непонятно, где чьё расписание.
         const s = currentStrings();
-        body.appendChild(el('div.compare-header', null,
-            `${myGroup?.name || '—'} ↔ ${state.other.name}`));
+        body.appendChild(el('div.compare-row.compare-head',
+            null,
+            el('div.compare-time'),
+            ...state.sides.map((side, i) => el('div.compare-cell.compare-head-cell', {
+                onClick: () => clearSide(i),
+                role: 'button',
+                title: t('changeGroup'),
+            }, side.group.name)),
+        ));
+        if (state.error) body.appendChild(el('div.error-banner', null, state.error));
 
         for (const idx of DAY_INDEXES) {
-            const myDay = findDaySchedule(state.mySchedule, idx);
-            const otherDay = findDaySchedule(state.otherSchedule, idx);
-            const myLessons = myDay?.lessons || [];
-            const otherLessons = otherDay?.lessons || [];
-            const timeSlots = Array.from(new Set([
-                ...myLessons.map(l => l.time),
-                ...otherLessons.map(l => l.time),
-            ])).sort();
+            const days = state.sides.map(side => findDaySchedule(side.schedule, idx));
+            const lessons = days.map(d => d?.lessons || []);
+            const timeSlots = Array.from(new Set(lessons.flat().map(l => l.time))).sort();
             if (timeSlots.length === 0) continue;
 
             const dayBlock = el('div.compare-day');
             dayBlock.appendChild(el('div.section-title.primary', null, s.daysFull[idx]));
             for (const time of timeSlots) {
-                const my = myLessons.find(l => l.time === time);
-                const ot = otherLessons.find(l => l.time === time);
                 dayBlock.appendChild(el('div.compare-row',
                     null,
                     el('div.compare-time', null, time),
-                    el('div.compare-cell', null, my
-                        ? el('div', null,
-                            el('div.compare-subject', null, my.subject),
-                            my.room ? el('div.lesson-teacher', null, my.room) : null,
-                        )
-                        : el('div.compare-empty', null, '—')),
-                    el('div.compare-cell', null, ot
-                        ? el('div', null,
-                            el('div.compare-subject', null, ot.subject),
-                            ot.room ? el('div.lesson-teacher', null, ot.room) : null,
-                        )
-                        : el('div.compare-empty', null, '—')),
+                    ...lessons.map(list => {
+                        const lesson = list.find(l => l.time === time);
+                        return el('div.compare-cell', null, lesson
+                            ? el('div', null,
+                                el('div.compare-subject', null, lesson.subject),
+                                lesson.room ? el('div.lesson-teacher', null, lesson.room) : null,
+                            )
+                            : el('div.compare-empty', null, '—'));
+                    }),
                 ));
             }
             body.appendChild(dayBlock);

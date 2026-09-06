@@ -1,5 +1,6 @@
 package su.spyme.madieasy.ui.compare
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
+import su.spyme.madieasy.ui.strings.resolveErrorText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,13 +30,15 @@ fun CompareScreen(
 ) {
     val s = LocalStrings.current
     TrackScreenView("Compare")
-    val myGroup by viewModel.myGroup.collectAsState()
-    val selectedGroup by viewModel.selectedGroup.collectAsState()
+    val leftGroup by viewModel.leftGroup.collectAsState()
+    val rightGroup by viewModel.rightGroup.collectAsState()
+    val pickingSide by viewModel.pickingSide.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val filteredGroups by viewModel.filteredGroups.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
-    val mySchedule by viewModel.mySchedule.collectAsState()
-    val otherSchedule by viewModel.otherSchedule.collectAsState()
+    val error by viewModel.error.collectAsState()
+    val leftSchedule by viewModel.leftSchedule.collectAsState()
+    val rightSchedule by viewModel.rightSchedule.collectAsState()
 
     Scaffold(
         topBar = {
@@ -46,8 +50,8 @@ fun CompareScreen(
                     }
                 },
                 actions = {
-                    if (selectedGroup != null) {
-                        IconButton(onClick = viewModel::clearSelection) {
+                    if (rightGroup != null) {
+                        IconButton(onClick = { viewModel.clearSide(1) }) {
                             Icon(Icons.Default.Close, contentDescription = null)
                         }
                     }
@@ -61,8 +65,16 @@ fun CompareScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (selectedGroup == null) {
-                // Поиск группы
+            if (error != null) {
+                Text(
+                    text = s.resolveErrorText(error),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            if (pickingSide >= 0) {
+                // Выбор группы для той стороны, которая ещё пуста.
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = viewModel::onSearchQueryChanged,
@@ -82,7 +94,7 @@ fun CompareScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
-                            onClick = { viewModel.selectGroup(group) },
+                            onClick = { viewModel.selectGroup(pickingSide, group) },
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
@@ -97,15 +109,27 @@ fun CompareScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-            } else if (mySchedule != null && otherSchedule != null) {
-                // Вид сравнения
-                Text(
-                    text = "${myGroup?.name ?: ""} ↔ ${selectedGroup?.name ?: ""}",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            } else {
+                // Шапка с именами групп: тап по имени меняет эту сторону.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Spacer(Modifier.width(90.dp))
+                    listOf(0 to leftGroup, 1 to rightGroup).forEach { (side, group) ->
+                        Text(
+                            text = group?.name.orEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.clearSide(side) },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                HorizontalDivider()
 
                 // Ищем день в данных по русскому названию (так их отдаёт
                 // парсер), а показываем — локализованное.
@@ -117,17 +141,15 @@ fun CompareScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     dayNames.forEachIndexed { index, dayName ->
-                        val myDay = mySchedule!!.days.find { it.dayOfWeek.lowercase().contains(dayName) }
-                        val otherDay = otherSchedule!!.days.find { it.dayOfWeek.lowercase().contains(dayName) }
+                        val leftDay = leftSchedule?.days?.find { it.dayOfWeek.lowercase().contains(dayName) }
+                        val rightDay = rightSchedule?.days?.find { it.dayOfWeek.lowercase().contains(dayName) }
 
-                        if (myDay != null || otherDay != null) {
+                        if (leftDay != null || rightDay != null) {
                             item(key = dayName) {
                                 ComparisonDayCard(
                                     dayName = s.daysFull[index],
-                                    myLessons = myDay?.lessons.orEmpty(),
-                                    otherLessons = otherDay?.lessons.orEmpty(),
-                                    myGroupName = myGroup?.name ?: "",
-                                    otherGroupName = selectedGroup?.name ?: ""
+                                    leftLessons = leftDay?.lessons.orEmpty(),
+                                    rightLessons = rightDay?.lessons.orEmpty()
                                 )
                             }
                         }
@@ -141,13 +163,11 @@ fun CompareScreen(
 @Composable
 private fun ComparisonDayCard(
     dayName: String,
-    myLessons: List<Lesson>,
-    otherLessons: List<Lesson>,
-    myGroupName: String,
-    otherGroupName: String
+    leftLessons: List<Lesson>,
+    rightLessons: List<Lesson>
 ) {
     // Собираем все различные временные слоты с обеих сторон сравнения.
-    val allTimes = (myLessons.map { it.time } + otherLessons.map { it.time }).distinct().sorted()
+    val allTimes = (leftLessons.map { it.time } + rightLessons.map { it.time }).distinct().sorted()
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -164,46 +184,41 @@ private fun ComparisonDayCard(
             Spacer(Modifier.height(8.dp))
 
             allTimes.forEach { time ->
-                val myLesson = myLessons.find { it.time == time }
-                val otherLesson = otherLessons.find { it.time == time }
-                val bothFree = myLesson == null && otherLesson == null
-
-                if (!bothFree) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = time,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.width(90.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (myLesson != null) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = time,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.width(78.dp)
+                    )
+                    listOf(leftLessons, rightLessons).forEach { lessons ->
+                        val lesson = lessons.find { it.time == time }
+                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                            if (lesson != null) {
                                 Text(
-                                    text = "${myLesson.subject} ($myGroupName)",
+                                    text = lesson.subject,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                            }
-                            if (otherLesson != null) {
+                                if (lesson.room.isNotEmpty()) {
+                                    Text(
+                                        text = lesson.room,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
                                 Text(
-                                    text = "${otherLesson.subject} ($otherGroupName)",
+                                    text = "—",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            if (myLesson == null || otherLesson == null) {
-                                val freeGroup = if (myLesson == null) myGroupName else otherGroupName
-                                Text(
-                                    text = LocalStrings.current.compareGroupFree.replace("{group}", freeGroup),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
                 }
+                Spacer(Modifier.height(6.dp))
             }
         }
     }
