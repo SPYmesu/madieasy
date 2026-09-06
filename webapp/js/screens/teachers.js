@@ -9,6 +9,7 @@ import { icons } from '../icons.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
     mergeTeachers, loadZaochTeacherKeys, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
+    teacherHref,
 } from '../subject.js';
 
 const FAVORITES_KEY = 'app.favoriteTeachers';
@@ -36,17 +37,6 @@ async function toggleFavorite(teacher) {
     else list.push(teacher);
     await store.setJson(FAVORITES_KEY, list);
     return idx < 0; // новое состояние: true если добавили
-}
-
-// Роут расписания несёт весь субъект: id (или '_' если очного нет),
-// а полное имя / очное имя / заочный ключ — в query.
-function teacherHref(teacher) {
-    const q = new URLSearchParams();
-    q.set('name', teacher.displayName);
-    if (teacher.fullTimeName) q.set('ftName', teacher.fullTimeName);
-    if (teacher.extramuralKey) q.set('exKey', teacher.extramuralKey);
-    const id = teacher.fullTimeId != null ? teacher.fullTimeId : '_';
-    return `#/settings/teacher/${id}?${q.toString()}`;
 }
 
 export async function renderTeacherSearch(params) {

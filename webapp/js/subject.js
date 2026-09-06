@@ -59,6 +59,20 @@ export function mergeTeachers(fullTime, extramuralKeys) {
     return [...byKey.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, 'ru'));
 }
 
+/**
+ * Роут расписания преподавателя: id (или «_», если очного нет), а полное
+ * имя, очное имя и заочный ключ — в query. Живёт здесь, а не в экране
+ * поиска: тем же роутом открывается преподаватель с карточки пары.
+ */
+export function teacherHref(teacher) {
+    const q = new URLSearchParams();
+    q.set('name', teacher.displayName);
+    if (teacher.fullTimeName) q.set('ftName', teacher.fullTimeName);
+    if (teacher.extramuralKey) q.set('exKey', teacher.extramuralKey);
+    const id = teacher.fullTimeId != null ? teacher.fullTimeId : '_';
+    return `#/settings/teacher/${id}?${q.toString()}`;
+}
+
 const RU_DATE = /(\d{2})\.(\d{2})\.(\d{4})/;
 
 // Дата вида «22.09.2025» из строки-раздела → ключ 'YYYY-MM-DD'.

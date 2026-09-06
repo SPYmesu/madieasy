@@ -10,6 +10,8 @@ import {
 } from './notes-pins.js';
 import { epochDays, startOfWeek, isoDayNumber } from './dateutil.js';
 import { navigate } from './router.js';
+import { api } from './api.js';
+import { teacherHref } from './subject.js';
 
 /**
  * Открывает нижний шит для пары `lesson` на дате `date`. В `conflicts`
@@ -48,9 +50,17 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
     // Кнопка «Найти преподавателя».
     if (lesson.teacher) {
         sheet.appendChild(el('button.lesson-sheet-action', {
-            onClick: () => {
+            onClick: async () => {
                 close();
-                navigate(`#/settings/teacher-search?query=${encodeURIComponent(lesson.teacher)}`);
+                // Точное совпадение ФИО открываем сразу, как в мобилке;
+                // поиск остаётся запасным путём.
+                const clean = lesson.teacher.trim().replace(/s+/g, ' ');
+                const found = await api.teachers()
+                    .then(list => (list || []).find(x => x.name === clean))
+                    .catch(() => null);
+                navigate(found
+                    ? teacherHref({ displayName: found.name, fullTimeId: found.id, fullTimeName: found.name })
+                    : `#/settings/teacher-search?query=${encodeURIComponent(lesson.teacher)}`);
             },
         }, t('findTeacher')));
     }
