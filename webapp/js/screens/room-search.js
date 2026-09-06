@@ -3,6 +3,9 @@ import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
+import { store } from '../cache.js';
+
+const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 
 export async function renderRoomSearch() {
     const selectedGroup = appState.selectedGroup.get();
@@ -19,7 +22,15 @@ export async function renderRoomSearch() {
     async function load() {
         if (!selectedGroup) { render(); return; }
         try {
-            const schedule = await api.schedule(selectedGroup.id);
+            // Мобильный экран получает уже загруженное расписание и в сеть
+            // не ходит. Берём его из кэша, а в сеть идём, только если кэша
+            // нет: иначе каждый заход — лишний запрос к МАДИ и пустой
+            // экран офлайн.
+            const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+            const schedule = (cached && cached.groupId === selectedGroup.id
+                && (cached.schedule?.days || []).length > 0)
+                ? cached.schedule
+                : await api.schedule(selectedGroup.id);
             const map = {};
             for (const day of schedule.days || []) {
                 for (const lesson of day.lessons || []) {
