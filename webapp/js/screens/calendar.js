@@ -4,8 +4,12 @@ import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { store } from '../cache.js';
 import { icons } from '../icons.js';
+import { dateFromIso, formatDateDot } from '../dateutil.js';
 
 const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
+
+/** «2026-09-01» → «01.09.2026», как в мобильном экране календаря. */
+const fmt = (iso) => (iso ? formatDateDot(dateFromIso(iso)) : '');
 
 export async function renderCalendar() {
     const body = el('div');
@@ -41,8 +45,8 @@ export async function renderCalendar() {
         addRow(s.academicYear, c.meta?.year);
         addRow(s.studyForm, c.meta?.form);
         if (c.meta?.course) addRow(s.course, String(c.meta.course));
-        if (c.meta?.semester1Start) addRow(s.semester1Start, c.meta.semester1Start);
-        if (c.meta?.semester2Start) addRow(s.semester2Start, c.meta.semester2Start);
+        if (c.meta?.semester1Start) addRow(s.semester1Start, fmt(c.meta.semester1Start));
+        if (c.meta?.semester2Start) addRow(s.semester2Start, fmt(c.meta.semester2Start));
 
         body.appendChild(el('div.card', null,
             el('div.section-subtitle', null, s.academicMeta),
@@ -53,7 +57,7 @@ export async function renderCalendar() {
         if (c.holidays && c.holidays.length > 0) {
             const list = el('div');
             for (const h of c.holidays) {
-                const text = h.start === h.end ? h.start : `${h.start} – ${h.end}`;
+                const text = h.start === h.end ? fmt(h.start) : `${fmt(h.start)} – ${fmt(h.end)}`;
                 list.appendChild(el('div.holiday-row', null, text));
             }
             body.appendChild(el('div.card.holidays-card', null,
@@ -70,9 +74,10 @@ export async function renderCalendar() {
             for (const act of sem.activities || []) {
                 const label = activityLabel(act.type, act.rawTitle, s);
                 const color = activityColor(act.type);
-                const dateText = act.end
-                    ? `${act.start} – ${act.end}`
-                    : act.start;
+                // Одна дата вместо «X – X» — как в мобильном экране.
+                const dateText = act.end && act.end !== act.start
+                    ? `${fmt(act.start)} – ${fmt(act.end)}`
+                    : fmt(act.start);
                 semCard.appendChild(el('div.activity-row',
                     null,
                     el(`div.activity-bar.activity-${color}`),
@@ -151,13 +156,14 @@ export async function renderCalendarSetup() {
         wiz.selectors = null;
         wiz.yearId = wiz.formId = wiz.specialtyId = wiz.courseNo = null;
         wiz.loading = true;
+        wiz.error = null;
         render();
         try {
             wiz.selectors = await api.calendarSelectors(wiz.levelId);
             // Разумные значения по умолчанию: первый пункт каждого списка
             wiz.yearId = wiz.selectors.years?.[0]?.id || null;
             wiz.formId = wiz.selectors.forms?.[0]?.id || wiz.selectors.forms?.[0] || null;
-            wiz.specialtyId = wiz.selectors.specialties?.[0]?.id || null;
+            // Специальность выбирает человек — см. curriculum.js.
             wiz.courseNo = wiz.selectors.courses?.[0] || null;
         } catch (e) {
             wiz.error = e.message || t('loadingError');
@@ -170,7 +176,7 @@ export async function renderCalendarSetup() {
     async function apply() {
         if (wiz.levelId == null || wiz.yearId == null || wiz.formId == null ||
             wiz.specialtyId == null || wiz.courseNo == null) return;
-        wiz.applying = true; render();
+        wiz.applying = true; wiz.error = null; render();
         try {
             const calendar = await api.calendar({
                 levelId: wiz.levelId,

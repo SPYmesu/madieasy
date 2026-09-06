@@ -10,6 +10,7 @@ import { el, spinner, emptyState } from './components.js';
 import { t } from './i18n.js';
 import { api } from './api.js';
 import { event as analyticsEvent } from './analytics.js';
+import { openLink } from './platform.js';
 
 /** Сторона PNG, который уходит в шаринг и в скачивание. */
 const PNG_SIZE = 1024;
@@ -140,7 +141,9 @@ export function openQrSheet({ from, to, caption }) {
             analyticsEvent('nav_qr_downloaded', null, { navFrom: from, navTo: to });
         } catch {
             // WebView Telegram на Android умеет игнорировать download — открываем SVG вкладкой.
-            window.open(api.navigation.qrUrl(from, to), '_blank');
+            // Через openLink: window.open во встроенном браузере
+            // Telegram блокируется молча.
+            openLink(api.navigation.qrUrl(from, to));
         }
     }
 }

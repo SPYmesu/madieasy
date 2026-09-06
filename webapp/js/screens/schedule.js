@@ -257,6 +257,25 @@ export async function renderSchedule() {
 
     function renderExamPageContent(date) {
         const s = currentStrings();
+        // ExamScheduleState приходит как { type: 'Ready' | 'NotYet' | 'NoData', … } —
+        // разбираем все три ветки, как Compose: иначе в сессию, для которой
+        // расписание ещё не выложено, экран говорит «экзаменов нет» и молчит
+        // о том, когда оно появится.
+        const examType = state.examState?.type || '';
+        if (examType.endsWith('NotYet') || state.examState?.availableFrom) {
+            return statusPage(date, {
+                title: s.dayStatusExamSession,
+                subtitle: s.examsAvailableFrom.replace('{date}', formatDateDot(dateFromIso(state.examState.availableFrom))),
+                colorClass: 'error',
+            });
+        }
+        if (!state.examState || examType.endsWith('NoData')) {
+            return statusPage(date, {
+                title: s.dayStatusExamSession,
+                subtitle: s.dayStatusExamSessionStub,
+                colorClass: 'error',
+            });
+        }
         const todayExams = (state.examState?.exams || [])
             .filter(ex => {
                 const d = new Date(ex.dateTime);
@@ -452,7 +471,7 @@ export async function renderSchedule() {
             const range = parseTimeRange(lesson.time);
             if (range && prevEnd != null && range.start - prevEnd >= 30) {
                 list.appendChild(el('div.lesson-gap', null,
-                    el('span', null, `${s.lessonGap} · ${formatGap(range.start - prevEnd, s)}`)));
+                    el('span', null, `${s.lessonGap} ${formatGap(range.start - prevEnd, s)}`)));
             }
             const hasNote = notes.some(n => n.subject === lesson.subject && n.dayOfWeek === dayIso);
             list.appendChild(renderLessonCard(lesson, date, {
@@ -526,7 +545,7 @@ export async function renderSchedule() {
             if (range && prevEnd != null && range.start - prevEnd >= 30) {
                 list.appendChild(
                     el('div.lesson-gap', null,
-                        el('span', null, `${s.lessonGap} · ${formatGap(range.start - prevEnd, s)}`),
+                        el('span', null, `${s.lessonGap} ${formatGap(range.start - prevEnd, s)}`),
                     ),
                 );
             }

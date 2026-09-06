@@ -44,7 +44,6 @@ export async function renderCurriculum() {
         add(s.educationLevel, c.meta?.level);
         add(s.academicYear, c.meta?.year);
         add(s.studyForm, c.meta?.form);
-        add(s.stepCourseSemester, c.meta?.courseSemester);
         if (c.meta?.weeksInSemester) add(s.weeksInSemester, String(c.meta.weeksInSemester));
         body.appendChild(el('div.card', null,
             el('div.section-subtitle.primary', null, c.meta?.courseSemester || s.curriculumTitle),
@@ -73,8 +72,10 @@ export async function renderCurriculum() {
                 null,
                 el('div.discipline-name', null, d.name),
                 chips,
-                hoursLine.length ? el('div.discipline-meta', null, hoursLine.join(' · ')) : null,
-                extras.length ? el('div.discipline-meta', null, extras.join(' · ')) : null,
+                hoursLine.length
+                    ? el('div.discipline-meta', null, `${s.hoursPerWeek}: ${hoursLine.join(', ')}`)
+                    : null,
+                extras.length ? el('div.discipline-meta', null, extras.join(', ')) : null,
             ));
         }
     }
@@ -110,12 +111,14 @@ export async function renderCurriculumSetup() {
         wiz.selectors = null;
         wiz.yearId = wiz.formId = wiz.specialtyId = wiz.course = null;
         wiz.loading = true;
+        wiz.error = null;
         render();
         try {
             wiz.selectors = await api.curriculumSelectors(wiz.levelId);
             wiz.yearId = wiz.selectors.years?.[0]?.id || null;
             wiz.formId = wiz.selectors.forms?.[0]?.id || wiz.selectors.forms?.[0] || null;
-            wiz.specialtyId = wiz.selectors.specialties?.[0]?.id || null;
+            // Специальность выбирает человек: подставить первую попавшуюся
+            // значит показать чужой учебный план как свой.
             wiz.course = wiz.selectors.courses?.[0] || null;
         } catch (e) {
             wiz.error = e.message || t('loadingError');
@@ -127,7 +130,7 @@ export async function renderCurriculumSetup() {
 
     async function apply() {
         if (!wiz.course) return;
-        wiz.applying = true; render();
+        wiz.applying = true; wiz.error = null; render();
         try {
             const curriculum = await api.curriculum({
                 levelId: wiz.levelId,

@@ -4,6 +4,7 @@ import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { store } from '../cache.js';
 import { attachPullRefresh } from '../pull-refresh.js';
+import { dateFromIso, formatDateDot } from '../dateutil.js';
 import { icons } from '../icons.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
@@ -285,7 +286,7 @@ export async function renderTeacherSchedule(params) {
             if (state.exams?.type && state.exams.type.endsWith('NotYet')) {
                 body.appendChild(emptyState({
                     title: t('dayStatusExamSession'),
-                    subtitle: t('examsAvailableFrom').replace('{date}', state.exams.availableFrom),
+                    subtitle: t('examsAvailableFrom').replace('{date}', formatDateDot(dateFromIso(state.exams.availableFrom))),
                 }));
                 return;
             }
@@ -300,7 +301,8 @@ export async function renderTeacherSchedule(params) {
                 const mm = String(dt.getMinutes()).padStart(2, '0');
                 list.appendChild(el('div.lesson-card', null,
                     el('div.lesson-time-row', null,
-                        el('span.lesson-time.exam-time', null, `${dt.getDate()}.${dt.getMonth() + 1} ${hh}:${mm}`),
+                        el('span.lesson-time.exam-time', null,
+                            `${dt.getDate()} ${currentStrings().monthsGenitive[dt.getMonth()]} ${dt.getFullYear()}, ${hh}:${mm}`),
                         exam.room ? el('span.lesson-room', null, exam.room) : null,
                     ),
                     el('div.lesson-subject', null, exam.subject),

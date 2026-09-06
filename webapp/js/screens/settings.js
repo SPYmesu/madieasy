@@ -31,9 +31,23 @@ export async function renderSettings() {
     const onExport = () => {
         const sg = appState.selectedGroup.get();
         if (!sg) return;
-        const url = api.scheduleIcsUrl(sg.id, sg.name);
-        window.open(url, '_blank');
+        // Через openLink, а не window.open: во встроенном браузере
+        // Telegram всплывающее окно блокируется молча.
+        openLink(api.scheduleIcsUrl(sg.id, sg.name));
     };
+
+    // Подписи «настроено / не настроено» под графиком и учебным планом —
+    // как в мобильных настройках.
+    const [cachedCalendar, cachedCurriculum] = await Promise.all([
+        store.getJson('app.cachedCalendar', null).catch(() => null),
+        store.getJson('app.cachedCurriculum', null).catch(() => null),
+    ]);
+    const calendarSubtitle = cachedCalendar
+        ? t('academicCalendarConfigured')
+        : t('academicCalendarNotConfigured');
+    const curriculumSubtitle = cachedCurriculum
+        ? t('academicCalendarConfigured')
+        : t('curriculumNotConfigured');
 
     return scaffold({
         topBar: topBar({ title: t('settingsTitle'), onBack: back }),
@@ -45,8 +59,8 @@ export async function renderSettings() {
                 onClick: () => navigate('#/news'),
             }),
 
-            // Раздел оформления
-            sectionTitle(t('appearanceMenu')),
+            // Раздел оформления. Заголовка секции нет — он дублировал бы
+            // строку под собой, в мобильных настройках его тоже нет.
             settingsRow({
                 icon: icons.palette(),
                 title: t('appearanceMenu'),
@@ -69,8 +83,8 @@ export async function renderSettings() {
             settingsRow({ icon: icons.calendarMonth(), title: t('roomSearchMenu'),       onClick: () => navigate('#/settings/room') }),
             settingsRow({ icon: icons.swapHoriz(),     title: t('compareMenu'),          onClick: () => navigate('#/settings/compare') }),
             settingsRow({ icon: icons.eventNote(),     title: t('exportSchedule'),       onClick: onExport }),
-            settingsRow({ icon: icons.calendarMonth(), title: t('academicCalendarMenu'), onClick: () => navigate('#/settings/calendar') }),
-            settingsRow({ icon: icons.menuBook(),      title: t('curriculumMenu'),       onClick: () => navigate('#/settings/curriculum') }),
+            settingsRow({ icon: icons.calendarMonth(), title: t('academicCalendarMenu'), subtitle: calendarSubtitle,   onClick: () => navigate('#/settings/calendar') }),
+            settingsRow({ icon: icons.menuBook(),      title: t('curriculumMenu'),       subtitle: curriculumSubtitle, onClick: () => navigate('#/settings/curriculum') }),
 
             // Конфиденциальность
             sectionTitle(t('privacySection')),

@@ -4,6 +4,7 @@ import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { attachPullRefresh } from '../pull-refresh.js';
+import { dateFromIso, formatDateDot } from '../dateutil.js';
 
 export async function renderExamSchedule() {
     const selectedGroup = appState.selectedGroup.get();
@@ -32,17 +33,19 @@ export async function renderExamSchedule() {
         }
     }
 
+    // Дата, с которой появится расписание, — в том же формате, что в
+    // мобильном экране: dd.MM.yyyy. И разбираем «YYYY-MM-DD» локально:
+    // new Date(iso) для строки без времени даёт UTC-полночь.
     function formatDate(iso) {
-        const s = currentStrings();
-        const d = new Date(iso);
-        return `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}`;
+        return formatDateDot(dateFromIso(iso));
     }
+    // В январскую сессию год существенен, поэтому он в строке есть.
     function formatDateTime(iso) {
         const s = currentStrings();
         const d = new Date(iso);
         const hh = String(d.getHours()).padStart(2, '0');
         const mm = String(d.getMinutes()).padStart(2, '0');
-        return `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}, ${hh}:${mm}`;
+        return `${d.getDate()} ${s.monthsGenitive[d.getMonth()]} ${d.getFullYear()}, ${hh}:${mm}`;
     }
 
     function render() {
