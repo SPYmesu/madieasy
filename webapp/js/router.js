@@ -92,8 +92,14 @@ function matchRoute({ path, params }) {
 
 const ROOT_ID = 'app';
 let currentEl = null;
+// Номер текущего рендера. Рендер экрана асинхронный, и пока он идёт,
+// роут может смениться — из хука, из редиректа `/`, из быстрого тапа по
+// вкладкам. Тогда мы получаем два монтирования подряд, и последним в DOM
+// остаётся тот, чей рендер завершился позже, а не тот, куда ушёл роут.
+let renderSeq = 0;
 
 async function renderCurrent() {
+    const seq = ++renderSeq;
     const route = parseHash();
     window.__push?.('route: ' + route.path);
     for (const fn of before) {
@@ -110,6 +116,10 @@ async function renderCurrent() {
         next = await match.render(match.params);
     } catch (e) {
         window.__push?.('render FAIL: ' + (e?.stack || e?.message || e));
+        return;
+    }
+    if (seq !== renderSeq) {
+        window.__push?.('render stale, dropping: ' + route.path);
         return;
     }
     window.__push?.('render ok, mounting');
