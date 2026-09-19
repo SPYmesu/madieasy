@@ -185,32 +185,47 @@ class MadiService(
 
     // ---- Преподаватели ----
 
-    suspend fun getTeachers(): List<Teacher> =
+    // Список преподавателей и текущий год/семестр приходят одной формой,
+    // поэтому и кэшируются одной записью.
+    private data class TeacherDirectory(val teachers: List<Teacher>, val term: AcademicTerm)
+
+    private suspend fun teacherDirectory(): TeacherDirectory =
         cache.getOrLoad("teachers", 12.hours) {
             timedUpstream("teachers") {
-                TeacherScheduleParser.parseTeacherList(api.getTeacherListHtml())
+                val html = api.getTeacherListHtml()
+                TeacherDirectory(
+                    teachers = TeacherScheduleParser.parseTeacherList(html),
+                    term = TeacherScheduleParser.parseCurrentTerm(html),
+                )
             }
         }
 
-    suspend fun getTeacherSchedule(prId: Int, prName: String): TeacherSchedule? =
-        cache.getOrLoad("teacherSchedule:$prId", 30.minutes) {
+    suspend fun getTeachers(): List<Teacher> = teacherDirectory().teachers
+
+    suspend fun getTeacherSchedule(prId: Int, prName: String): TeacherSchedule? {
+        val term = teacherDirectory().term
+        return cache.getOrLoad("teacherSchedule:$prId", 30.minutes) {
             timedUpstream("teacherSchedule") {
-                TeacherScheduleParser.parseSchedule(api.getTeacherScheduleHtml(prId, prName, yearId = 25, semNo = 2))
-                    ?: TeacherSchedule(days = emptyList())
+                TeacherScheduleParser.parseSchedule(
+                    api.getTeacherScheduleHtml(prId, prName, term.yearId, term.semNo),
+                ) ?: TeacherSchedule(days = emptyList())
             }
         }
+    }
 
-    suspend fun getTeacherExams(prId: Int, prName: String): ExamScheduleState =
-        cache.getOrLoad("teacherExams:$prId", 30.minutes) {
+    suspend fun getTeacherExams(prId: Int, prName: String): ExamScheduleState {
+        val term = teacherDirectory().term
+        return cache.getOrLoad("teacherExams:$prId", 30.minutes) {
             timedUpstream("teacherExams") {
                 // У преподавательской таблицы своя раскладка колонок:
                 // без флага в «дисциплину» попадает группа.
                 ExamScheduleParser.parse(
-                    api.getTeacherExamScheduleHtml(prId, prName, yearId = 25, semNo = 2),
+                    api.getTeacherExamScheduleHtml(prId, prName, term.yearId, term.semNo),
                     teacherLayout = true,
                 )
             }
         }
+    }
 
     /**
      * Оборачивает реальный сетевой запрос к МАДИ, чтобы гистограмма

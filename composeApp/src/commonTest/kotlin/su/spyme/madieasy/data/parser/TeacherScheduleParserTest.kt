@@ -3,6 +3,7 @@ package su.spyme.madieasy.data.parser
 import su.spyme.madieasy.data.model.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -36,6 +37,26 @@ class TeacherScheduleParserTest {
         val teachers = TeacherScheduleParser.parseTeacherList(html)
         assertEquals(1, teachers.size)
         assertEquals(50, teachers[0].id)
+    }
+
+    @Test
+    fun parseCurrentTerm_reads_selected_year_and_checked_semester() {
+        val html = """
+            <table class="selectors"><tr><td>
+            <select id="year_sel"><option value="27">2027 - 2028<option value="26" SELECTED>2026 - 2027<option value="25">2025 - 2026</select>
+            </td><td>
+            <input id="sem_sel_a" name="semno" type="radio" value="1" checked>Осенний
+            <input id="sem_sel_s" name="semno" type="radio" value="2">Весенний
+            </td></tr></table>
+        """.trimIndent()
+        assertEquals(AcademicTerm(yearId = 26, semNo = 1), TeacherScheduleParser.parseCurrentTerm(html))
+    }
+
+    @Test
+    fun parseCurrentTerm_fails_without_selection() {
+        assertFailsWith<IllegalStateException> {
+            TeacherScheduleParser.parseCurrentTerm("""<select id="year_sel"><option value="26">x</select>""")
+        }
     }
 
     @Test

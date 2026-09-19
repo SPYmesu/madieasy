@@ -16,6 +16,21 @@ object TeacherScheduleParser {
         }
     }
 
+    /**
+     * Текущие год и семестр из той же формы, что и список преподавателей.
+     * Без них `tableFiller` отвечает «информация не найдена», а сам подставить
+     * текущий семестр сайт не умеет — только пометить его в форме.
+     */
+    fun parseCurrentTerm(html: String): AcademicTerm {
+        val doc = Ksoup.parse(html)
+        val year = doc.selectFirst("select#year_sel option[selected]")?.attr("value")?.toIntOrNull()
+        val sem = doc.selectFirst("input[name=semno][checked]")?.attr("value")?.toIntOrNull()
+        return AcademicTerm(
+            yearId = year ?: error("В форме выбора преподавателя нет текущего учебного года"),
+            semNo = sem ?: error("В форме выбора преподавателя нет текущего семестра"),
+        )
+    }
+
     fun parseSchedule(html: String): TeacherSchedule? {
         val text = html.trim()
         if (text.isEmpty() || text.contains("информация не найдена", ignoreCase = true)) return null
