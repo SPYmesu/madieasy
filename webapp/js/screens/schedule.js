@@ -43,6 +43,10 @@ let autoSetupTriedFor = null;
 const LONG_PRESS_MS = 450;
 const SWIPE_THRESHOLD_PX = 60;
 const PAGE_ANIM_MS = 280;
+// Сколько дней полосы ждут за каждым краем экрана. Держать в согласии
+// с --strip-spare в screens.css.
+const STRIP_SPARE = 3;
+const STRIP_FLICK_PX_PER_MS = 0.8;
 
 
 export async function renderSchedule() {
@@ -126,7 +130,12 @@ export async function renderSchedule() {
         return out.sort((a, b) => startMin(a.time) - startMin(b.time));
     }
 
-    const tabsRowEl   = el('div.date-tabs-row');
+    // Полоса дней: видны вчера / выбранный / завтра, ещё по STRIP_SPARE
+    // дней с каждой стороны ждут за краем — их видно, пока полосу тянут.
+    const tabsTrackEl = el('div.date-tabs-track');
+    const tabsRowEl   = el('div.date-tabs-row', null, tabsTrackEl);
+    // Полосу только что тянули — клик по вкладке после отпускания не считаем.
+    let stripDragged = false;
     const bannerHostEl = el('div');
     const pagerTrack  = el('div.day-pager-track');
     const pagerHost   = el('div.day-pager', null, pagerTrack);
@@ -140,11 +149,11 @@ export async function renderSchedule() {
     let weekTypeTextEl;
 
     function renderDateTabs() {
-        tabsRowEl.replaceChildren();
+        tabsTrackEl.replaceChildren();
         const s = currentStrings();
-        const triplet = [-1, 0, 1].map(off => addDays(pivot, off));
-        triplet.forEach((d, idx) => {
-            const isCenter = idx === 1;
+        for (let off = -STRIP_SPARE - 1; off <= STRIP_SPARE + 1; off++) {
+            const d = addDays(pivot, off);
+            const isCenter = off === 0;
             const isToday  = isSameDate(d, today);
             const di = dayIndex(d);
             const isSunday = di === 6;
@@ -155,11 +164,65 @@ export async function renderSchedule() {
             if (isCenter) cls.push('current');
             else if (isToday) cls.push('today');
             if (isSunday && !isCenter) cls.push('sunday');
+            const count = lessonCount(d);
             const tab = el(`div.${cls.join('.')}`, {
-                onClick: () => animateTo(d),
-            }, label);
-            tabsRowEl.appendChild(tab);
+                onClick: () => { if (!stripDragged) animateTo(d); },
+            },
+                el('span.date-tab-label', null, label),
+                count > 0 ? el('span.date-tab-count', null, String(count)) : null,
+            );
+            tabsTrackEl.appendChild(tab);
+        }
+        setStripShift(0, false);
+    }
+
+    // Сдвиг полосы относительно положения «выбранный день по центру».
+    function setStripShift(px, animated) {
+        tabsTrackEl.style.transition = animated
+            ? `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)` : 'none';
+        tabsTrackEl.style.setProperty('--strip-dx', `${px}px`);
+    }
+
+    // Шаг полосы: ширина боковой вкладки плюс зазор.
+    function stripStep() {
+        const side = tabsTrackEl.firstChild;
+        return side ? side.getBoundingClientRect().width + 6 : 1;
+    }
+
+    // Пары обычного учебного дня — то же, что рисует страница дня.
+    function regularDay(date) {
+        const pageWeekType = weekTypeForDate(today, date, state.weekType, state.weekCalendar);
+        const day = findDaySchedule(state.schedule, dayIndex(date));
+        const freqFiltered = day?.lessons?.filter(l => shouldShowLesson(l, pageWeekType)) ?? [];
+        const dayIso = isoDayNumber(date);
+        const weekStart = epochDays(startOfWeek(date));
+        const pins = pinsAtom.get() || [];
+        const lessons = applyPinRotation(freqFiltered, pins, weekStart, dayIso);
+        return { freqFiltered, lessons, pins, weekStart, dayIso };
+    }
+
+    function examsOn(date) {
+        return (state.examState?.exams || []).filter(ex => {
+            const d = new Date(ex.dateTime);
+            return d.getFullYear() === date.getFullYear()
+                && d.getMonth() === date.getMonth()
+                && d.getDate() === date.getDate();
         });
+    }
+
+    // Число пар над вкладкой дня. Считается так же, как страница дня:
+    // в выходные, праздники, каникулы и практику пар нет, в сессию —
+    // экзамены этого дня.
+    function lessonCount(date) {
+        const status = resolveDayStatus(date, state.academicCalendar);
+        if (nonGroup) {
+            const wt = weekTypeForDate(today, date, state.weekType, state.weekCalendar);
+            return subjectLessonsForDate(date, wt, status.kind === 'Regular').length;
+        }
+        if (!state.schedule) return 0;
+        if (status.kind === 'Regular') return regularDay(date).lessons.length;
+        if (status.kind === 'ExamSession') return examsOn(date).length;
+        return 0;
     }
 
     function renderBanner() {
@@ -266,13 +329,7 @@ export async function renderSchedule() {
                 colorClass: 'error',
             });
         }
-        const todayExams = (state.examState?.exams || [])
-            .filter(ex => {
-                const d = new Date(ex.dateTime);
-                return d.getFullYear() === date.getFullYear()
-                    && d.getMonth() === date.getMonth()
-                    && d.getDate() === date.getDate();
-            });
+        const todayExams = examsOn(date);
         if (todayExams.length > 0) {
             const list = el('div.lesson-list');
             list.appendChild(el('div.status-title.error.exam-day-title', null, s.dayStatusExamSession));
@@ -506,13 +563,7 @@ export async function renderSchedule() {
 
         // Обычный день
         const di = dayIndex(date);
-        const pageWeekType = weekTypeForDate(today, date, state.weekType, state.weekCalendar);
-        const day = findDaySchedule(state.schedule, di);
-        const freqFiltered = day?.lessons?.filter(l => shouldShowLesson(l, pageWeekType)) ?? [];
-        const dayIso = isoDayNumber(date);
-        const weekStart = epochDays(startOfWeek(date));
-        const pins = pinsAtom.get() || [];
-        const lessons = applyPinRotation(freqFiltered, pins, weekStart, dayIso);
+        const { freqFiltered, lessons, pins, weekStart, dayIso } = regularDay(date);
 
         if (lessons.length === 0) {
             return statusPage(date, { title: s.daysFull[di], subtitle: s.noLessons, colorClass: 'primary' });
@@ -570,6 +621,10 @@ export async function renderSchedule() {
     function animateTo(newDate, source = null) {
         if (isSameDate(newDate, pivot)) return;
         const direction = newDate > pivot ? 1 : -1;
+        const delta = Math.round((newDate - pivot) / 86_400_000);
+        // Полоса едет вместе со страницей; прыжок дальше запасных дней
+        // полоса не догонит — её просто перерисует finalizeSwipe.
+        if (Math.abs(delta) <= STRIP_SPARE) setStripShift(-delta * stripStep(), true);
         // Телеметрия: помогает ответить "листают ли пользователи дни свайпом и
         // в какую сторону?". `source` несёт триггер, чтобы прыжки по кнопкам
         // (Home, календарь) не выглядели в дашборде как обычный свайп.
@@ -600,7 +655,7 @@ export async function renderSchedule() {
             done = true;
             pagerTrack.removeEventListener('transitionend', finish);
             clearTimeout(fallback);
-            finalizeSwipe(newDate, direction);
+            finalizeSwipe(newDate, direction, delta);
         };
         pagerTrack.addEventListener('transitionend', finish);
         const fallback = setTimeout(finish, PAGE_ANIM_MS + 80);
@@ -615,29 +670,32 @@ export async function renderSchedule() {
      *  - тем же синхронным блоком возвращаем transform на дефолтное
      *    центральное положение.
      * Браузер коммитит DOM и transform в одной отрисовке — мерцания нет.
+     * При прыжке больше чем на день старый центр соседом не становится,
+     * и соседний слот рисуется заново.
      */
-    function finalizeSwipe(newDate, direction) {
+    function finalizeSwipe(newDate, direction, delta) {
         pivot = newDate;
         pagerTrack.style.transition = 'none';
+        const oldCenterNode = Math.abs(delta) === 1 ? slotCenter.firstChild : null;
         if (direction > 0) {
             // slotNext (где уже отрендерен newDate) становится новым
             // центром, slotCenter (старый pivot) — новым prev'ом.
             const newCenterNode = slotNext.firstChild;
-            const newPrevNode   = slotCenter.firstChild;
+            const prevDate = addDays(newDate, -1);
             slotCenter.replaceChildren(...(newCenterNode ? [newCenterNode] : []));
             slotCenter._date = +newDate;
-            slotPrev.replaceChildren(...(newPrevNode ? [newPrevNode] : []));
-            slotPrev._date = +addDays(newDate, -1);
+            slotPrev.replaceChildren(oldCenterNode || renderPageContent(prevDate));
+            slotPrev._date = +prevDate;
             const nextDate = addDays(newDate, 1);
             slotNext.replaceChildren(renderPageContent(nextDate));
             slotNext._date = +nextDate;
         } else {
             const newCenterNode = slotPrev.firstChild;
-            const newNextNode   = slotCenter.firstChild;
+            const nextDate = addDays(newDate, 1);
             slotCenter.replaceChildren(...(newCenterNode ? [newCenterNode] : []));
             slotCenter._date = +newDate;
-            slotNext.replaceChildren(...(newNextNode ? [newNextNode] : []));
-            slotNext._date = +addDays(newDate, 1);
+            slotNext.replaceChildren(oldCenterNode || renderPageContent(nextDate));
+            slotNext._date = +nextDate;
             const prevDate = addDays(newDate, -1);
             slotPrev.replaceChildren(renderPageContent(prevDate));
             slotPrev._date = +prevDate;
@@ -675,6 +733,7 @@ export async function renderSchedule() {
             }
             const pct = -33.3333 + (dx / dragWidth) * 33.3333;
             pagerTrack.style.transform = `translateX(${pct}%)`;
+            setStripShift((dx / dragWidth) * stripStep(), false);
             if (evt?.cancelable) evt.preventDefault();
         };
         const onEnd = (x) => {
@@ -688,13 +747,56 @@ export async function renderSchedule() {
             } else {
                 pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
                 pagerTrack.style.transform = 'translateX(-33.3333%)';
+                setStripShift(0, true);
             }
         };
 
         pagerHost.addEventListener('touchstart', (e) => { const t = e.touches[0]; onStart(t.clientX, t.clientY); }, { passive: true });
         pagerHost.addEventListener('touchmove',  (e) => { const t = e.touches[0]; onMove(t.clientX, t.clientY, e); }, { passive: false });
         pagerHost.addEventListener('touchend',   (e) => onEnd(e.changedTouches[0].clientX));
-        pagerHost.addEventListener('touchcancel', () => { startX = null; tracking = false; });
+        pagerHost.addEventListener('touchcancel', () => { startX = null; tracking = false; setStripShift(0, true); });
+    }
+
+    // Полосу дней тянут пальцем или мышью. Отпустили — в центр встаёт
+    // ближайший день; быстрый флик докидывает ещё пару дней вперёд.
+    function attachStripDrag() {
+        let startX = null, startY = null, startT = 0, step = 1;
+        let tracking = false;
+
+        tabsRowEl.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            startX = e.clientX; startY = e.clientY; startT = performance.now();
+            step = stripStep();
+            tracking = false;
+            stripDragged = false;
+        });
+        tabsRowEl.addEventListener('pointermove', (e) => {
+            if (startX == null) return;
+            const dx = e.clientX - startX;
+            if (!tracking) {
+                if (Math.abs(dx) < 8) return;
+                if (Math.abs(e.clientY - startY) > Math.abs(dx)) { startX = null; return; }
+                tracking = true;
+                stripDragged = true;
+                tabsRowEl.setPointerCapture(e.pointerId);
+            }
+            setStripShift(dx, false);
+        });
+        const end = (e) => {
+            if (startX == null) return;
+            const dx = e.clientX - startX;
+            const velocity = dx / Math.max(1, performance.now() - startT);
+            startX = null;
+            if (!tracking) return;
+            tracking = false;
+            let steps = Math.round(-dx / step);
+            if (Math.abs(velocity) > STRIP_FLICK_PX_PER_MS) steps -= Math.sign(velocity) * 2;
+            steps = Math.max(-STRIP_SPARE, Math.min(STRIP_SPARE, steps));
+            if (steps === 0) setStripShift(0, true);
+            else animateTo(addDays(pivot, steps), 'strip');
+        };
+        tabsRowEl.addEventListener('pointerup', end);
+        tabsRowEl.addEventListener('pointercancel', (e) => { if (tracking) setStripShift(0, true); startX = null; tracking = false; });
     }
 
     function attachLongPress(node, onLongPress) {
@@ -1007,6 +1109,7 @@ export async function renderSchedule() {
     });
 
     attachPagerDrag();
+    attachStripDrag();
 
     // Тикер для живой полоски прогресса пары — раз в 30 секунд
     // перерисовываем текущий слот, если он показывает сегодняшний день.
@@ -1019,7 +1122,7 @@ export async function renderSchedule() {
 
     bootNotesPins().then(() => refillPagerSlots());
     const unsubNotes = notesAtom.subscribe(() => refillPagerSlots());
-    const unsubPins  = pinsAtom.subscribe(() => refillPagerSlots());
+    const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });
 
     let detachPullRefresh = null;
     queueMicrotask(() => {

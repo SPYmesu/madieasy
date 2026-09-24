@@ -153,17 +153,33 @@
 
 /* ---------- Ряд вкладок дат (Расписание) ---------- */
 
+/* Видны три вкладки с весами 1 / 1.6 / 1, за каждым краем ещё
+   --strip-spare дней (STRIP_SPARE в schedule.js). Проценты у flex-basis
+   и translateX считаются от ширины трека, а она равна видимой. */
 .date-tabs-row {
-    display: flex;
-    gap: 6px;
-    padding: 8px;
+    --strip-spare: 3;
+    padding: 18px 8px 8px;  /* сверху место под квадрат с числом пар */
     background: var(--md-surface);
     position: sticky;
     top: 0;  /* topbar живёт в другом scroll-контексте (он вне .screen-body), поэтому вкладки липнут к верху области прокрутки */
     z-index: 5;
+    overflow: hidden;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.date-tabs-track {
+    --tab-unit: calc((100% - 12px) / 3.6);
+    --strip-dx: 0px;
+    display: flex;
+    gap: 6px;
+    /* Слева видна одна вкладка («вчера»), остальные запасные — за краем. */
+    transform: translateX(calc(var(--strip-spare) * -1 * (var(--tab-unit) + 6px) + var(--strip-dx)));
 }
 .date-tab {
-    flex: 1;
+    position: relative;
+    flex: 0 0 var(--tab-unit);
+    min-width: 0;
     text-align: center;
     padding: 10px 8px;
     border-radius: 10px;
@@ -172,12 +188,39 @@
     font-size: 11px;
     font-weight: 400;
     cursor: pointer;
+}
+.date-tab-label {
+    display: block;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* Число пар: квадрат над вкладкой, на 30% своей высоты заходит на неё. */
+.date-tab-count {
+    --count-size: 22px;
+    position: absolute;
+    left: 50%;
+    top: calc(var(--count-size) * -0.7);
+    transform: translateX(-50%);
+    width: var(--count-size);
+    height: var(--count-size);
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: var(--md-surface);
+    color: var(--md-primary);
+    box-shadow: inset 0 0 0 1.5px var(--md-primary);
+}
+.date-tab.current .date-tab-count {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    box-shadow: 0 0 0 2px var(--md-surface);
+}
 .date-tab.current {
-    flex: 1.6;
+    flex-basis: calc(var(--tab-unit) * 1.6);
     background: var(--md-primary);
     color: var(--md-on-primary);
     font-size: 13px;
