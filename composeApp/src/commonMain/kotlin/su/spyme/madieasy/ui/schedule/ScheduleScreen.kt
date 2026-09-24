@@ -1,15 +1,21 @@
 package su.spyme.madieasy.ui.schedule
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,10 +29,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.*
@@ -249,8 +262,24 @@ fun ScheduleScreen(
             // Полоска с тремя датами сверху: вчера / сегодня / завтра.
             DateTabsRow(
                 today = today,
-                currentPage = pagerState.currentPage,
-                onDateSelected = { page ->
+                pagerState = pagerState,
+                // Число пар над днём считается так же, как страница дня:
+                // в выходные, праздники, каникулы и практику пар нет, в
+                // сессию — экзамены этого дня.
+                lessonCount = { date ->
+                    val status = DayStatusResolver.resolve(date, calendar)
+                    val wt = weekTypeForDate(today, date, weekType, weekCalendarEntries)
+                    when {
+                        nonGroupSubject ->
+                            viewModel.subjectLessonsForDate(date, wt, status is DayStatus.Regular).size
+                        status is DayStatus.Regular ->
+                            schedule?.let { visibleLessonCount(findDaySchedule(it, dayOfWeekIndex(date)), wt, lessonPins, date) } ?: 0
+                        status is DayStatus.ExamSession ->
+                            (examState as? ExamScheduleState.Ready)?.exams?.count { it.date == date } ?: 0
+                        else -> 0
+                    }
+                },
+                onPageSelected = { page ->
                     coroutineScope.launch { pagerState.animateScrollToPage(page) }
                 }
             )
@@ -453,41 +482,94 @@ fun ScheduleScreen(
     }
 }
 
+/** Сколько дней полосы ждут за каждым краем экрана — их видно, пока полосу тянут. */
+private const val STRIP_SPARE = 3
+private const val STRIP_ANIM_MS = 280
+private val STRIP_GAP = 6.dp
+private val COUNT_SIZE = 22.dp
+
+/**
+ * Полоса дней: видны вчера / выбранный / завтра с весами 1 / 1.6 / 1.
+ * Её тянут пальцем — отпустили, и в центр встаёт ближайший день, быстрый
+ * флик докидывает ещё пару дней. Пока листают сам пейджер, полоса едет
+ * вместе с ним. Над днём — квадрат с числом пар, на 30% заходит на вкладку.
+ */
 @Composable
 private fun DateTabsRow(
     today: LocalDate,
-    currentPage: Int,
-    onDateSelected: (Int) -> Unit
+    pagerState: PagerState,
+    lessonCount: (LocalDate) -> Int,
+    onPageSelected: (Int) -> Unit
 ) {
-    Row(
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    // Полоса нарисована вокруг страницы, на которой пейджер стоит;
+    // пока он едет, сдвиг берётся из его позиции.
+    val anchor = pagerState.settledPage
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clipToBounds()
+            // Сверху место под квадрат с числом пар.
+            .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp)
     ) {
-        DateTab(
-            date = dateForPage(today, currentPage - 1),
-            page = currentPage - 1,
-            isCurrent = false,
-            onClick = onDateSelected,
-            modifier = Modifier.weight(1f)
-        )
-        DateTab(
-            date = dateForPage(today, currentPage),
-            page = currentPage,
-            isCurrent = true,
-            onClick = onDateSelected,
-            modifier = Modifier.weight(1.6f)
-        )
-        DateTab(
-            date = dateForPage(today, currentPage + 1),
-            page = currentPage + 1,
-            isCurrent = false,
-            onClick = onDateSelected,
-            modifier = Modifier.weight(1f)
-        )
+        val gapPx = with(density) { STRIP_GAP.toPx() }
+        val unitPx = (constraints.maxWidth - gapPx * 2) / 3.6f
+        val stepPx = unitPx + gapPx
+        val flickPxPerSec = with(density) { 800.dp.toPx() }
+
+        fun shiftPx(): Float {
+            val pagerPos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+            return dragPx - (pagerPos - pagerState.settledPage) * stepPx
+        }
+
+        val dragState = rememberDraggableState { delta -> dragPx += delta }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStopped = { velocity ->
+                        var steps = (-dragPx / stepPx).roundToInt()
+                        if (abs(velocity) > flickPxPerSec) steps -= velocity.sign.toInt() * 2
+                        steps = steps.coerceIn(-STRIP_SPARE, STRIP_SPARE)
+                        val target = (anchor + steps).coerceIn(0, TOTAL_PAGES - 1)
+                        // Полоса доезжает за счёт пейджера, а остаток
+                        // перетаскивания гасится за то же время.
+                        scope.launch {
+                            animate(dragPx, 0f, animationSpec = tween(STRIP_ANIM_MS)) { v, _ -> dragPx = v }
+                        }
+                        if (target != anchor) scope.launch {
+                            pagerState.animateScrollToPage(target, animationSpec = tween(STRIP_ANIM_MS))
+                        }
+                    }
+                )
+        ) {
+            for (off in -STRIP_SPARE - 1..STRIP_SPARE + 1) {
+                val page = anchor + off
+                val isCurrent = off == 0
+                val left = when {
+                    off <= 0 -> stepPx + off * stepPx
+                    else -> stepPx + unitPx * 1.6f + gapPx + (off - 1) * stepPx
+                }
+                val widthDp = with(density) { (if (isCurrent) unitPx * 1.6f else unitPx).toDp() }
+                val date = dateForPage(today, page)
+                DateTab(
+                    date = date,
+                    page = page,
+                    isCurrent = isCurrent,
+                    lessonCount = lessonCount(date),
+                    onClick = onPageSelected,
+                    modifier = Modifier
+                        .offset { IntOffset((left + shiftPx()).roundToInt(), 0) }
+                        .width(widthDp)
+                )
+            }
+        }
     }
 }
 
@@ -496,6 +578,7 @@ private fun DateTab(
     date: LocalDate,
     page: Int,
     isCurrent: Boolean,
+    lessonCount: Int,
     onClick: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -510,30 +593,80 @@ private fun DateTab(
         "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}, ${s.daysShort[dayIndex]}"
     }
 
-    Surface(
-        modifier = modifier.clickable { onClick(page) },
-        shape = RoundedCornerShape(10.dp),
-        color = when {
-            isCurrent -> MaterialTheme.colorScheme.primary
-            isToday -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.surfaceVariant
-        }
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-            fontSize = if (isCurrent) 13.sp else 11.sp,
-            fontWeight = if (isCurrent || isToday) FontWeight.Bold else FontWeight.Normal,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
+    Box(modifier = modifier) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().clickable { onClick(page) },
+            shape = RoundedCornerShape(10.dp),
             color = when {
-                isCurrent -> MaterialTheme.colorScheme.onPrimary
-                isSunday -> MaterialTheme.colorScheme.error
-                isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                isCurrent -> MaterialTheme.colorScheme.primary
+                isToday -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceVariant
             }
+        ) {
+            Text(
+                text = label,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                fontSize = if (isCurrent) 13.sp else 11.sp,
+                fontWeight = if (isCurrent || isToday) FontWeight.Bold else FontWeight.Normal,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = when {
+                    isCurrent -> MaterialTheme.colorScheme.onPrimary
+                    isSunday -> MaterialTheme.colorScheme.error
+                    isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+        if (lessonCount > 0) LessonCountBadge(
+            count = lessonCount,
+            filled = isCurrent,
+            modifier = Modifier.align(Alignment.TopCenter)
         )
     }
+}
+
+/** Квадрат с числом пар: на 30% своей высоты заходит на вкладку дня. */
+@Composable
+private fun LessonCountBadge(count: Int, filled: Boolean, modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val surface = MaterialTheme.colorScheme.surface
+    val shape = RoundedCornerShape(6.dp)
+    // У выбранного дня квадрат того же цвета, что вкладка, — отделяем
+    // его кольцом цвета фона.
+    val ring = if (filled) 2.dp else 0.dp
+    Box(
+        modifier = modifier
+            .offset(y = -(COUNT_SIZE * 0.7f) - ring)
+            .background(surface, RoundedCornerShape(6.dp + ring))
+            .padding(ring)
+            .size(COUNT_SIZE)
+            .then(
+                if (filled) Modifier.background(primary, shape)
+                else Modifier.background(surface, shape).border(1.5.dp, primary, shape)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = count.toString(),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (filled) MaterialTheme.colorScheme.onPrimary else primary
+        )
+    }
+}
+
+/** Сколько пар покажет страница обычного учебного дня — с числ/знам и пинами. */
+private fun visibleLessonCount(
+    daySchedule: DaySchedule?,
+    weekType: WeekType,
+    pins: List<LessonPin>,
+    date: LocalDate
+): Int {
+    val freqFiltered = daySchedule?.lessons?.filter { shouldShowLesson(it, weekType) }.orEmpty()
+    val weekStart = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
+    return applyPins(freqFiltered, pins, weekStart, date.dayOfWeek.isoDayNumber).size
 }
 
 @Composable
