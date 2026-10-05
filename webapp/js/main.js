@@ -241,14 +241,11 @@ async function main() {
         appState.selectedSubject.set({ kind: 'group', id: groupId, name: decodeURIComponent(groupName) });
     }
 
-    // Демо-навигация доступна ТОЛЬКО по прямой ссылке (`?from`/`?to`) или на `#/nav`.
-    // В обычном UI приложения навигации нет: без deep-link backend даже не пробуем,
-    // поэтому gate остаётся false и nav-кнопки в расписании/поиске не показываются.
-    // Кто знает ссылку — тот открывает.
+    // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
+    // аудиторий, экран /nav), когда backend отдал каталог корпусов.
     const navFrom = urlParams.get('from');
     const navTo = urlParams.get('to');
-    const navByLink = !!(navFrom || navTo) || location.hash.startsWith('#/nav');
-    appState.navAvailable.set(navByLink && await withTimeout('navProbe', 3000, navProbe).catch(() => false));
+    appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
 
     // QR-сценарий: гость кликнул прямую ссылку вида
     // `https://madieasy.spyme.su/?from=...&to=...` без хэш-роута.
