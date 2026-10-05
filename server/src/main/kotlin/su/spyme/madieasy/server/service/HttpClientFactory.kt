@@ -8,7 +8,9 @@ import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import okhttp3.Dns
 import org.slf4j.LoggerFactory
+import java.net.InetAddress
 import java.net.Socket
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -46,19 +48,58 @@ internal val TRUST_ANCHOR_RESOURCES = listOf(
     "certs/letsencrypt_yr3.pem",
 )
 
+/** Имя, для которого подменяется список адресов. */
+internal const val MADI_HOST = "raspisanie.madi.ru"
+
+/** Разбирает `MADI_EGRESS_IPS`: адреса через запятую, пустые элементы отбрасываются. */
+internal fun parseEgress(raw: String?): List<String> =
+    raw.orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
+
+/**
+ * Резолвер с приоритетным списком выходов к расписанию МАДИ.
+ *
+ * МАДИ отвечает только российским адресам, поэтому с зарубежного хоста
+ * соединение идёт через транзитный: тот читает имя из TLS-рукопожатия и
+ * доводит соединение до МАДИ, ничего не расшифровывая. Список выходов
+ * задаёт `MADI_EGRESS_IPS`, порядок значим. OkHttp перебирает адреса сам
+ * и переходит к следующему, когда соединение не установилось, так что
+ * падение основного выхода стоит одной неудачной попытки подключения.
+ *
+ * Имя хоста при подмене не меняется, поэтому и метка в рукопожатии, и
+ * проверка сертификата остаются привязаны к настоящему имени МАДИ: любой
+ * выход обязан довести соединение до сервера с его сертификатом, подменить
+ * ответ он не может.
+ *
+ * Пустой или целиком нерезолвящийся список означает обычный системный путь.
+ */
+internal fun madiDns(egress: List<String>, delegate: Dns = Dns.SYSTEM): Dns {
+    if (egress.isEmpty()) return delegate
+    return object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            if (!hostname.equals(MADI_HOST, ignoreCase = true)) return delegate.lookup(hostname)
+            val resolved = egress.flatMap { host ->
+                runCatching { InetAddress.getAllByName(host).toList() }.getOrElse { emptyList() }
+            }
+            return resolved.ifEmpty { delegate.lookup(hostname) }
+        }
+    }
+}
+
 object HttpClientFactory {
     private val log = LoggerFactory.getLogger("HttpClientFactory")
 
-    fun create(): HttpClient {
+    fun create(egress: List<String> = parseEgress(System.getenv("MADI_EGRESS_IPS"))): HttpClient {
         val tm = compositeTrustManager()
         val ctx = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf<javax.net.ssl.TrustManager>(tm), SecureRandom())
         }
+        if (egress.isNotEmpty()) log.info("Выходы к $MADI_HOST по порядку: ${egress.joinToString()}")
         return HttpClient(OkHttp) {
             engine {
                 config {
                     sslSocketFactory(ctx.socketFactory, tm)
                     retryOnConnectionFailure(true)
+                    dns(madiDns(egress))
                 }
             }
             install(ContentNegotiation) {
