@@ -81,6 +81,12 @@ export async function renderAppearance() {
         presetsTitle.textContent = t('themePresets');
         const active = cur.themeMode === 'CUSTOM'
             ? presets.find(p => samePalette(appState.customColors.get(), p.colors)) : null;
+        // Раскрытая тема — та, чья вариация выбрана; смена выбора раскрывает
+        // тему заново, тап по другой теме лишь показывает её вариации.
+        if (active !== shownActive) {
+            shownActive = active;
+            openFamily = active?.variant ? active.family : null;
+        }
         const apply = (p) => {
             appState.customColors.set({ ...p.colors });
             appState.settings.update(s => ({ ...s, themeMode: 'CUSTOM' }));
@@ -91,12 +97,13 @@ export async function renderAppearance() {
             const own = presets.filter(p => p.family === family);
             // Карточка темы показывает выбранную вариацию, иначе первую.
             const shown = own.find(p => p === active) || own[0];
-            // Галочка — у выбранной вариации; карточка её темы только в рамке.
+            // Рамка — у раскрытой темы, галочка — у выбранной вариации внизу;
+            // у AMOLED вариаций нет, он отмечается сам.
             presetGrid.appendChild(presetCard(shown, presetName(family), own.length === 1 && active?.family === family, () => {
                 if (own.length === 1) return apply(own[0]);
-                openFamily = openFamily === family ? null : family;
+                openFamily = family;
                 rerender();
-            }, openFamily === family || active?.family === family));
+            }, openFamily === family));
         }
         variantGrid.replaceChildren();
         variantGrid.hidden = !openFamily;
@@ -121,9 +128,8 @@ export async function renderAppearance() {
     const presetsTitle = sectionTitle(t('themePresets'));
     const presetGrid = el('div.preset-grid');
     const variantGrid = el('div.preset-grid.preset-variants');
-    // Раскрытая тема: при входе — та, чья вариация сейчас выбрана.
-    let openFamily = presets.find(p => appState.settings.get().themeMode === 'CUSTOM'
-        && p.variant && samePalette(appState.customColors.get(), p.colors))?.family || null;
+    let openFamily = null;
+    let shownActive;
     const bar = topBar({ title: t('appearanceMenu'), onBack: back });
     rerender();
 

@@ -121,8 +121,9 @@ fun AppearanceScreen(
             val active = ThemePresets.all.firstOrNull {
                 settings.themeMode == ThemeMode.CUSTOM && customColors == it.colors
             }
-            // Раскрытая тема: по умолчанию — та, чья вариация сейчас выбрана.
-            var openFamily by remember { mutableStateOf(active?.family?.takeIf { active.variant != null }) }
+            // Раскрытая тема — та, чья вариация выбрана; смена выбора раскрывает
+            // тему заново, тап по другой теме лишь показывает её вариации.
+            var openFamily by remember(active) { mutableStateOf(active?.family?.takeIf { active.variant != null }) }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -132,13 +133,14 @@ fun AppearanceScreen(
                     PresetCard(
                         preset = own.firstOrNull { it == active } ?: own.first(),
                         name = ThemePresets.name(s, family),
-                        // Галочка — у выбранной вариации; карточка её темы только в рамке.
+                        // Рамка — у раскрытой темы, галочка — у выбранной вариации внизу;
+                        // у AMOLED вариаций нет, он отмечается сам.
                         selected = own.size == 1 && active?.family == family,
-                        open = openFamily == family || active?.family == family,
+                        open = openFamily == family,
                         modifier = Modifier.width(100.dp),
                         onClick = {
                             if (own.size == 1) viewModel.applyPreset(own.first())
-                            else openFamily = family.takeIf { openFamily != it }
+                            else openFamily = family
                         },
                     )
                 }
