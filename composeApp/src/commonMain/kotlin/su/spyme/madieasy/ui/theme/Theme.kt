@@ -86,7 +86,7 @@ fun MadiEasyTheme(
             DefaultThemeColors.Light.toColorScheme(dark = false)
         ThemeMode.DARK -> DefaultThemeColors.Dark.toColorScheme(dark = true)
         ThemeMode.LIGHT -> DefaultThemeColors.Light.toColorScheme(dark = false)
-        ThemeMode.CUSTOM -> customColors?.toColorScheme(dark = true)
+        ThemeMode.CUSTOM -> customColors?.let { it.toColorScheme(dark = it.isDark()) }
             ?: DefaultThemeColors.Dark.toColorScheme(dark = true)
     }
     MaterialTheme(

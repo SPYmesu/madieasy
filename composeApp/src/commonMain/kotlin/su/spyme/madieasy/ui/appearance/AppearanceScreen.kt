@@ -1,8 +1,11 @@
 package su.spyme.madieasy.ui.appearance
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -13,16 +16,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.ThemeMode
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
+import su.spyme.madieasy.ui.theme.ThemePreset
+import su.spyme.madieasy.ui.theme.ThemePresets
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceScreen(
     viewModel: AppearanceViewModel,
@@ -32,6 +42,7 @@ fun AppearanceScreen(
     val s = LocalStrings.current
     TrackScreenView("Appearance")
     val settings by viewModel.settings.collectAsState()
+    val customColors by viewModel.customColors.collectAsState()
 
     Scaffold(
         topBar = {
@@ -106,6 +117,47 @@ fun AppearanceScreen(
                 }
             }
 
+            SectionTitle(s.themePresets)
+            val active = ThemePresets.all.firstOrNull {
+                settings.themeMode == ThemeMode.CUSTOM && customColors == it.colors
+            }
+            // Раскрытая тема: по умолчанию — та, чья вариация сейчас выбрана.
+            var openFamily by remember { mutableStateOf(active?.family?.takeIf { active.variant != null }) }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ThemePresets.families.forEach { family ->
+                    val own = ThemePresets.ofFamily(family)
+                    PresetCard(
+                        preset = own.firstOrNull { it == active } ?: own.first(),
+                        name = ThemePresets.name(s, family),
+                        selected = active?.family == family,
+                        open = openFamily == family,
+                        modifier = Modifier.width(100.dp),
+                        onClick = {
+                            if (own.size == 1) viewModel.applyPreset(own.first())
+                            else openFamily = family.takeIf { openFamily != it }
+                        },
+                    )
+                }
+            }
+            openFamily?.let { family ->
+                ThemePresets.ofFamily(family).chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { preset ->
+                            PresetCard(
+                                preset = preset,
+                                name = ThemePresets.name(s, preset.variant ?: preset.id),
+                                selected = preset == active,
+                                modifier = Modifier.weight(1f),
+                                onClick = { viewModel.applyPreset(preset) },
+                            )
+                        }
+                    }
+                }
+            }
+
             // Раздел языка
             SectionTitle(s.languageSection)
             AppLanguage.entries.forEach { lang ->
@@ -169,5 +221,41 @@ private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** Превью готовой темы: её фон, кружки основного и акцентных цветов, название. */
+@Composable
+private fun PresetCard(
+    preset: ThemePreset,
+    name: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    open: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = preset.colors
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(c.background))
+            .border(
+                width = if (selected || open) 2.dp else 1.dp,
+                color = if (selected || open) MaterialTheme.colorScheme.primary else Color(c.outlineVariant),
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(c.primary, c.secondary, c.tertiary).forEach {
+                Box(Modifier.size(16.dp).clip(CircleShape).background(Color(it)))
+            }
+            Spacer(Modifier.weight(1f))
+            if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color(c.primary), modifier = Modifier.size(16.dp))
+        }
+        Text(text = name, style = MaterialTheme.typography.bodyMedium, color = Color(c.onBackground), maxLines = 1)
     }
 }

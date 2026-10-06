@@ -11,6 +11,7 @@ import su.spyme.madieasy.data.model.AppSettings
 import su.spyme.madieasy.data.model.CustomThemeColors
 import su.spyme.madieasy.data.model.ThemeMode
 import su.spyme.madieasy.data.repository.SettingsRepository
+import su.spyme.madieasy.ui.theme.ThemePreset
 
 class AppearanceViewModel(
     private val settingsRepository: SettingsRepository
@@ -38,6 +39,14 @@ class AppearanceViewModel(
 
     fun setCustomColors(colors: CustomThemeColors) {
         viewModelScope.launch { settingsRepository.setCustomColors(colors) }
+    }
+
+    /** Готовая тема — это просто палитра для режима «Своя». */
+    fun applyPreset(preset: ThemePreset) {
+        viewModelScope.launch {
+            settingsRepository.setCustomColors(preset.colors)
+            settingsRepository.setThemeMode(ThemeMode.CUSTOM)
+        }
     }
 
     fun resetCustomColors() {
