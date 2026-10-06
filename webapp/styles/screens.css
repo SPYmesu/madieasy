@@ -678,6 +678,9 @@
     overflow: hidden;
     background: var(--md-surface-variant);
     touch-action: none;
+    /* Карту таскают мышью — номера кабинетов не должны выделяться и перехватывать перетаскивание. */
+    -webkit-user-select: none;
+    user-select: none;
 }
 .nav-canvas-full svg {
     width: 100%;
