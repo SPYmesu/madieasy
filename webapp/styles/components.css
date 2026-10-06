@@ -307,7 +307,7 @@
 /* Готовые темы: карточка рисуется цветами своей палитры, а не текущей темы. */
 .preset-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    grid-template-columns: repeat(3, 1fr);
     gap: 10px;
     margin: 8px 16px;
 }
@@ -325,6 +325,7 @@
 .preset-dot { width: 16px; height: 16px; border-radius: 50%; }
 .preset-check { margin-inline-start: auto; display: flex; }
 .preset-check svg { width: 16px; height: 16px; }
+.preset-wide { grid-column: 1 / -1; }
 .preset-variants { grid-template-columns: repeat(2, 1fr); }
 .preset-variants[hidden] { display: none; }
 .preset-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

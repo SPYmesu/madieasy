@@ -32,7 +32,7 @@ import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.theme.ThemePreset
 import su.spyme.madieasy.ui.theme.ThemePresets
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceScreen(
     viewModel: AppearanceViewModel,
@@ -124,38 +124,50 @@ fun AppearanceScreen(
             // Раскрытая тема — та, чья вариация выбрана; смена выбора раскрывает
             // тему заново, тап по другой теме лишь показывает её вариации.
             var openFamily by remember(active) { mutableStateOf(active?.family?.takeIf { active.variant != null }) }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ThemePresets.families.forEach { family ->
-                    val own = ThemePresets.ofFamily(family)
+            // AMOLED без вариаций — отдельной строкой во всю ширину, под ним
+            // темы по три в ряд; рамка — у раскрытой темы, галочка — у
+            // выбранной вариации внизу или у самого AMOLED.
+            val (single, families) = ThemePresets.families.partition { ThemePresets.ofFamily(it).size == 1 }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                single.forEach { family ->
+                    val preset = ThemePresets.ofFamily(family).first()
                     PresetCard(
-                        preset = own.firstOrNull { it == active } ?: own.first(),
+                        preset = preset,
                         name = ThemePresets.name(s, family),
-                        // Рамка — у раскрытой темы, галочка — у выбранной вариации внизу;
-                        // у AMOLED вариаций нет, он отмечается сам.
-                        selected = own.size == 1 && active?.family == family,
-                        open = openFamily == family,
-                        modifier = Modifier.width(100.dp),
-                        onClick = {
-                            if (own.size == 1) viewModel.applyPreset(own.first())
-                            else openFamily = family
-                        },
+                        selected = preset == active,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { viewModel.applyPreset(preset) },
                     )
+                }
+                families.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { family ->
+                            val own = ThemePresets.ofFamily(family)
+                            PresetCard(
+                                preset = own.firstOrNull { it == active } ?: own.first(),
+                                name = ThemePresets.name(s, family),
+                                selected = false,
+                                open = openFamily == family,
+                                modifier = Modifier.weight(1f),
+                                onClick = { openFamily = family },
+                            )
+                        }
+                    }
                 }
             }
             openFamily?.let { family ->
-                ThemePresets.ofFamily(family).chunked(2).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { preset ->
-                            PresetCard(
-                                preset = preset,
-                                name = ThemePresets.name(s, preset.variant ?: preset.id),
-                                selected = preset == active,
-                                modifier = Modifier.weight(1f),
-                                onClick = { viewModel.applyPreset(preset) },
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ThemePresets.ofFamily(family).chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { preset ->
+                                PresetCard(
+                                    preset = preset,
+                                    name = ThemePresets.name(s, preset.variant ?: preset.id),
+                                    selected = preset == active,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { viewModel.applyPreset(preset) },
+                                )
+                            }
                         }
                     }
                 }

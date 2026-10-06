@@ -97,13 +97,16 @@ export async function renderAppearance() {
             const own = presets.filter(p => p.family === family);
             // Карточка темы показывает выбранную вариацию, иначе первую.
             const shown = own.find(p => p === active) || own[0];
-            // Рамка — у раскрытой темы, галочка — у выбранной вариации внизу;
-            // у AMOLED вариаций нет, он отмечается сам.
-            presetGrid.appendChild(presetCard(shown, presetName(family), own.length === 1 && active?.family === family, () => {
+            // AMOLED без вариаций — отдельной строкой во всю ширину, под ним
+            // темы по три в ряд; рамка — у раскрытой темы, галочка — у
+            // выбранной вариации внизу или у самого AMOLED.
+            const card = presetCard(shown, presetName(family), own.length === 1 && active?.family === family, () => {
                 if (own.length === 1) return apply(own[0]);
                 openFamily = family;
                 rerender();
-            }, openFamily === family));
+            }, openFamily === family);
+            if (own.length === 1) card.classList.add('preset-wide');
+            presetGrid.appendChild(card);
         }
         variantGrid.replaceChildren();
         variantGrid.hidden = !openFamily;
