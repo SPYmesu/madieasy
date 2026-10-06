@@ -41,7 +41,7 @@
 ## Структура
 
 - `index.html` — единая точка входа, подключает `/js/main.js`. Telegram SDK
-  грузится всегда, VK Bridge — условно (только при `vk_app_id` в query).
+  (завендорен в `assets/vendor/`) грузится всегда, VK Bridge — условно (только при `vk_app_id` в query).
 - `styles/` — `reset.css`, `theme.css` (CSS-переменные, заполняются `theme.js`),
   `components.css`, `screens.css`.
 - `js/` — `main.js` (бутстрап, состояние, маршруты), `platform.js` (адаптер

@@ -4,7 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0">
     <title>MadiEasy</title>
-    <script src="https://telegram.org/js/telegram-web-app.js?56"></script>
+    <!--
+      Telegram SDK завендорен локально (см. assets/vendor/README.md):
+      с telegram.org он блокировал разбор страницы на ~1 с (отдельный
+      TLS-хендшейк, плюс замедление telegram.org у российских провайдеров).
+    -->
+    <script src="/assets/vendor/telegram-web-app.js"></script>
     <!--
       VK Mini Apps требует, чтобы VK Bridge был подключён обычным <script>
       и событие VKWebAppInit ушло как можно раньше (до основных ресурсов,

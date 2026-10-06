@@ -97,6 +97,6 @@ fun Application.configureRouting(
 
         // Статика WebApp. ОБЯЗАТЕЛЬНО последней — иначе её SPA-фоллбэк
         // перехватит /api/* раньше, чем сработают REST-роуты выше.
-        webappRoutes(config)
+        webappRoutes(config.webappDir)
     }
 }

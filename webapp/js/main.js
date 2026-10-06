@@ -3,8 +3,8 @@
  * выбранная группа), здесь же подключается роутер и регистрируются
  * экраны.
  */
-import { applyTheme } from './theme.js';
-import { initI18n, setLanguage } from './i18n.js';
+import { applyTheme, loadTheme } from './theme.js';
+import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { store } from './cache.js';
 import { atom } from './state.js';
 import { initRouter, navigate, registerScreen } from './router.js';
@@ -181,6 +181,12 @@ async function main() {
     // запустились (а не свалились на парсе).
     try { window.__bootReady = true; } catch {}
     dbg.step('starting…');
+
+    // Статические JSON не зависят от настроек — запускаем их сразу и
+    // параллельно, а не по одному вслед за bootSettings. Результаты
+    // кешируются в i18n.js/theme.js, ошибки всплывут ниже в initI18n.
+    const assetsReady = Promise.all([loadBundle(), loadTheme()]).catch(() => {});
+    const versionInfo = fetch('/assets/generated/version.json').then(r => r.json()).catch(() => null);
     const envInfo = `env=${platform.name}`;
 
     // Признак загрузки внутри нативного WebView приложения (новости /
@@ -212,14 +218,10 @@ async function main() {
     // оставшейся части бутстрапа (фейл загрузки i18n, поломанный
     // theme.json и т.п.) сразу попали в аналитику. Версия лежит в
     // /assets/generated/version.json, читаем best-effort.
-    let appVersion, buildNumber;
-    try {
-        const v = await fetch('/assets/generated/version.json').then(r => r.json());
-        appVersion = v?.version;
-        buildNumber = v?.buildNumber;
-    } catch {}
-    initAnalytics({ appVersion, buildNumber }).catch(() => {});
+    const v = await versionInfo;
+    initAnalytics({ appVersion: v?.version, buildNumber: v?.buildNumber }).catch(() => {});
 
+    await withTimeout('assets', 8000, assetsReady).catch(() => {});
     dbg.step(`${envInfo} — i18n…`);
     await withTimeout('initI18n', 8000, initI18n(appState.settings.get().language || 'ru'));
 

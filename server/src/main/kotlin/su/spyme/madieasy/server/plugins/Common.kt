@@ -9,9 +9,11 @@ import io.ktor.server.plugins.compression.deflate
 import io.ktor.server.plugins.compression.gzip
 import io.ktor.server.plugins.compression.minimumSize
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
+import io.ktor.server.request.path
 import io.ktor.http.CacheControl
 import io.ktor.http.content.CachingOptions
 import org.slf4j.event.Level
+import su.spyme.madieasy.server.webapp.VERSIONED_PREFIX
 
 fun Application.configureCommon() {
     install(DefaultHeaders) {
@@ -25,7 +27,12 @@ fun Application.configureCommon() {
         deflate { minimumSize(1024) }
     }
     install(CachingHeaders) {
-        options { _, outgoingContent ->
+        options { call, outgoingContent ->
+            // /v/<версия>/… — адрес меняется вместе с содержимым (см.
+            // StaticRoutes.renderIndex), поэтому кешируем на год.
+            if (call.request.path().startsWith(VERSIONED_PREFIX)) {
+                return@options CachingOptions(CacheControl.MaxAge(365 * 24 * 3600, visibility = CacheControl.Visibility.Public))
+            }
             val ct = outgoingContent.contentType?.withoutParameters()?.toString()?.lowercase()
             // Telegram WebView очень любит держать в кеше старые версии /js
             // и /css между сессиями. `no-cache` тут не помогает — он лишь

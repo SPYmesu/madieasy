@@ -19,3 +19,14 @@ SDK VK Mini Apps (`@vkontakte/vk-bridge`, browser-сборка). Подключ�
 (на момент вендоринга — 2.15.12). Экспортирует `window.vkBridge` с
 методами `send(method, params) -> Promise` и `subscribe/unsubscribe`.
 Обновлять — перекачать тот же файл и заменить.
+
+## telegram-web-app.js
+
+SDK Telegram Mini Apps (`window.Telegram.WebApp`). Раньше грузился
+напрямую с telegram.org обычным `<script>` в `<head>` и блокировал разбор
+страницы: отдельный TLS-хендшейк (~1 с) плюс замедление telegram.org у
+российских провайдеров. Вне Telegram безвреден.
+
+**Источник:** `https://telegram.org/js/telegram-web-app.js` (на момент
+вендоринга — с методами до Bot API 9.6). Обновлять — перекачать тот же
+файл и заменить, когда понадобятся новые методы `Telegram.WebApp`.
