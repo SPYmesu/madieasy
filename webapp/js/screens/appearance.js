@@ -4,6 +4,7 @@ import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { icons } from '../icons.js';
 import { loadTheme } from '../theme.js';
+import { platform } from '../platform.js';
 
 const THEME_MODES = [
     { id: 'SYSTEM', labelKey: 'themeSystem' },
@@ -221,46 +222,90 @@ export async function renderThemeEditor() {
 
 function showColorPickerDialog(title, initial, onApply) {
     let { r, g, b } = hexToRgb(initial) || { r: 91, g: 155, b: 213 };
+    // Круг и яркость правят HSV, ползунки и HEX — RGB; держим оба и
+    // пересчитываем одно из другого, чтобы у серого не терялся оттенок.
+    let [h, s, v] = rgbToHsv(r, g, b);
     let hex = rgbToHex(r, g, b);
 
     const scrim = el('div.bottom-sheet-scrim', { onClick: (e) => { if (e.target === scrim) close(); } });
     const sheet = el('div.bottom-sheet.color-picker');
-    const swatch = el('div.color-preview', { style: { background: hex } });
+    // Было → стало
+    const newSwatch = el('div', { style: { background: hex } });
+    const swatch = el('div.color-preview', null, el('div', { style: { background: hex } }), newSwatch);
     const hexInput = el('input.text-field.hex-input', { value: hex.toUpperCase(), maxlength: 7 });
-    const sliderRow = (label, value, onChange) => {
+    const sliderRow = (label, value, onChange, cls = '') => {
         const sl = el('input', { type: 'range', min: 0, max: 255, value, onInput: (e) => onChange(parseInt(e.target.value, 10)) });
-        return el('div.slider-row', null,
+        return el(`div.slider-row${cls}`, null,
             el('span', null, label),
             sl,
             el('span.slider-value', null, value),
         );
     };
-    let rSlider, gSlider, bSlider;
+
+    // Круг оттенков: угол — оттенок (0° справа, по часовой), расстояние
+    // от центра — насыщенность; яркость только затемняет круг.
+    const wheelShade = el('div.color-wheel-shade');
+    const thumb = el('div.color-wheel-thumb');
+    const wheel = el('div.color-wheel', null, wheelShade, thumb);
+    const pick = (e) => {
+        const rect = wheel.getBoundingClientRect();
+        const dx = e.clientX - rect.left - rect.width / 2;
+        const dy = e.clientY - rect.top - rect.height / 2;
+        h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+        s = Math.min(1, Math.hypot(dx, dy) / (rect.width / 2));
+        fromHsv();
+    };
+    wheel.addEventListener('pointerdown', (e) => { wheel.setPointerCapture(e.pointerId); pick(e); });
+    wheel.addEventListener('pointermove', (e) => { if (wheel.hasPointerCapture(e.pointerId)) pick(e); });
+
+    let rSlider, gSlider, bSlider, vSlider;
     function refreshUi() {
         hex = rgbToHex(r, g, b);
-        swatch.style.background = hex;
+        newSwatch.style.background = hex;
         hexInput.value = hex.toUpperCase();
+        const rad = h * Math.PI / 180;
+        thumb.style.left = `${50 + Math.cos(rad) * s * 50}%`;
+        thumb.style.top = `${50 + Math.sin(rad) * s * 50}%`;
+        thumb.style.background = hex;
+        wheelShade.style.opacity = 1 - v;
         if (rSlider) {
             rSlider.children[1].value = r; rSlider.children[2].textContent = r;
             gSlider.children[1].value = g; gSlider.children[2].textContent = g;
             bSlider.children[1].value = b; bSlider.children[2].textContent = b;
+            const vv = Math.round(v * 255);
+            vSlider.children[1].value = vv; vSlider.children[2].textContent = vv;
         }
+    }
+    function fromHsv() {
+        [r, g, b] = hsvToRgb(h, s, v);
+        refreshUi();
+    }
+    function fromRgb() {
+        const [hh, ss, vv] = rgbToHsv(r, g, b);
+        if (ss > 0) h = hh;
+        if (vv > 0) s = ss;
+        v = vv;
+        refreshUi();
     }
 
     hexInput.addEventListener('input', () => {
         const parsed = hexToRgb(hexInput.value);
-        if (parsed) { r = parsed.r; g = parsed.g; b = parsed.b; refreshUi(); }
+        if (parsed) { r = parsed.r; g = parsed.g; b = parsed.b; fromRgb(); }
     });
 
-    rSlider = sliderRow('R', r, (v) => { r = v; refreshUi(); });
-    gSlider = sliderRow('G', g, (v) => { g = v; refreshUi(); });
-    bSlider = sliderRow('B', b, (v) => { b = v; refreshUi(); });
+    vSlider = sliderRow(t('colorBrightness'), Math.round(v * 255), (x) => { v = x / 255; fromHsv(); }, '.slider-row-wide');
+    rSlider = sliderRow('R', r, (x) => { r = x; fromRgb(); });
+    gSlider = sliderRow('G', g, (x) => { g = x; fromRgb(); });
+    bSlider = sliderRow('B', b, (x) => { b = x; fromRgb(); });
+    refreshUi();
 
     sheet.appendChild(el('div.bottom-sheet-handle'));
     // Заголовок с именем цвета — иначе непонятно, какой из двух десятков
     // сейчас правится: в мобильном диалоге он есть.
     sheet.appendChild(el('div.note-dialog-title', null, title));
     sheet.appendChild(swatch);
+    sheet.appendChild(wheel);
+    sheet.appendChild(vSlider);
     sheet.appendChild(hexInput);
     sheet.appendChild(rSlider);
     sheet.appendChild(gSlider);
@@ -273,7 +318,9 @@ function showColorPickerDialog(title, initial, onApply) {
     );
     scrim.appendChild(sheet);
     document.body.appendChild(scrim);
-    function close() { scrim.remove(); }
+    // Вертикальный жест по кругу иначе сворачивает Telegram.
+    platform.setVerticalSwipes(false);
+    function close() { scrim.remove(); platform.setVerticalSwipes(true); }
 }
 
 function hexToRgb(h) {
@@ -285,4 +332,20 @@ function hexToRgb(h) {
 }
 function rgbToHex(r, g, b) {
     return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+/** RGB 0..255 → [оттенок 0..360, насыщенность 0..1, яркость 0..1]. */
+function rgbToHsv(r, g, b) {
+    const [rf, gf, bf] = [r / 255, g / 255, b / 255];
+    const max = Math.max(rf, gf, bf);
+    const d = max - Math.min(rf, gf, bf);
+    let h = 0;
+    if (d) h = max === rf ? 60 * (((gf - bf) / d) % 6) : max === gf ? 60 * ((bf - rf) / d + 2) : 60 * ((rf - gf) / d + 4);
+    return [(h + 360) % 360, max ? d / max : 0, max];
+}
+function hsvToRgb(h, s, v) {
+    const f = (n) => {
+        const k = (n + h / 60) % 6;
+        return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255);
+    };
+    return [f(5), f(3), f(1)];
 }

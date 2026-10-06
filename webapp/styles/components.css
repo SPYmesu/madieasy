@@ -330,12 +330,48 @@
 .preset-variants[hidden] { display: none; }
 .preset-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+.color-picker { max-height: 92vh; overflow-y: auto; }
 .color-picker .color-preview {
+    display: flex;
+    overflow: hidden;
     width: 100%;
     height: 56px;
     border-radius: 12px;
     border: 1.5px solid var(--md-outline-variant);
     margin: 8px 0 16px;
+}
+.color-picker .color-preview > div { flex: 1; }
+.color-picker .color-preview > div + div { flex: 2; }
+/* Круг оттенков: conic-gradient от 3 часов, как и угол в pick(). */
+.color-wheel {
+    position: relative;
+    width: 220px;
+    height: 220px;
+    margin: 0 auto 12px;
+    border-radius: 50%;
+    background:
+        radial-gradient(closest-side, #fff, rgba(255, 255, 255, 0)),
+        conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+    touch-action: none;
+    cursor: crosshair;
+}
+.color-wheel-shade {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: #000;
+    pointer-events: none;
+}
+.color-wheel-thumb {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .4);
+    pointer-events: none;
 }
 .color-picker .hex-input {
     width: 100%;
@@ -352,6 +388,7 @@
     gap: 12px;
     padding: 6px 0;
 }
+.slider-row-wide { grid-template-columns: 72px 1fr 40px; }
 .slider-row input[type=range] {
     width: 100%;
 }
