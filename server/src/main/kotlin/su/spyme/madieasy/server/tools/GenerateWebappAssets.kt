@@ -1,6 +1,7 @@
 package su.spyme.madieasy.server.tools
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,6 +17,7 @@ import su.spyme.madieasy.ui.strings.stringsEn
 import su.spyme.madieasy.ui.strings.stringsFr
 import su.spyme.madieasy.ui.strings.stringsRu
 import su.spyme.madieasy.ui.theme.DefaultThemeColors
+import su.spyme.madieasy.ui.theme.ThemePresets
 import java.io.File
 
 /**
@@ -49,6 +51,14 @@ fun main(args: Array<String>) {
     val theme = buildJsonObject {
         put("light", DefaultThemeColors.Light.toHexJson())
         put("dark", DefaultThemeColors.Dark.toHexJson())
+        put("presets", JsonArray(ThemePresets.all.map { p ->
+            buildJsonObject {
+                put("id", JsonPrimitive(p.id))
+                put("family", JsonPrimitive(p.family))
+                p.variant?.let { put("variant", JsonPrimitive(it)) }
+                put("colors", p.colors.toHexJson())
+            }
+        }))
     }
     File(outDir, "theme.json").writeText(json.encodeToString(JsonObject.serializer(), theme))
 

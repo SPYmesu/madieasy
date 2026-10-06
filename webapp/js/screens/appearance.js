@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, button } from '../components.js';
-import { t, setLanguage } from '../i18n.js';
+import { t, setLanguage, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { icons } from '../icons.js';
@@ -19,7 +19,28 @@ const LANGUAGES = [
     { code: 'fr', labelKey: 'languageFr' },
 ];
 
+const presetName = (id) => currentStrings()?.themePresetNames?.[id] || id;
+
+const samePalette = (a, b) => !!a && !!b && Object.keys(b).every(k => a[k] === b[k]);
+
+/** Превью палитры: её фон, кружки трёх акцентов, подпись. */
+function presetCard(p, name, selected, onClick) {
+    const c = p.colors;
+    return el(`div.preset-card${selected ? '.selected' : ''}`, {
+        style: { background: c.background, color: c.onBackground, borderColor: selected ? '' : c.outlineVariant },
+        onClick,
+    },
+        el('div.preset-dots', null,
+            ...[c.primary, c.secondary, c.tertiary].map(col => el('span.preset-dot', { style: { background: col } })),
+            selected ? el('span.preset-check', { style: { color: c.primary } }, icons.check()) : null,
+        ),
+        el('div.preset-name', null, name),
+    );
+}
+
 export async function renderAppearance() {
+    const presets = (await loadTheme())?.presets || [];
+
     const sectionTitle = (text) => el('div.section-title', null, text);
 
     function pickerRow(label, selected, onPick) {
@@ -56,6 +77,32 @@ export async function renderAppearance() {
                 ),
             );
         }
+        presetsTitle.textContent = t('themePresets');
+        const active = cur.themeMode === 'CUSTOM'
+            ? presets.find(p => samePalette(appState.customColors.get(), p.colors)) : null;
+        const apply = (p) => {
+            appState.customColors.set({ ...p.colors });
+            appState.settings.update(s => ({ ...s, themeMode: 'CUSTOM' }));
+            rerender();
+        };
+        presetGrid.replaceChildren();
+        for (const family of [...new Set(presets.map(p => p.family))]) {
+            const own = presets.filter(p => p.family === family);
+            // Карточка темы показывает выбранную вариацию, иначе первую.
+            const shown = own.find(p => p === active) || own[0];
+            const card = presetCard(shown, presetName(family), active?.family === family, () => {
+                if (own.length === 1) return apply(own[0]);
+                openFamily = openFamily === family ? null : family;
+                rerender();
+            });
+            if (openFamily === family) card.classList.add('open');
+            presetGrid.appendChild(card);
+        }
+        variantGrid.replaceChildren();
+        variantGrid.hidden = !openFamily;
+        for (const p of presets.filter(p => p.family === openFamily)) {
+            variantGrid.appendChild(presetCard(p, presetName(p.variant), p === active, () => apply(p)));
+        }
         for (const l of LANGUAGES) {
             langSection.appendChild(
                 pickerRow(t(l.labelKey), cur.language === l.code, () => {
@@ -71,12 +118,18 @@ export async function renderAppearance() {
     const langSection = el('div');
     const themeTitle = sectionTitle(t('themeSection'));
     const langTitle = sectionTitle(t('languageSection'));
+    const presetsTitle = sectionTitle(t('themePresets'));
+    const presetGrid = el('div.preset-grid');
+    const variantGrid = el('div.preset-grid.preset-variants');
+    // Раскрытая тема: при входе — та, чья вариация сейчас выбрана.
+    let openFamily = presets.find(p => appState.settings.get().themeMode === 'CUSTOM'
+        && p.variant && samePalette(appState.customColors.get(), p.colors))?.family || null;
     const bar = topBar({ title: t('appearanceMenu'), onBack: back });
     rerender();
 
     return scaffold({
         topBar: bar,
-        children: [themeTitle, themeSection, langTitle, langSection],
+        children: [themeTitle, themeSection, presetsTitle, presetGrid, variantGrid, langTitle, langSection],
     });
 }
 
