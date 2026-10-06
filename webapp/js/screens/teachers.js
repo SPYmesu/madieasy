@@ -6,6 +6,7 @@ import { store } from '../cache.js';
 import { attachPullRefresh } from '../pull-refresh.js';
 import { dateFromIso, formatDateDot } from '../dateutil.js';
 import { icons } from '../icons.js';
+import { roomBadge } from '../nav-helpers.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
     mergeTeachers, loadZaochTeacherKeys, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
@@ -236,7 +237,7 @@ export async function renderTeacherSchedule(params) {
             null,
             el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
-                lesson.room ? el('span.lesson-room', null, lesson.room) : null,
+                lesson.room ? roomBadge(lesson.room) : null,
             ),
             el('div.lesson-subject', null, lesson.subject),
             el('div.lesson-meta-row', null,
@@ -262,7 +263,7 @@ export async function renderTeacherSchedule(params) {
                 el('div.zaoch-lesson-body', null,
                     el('div.zaoch-lesson-subject', null, l.subject),
                     l.who ? el('div.zaoch-lesson-meta', null, l.who) : null,
-                    l.room ? el('div.zaoch-lesson-meta', null, l.room) : null,
+                    l.room ? el('div.zaoch-lesson-meta', null, roomBadge(l.room)) : null,
                     l.isExam ? el('div.zaoch-lesson-exam', null, s.examLabel) : null,
                 ),
             ));
@@ -316,7 +317,7 @@ export async function renderTeacherSchedule(params) {
                     el('div.lesson-time-row', null,
                         el('span.lesson-time.exam-time', null,
                             `${dt.getDate()} ${currentStrings().monthsGenitive[dt.getMonth()]} ${dt.getFullYear()}, ${hh}:${mm}`),
-                        exam.room ? el('span.lesson-room', null, exam.room) : null,
+                        exam.room ? roomBadge(exam.room) : null,
                     ),
                     el('div.lesson-subject', null, exam.subject),
                 ));

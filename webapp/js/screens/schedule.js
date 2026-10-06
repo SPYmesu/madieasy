@@ -10,7 +10,7 @@ import {
     formatDateDot, dateFromIso,
 } from '../dateutil.js';
 import { store } from '../cache.js';
-import { firstRoomToken, pickNavFrom } from '../nav-helpers.js';
+import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom,
     applyPinRotation, isLessonPinned,
@@ -341,7 +341,7 @@ export async function renderSchedule() {
                     null,
                     el('div.lesson-time-row', null,
                         el('span.lesson-time.exam-time', null, `${hh}:${mm}`),
-                        exam.room ? el('span.lesson-room', null, exam.room) : null,
+                        exam.room ? roomBadge(exam.room, DEFAULT_NAV_FROM) : null,
                     ),
                     el('div.lesson-subject', null, exam.subject),
                     exam.teacher ? el('div.lesson-teacher', null, exam.teacher) : null,
@@ -409,26 +409,11 @@ export async function renderSchedule() {
             OTHER: '',
         })[lesson.frequency] || '';
 
-        // Стрелку «как пройти» показываем только когда навигация доступна
-        // (рантайм-гейт). Пока бэкенд не готов — бейдж кабинета без стрелки.
-        const navTo = (appState.navAvailable.get() && lesson.room) ? firstRoomToken(lesson.room) : null;
-        const navFrom = pickNavFrom(previousLesson, lesson);
         const card = el(`div.${cardClass}`, null,
             el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
                 timeHint ? el('span.lesson-time-hint', null, timeHint) : null,
-                lesson.room ? el('span.lesson-room' + (navTo ? '.lesson-room-nav' : ''),
-                    navTo ? {
-                        role: 'button',
-                        'aria-label': t('navHowToGet'),
-                        title: t('navHowToGet'),
-                        onClick: (e) => {
-                            e.stopPropagation();
-                            navigate(`#/nav?from=${encodeURIComponent(navFrom)}&to=${encodeURIComponent(navTo)}`);
-                        },
-                    } : null,
-                    // Стрелка внутри бейджа кабинета — как в android.
-                    lesson.room + (navTo ? '  →' : '')) : null,
+                lesson.room ? roomBadge(lesson.room, pickNavFrom(previousLesson, lesson)) : null,
             ),
             isLessonToday && stateOfLesson !== 'UPCOMING'
                 ? el('div.lesson-progress', null,

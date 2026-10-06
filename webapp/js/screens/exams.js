@@ -1,12 +1,12 @@
 import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
-import { back, navigate } from '../router.js';
+import { back } from '../router.js';
 import { appState } from '../main.js';
 import { attachPullRefresh } from '../pull-refresh.js';
 import { dateFromIso, formatDateDot } from '../dateutil.js';
 import { icons } from '../icons.js';
-import { firstRoomToken, DEFAULT_NAV_FROM } from '../nav-helpers.js';
+import { roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import { store } from '../cache.js';
 
 // Кэш расписания, который пишет экран расписания: сессия лежит там же,
@@ -116,26 +116,13 @@ export async function renderExamSchedule() {
 
         const list = el('div.lesson-list');
         for (const exam of exams) {
-            // Стрелку «как пройти» показываем только когда навигация доступна
-            // (рантайм-гейт) — так же, как на карточке пары и в мобилке.
-            const navTo = (appState.navAvailable.get() && exam.room)
-                ? firstRoomToken(exam.room)
-                : null;
             list.appendChild(
                 el('div.lesson-card',
                     null,
                     el('div.lesson-time-row',
                         null,
                         el('span.lesson-time.exam-time', null, formatExamDate(exam.dateTime)),
-                        exam.room ? el('span.lesson-room' + (navTo ? '.lesson-room-nav' : ''),
-                            navTo ? {
-                                role: 'button',
-                                'aria-label': t('navHowToGet'),
-                                title: t('navHowToGet'),
-                                onClick: () => navigate(
-                                    `#/nav?from=${encodeURIComponent(DEFAULT_NAV_FROM)}&to=${encodeURIComponent(navTo)}`),
-                            } : null,
-                            exam.room + (navTo ? '  →' : '')) : null,
+                        exam.room ? roomBadge(exam.room, DEFAULT_NAV_FROM) : null,
                     ),
                     el('div.exam-clock', null, formatExamTime(exam.dateTime)),
                     el('div.lesson-subject', null, exam.subject),

@@ -22,7 +22,7 @@ import su.spyme.madieasy.data.model.Exam
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
-import su.spyme.madieasy.ui.navigation.firstRoomToken
+import su.spyme.madieasy.ui.navigation.RoomBadge
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 
@@ -183,23 +183,7 @@ private fun ExamListCard(
                     color = MaterialTheme.colorScheme.error
                 )
                 if (exam.room.isNotEmpty()) {
-                    val navTarget = firstRoomToken(exam.room)
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = if (onOpenRoute != null && navTarget != null) {
-                            Modifier.clickable { onOpenRoute(DEFAULT_NAV_FROM, navTarget) }
-                        } else {
-                            Modifier
-                        }
-                    ) {
-                        Text(
-                            text = exam.room + (if (onOpenRoute != null && navTarget != null) "  →" else ""),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
+                    RoomBadge(exam.room, onOpenRoute?.let { open -> { to: String -> open(DEFAULT_NAV_FROM, to) } })
                 }
             }
             Spacer(Modifier.height(4.dp))

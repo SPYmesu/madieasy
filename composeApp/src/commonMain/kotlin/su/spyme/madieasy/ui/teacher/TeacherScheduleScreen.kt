@@ -30,6 +30,7 @@ import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
+import su.spyme.madieasy.ui.navigation.RoomBadge
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -38,7 +39,10 @@ import su.spyme.madieasy.ui.strings.resolveErrorText
 @Composable
 fun TeacherScheduleScreen(
     viewModel: TeacherScheduleViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // Маршрут до кабинета без точки «откуда»: смотрящий — не этот
+    // преподаватель, откуда идти, он укажет сам. null — навигация недоступна.
+    onOpenRoute: ((to: String) -> Unit)? = null,
 ) {
     val s = LocalStrings.current
     TrackScreenView("TeacherSchedule")
@@ -141,7 +145,7 @@ fun TeacherScheduleScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(es.exams.size) { i ->
-                                        TeacherExamCard(es.exams[i], s)
+                                        TeacherExamCard(es.exams[i], s, onOpenRoute)
                                     }
                                 }
                             }
@@ -173,7 +177,7 @@ fun TeacherScheduleScreen(
                         ) {
                             schedule?.days?.forEach { day ->
                                 item(key = "day-${day.dayOfWeek}") {
-                                    TeacherDayCard(day, s)
+                                    TeacherDayCard(day, s, onOpenRoute)
                                 }
                             }
                             // Заочные пары преподавателя — по конкретным датам.
@@ -190,7 +194,7 @@ fun TeacherScheduleScreen(
                                 }
                                 byDate.forEach { (date, lessons) ->
                                     item(key = "zaoch-$date") {
-                                        ZaochDateCard(date, lessons, s)
+                                        ZaochDateCard(date, lessons, s, onOpenRoute)
                                     }
                                 }
                             }
@@ -203,7 +207,7 @@ fun TeacherScheduleScreen(
 }
 
 @Composable
-private fun TeacherDayCard(day: TeacherDaySchedule, s: Strings) {
+private fun TeacherDayCard(day: TeacherDaySchedule, s: Strings, onOpenRoute: ((String) -> Unit)?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -220,7 +224,7 @@ private fun TeacherDayCard(day: TeacherDaySchedule, s: Strings) {
             )
             Spacer(Modifier.height(8.dp))
             day.lessons.forEachIndexed { index, lesson ->
-                TeacherLessonRow(lesson, s)
+                TeacherLessonRow(lesson, s, onOpenRoute)
                 if (index < day.lessons.lastIndex) {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 8.dp),
@@ -233,7 +237,7 @@ private fun TeacherDayCard(day: TeacherDaySchedule, s: Strings) {
 }
 
 @Composable
-private fun TeacherLessonRow(lesson: TeacherLesson, s: Strings) {
+private fun TeacherLessonRow(lesson: TeacherLesson, s: Strings, onOpenRoute: ((String) -> Unit)?) {
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -246,19 +250,7 @@ private fun TeacherLessonRow(lesson: TeacherLesson, s: Strings) {
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
-            if (lesson.room.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = lesson.room,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
+            if (lesson.room.isNotEmpty()) RoomBadge(lesson.room, onOpenRoute)
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -308,7 +300,7 @@ private fun TeacherLessonRow(lesson: TeacherLesson, s: Strings) {
 }
 
 @Composable
-private fun ZaochDateCard(date: LocalDate, lessons: List<ZaochLesson>, s: Strings) {
+private fun ZaochDateCard(date: LocalDate, lessons: List<ZaochLesson>, s: Strings, onOpenRoute: ((String) -> Unit)?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -336,8 +328,7 @@ private fun ZaochDateCard(date: LocalDate, lessons: List<ZaochLesson>, s: String
                             color = MaterialTheme.colorScheme.onSurface)
                         if (l.who.isNotEmpty()) Text(l.who, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (l.room.isNotEmpty()) Text(l.room, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (l.room.isNotEmpty()) Box(Modifier.padding(top = 4.dp)) { RoomBadge(l.room, onOpenRoute) }
                         if (l.isExam) Text(s.examLabel, style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                     }
@@ -384,7 +375,7 @@ private fun frequencyLabel(frequency: Frequency, s: Strings): String = when (fre
 }
 
 @Composable
-private fun TeacherExamCard(exam: su.spyme.madieasy.data.model.Exam, s: Strings) {
+private fun TeacherExamCard(exam: su.spyme.madieasy.data.model.Exam, s: Strings, onOpenRoute: ((String) -> Unit)?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -402,19 +393,7 @@ private fun TeacherExamCard(exam: su.spyme.madieasy.data.model.Exam, s: Strings)
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error
                 )
-                if (exam.room.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
-                    ) {
-                        Text(
-                            text = exam.room,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                }
+                if (exam.room.isNotEmpty()) RoomBadge(exam.room, onOpenRoute)
             }
             Spacer(Modifier.height(4.dp))
             Text(

@@ -46,6 +46,8 @@ import kotlinx.datetime.*
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.icons.LocalIcons
+import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
+import su.spyme.madieasy.ui.navigation.RoomBadge
 import su.spyme.madieasy.ui.navigation.firstRoomToken
 import su.spyme.madieasy.ui.navigation.pickNavFromForLesson
 import su.spyme.madieasy.ui.strings.LocalStrings
@@ -435,6 +437,7 @@ fun ScheduleScreen(
                                 date = date,
                                 examState = examState,
                                 strings = s,
+                                onOpenRoute = if (navAvailable) onOpenRoute else null,
                                 onNavigateToDate = { target ->
                                     val offset = target.toEpochDays() - today.toEpochDays()
                                     coroutineScope.launch {
@@ -827,7 +830,8 @@ private fun ExamPage(
     date: LocalDate,
     examState: ExamScheduleState?,
     strings: Strings,
-    onNavigateToDate: (LocalDate) -> Unit
+    onNavigateToDate: (LocalDate) -> Unit,
+    onOpenRoute: ((from: String, to: String) -> Unit)? = null,
 ) {
     when (examState) {
         is ExamScheduleState.Ready -> {
@@ -847,7 +851,7 @@ private fun ExamPage(
                         )
                     }
                     items(examsToday.size) { i ->
-                        ExamCard(examsToday[i], strings)
+                        ExamCard(examsToday[i], strings, onOpenRoute)
                     }
                 }
             } else {
@@ -878,7 +882,7 @@ private fun ExamPage(
 }
 
 @Composable
-private fun ExamCard(exam: Exam, strings: Strings) {
+private fun ExamCard(exam: Exam, strings: Strings, onOpenRoute: ((from: String, to: String) -> Unit)?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -897,17 +901,7 @@ private fun ExamCard(exam: Exam, strings: Strings) {
                     color = MaterialTheme.colorScheme.error
                 )
                 if (exam.room.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
-                    ) {
-                        Text(
-                            text = exam.room,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
+                    RoomBadge(exam.room, onOpenRoute?.let { open -> { to: String -> open(DEFAULT_NAV_FROM, to) } })
                 }
             }
             Spacer(Modifier.height(8.dp))

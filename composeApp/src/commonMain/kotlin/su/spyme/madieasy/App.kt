@@ -505,7 +505,10 @@ fun App() {
                         }
                         TeacherScheduleScreen(
                             viewModel = schedVm,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onOpenRoute = if (navAvailable) {
+                                { room -> navController.navigate(NavigationRoute(to = room)) }
+                            } else null,
                         )
                     }
 
