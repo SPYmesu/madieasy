@@ -44,13 +44,18 @@ export async function loadTheme() {
     }
 }
 
+// Номер последнего вызова applyTheme: вызов, который ждал theme.json,
+// не должен перекрасить страницу поверх палитры, применённой после него.
+let applySeq = 0;
+
 export async function applyTheme(mode /* 'light' | 'dark' | { ...custom palette } */) {
+    const seq = ++applySeq;
     let palette;
     if (typeof mode === 'object' && mode) {
         palette = mode;
     } else {
         const theme = await loadTheme();
-        if (!theme) return;
+        if (!theme || seq !== applySeq) return;
         palette = theme[mode === 'light' ? 'light' : 'dark'];
     }
     if (!palette) return;
