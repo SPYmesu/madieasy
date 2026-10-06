@@ -276,6 +276,12 @@ async function main() {
     }
 
     dbg.step(`${envInfo} — routing…`);
+    // Иконка на главном экране, добавленная со страницы выбора группы,
+    // каждый раз открывает её же. Если группа уже выбрана — стартуем как
+    // обычно, с расписания.
+    if (location.hash.startsWith('#/groups') && appState.selectedSubject.get()) {
+        history.replaceState(null, '', location.pathname + location.search + '#/');
+    }
     registerScreens();
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => platform.setVerticalSwipes(!route.path.startsWith('/nav')));
