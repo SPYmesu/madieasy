@@ -1061,31 +1061,34 @@ export async function renderSchedule() {
         onClick: () => { if (!isSameDate(pivot, today)) animateTo(new Date(today), 'home'); },
         'aria-label': t('today'),
     }, icons.home());
-    // Прыжок к произвольной дате через нативный date-picker. Скрытый
-    // <input type="date"> лежит в topbar; кнопка открывает его пикер.
+    // Прыжок к произвольной дате через нативный date-picker. Прозрачный
+    // <input type="date"> лежит поверх кнопки-иконки: во встроенном браузере
+    // Telegram на телефоне пикер открывается только от касания самого поля,
+    // showPicker() и программный click() там молча не срабатывают. На
+    // компьютере щелчок по полю открывает пикер лишь по значку — там
+    // открываем его сами.
     const dateInput = el('input', {
         type: 'date',
-        'aria-hidden': 'true',
-        tabindex: '-1',
+        'aria-label': t('goToDate'),
         style: {
-            position: 'absolute', width: '1px', height: '1px',
-            padding: '0', margin: '-1px', border: '0',
-            opacity: '0', pointerEvents: 'none',
+            position: 'absolute', inset: '0', width: '100%', height: '100%',
+            padding: '0', margin: '0', border: '0', fontSize: '16px',
+            opacity: '0', cursor: 'pointer',
         },
+    });
+    dateInput.addEventListener('pointerdown', () => { dateInput.value = toInputDate(pivot); });
+    dateInput.addEventListener('click', () => {
+        try { dateInput.showPicker?.(); } catch {}
     });
     dateInput.addEventListener('change', () => {
         if (!dateInput.value) return;
         const [y, m, d] = dateInput.value.split('-').map(Number);
         animateTo(new Date(y, m - 1, d), 'calendar');
     });
-    const calendarBtn = el('button.icon-btn', {
-        onClick: () => {
-            dateInput.value = toInputDate(pivot);
-            if (dateInput.showPicker) dateInput.showPicker();
-            else dateInput.click();
-        },
-        'aria-label': t('goToDate'),
-    }, icons.calendarMonth());
+    const calendarBtn = el('div', { style: { position: 'relative', display: 'flex' } },
+        el('span.icon-btn', { 'aria-hidden': 'true' }, icons.calendarMonth()),
+        dateInput,
+    );
     // Как в Compose: кнопка Home видна только когда мы не на сегодняшнем дне.
     homeBtn.style.display = 'none';
     function updateHomeBtnVisibility() {
@@ -1103,7 +1106,7 @@ export async function renderSchedule() {
     const screen = scaffold({
         topBar: topBar({
             title: titleNode,
-            actions: [calendarBtn, dateInput, homeBtn, refreshBtn, settingsBtn],
+            actions: [calendarBtn, homeBtn, refreshBtn, settingsBtn],
         }),
         children: [tabsRowEl, bannerHostEl, pagerHost],
     });
