@@ -1066,12 +1066,15 @@ export async function renderSchedule() {
     // Telegram на телефоне пикер открывается только от касания самого поля,
     // showPicker() и программный click() там молча не срабатывают. На
     // компьютере щелчок по полю открывает пикер лишь по значку — там
-    // открываем его сами.
+    // открываем его сами. У поля даты в мобильных браузерах своя
+    // минимальная ширина: без обрезки обёрткой оно ложится поверх
+    // соседних кнопок и перехватывает их нажатия.
     const dateInput = el('input', {
         type: 'date',
         'aria-label': t('goToDate'),
         style: {
             position: 'absolute', inset: '0', width: '100%', height: '100%',
+            minWidth: '0', appearance: 'none', webkitAppearance: 'none',
             padding: '0', margin: '0', border: '0', fontSize: '16px',
             opacity: '0', cursor: 'pointer',
         },
@@ -1085,7 +1088,7 @@ export async function renderSchedule() {
         const [y, m, d] = dateInput.value.split('-').map(Number);
         animateTo(new Date(y, m - 1, d), 'calendar');
     });
-    const calendarBtn = el('div', { style: { position: 'relative', display: 'flex' } },
+    const calendarBtn = el('div', { style: { position: 'relative', display: 'flex', width: '40px', height: '40px', overflow: 'hidden', flex: '0 0 auto' } },
         el('span.icon-btn', { 'aria-hidden': 'true' }, icons.calendarMonth()),
         dateInput,
     );
