@@ -27,8 +27,8 @@ fun firstRoomToken(raw: String?): String? {
 
 /**
  * Подбирает `from` для кнопки «Как пройти» на карточке пары:
- * кабинет предыдущей пары, если она закончилась недавно (≤ 30 мин назад)
- * и в ней указан кабинет. Иначе — главный вход.
+ * кабинет предыдущей пары, если она закончилась недавно (≤ 30 мин назад),
+ * в ней указан кабинет и он не тот же, что у текущей. Иначе — главный вход.
  */
 fun pickNavFromForLesson(currentLesson: Lesson, dayLessons: List<Lesson>, index: Int = -1): String {
     // Индекс приходит от вызывающего (список рисуется через forEachIndexed):
@@ -40,7 +40,10 @@ fun pickNavFromForLesson(currentLesson: Lesson, dayLessons: List<Lesson>, index:
     val prevRange = parseTimeRange(prev.time) ?: return DEFAULT_NAV_FROM
     val curRange = parseTimeRange(currentLesson.time) ?: return DEFAULT_NAV_FROM
     if (curRange.first - prevRange.second > NAV_PREV_LESSON_MAX_GAP_MIN) return DEFAULT_NAV_FROM
-    return firstRoomToken(prev.room) ?: DEFAULT_NAV_FROM
+    val prevRoom = firstRoomToken(prev.room) ?: return DEFAULT_NAV_FROM
+    // Пара в том же кабинете: маршрут «из 534 в 534» навигация не строит.
+    if (prevRoom.equals(firstRoomToken(currentLesson.room), ignoreCase = true)) return DEFAULT_NAV_FROM
+    return prevRoom
 }
 
 /**

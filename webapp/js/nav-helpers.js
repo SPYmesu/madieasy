@@ -43,8 +43,8 @@ export function firstRoomToken(raw) {
 
 /**
  * Возвращает строку для подстановки в `from` кнопки «Как пройти»:
- * кабинет предыдущей пары, если она была недавно и в ней указан
- * кабинет; иначе — главный вход.
+ * кабинет предыдущей пары, если она была недавно, в ней указан кабинет
+ * и он не тот же, что у текущей; иначе — главный вход.
  */
 export function pickNavFrom(previousLesson, currentLesson) {
     if (!previousLesson?.room) return DEFAULT_NAV_FROM;
@@ -52,5 +52,10 @@ export function pickNavFrom(previousLesson, currentLesson) {
     const curRange = parseTimeRange(currentLesson.time);
     if (!prevRange || !curRange) return DEFAULT_NAV_FROM;
     if (curRange.start - prevRange.end > NAV_PREV_LESSON_MAX_GAP_MIN) return DEFAULT_NAV_FROM;
-    return firstRoomToken(previousLesson.room) || DEFAULT_NAV_FROM;
+    const prevRoom = firstRoomToken(previousLesson.room);
+    // Пара в том же кабинете: маршрут «из 534 в 534» навигация не строит.
+    if (!prevRoom || prevRoom.toLowerCase() === (firstRoomToken(currentLesson.room) || '').toLowerCase()) {
+        return DEFAULT_NAV_FROM;
+    }
+    return prevRoom;
 }
