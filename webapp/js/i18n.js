@@ -61,7 +61,8 @@ export function currentStrings() {
 /** Возвращает перевод для `key`. По желанию подставляет `{name}`-токены из params. */
 export function t(key, params) {
     if (!strings) return key;
-    let v = strings[key];
+    // Строки сверх лимита полей Strings лежат в словаре texts.
+    let v = strings[key] ?? strings.texts?.[key];
     if (v === undefined) return key;
     if (params) {
         for (const [name, value] of Object.entries(params)) {

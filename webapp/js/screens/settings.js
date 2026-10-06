@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, card } from '../components.js';
-import { t } from '../i18n.js';
+import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { api } from '../api.js';
@@ -44,12 +44,9 @@ export async function renderSettings() {
         store.getJson('app.cachedCurriculum', null).catch(() => null),
         store.getJson('app.cachedSchedule', null).catch(() => null),
     ]);
-    // Дату публикации сессии мобильные настройки показывают под пунктом,
-    // чтобы не заходить внутрь ради «ещё не опубликовано».
-    const examAvailableFrom = cachedSchedule?.examState?.availableFrom;
-    const examSubtitle = examAvailableFrom
-        ? t('examsAvailableFromShort').replace('{date}', formatDateDot(dateFromIso(examAvailableFrom)))
-        : null;
+    // Состояние сессии видно сразу под пунктом — без захода внутрь, как в
+    // мобильных настройках.
+    const examSubtitle = examMenuSubtitle(cachedSchedule?.examState);
     const calendarSubtitle = cachedCalendar
         ? t('academicCalendarConfigured')
         : t('academicCalendarNotConfigured');
@@ -139,4 +136,19 @@ export async function renderSettings() {
             el('div.settings-version', null, `${t('appVersion')} ${appVersionLabel()}`),
         ],
     });
+}
+
+function examMenuSubtitle(examState) {
+    if (!examState) return null;
+    const type = examState.type || '';
+    if (type.endsWith('NotYet') || examState.availableFrom) {
+        return t('examsAvailableFromShort').replace('{date}', formatDateDot(dateFromIso(examState.availableFrom)));
+    }
+    if (type.endsWith('NoData')) return t('examsNotPublishedShort');
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const next = (examState.exams || []).find(ex => new Date(ex.dateTime) >= now);
+    if (!next) return null;
+    const d = new Date(next.dateTime);
+    return t('examsNextShort').replace('{date}', `${d.getDate()} ${currentStrings().monthsGenitive[d.getMonth()]}`);
 }

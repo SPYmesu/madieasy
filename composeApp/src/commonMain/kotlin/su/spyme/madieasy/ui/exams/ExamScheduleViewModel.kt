@@ -37,6 +37,10 @@ class ExamScheduleViewModel(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
 
+    /** МАДИ не ответил на последнее обновление. */
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed: StateFlow<Boolean> = _loadFailed
+
     init {
         viewModelScope.launch {
             if (repository.getCachedExamSchedule() == null) refresh()
@@ -49,7 +53,9 @@ class ExamScheduleViewModel(
             _isLoading.value = true
             try {
                 repository.refreshExamSchedule(group.id)
+                _loadFailed.value = false
             } catch (_: Exception) {
+                _loadFailed.value = true
             } finally {
                 _isLoading.value = false
             }

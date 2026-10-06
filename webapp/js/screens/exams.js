@@ -44,7 +44,7 @@ export async function renderExamSchedule() {
             // Ошибку показываем, только когда показать больше нечего.
             if (!state) {
                 error = e instanceof ApiError && e.code === 'madi_unavailable'
-                    ? t('networkErrorMessage')
+                    ? t('examsMadiUnavailable')
                     : (e.message || t('loadingError'));
             }
         } finally {
@@ -59,13 +59,15 @@ export async function renderExamSchedule() {
     function formatDate(iso) {
         return formatDateDot(dateFromIso(iso));
     }
-    // В январскую сессию год существенен, поэтому он в строке есть.
-    function formatDateTime(iso) {
-        const s = currentStrings();
+    // Дата и время — отдельными строками, как в мобильной карточке. В
+    // январскую сессию год существенен, поэтому он в дате есть.
+    function formatExamDate(iso) {
         const d = new Date(iso);
-        const hh = String(d.getHours()).padStart(2, '0');
-        const mm = String(d.getMinutes()).padStart(2, '0');
-        return `${d.getDate()} ${s.monthsGenitive[d.getMonth()]} ${d.getFullYear()}, ${hh}:${mm}`;
+        return `${d.getDate()} ${currentStrings().monthsGenitive[d.getMonth()]} ${d.getFullYear()}`;
+    }
+    function formatExamTime(iso) {
+        const d = new Date(iso);
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
 
     function render() {
@@ -106,9 +108,9 @@ export async function renderExamSchedule() {
         if (exams.length === 0) {
             // «Сессия ещё не опубликована» и «в сессии ничего нет» —
             // разные вещи, и мобилка их различает.
-            body.appendChild(emptyState({
-                subtitle: stateType.endsWith('Ready') ? t('noExamsToday') : t('dayStatusExamSessionStub'),
-            }));
+            body.appendChild(stateType.endsWith('Ready')
+                ? emptyState({ subtitle: t('noExamsToday') })
+                : emptyState({ title: t('dayStatusExamSession'), subtitle: t('dayStatusExamSessionStub') }));
             return;
         }
 
@@ -124,7 +126,7 @@ export async function renderExamSchedule() {
                     null,
                     el('div.lesson-time-row',
                         null,
-                        el('span.lesson-time.exam-time', null, formatDateTime(exam.dateTime)),
+                        el('span.lesson-time.exam-time', null, formatExamDate(exam.dateTime)),
                         exam.room ? el('span.lesson-room' + (navTo ? '.lesson-room-nav' : ''),
                             navTo ? {
                                 role: 'button',
@@ -135,6 +137,7 @@ export async function renderExamSchedule() {
                             } : null,
                             exam.room + (navTo ? '  →' : '')) : null,
                     ),
+                    el('div.exam-clock', null, formatExamTime(exam.dateTime)),
                     el('div.lesson-subject', null, exam.subject),
                     exam.teacher ? el('div.lesson-teacher', null, exam.teacher) : null,
                 ),

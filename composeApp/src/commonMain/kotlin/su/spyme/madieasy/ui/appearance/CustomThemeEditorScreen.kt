@@ -89,7 +89,7 @@ fun CustomThemeEditorScreen(
             item(key = "preview") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = s.colorPreviewHint,
+                        text = s.text("colorPreviewHint"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

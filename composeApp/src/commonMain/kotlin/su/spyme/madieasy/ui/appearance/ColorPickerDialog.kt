@@ -84,7 +84,7 @@ fun ColorPickerDialog(
                     modifier = Modifier.align(Alignment.CenterHorizontally).size(220.dp),
                 )
                 ColorSlider(
-                    label = strings.colorBrightness,
+                    label = strings.text("colorBrightness"),
                     value = (hsv.third * 255).roundToInt(),
                     color = Color.hsv(hsv.first, hsv.second, 1f),
                     labelWidth = 64,

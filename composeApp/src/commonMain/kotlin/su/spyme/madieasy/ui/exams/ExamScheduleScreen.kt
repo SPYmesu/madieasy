@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.Exam
@@ -37,6 +38,7 @@ fun ExamScheduleScreen(
     TrackScreenView("ExamSchedule")
     val state by viewModel.state.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val loadFailed by viewModel.loadFailed.collectAsState()
     val selectedGroup by viewModel.selectedGroup.collectAsState()
 
     Scaffold(
@@ -97,6 +99,7 @@ fun ExamScheduleScreen(
                 }
                 is ExamScheduleState.NotYet -> {
                     EmptyState(
+                        title = s.dayStatusExamSession,
                         text = s.examsAvailableFrom.replace(
                             "{date}",
                             formatDate(current.availableFrom)
@@ -104,10 +107,18 @@ fun ExamScheduleScreen(
                     )
                 }
                 ExamScheduleState.NoData -> {
-                    EmptyState(text = s.dayStatusExamSessionStub)
+                    EmptyState(title = s.dayStatusExamSession, text = s.dayStatusExamSessionStub)
                 }
-                null -> {
-                    if (!isLoading) EmptyState(text = s.dayStatusExamSessionStub)
+                // Сохранённого расписания нет, а МАДИ не ответил: честно
+                // говорим, что не загрузилось, а не «опубликуют позже».
+                null -> when {
+                    isLoading -> Unit
+                    loadFailed -> EmptyState(
+                        title = s.loadingError,
+                        text = s.text("examsMadiUnavailable"),
+                        action = s.retry to viewModel::refresh,
+                    )
+                    else -> EmptyState(title = s.dayStatusExamSession, text = s.dayStatusExamSessionStub)
                 }
             }
         }
@@ -115,17 +126,35 @@ fun ExamScheduleScreen(
 }
 
 @Composable
-private fun EmptyState(text: String) {
+private fun EmptyState(text: String, title: String? = null, action: Pair<String, () -> Unit>? = null) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
+        Column(
             modifier = Modifier.padding(32.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (title != null) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (action != null) {
+                Button(onClick = action.second, modifier = Modifier.padding(top = 8.dp)) { Text(action.first) }
+            }
+        }
     }
 }
 

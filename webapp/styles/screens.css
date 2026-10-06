@@ -498,6 +498,12 @@
 .exam-time {
     color: var(--md-error) !important;
 }
+.exam-clock {
+    margin-top: 4px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--md-primary);
+}
 .next-exam-card {
     margin: 20px auto 0;
     max-width: 320px;

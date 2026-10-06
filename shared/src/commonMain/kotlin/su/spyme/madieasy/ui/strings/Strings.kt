@@ -177,9 +177,13 @@ data class Strings(
     val colorGroupError: String,
     val colorGroupSurface: String,
     val colorGroupOutline: String,
-    val colorBrightness: String,
-    val colorPreviewHint: String,
     /** Названия и подсказки цветов редактора темы по ключу CustomThemeColors. Словарями, а не полями: лимит конструктора. */
+    /**
+     * Строки сверх лимита: у data class с ~246 полями `copy` не влезает в
+     * 255 слотов аргументов JVM, сервер тогда не грузит класс. Новые
+     * строки кладём сюда и читаем через [text]; webapp ищет их тут же.
+     */
+    val texts: Map<String, String>,
     val colorRoleNames: Map<String, String>,
     val colorRoleHints: Map<String, String>,
     val colorApply: String,
@@ -291,6 +295,8 @@ data class Strings(
     val newsEmpty: String,
     val newsLoadFailed: String,
 ) {
+    fun text(key: String): String = texts[key] ?: key
+
     fun pluralize(n: Int, one: String, few: String, many: String): String {
         val mod10 = n % 10
         val mod100 = n % 100
@@ -418,7 +424,7 @@ fun stringsRu() = Strings(
     dayStatusVacation = "Каникулы",
     dayStatusInternship = "Практика",
     dayStatusExamSession = "Экзаменационная сессия",
-    dayStatusExamSessionStub = "Расписание экзаменов будет добавлено позже",
+    dayStatusExamSessionStub = "МАДИ пока не опубликовал расписание экзаменов для этой группы. Это не ошибка приложения: мы берём расписание с raspisanie.madi.ru и покажем его здесь, как только университет его выложит.",
     dayStatusNotInSemester = "Семестр ещё не начался или уже закончился",
     yearTransitionTitle = "Учебный год завершён",
     yearTransitionMessage = "Сейчас выбрана группа {old}. Переключиться на {new}?",
@@ -427,7 +433,7 @@ fun stringsRu() = Strings(
     graduationTitle = "Поздравляем с выпуском! 🎓",
     graduationMessage = "Группа {old} завершила обучение. Спасибо, что были с нами!",
     graduationClose = "Закрыть",
-    examsAvailableFrom = "Расписание экзаменов будет доступно с {date}",
+    examsAvailableFrom = "МАДИ откроет расписание экзаменов {date}. До этого дня сайт университета его не показывает — здесь оно появится само.",
     noExamsToday = "Сегодня экзаменов нет",
     nextExamLabel = "Следующий экзамен",
     examScheduleTitle = "Расписание экзаменов",
@@ -482,8 +488,13 @@ fun stringsRu() = Strings(
     colorGroupError = "Ошибки и экзамены",
     colorGroupSurface = "Фон, карточки и текст",
     colorGroupOutline = "Линии",
-    colorBrightness = "Яркость",
-    colorPreviewHint = "Нажми на часть образца, чтобы поменять её цвет",
+    texts = mapOf(
+        "colorBrightness" to "Яркость",
+        "colorPreviewHint" to "Нажми на часть образца, чтобы поменять её цвет",
+        "examsNotPublishedShort" to "МАДИ ещё не опубликовал",
+        "examsNextShort" to "Ближайший: {date}",
+        "examsMadiUnavailable" to "Сайт МАДИ сейчас не отвечает, поэтому расписание экзаменов загрузить не удалось. Попробуйте позже.",
+    ),
     colorRoleNames = mapOf(
         "primary" to "Акцент",
         "onPrimary" to "Текст на акценте",
@@ -721,7 +732,7 @@ fun stringsEn() = Strings(
     dayStatusVacation = "Vacation",
     dayStatusInternship = "Internship",
     dayStatusExamSession = "Exam session",
-    dayStatusExamSessionStub = "Exam schedule will be added later",
+    dayStatusExamSessionStub = "MADI hasn’t published the exam schedule for this group yet. This isn’t an app error: we take the schedule from raspisanie.madi.ru and will show it here as soon as the university posts it.",
     dayStatusNotInSemester = "Semester has not started or already ended",
     yearTransitionTitle = "Academic year is over",
     yearTransitionMessage = "Group {old} is currently selected. Switch to {new}?",
@@ -730,7 +741,7 @@ fun stringsEn() = Strings(
     graduationTitle = "Congratulations on graduating! 🎓",
     graduationMessage = "Group {old} has completed its studies. Thanks for being with us!",
     graduationClose = "Close",
-    examsAvailableFrom = "Exam schedule will be available from {date}",
+    examsAvailableFrom = "MADI will open the exam schedule on {date}. Until then the university website doesn’t show it — it will appear here automatically.",
     noExamsToday = "No exams today",
     nextExamLabel = "Next exam",
     examScheduleTitle = "Exam schedule",
@@ -785,8 +796,13 @@ fun stringsEn() = Strings(
     colorGroupError = "Errors and exams",
     colorGroupSurface = "Background, cards and text",
     colorGroupOutline = "Lines",
-    colorBrightness = "Brightness",
-    colorPreviewHint = "Tap a part of the preview to change its color",
+    texts = mapOf(
+        "colorBrightness" to "Brightness",
+        "colorPreviewHint" to "Tap a part of the preview to change its color",
+        "examsNotPublishedShort" to "Not published by MADI yet",
+        "examsNextShort" to "Next: {date}",
+        "examsMadiUnavailable" to "The MADI website isn’t responding right now, so the exam schedule couldn’t be loaded. Please try again later.",
+    ),
     colorRoleNames = mapOf(
         "primary" to "Accent",
         "onPrimary" to "Text on accent",
@@ -1024,7 +1040,7 @@ fun stringsAr() = Strings(
     dayStatusVacation = "عطلة",
     dayStatusInternship = "تدريب",
     dayStatusExamSession = "جلسة الامتحانات",
-    dayStatusExamSessionStub = "سيتم إضافة جدول الامتحانات لاحقاً",
+    dayStatusExamSessionStub = "لم تنشر MADI جدول الامتحانات لهذه المجموعة بعد. هذا ليس خطأً في التطبيق: نأخذ الجدول من raspisanie.madi.ru وسنعرضه هنا فور نشره من قبل الجامعة.",
     dayStatusNotInSemester = "لم يبدأ الفصل أو انتهى بالفعل",
     yearTransitionTitle = "انتهت السنة الدراسية",
     yearTransitionMessage = "المجموعة {old} مختارة حالياً. التبديل إلى {new}؟",
@@ -1033,7 +1049,7 @@ fun stringsAr() = Strings(
     graduationTitle = "تهانينا بالتخرج! 🎓",
     graduationMessage = "أنهت المجموعة {old} دراستها. شكراً لكونكم معنا!",
     graduationClose = "إغلاق",
-    examsAvailableFrom = "سيكون جدول الامتحانات متاحاً من {date}",
+    examsAvailableFrom = "ستفتح MADI جدول الامتحانات في {date}. حتى ذلك اليوم لا يعرضه موقع الجامعة — سيظهر هنا تلقائياً.",
     noExamsToday = "لا توجد امتحانات اليوم",
     nextExamLabel = "الامتحان التالي",
     examScheduleTitle = "جدول الامتحانات",
@@ -1088,8 +1104,13 @@ fun stringsAr() = Strings(
     colorGroupError = "الأخطاء والامتحانات",
     colorGroupSurface = "الخلفية والبطاقات والنص",
     colorGroupOutline = "الخطوط",
-    colorBrightness = "السطوع",
-    colorPreviewHint = "اضغط على جزء من المعاينة لتغيير لونه",
+    texts = mapOf(
+        "colorBrightness" to "السطوع",
+        "colorPreviewHint" to "اضغط على جزء من المعاينة لتغيير لونه",
+        "examsNotPublishedShort" to "لم تنشره MADI بعد",
+        "examsNextShort" to "الأقرب: {date}",
+        "examsMadiUnavailable" to "موقع MADI لا يستجيب الآن، لذا تعذّر تحميل جدول الامتحانات. حاول لاحقاً.",
+    ),
     colorRoleNames = mapOf(
         "primary" to "اللون المميز",
         "onPrimary" to "النص على اللون المميز",
@@ -1327,7 +1348,7 @@ fun stringsFr() = Strings(
     dayStatusVacation = "Vacances",
     dayStatusInternship = "Stage",
     dayStatusExamSession = "Session d'examens",
-    dayStatusExamSessionStub = "Le calendrier des examens sera ajouté plus tard",
+    dayStatusExamSessionStub = "Le MADI n’a pas encore publié le calendrier des examens de ce groupe. Ce n’est pas une erreur de l’application : nous prenons le calendrier sur raspisanie.madi.ru et l’afficherons ici dès que l’université le mettra en ligne.",
     dayStatusNotInSemester = "Le semestre n'a pas encore commencé ou est déjà terminé",
     yearTransitionTitle = "Année académique terminée",
     yearTransitionMessage = "Le groupe {old} est actuellement sélectionné. Passer à {new} ?",
@@ -1336,7 +1357,7 @@ fun stringsFr() = Strings(
     graduationTitle = "Félicitations pour l'obtention du diplôme ! 🎓",
     graduationMessage = "Le groupe {old} a terminé ses études. Merci d'avoir été avec nous !",
     graduationClose = "Fermer",
-    examsAvailableFrom = "Le calendrier des examens sera disponible à partir du {date}",
+    examsAvailableFrom = "Le MADI ouvrira le calendrier des examens le {date}. D’ici là, le site de l’université ne l’affiche pas — il apparaîtra ici automatiquement.",
     noExamsToday = "Pas d'examens aujourd'hui",
     nextExamLabel = "Prochain examen",
     examScheduleTitle = "Calendrier des examens",
@@ -1391,8 +1412,13 @@ fun stringsFr() = Strings(
     colorGroupError = "Erreurs et examens",
     colorGroupSurface = "Fond, cartes et texte",
     colorGroupOutline = "Lignes",
-    colorBrightness = "Luminosité",
-    colorPreviewHint = "Touchez une partie de l’aperçu pour changer sa couleur",
+    texts = mapOf(
+        "colorBrightness" to "Luminosité",
+        "colorPreviewHint" to "Touchez une partie de l’aperçu pour changer sa couleur",
+        "examsNotPublishedShort" to "Pas encore publié par le MADI",
+        "examsNextShort" to "Prochain : {date}",
+        "examsMadiUnavailable" to "Le site du MADI ne répond pas pour le moment, le calendrier des examens n’a donc pas pu être chargé. Réessayez plus tard.",
+    ),
     colorRoleNames = mapOf(
         "primary" to "Accent",
         "onPrimary" to "Texte sur l’accent",

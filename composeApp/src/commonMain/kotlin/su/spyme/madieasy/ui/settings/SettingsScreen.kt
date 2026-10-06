@@ -28,6 +28,7 @@ import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
+import kotlinx.datetime.toLocalDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -171,10 +172,19 @@ fun SettingsScreen(
             }
 
             // Дополнительно
+            // Состояние сессии видно сразу под пунктом — без захода внутрь.
             val examSubtitle: String? = when (val st = examState) {
                 is su.spyme.madieasy.data.model.ExamScheduleState.NotYet ->
                     s.examsAvailableFromShort.replace("{date}", formatShortDate(st.availableFrom))
-                else -> null
+                su.spyme.madieasy.data.model.ExamScheduleState.NoData -> s.text("examsNotPublishedShort")
+                is su.spyme.madieasy.data.model.ExamScheduleState.Ready -> {
+                    val today = kotlinx.datetime.Clock.System.now()
+                        .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
+                    st.exams.firstOrNull { it.date >= today }?.let {
+                        s.text("examsNextShort").replace("{date}", "${it.date.dayOfMonth} ${s.monthsGenitive[it.date.monthNumber - 1]}")
+                    }
+                }
+                null -> null
             }
             SettingsSection(title = s.extraSection) {
                 // 2 — Расписание экзаменов
