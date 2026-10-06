@@ -1,6 +1,7 @@
 package su.spyme.madieasy.ui.appearance
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,14 +17,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import su.spyme.madieasy.data.model.CustomThemeColors
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 
-private data class ColorEntry(
-    val label: String,
+/** Цвет темы по ключу — тому же, что в CustomThemeColors и в webapp. */
+private class ColorEntry(
+    val key: String,
     val getValue: (CustomThemeColors) -> Long,
     val setValue: (CustomThemeColors, Long) -> CustomThemeColors
 )
@@ -39,21 +43,21 @@ fun CustomThemeEditorScreen(
     val colors by viewModel.customColors.collectAsState()
 
     var editingEntry by remember { mutableStateOf<ColorEntry?>(null) }
+    val groups = remember(s) { buildColorGroups(s) }
+    val byKey = remember(groups) { groups.flatMap { it.second }.associateBy { it.key } }
 
-    if (editingEntry != null) {
+    editingEntry?.let { entry ->
         ColorPickerDialog(
-            title = editingEntry!!.label,
-            currentColor = editingEntry!!.getValue(colors),
+            title = roleName(s, entry.key),
+            currentColor = entry.getValue(colors),
             strings = s,
             onApply = { newColor ->
-                viewModel.setCustomColors(editingEntry!!.setValue(colors, newColor))
+                viewModel.setCustomColors(entry.setValue(colors, newColor))
                 editingEntry = null
             },
             onDismiss = { editingEntry = null }
         )
     }
-
-    val groups = remember(s) { buildColorGroups(s) }
 
     Scaffold(
         topBar = {
@@ -82,6 +86,16 @@ fun CustomThemeEditorScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            item(key = "preview") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = s.colorPreviewHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ThemePreview(colors, s) { key -> editingEntry = byKey[key] }
+                }
+            }
             groups.forEach { (groupTitle, entries) ->
                 item(key = "h_$groupTitle") {
                     Text(
@@ -93,9 +107,10 @@ fun CustomThemeEditorScreen(
                     )
                 }
                 entries.forEach { entry ->
-                    item(key = "c_${entry.label}") {
+                    item(key = "c_${entry.key}") {
                         ColorRow(
-                            label = entry.label,
+                            label = roleName(s, entry.key),
+                            hint = s.colorRoleHints[entry.key],
                             color = Color(entry.getValue(colors)),
                             onClick = { editingEntry = entry }
                         )
@@ -106,8 +121,10 @@ fun CustomThemeEditorScreen(
     }
 }
 
+private fun roleName(s: Strings, key: String): String = s.colorRoleNames[key] ?: key
+
 @Composable
-private fun ColorRow(label: String, color: Color, onClick: () -> Unit) {
+private fun ColorRow(label: String, hint: String?, color: Color, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -126,50 +143,171 @@ private fun ColorRow(label: String, color: Color, onClick: () -> Unit) {
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(color)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
             )
             Spacer(Modifier.width(12.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (hint != null) {
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }
 
+/**
+ * Уменьшенный экран расписания в цветах редактируемой палитры: каждая
+ * его часть по тапу открывает свой цвет. Текст предметов нарисован
+ * полосками — образец не зависит от языка и данных.
+ */
+@Composable
+private fun ThemePreview(c: CustomThemeColors, s: Strings, onPick: (String) -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    fun Modifier.pick(key: String) = clickable { onPick(key) }
+
+    @Composable
+    fun bar(width: Dp, height: Dp, color: Long, key: String) = Box(
+        Modifier.pick(key).padding(vertical = 3.dp)
+            .size(width, height).clip(RoundedCornerShape(height / 2)).background(Color(color))
+    )
+
+    @Composable
+    fun label(text: String, color: Long, key: String, bg: Long? = null, bgKey: String? = null) {
+        // Отступ у плашки, а не у текста — иначе до цвета плашки не дотянуться.
+        val box = if (bg != null) Modifier.clip(RoundedCornerShape(6.dp)).background(Color(bg)).pick(bgKey!!)
+        else Modifier
+        Box(box.padding(horizontal = 6.dp, vertical = 2.dp)) {
+            Text(
+                text = text,
+                color = Color(color),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.pick(key)
+            )
+        }
+    }
+
+    @Composable
+    fun RowScope.day(n: String, bg: Long, bgKey: String, fg: Long, fgKey: String) = Box(
+        Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(bg)).pick(bgKey),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(n, color = Color(fg), fontWeight = FontWeight.Bold, modifier = Modifier.pick(fgKey).padding(6.dp))
+    }
+
+    Column(
+        Modifier.fillMaxWidth().clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(Color(c.background)).pick("background")
+    ) {
+        // Шапка и лента дат
+        Column(
+            Modifier.fillMaxWidth().background(Color(c.surface)).pick("surface").padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    bar(110.dp, 10.dp, c.onSurface, "onSurface")
+                    bar(70.dp, 7.dp, c.onSurfaceVariant, "onSurfaceVariant")
+                }
+                Box(Modifier.size(20.dp).clip(CircleShape).background(Color(c.primary)).pick("primary"))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                day("6", c.surfaceVariant, "surfaceVariant", c.onSurfaceVariant, "onSurfaceVariant")
+                day("7", c.primaryContainer, "primaryContainer", c.onPrimaryContainer, "onPrimaryContainer")
+                day("8", c.primary, "primary", c.onPrimary, "onPrimary")
+                day("9", c.surfaceVariant, "surfaceVariant", c.error, "error")
+            }
+        }
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Идущая пара
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(c.primaryContainer))
+                    .pick("primaryContainer").padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                label("9:00 – 10:30", c.onPrimaryContainer, "onPrimaryContainer")
+                bar(150.dp, 9.dp, c.onSurface, "onSurface")
+                Box(
+                    Modifier.pick("onPrimaryContainer").padding(vertical = 4.dp).fillMaxWidth().height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)).background(Color(c.onPrimaryContainer).copy(alpha = 0.2f))
+                ) {
+                    Box(Modifier.fillMaxWidth(0.6f).fillMaxHeight().background(Color(c.onPrimaryContainer)))
+                }
+            }
+            // Перерыв
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f).pick("outlineVariant").padding(vertical = 6.dp).height(1.dp).background(Color(c.outlineVariant)))
+                bar(40.dp, 7.dp, c.onSurfaceVariant, "onSurfaceVariant")
+                Box(Modifier.weight(1f).pick("outlineVariant").padding(vertical = 6.dp).height(1.dp).background(Color(c.outlineVariant)))
+            }
+            // Обычная пара
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(c.surfaceVariant))
+                    .pick("surfaceVariant").padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    label("10:40 – 12:10", c.primary, "primary")
+                    Spacer(Modifier.weight(1f))
+                    label("214", c.onSecondaryContainer, "onSecondaryContainer", c.secondaryContainer, "secondaryContainer")
+                }
+                bar(130.dp, 9.dp, c.onSurface, "onSurface")
+                bar(90.dp, 7.dp, c.onSurfaceVariant, "onSurfaceVariant")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    label(s.lecture, c.secondary, "secondary", c.secondary.withAlpha15(), "secondary")
+                    label(s.practice, c.primary, "primary", c.primary.withAlpha15(), "primary")
+                    label(s.lab, c.tertiary, "tertiary", c.tertiary.withAlpha15(), "tertiary")
+                }
+            }
+        }
+    }
+}
+
+/** Фон плашки типа пары — её цвет на 15%, как в расписании. */
+private fun Long.withAlpha15(): Long = (this and 0xFFFFFF) or 0x26000000
+
 private fun buildColorGroups(s: Strings): List<Pair<String, List<ColorEntry>>> = listOf(
     s.colorGroupMain to listOf(
-        ColorEntry("Primary", { it.primary }, { c, v -> c.copy(primary = v) }),
-        ColorEntry("On Primary", { it.onPrimary }, { c, v -> c.copy(onPrimary = v) }),
-        ColorEntry("Primary Container", { it.primaryContainer }, { c, v -> c.copy(primaryContainer = v) }),
-        ColorEntry("On Primary Container", { it.onPrimaryContainer }, { c, v -> c.copy(onPrimaryContainer = v) }),
+        ColorEntry("primary", { it.primary }, { c, v -> c.copy(primary = v) }),
+        ColorEntry("onPrimary", { it.onPrimary }, { c, v -> c.copy(onPrimary = v) }),
+        ColorEntry("primaryContainer", { it.primaryContainer }, { c, v -> c.copy(primaryContainer = v) }),
+        ColorEntry("onPrimaryContainer", { it.onPrimaryContainer }, { c, v -> c.copy(onPrimaryContainer = v) }),
     ),
     s.colorGroupSecondary to listOf(
-        ColorEntry("Secondary", { it.secondary }, { c, v -> c.copy(secondary = v) }),
-        ColorEntry("On Secondary", { it.onSecondary }, { c, v -> c.copy(onSecondary = v) }),
-        ColorEntry("Secondary Container", { it.secondaryContainer }, { c, v -> c.copy(secondaryContainer = v) }),
-        ColorEntry("On Secondary Container", { it.onSecondaryContainer }, { c, v -> c.copy(onSecondaryContainer = v) }),
+        ColorEntry("secondary", { it.secondary }, { c, v -> c.copy(secondary = v) }),
+        ColorEntry("onSecondary", { it.onSecondary }, { c, v -> c.copy(onSecondary = v) }),
+        ColorEntry("secondaryContainer", { it.secondaryContainer }, { c, v -> c.copy(secondaryContainer = v) }),
+        ColorEntry("onSecondaryContainer", { it.onSecondaryContainer }, { c, v -> c.copy(onSecondaryContainer = v) }),
     ),
     s.colorGroupTertiary to listOf(
-        ColorEntry("Tertiary", { it.tertiary }, { c, v -> c.copy(tertiary = v) }),
-        ColorEntry("On Tertiary", { it.onTertiary }, { c, v -> c.copy(onTertiary = v) }),
-        ColorEntry("Tertiary Container", { it.tertiaryContainer }, { c, v -> c.copy(tertiaryContainer = v) }),
-        ColorEntry("On Tertiary Container", { it.onTertiaryContainer }, { c, v -> c.copy(onTertiaryContainer = v) }),
+        ColorEntry("tertiary", { it.tertiary }, { c, v -> c.copy(tertiary = v) }),
+        ColorEntry("onTertiary", { it.onTertiary }, { c, v -> c.copy(onTertiary = v) }),
+        ColorEntry("tertiaryContainer", { it.tertiaryContainer }, { c, v -> c.copy(tertiaryContainer = v) }),
+        ColorEntry("onTertiaryContainer", { it.onTertiaryContainer }, { c, v -> c.copy(onTertiaryContainer = v) }),
     ),
     s.colorGroupError to listOf(
-        ColorEntry("Error", { it.error }, { c, v -> c.copy(error = v) }),
-        ColorEntry("On Error", { it.onError }, { c, v -> c.copy(onError = v) }),
+        ColorEntry("error", { it.error }, { c, v -> c.copy(error = v) }),
+        ColorEntry("onError", { it.onError }, { c, v -> c.copy(onError = v) }),
     ),
     s.colorGroupSurface to listOf(
-        ColorEntry("Background", { it.background }, { c, v -> c.copy(background = v) }),
-        ColorEntry("On Background", { it.onBackground }, { c, v -> c.copy(onBackground = v) }),
-        ColorEntry("Surface", { it.surface }, { c, v -> c.copy(surface = v) }),
-        ColorEntry("On Surface", { it.onSurface }, { c, v -> c.copy(onSurface = v) }),
-        ColorEntry("Surface Variant", { it.surfaceVariant }, { c, v -> c.copy(surfaceVariant = v) }),
-        ColorEntry("On Surface Variant", { it.onSurfaceVariant }, { c, v -> c.copy(onSurfaceVariant = v) }),
+        ColorEntry("background", { it.background }, { c, v -> c.copy(background = v) }),
+        ColorEntry("onBackground", { it.onBackground }, { c, v -> c.copy(onBackground = v) }),
+        ColorEntry("surface", { it.surface }, { c, v -> c.copy(surface = v) }),
+        ColorEntry("onSurface", { it.onSurface }, { c, v -> c.copy(onSurface = v) }),
+        ColorEntry("surfaceVariant", { it.surfaceVariant }, { c, v -> c.copy(surfaceVariant = v) }),
+        ColorEntry("onSurfaceVariant", { it.onSurfaceVariant }, { c, v -> c.copy(onSurfaceVariant = v) }),
     ),
     s.colorGroupOutline to listOf(
-        ColorEntry("Outline", { it.outline }, { c, v -> c.copy(outline = v) }),
-        ColorEntry("Outline Variant", { it.outlineVariant }, { c, v -> c.copy(outlineVariant = v) }),
+        ColorEntry("outline", { it.outline }, { c, v -> c.copy(outline = v) }),
+        ColorEntry("outlineVariant", { it.outlineVariant }, { c, v -> c.copy(outlineVariant = v) }),
     ),
 )

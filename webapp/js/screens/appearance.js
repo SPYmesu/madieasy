@@ -143,12 +143,65 @@ export async function renderAppearance() {
     });
 }
 
+/** Название и подсказка цвета на языке интерфейса; ключ — как в CustomThemeColors. */
+const colorLabel = (key) => currentStrings()?.colorRoleNames?.[key] || key;
+const colorHint = (key) => currentStrings()?.colorRoleHints?.[key] || '';
+
 /**
- * «onSurfaceVariant» → «On Surface Variant»: подписи цветов те же, что в
- * мобильном редакторе темы, только выводятся из имени ключа, а не
- * перечисляются вторым списком.
+ * Уменьшенный экран расписания в цветах редактируемой палитры: каждая его
+ * часть по тапу открывает свой цвет. Текст предметов нарисован полосками —
+ * образец не зависит от языка и данных.
  */
-const colorLabel = (key) => key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+function themePreview(c, onPick) {
+    const s = currentStrings() || {};
+    const part = (sel, key, style, ...children) => el(sel, {
+        style,
+        onClick: (e) => { e.stopPropagation(); onPick(key); },
+    }, ...children);
+    const bar = (w, h, key) => part('div.tp-bar', key, null,
+        el('div', { style: { width: `${w}px`, height: `${h}px`, borderRadius: `${h / 2}px`, background: c[key] } }));
+    const label = (text, key, bgKey, bg) => part('span.tp-label', bgKey || key, bg ? { background: bg } : null,
+        part('span', key, { color: c[key] }, text));
+    const day = (n, bgKey, fgKey) => part('div.tp-day', bgKey, { background: c[bgKey] },
+        part('span', fgKey, { color: c[fgKey] }, n));
+    const line = () => part('div.tp-line', 'outlineVariant', null, el('div', { style: { background: c.outlineVariant } }));
+    // Фон плашки типа пары — её цвет на 15%, как в расписании.
+    const chip = (text, key) => label(text, key, key, `${c[key]}26`);
+
+    return part('div.tp', 'background', { background: c.background },
+        part('div.tp-top', 'surface', { background: c.surface },
+            el('div.tp-row', null,
+                el('div.tp-grow', null, bar(110, 10, 'onSurface'), bar(70, 7, 'onSurfaceVariant')),
+                part('div.tp-dot', 'primary', { background: c.primary }),
+            ),
+            el('div.tp-days', null,
+                day('6', 'surfaceVariant', 'onSurfaceVariant'),
+                day('7', 'primaryContainer', 'onPrimaryContainer'),
+                day('8', 'primary', 'onPrimary'),
+                day('9', 'surfaceVariant', 'error'),
+            ),
+        ),
+        el('div.tp-body', null,
+            part('div.tp-card', 'primaryContainer', { background: c.primaryContainer },
+                label('9:00 – 10:30', 'onPrimaryContainer'),
+                bar(150, 9, 'onPrimaryContainer'),
+                part('div.tp-progress', 'onPrimaryContainer', { background: `${c.onPrimaryContainer}33` },
+                    el('div', { style: { width: '60%', background: c.onPrimaryContainer } })),
+            ),
+            el('div.tp-row', null, line(), bar(40, 7, 'onSurfaceVariant'), line()),
+            part('div.tp-card', 'surfaceVariant', { background: c.surfaceVariant },
+                el('div.tp-row', null,
+                    label('10:40 – 12:10', 'primary'),
+                    el('div.tp-grow'),
+                    label('214', 'onSecondaryContainer', 'secondaryContainer', c.secondaryContainer),
+                ),
+                bar(130, 9, 'onSurface'),
+                bar(90, 7, 'onSurfaceVariant'),
+                el('div.tp-row', null, chip(s.lecture, 'secondary'), chip(s.practice, 'primary'), chip(s.lab, 'tertiary')),
+            ),
+        ),
+    );
+}
 
 const COLOR_GROUPS = [
     { titleKey: 'colorGroupMain',      keys: ['primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer'] },
@@ -185,14 +238,20 @@ export async function renderThemeEditor() {
     const body = el('div');
 
     function rerender() {
-        body.replaceChildren();
+        body.replaceChildren(
+            el('div.tp-hint', null, t('colorPreviewHint')),
+            themePreview({ ...defaultDark, ...palette }, openColorPicker),
+        );
         for (const group of COLOR_GROUPS) {
             body.appendChild(el('div.section-title', null, t(group.titleKey)));
             for (const key of group.keys) {
                 body.appendChild(
                     el('div.card.clickable.color-row', { onClick: () => openColorPicker(key) },
                         el('div.color-swatch', { style: { background: palette[key] } }),
-                        el('div.color-row-label', null, colorLabel(key)),
+                        el('div.color-row-text', null,
+                            el('div.color-row-label', null, colorLabel(key)),
+                            el('div.color-row-hint', null, colorHint(key)),
+                        ),
                         el('div.color-row-value', null, palette[key]),
                     ),
                 );
