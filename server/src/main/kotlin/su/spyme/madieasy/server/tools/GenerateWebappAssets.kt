@@ -15,6 +15,7 @@ import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.stringsAr
 import su.spyme.madieasy.ui.strings.stringsEn
 import su.spyme.madieasy.ui.strings.stringsFr
+import su.spyme.madieasy.ui.strings.stringsPt
 import su.spyme.madieasy.ui.strings.stringsRu
 import su.spyme.madieasy.ui.theme.DefaultThemeColors
 import su.spyme.madieasy.ui.theme.ThemePresets
@@ -42,6 +43,7 @@ fun main(args: Array<String>) {
         AppLanguage.EN.code to stringsEn(),
         AppLanguage.AR.code to stringsAr(),
         AppLanguage.FR.code to stringsFr(),
+        AppLanguage.PT.code to stringsPt(),
     )
     File(outDir, "i18n.json").writeText(
         json.encodeToString(i18n)
@@ -63,8 +65,8 @@ fun main(args: Array<String>) {
     File(outDir, "theme.json").writeText(json.encodeToString(JsonObject.serializer(), theme))
 
     // ---- политика конфиденциальности ----
-    // Тот же текст, что показывает мобильный экран. Арабская и
-    // французская локали читают английскую редакцию — как в мобилке.
+    // Тот же текст, что показывает мобильный экран. Остальные локали
+    // читают английскую редакцию — как в мобилке.
     val privacy = buildJsonObject {
         put("ru", JsonPrimitive(PRIVACY_POLICY_RU))
         put("en", JsonPrimitive(PRIVACY_POLICY_EN))

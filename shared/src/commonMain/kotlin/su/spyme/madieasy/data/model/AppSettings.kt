@@ -15,7 +15,8 @@ enum class AppLanguage(val code: String) {
     RU("ru"),
     EN("en"),
     AR("ar"),
-    FR("fr");
+    FR("fr"),
+    PT("pt");
 
     companion object {
         fun fromCode(code: String?): AppLanguage =

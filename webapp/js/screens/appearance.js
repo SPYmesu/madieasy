@@ -18,6 +18,7 @@ const LANGUAGES = [
     { code: 'en', labelKey: 'languageEn' },
     { code: 'ar', labelKey: 'languageAr' },
     { code: 'fr', labelKey: 'languageFr' },
+    { code: 'pt', labelKey: 'languagePt' },
 ];
 
 const presetName = (id) => currentStrings()?.themePresetNames?.[id] || id;

@@ -27,11 +27,12 @@ fun PrivacyPolicyScreen(
 ) {
     val s = LocalStrings.current
     TrackScreenView("PrivacyPolicy")
-    val text = if (language == AppLanguage.EN || language == AppLanguage.FR) PRIVACY_POLICY_EN
+    val text = if (language == AppLanguage.EN || language == AppLanguage.FR || language == AppLanguage.PT) PRIVACY_POLICY_EN
     else PRIVACY_POLICY_RU
     val openOnlineLabel = when (language) {
         AppLanguage.EN -> "Open online version"
         AppLanguage.FR -> "Ouvrir la version en ligne"
+        AppLanguage.PT -> "Abrir a versão online"
         AppLanguage.AR -> "فتح النسخة عبر الإنترنت"
         AppLanguage.RU -> "Открыть онлайн-версию"
     }

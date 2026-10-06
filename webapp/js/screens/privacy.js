@@ -22,6 +22,7 @@ export async function renderPrivacy() {
     const linkLabel = {
         en: 'Open online version',
         fr: 'Ouvrir la version en ligne',
+        pt: 'Abrir a versão online',
         ar: 'فتح النسخة عبر الإنترنت',
     }[lang] || 'Открыть онлайн-версию';
 

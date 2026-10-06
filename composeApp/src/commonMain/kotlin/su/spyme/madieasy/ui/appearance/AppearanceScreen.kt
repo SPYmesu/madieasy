@@ -184,6 +184,7 @@ fun AppearanceScreen(
                     AppLanguage.EN -> s.languageEn
                     AppLanguage.AR -> s.languageAr
                     AppLanguage.FR -> s.languageFr
+                    AppLanguage.PT -> s.text("languagePt")
                 }
                 OptionRow(
                     label = label,
