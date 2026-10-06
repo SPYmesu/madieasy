@@ -20,6 +20,12 @@ class NavGraph(
 
     fun allNodes(): Collection<Node> = nodesById.values
 
+    private val entriesByRoom: Map<NodeId, List<NodeId>> =
+        nodesById.values.filter { it.entryOf != null }.groupBy({ it.entryOf!! }, { it.id })
+
+    /** Узел кабинета и все его дополнительные двери — точки, где маршрут может начаться или закончиться. */
+    fun entrancesOf(id: NodeId): List<NodeId> = listOf(id) + entriesByRoom[id].orEmpty()
+
     /**
      * Возвращает все узлы-кабинеты — для поиска по имени в
      * `NavigationService.search`.
@@ -57,6 +63,9 @@ enum class EdgeKind { CORRIDOR, SKYBRIDGE, OUTDOOR, STAIRS, ELEVATOR }
  *
  * `canonicalName` / `displayName` заполняются только у узлов-кабинетов
  * и используются в ответах API и поиске.
+ *
+ * `entryOf` — у дополнительной двери кабинета: id кабинета, в который
+ * через неё входят. Маршрут к кабинету и от него идёт через ближайшую дверь.
  */
 data class Node(
     val id: NodeId,
@@ -70,6 +79,7 @@ data class Node(
     val canonicalName: String? = null,
     val displayName: String? = null,
     val isMain: Boolean = false,
+    val entryOf: NodeId? = null,
 )
 
 /**

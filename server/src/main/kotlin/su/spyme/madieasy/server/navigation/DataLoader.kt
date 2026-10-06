@@ -161,6 +161,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                 x = n.x,
                 y = n.y,
                 isMain = n.isMain,
+                entryOf = n.entryOf,
             )
         }
 
@@ -473,6 +474,7 @@ private data class NodeDto(
     val y: Double = 0.0,
     val working: Boolean = true,
     val isMain: Boolean = false,
+    val entryOf: String? = null,
 )
 
 @Serializable

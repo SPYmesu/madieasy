@@ -19,21 +19,32 @@ class Pathfinder(private val graph: NavGraph) {
         graph.buildings.associate { it.id to it.pxPerMeter }
 
     fun findPath(from: NodeId, to: NodeId): PathResult? {
-        val start = graph.node(from) ?: return null
-        val goal = graph.node(to) ?: return null
+        if (graph.node(from) == null || graph.node(to) == null) return null
         if (from == to) return PathResult(listOf(from), emptyList(), 0.0)
 
-        val gScore = HashMap<NodeId, Double>().apply { put(from, 0.0) }
+        // У кабинета может быть несколько дверей: путь начинается у любой
+        // двери кабинета отправления и кончается у ближайшей двери кабинета
+        // назначения. Эвристика — до ближайшей из них, так она остаётся
+        // нижней оценкой.
+        val goals = graph.entrancesOf(to).mapNotNull { graph.node(it) }
+        val goalIds = goals.mapTo(HashSet()) { it.id }
+        fun estimate(n: Node) = goals.minOf { heuristic(n, it) }
+
+        val gScore = HashMap<NodeId, Double>()
         val cameFrom = HashMap<NodeId, NodeId>()
         val edgeUsed = HashMap<NodeId, Edge>()
         val open = PriorityQueue<ScoredNode>(compareBy { it.fScore })
-        open += ScoredNode(from, heuristic(start, goal))
+        for (id in graph.entrancesOf(from)) {
+            val node = graph.node(id) ?: continue
+            gScore[id] = 0.0
+            open += ScoredNode(id, estimate(node))
+        }
         val closed = HashSet<NodeId>()
 
         while (open.isNotEmpty()) {
             val current = open.poll()
-            if (current.id == to) {
-                return reconstruct(cameFrom, edgeUsed, to, gScore.getValue(to))
+            if (current.id in goalIds) {
+                return reconstruct(cameFrom, edgeUsed, current.id, gScore.getValue(current.id))
             }
             if (!closed.add(current.id)) continue
 
@@ -48,7 +59,7 @@ class Pathfinder(private val graph: NavGraph) {
                     cameFrom[neighbor] = current.id
                     edgeUsed[neighbor] = edge
                     val nNode = graph.node(neighbor) ?: continue
-                    open += ScoredNode(neighbor, tentative + heuristic(nNode, goal))
+                    open += ScoredNode(neighbor, tentative + estimate(nNode))
                 }
             }
         }

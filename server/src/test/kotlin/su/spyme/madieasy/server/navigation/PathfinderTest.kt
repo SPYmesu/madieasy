@@ -70,6 +70,15 @@ class PathfinderTest {
     }
 
     @Test
+    fun `к кабинету с двумя дверями - через ближайшую`() {
+        // От входа ближе вторая дверь 102, от 101 — основная.
+        assertEquals("entry-102-b-glk", pathfinder.findPath("main-entrance-glk", "room-102-glk")?.nodes?.last())
+        assertEquals("room-102-glk", pathfinder.findPath("room-101-glk", "room-102-glk")?.nodes?.last())
+        // И в обратную сторону путь начинается у ближайшей двери.
+        assertEquals("entry-102-b-glk", pathfinder.findPath("room-102-glk", "main-entrance-glk")?.nodes?.first())
+    }
+
+    @Test
     fun `маршрут к самому себе - один узел, нулевая стоимость`() {
         val path = pathfinder.findPath("room-101-glk", "room-101-glk")
         assertNotNull(path)
