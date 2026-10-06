@@ -26,7 +26,8 @@ class AliasResolver(
     private val graph: NavGraph,
 ) {
 
-    private val pattern = Regex("""^(\d{1,2})(\d{2})([абнл])?$""", RegexOption.IGNORE_CASE)
+    /** Этаж, номер, буква подкабинета, буква корпуса: `302`, `141к`, `302н`, `501ан`. */
+    private val pattern = Regex("""^(\d{1,2})(\d{2})([абвгк])?([нл])?$""", RegexOption.IGNORE_CASE)
 
     fun resolve(raw: String): Outcome {
         if (raw.isBlank()) return Outcome.Unresolved
@@ -63,26 +64,21 @@ class AliasResolver(
 
     private fun resolveByPattern(normalized: String): Outcome? {
         val m = pattern.matchEntire(normalized) ?: return null
-        val (floorRaw, numberRaw, suffix) = m.destructured
+        val (floorRaw, numberRaw, letter, corpus) = m.destructured
         val floor = floorRaw.toInt()
 
-        val building = when (suffix.lowercase()) {
+        val building = when (corpus.lowercase()) {
             "н" -> "nk"
             "л" -> "lab"
-            "", "а", "б" -> "glk"
-            else -> return null
+            else -> "glk"
         }
         if (building == "glk" && floor !in 1..5) return null
         if (building == "nk" && floor !in 1..10) return null
         if (building == "lab" && floor !in 1..10) return null
 
-        // Подкабинеты «а»/«б» в id храним латинскими «a»/«b»: иначе
-        // URL с кириллицей в id поломается при шаринге через мессенджеры.
-        val suffixForId = when (suffix.lowercase()) {
-            "а" -> "a"
-            "б" -> "b"
-            else -> ""
-        }
+        // Подкабинеты в id храним латиницей: иначе URL с кириллицей в id
+        // поломается при шаринге через мессенджеры.
+        val suffixForId = ROOM_LETTERS[letter.lowercase()].orEmpty()
         val shortName = "$floor$numberRaw$suffixForId"
         val nodeId = "room-$shortName-$building"
 

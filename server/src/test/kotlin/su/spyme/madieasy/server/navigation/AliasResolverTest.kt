@@ -33,6 +33,16 @@ class AliasResolverTest {
     }
 
     @Test
+    fun `буква подкабинета и буква корпуса вместе`() {
+        val nk = resolver.resolve("501ан")
+        assertIs<AliasResolver.Outcome.PatternMatchedButMissing>(nk)
+        assertEquals("room-501a-nk", nk.expectedId)
+        val glk = resolver.resolve("141к")
+        assertIs<AliasResolver.Outcome.PatternMatchedButMissing>(glk)
+        assertEquals("room-141k-glk", glk.expectedId)
+    }
+
+    @Test
     fun `pattern - валидный, но узла нет - PatternMatchedButMissing`() {
         val out = resolver.resolve("403л")
         assertIs<AliasResolver.Outcome.PatternMatchedButMissing>(out)

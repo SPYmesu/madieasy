@@ -326,7 +326,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             if (node.kind != NodeKind.ROOM) return@mapValues node
             // Нет в aliases — выводим имя из id по каноничной схеме МАДИ:
             //   room-302-glk → "302",   room-302a-glk → "302а"
-            //   room-302-nk  → "302н",  room-1015-nk → "1015н"
+            //   room-302-nk  → "302н",  room-501a-nk → "501ан"
             //   room-403-lab → "403л"
             val base = node.id.removePrefix("room-").substringBeforeLast('-')
             val suffix = when (node.building) {
@@ -334,11 +334,11 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                 "lab" -> "л"
                 else -> ""
             }
-            // Подкабинеты «а»/«б» в id хранятся латинской «a»/«b» —
-            // на выводе возвращаем кириллицу, как привычно студенту.
-            val short = base
-                .replace(Regex("(\\d)a$"), "$1а")
-                .replace(Regex("(\\d)b$"), "$1б") + suffix
+            // Подкабинеты в id хранятся латиницей — на выводе возвращаем
+            // кириллицу, как привычно студенту.
+            val letter = ROOM_LETTERS.entries.find { it.value == base.takeLast(1) }
+                ?.takeIf { base.length > 1 && base[base.length - 2].isDigit() }
+            val short = (letter?.let { base.dropLast(1) + it.key } ?: base) + suffix
             node.copy(canonicalName = short, displayName = short)
         }
     }
@@ -517,3 +517,6 @@ internal fun normalize(s: String): String =
         .replace('ё', 'е')
         .replace(Regex("\\s+"), " ")
         .trim()
+
+/** Буква подкабинета: как её пишет МАДИ → как она хранится в id узла. */
+internal val ROOM_LETTERS = mapOf("а" to "a", "б" to "b", "в" to "v", "г" to "g", "к" to "k")
