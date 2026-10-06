@@ -185,6 +185,21 @@ export const backButton = isTelegram
     }
     : NOOP_BACK;
 
+// --- свайп «свернуть» ---------------------------------------------------
+//
+// Telegram сворачивает мини-приложение свайпом вниз — жест ловит сам
+// клиент, страница его не видит. Там, где пальцем таскают карту, его
+// выключаем (Bot API 7.7+). В VK и браузере такого жеста нет.
+
+export function setVerticalSwipes(enabled) {
+    const tg = isTelegram ? TG() : null;
+    if (!tg || typeof tg.isVersionAtLeast !== 'function' || !tg.isVersionAtLeast('7.7')) return;
+    try {
+        if (enabled) tg.enableVerticalSwipes();
+        else tg.disableVerticalSwipes();
+    } catch {}
+}
+
 // --- прочее -------------------------------------------------------------
 
 /** Инициализация SDK. Зовём один раз на старте. */
@@ -325,5 +340,5 @@ export const platform = {
     backButton,
     ready, userId, anonIdPrefix, platformLabel, startupSource, startParam,
     colorScheme, onColorSchemeChange, haptic, openLink,
-    vkLaunchParams,
+    vkLaunchParams, setVerticalSwipes,
 };

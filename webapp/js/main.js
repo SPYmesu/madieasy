@@ -7,7 +7,7 @@ import { applyTheme, loadTheme } from './theme.js';
 import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { store } from './cache.js';
 import { atom } from './state.js';
-import { initRouter, navigate, registerScreen } from './router.js';
+import { initRouter, navigate, onBeforeRoute, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
 import { platform } from './platform.js';
@@ -277,6 +277,8 @@ async function main() {
 
     dbg.step(`${envInfo} — routing…`);
     registerScreens();
+    // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
+    onBeforeRoute(route => platform.setVerticalSwipes(!route.path.startsWith('/nav')));
     initRouter();
     // Standalone-сценарий: гость попал на /nav по QR — у него нет
     // выбранной группы, лезть за списком групп бессмысленно. CSS-класс
