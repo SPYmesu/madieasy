@@ -458,6 +458,7 @@ fun stringsRu() = Strings(
     themePresets = "Готовые темы",
     themePresetNames = mapOf(
         "amoled" to "AMOLED",
+        "fire" to "Огонь",
         "ocean" to "Океан",
         "forest" to "Лес",
         "sunset" to "Закат",
@@ -710,6 +711,7 @@ fun stringsEn() = Strings(
     themePresets = "Ready-made themes",
     themePresetNames = mapOf(
         "amoled" to "AMOLED",
+        "fire" to "Fire",
         "ocean" to "Ocean",
         "forest" to "Forest",
         "sunset" to "Sunset",
@@ -962,6 +964,7 @@ fun stringsAr() = Strings(
     themePresets = "سمات جاهزة",
     themePresetNames = mapOf(
         "amoled" to "AMOLED",
+        "fire" to "النار",
         "ocean" to "المحيط",
         "forest" to "الغابة",
         "sunset" to "الغروب",
@@ -1214,6 +1217,7 @@ fun stringsFr() = Strings(
     themePresets = "Thèmes prêts",
     themePresetNames = mapOf(
         "amoled" to "AMOLED",
+        "fire" to "Feu",
         "ocean" to "Océan",
         "forest" to "Forêt",
         "sunset" to "Coucher de soleil",

@@ -34,7 +34,7 @@ class ThemePresetsTest {
     fun `id уникальны, у каждой темы кроме AMOLED четыре вариации, тёмные распознаются по фону`() {
         val all = ThemePresets.all
         assertEquals(all.size, all.map { it.id }.toSet().size)
-        assertEquals(21, all.size)
+        assertEquals(25, all.size)
         for (f in ThemePresets.families - "amoled") {
             assertEquals(ThemePresets.variants, ThemePresets.ofFamily(f).map { it.variant })
         }

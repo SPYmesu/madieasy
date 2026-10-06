@@ -21,6 +21,7 @@ object ThemePresets {
 
     /** Оттенки (HSL hue) основного, вторичного и третичного цвета темы. */
     private val hues = listOf(
+        "fire" to Triple(6.0, 30.0, 48.0),
         "ocean" to Triple(192.0, 165.0, 35.0),
         "forest" to Triple(125.0, 85.0, 45.0),
         "sunset" to Triple(22.0, 345.0, 45.0),
