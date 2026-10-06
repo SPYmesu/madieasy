@@ -29,6 +29,14 @@ val navWebappUrl: String = localProps.getProperty("nav.url")?.takeIf { it.isNotB
     ?: (project.findProperty("nav.url") as? String)?.takeIf { it.isNotBlank() }
     ?: "https://madieasy.spyme.su"
 
+// Release-сборка уходит студентам: локальный сервер из `nav.url` им
+// недоступен, и навигация в приложении просто не появится.
+gradle.taskGraph.whenReady {
+    if (!navWebappUrl.startsWith("https://") && allTasks.any { it.project == project && it.name.contains("Release") }) {
+        throw GradleException("nav.url=$navWebappUrl — в release-сборку нужен https-адрес. Закомментируй nav.url в local.properties.")
+    }
+}
+
 // URL основного вебаппа (новости и прочие webapp-фичи в WebView). Всегда
 // продакшен по умолчанию — НЕ завязан на `nav.url`, иначе локальный
 // dev-адрес навигации ломает новости на телефоне. Свой override —
