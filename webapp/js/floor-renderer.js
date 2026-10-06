@@ -219,8 +219,12 @@ export function createFloorRenderer(container) {
         if (pinch && pointers.size === 2) {
             updatePinch();
         } else if (dragging && e.pointerId === dragging.pointerId) {
-            tx = dragging.startTx + (e.clientX - dragging.startX);
-            ty = dragging.startTy + (e.clientY - dragging.startY);
+            // Сдвиг пальца — в единицах плана: на телефоне единица плана
+            // много меньше пикселя, и схема отставала бы от пальца.
+            const from = clientToSvg(dragging.startX, dragging.startY);
+            const to = clientToSvg(e.clientX, e.clientY);
+            tx = dragging.startTx + (to.x - from.x);
+            ty = dragging.startTy + (to.y - from.y);
             applyTransform();
         }
     }
