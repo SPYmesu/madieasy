@@ -194,13 +194,18 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                     outEdges += Edge("$id:$f1", "$id:$f2", EdgeKind.STAIRS, len, weight)
                 }
             } else {
+                // `upTo` — лифт возит только вверх и только на этот этаж
+                // (ГК: очередь такая, что ездят им лишь на 5-й). `waitSec`
+                // — своё ожидание у шахты вместо общего.
+                val wait = n.waitSec ?: Weights.ELEVATOR_WAIT
                 for (i in sorted.indices) {
                     for (j in i + 1 until sorted.size) {
                         val f1 = sorted[i]
                         val f2 = sorted[j]
+                        if (n.upTo != null && f2 != n.upTo) continue
                         val len = Weights.FLOOR_HEIGHT_METERS * (f2 - f1)
-                        val weight = Weights.ELEVATOR_WAIT + Weights.ELEVATOR_PER_FLOOR * (f2 - f1)
-                        outEdges += Edge("$id:$f1", "$id:$f2", EdgeKind.ELEVATOR, len, weight)
+                        val weight = wait + Weights.ELEVATOR_PER_FLOOR * (f2 - f1)
+                        outEdges += Edge("$id:$f1", "$id:$f2", EdgeKind.ELEVATOR, len, weight, oneWay = n.upTo != null)
                     }
                 }
             }
@@ -475,6 +480,8 @@ private data class NodeDto(
     val working: Boolean = true,
     val isMain: Boolean = false,
     val entryOf: String? = null,
+    val upTo: Int? = null,
+    val waitSec: Double? = null,
 )
 
 @Serializable

@@ -94,8 +94,12 @@ data class Edge(
     val kind: EdgeKind,
     val lengthMeters: Double,
     val weight: Double,
+    /** Ребро проходится только от `a` к `b` — лифт, который возит лишь вверх. */
+    val oneWay: Boolean = false,
 ) {
     fun other(id: NodeId): NodeId = if (id == a) b else a
+
+    fun passableFrom(id: NodeId): Boolean = !oneWay || id == a
 }
 
 /**

@@ -70,6 +70,17 @@ class PathfinderTest {
     }
 
     @Test
+    fun `лифт с upTo возит только вверх`() {
+        // elev-glk-a в фикстуре — upTo 2: вверх лифтом, вниз только лестницей.
+        val up = pathfinder.findPath("elev-glk-a:1", "elev-glk-a:2")
+        assertNotNull(up)
+        assertTrue(up.edges.any { it.kind == EdgeKind.ELEVATOR })
+        val down = pathfinder.findPath("elev-glk-a:2", "elev-glk-a:1")
+        assertNotNull(down)
+        assertTrue(down.edges.none { it.kind == EdgeKind.ELEVATOR }, "вниз лифтом: ${down.nodes}")
+    }
+
+    @Test
     fun `к кабинету с двумя дверями - через ближайшую`() {
         // От входа ближе вторая дверь 102, от 101 — основная.
         assertEquals("entry-102-b-glk", pathfinder.findPath("main-entrance-glk", "room-102-glk")?.nodes?.last())

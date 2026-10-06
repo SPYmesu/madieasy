@@ -50,6 +50,7 @@ class Pathfinder(private val graph: NavGraph) {
 
             val currentG = gScore.getValue(current.id)
             for (edge in graph.edgesFrom(current.id)) {
+                if (!edge.passableFrom(current.id)) continue
                 val neighbor = edge.other(current.id)
                 if (neighbor in closed) continue
                 val tentative = currentG + edge.weight
