@@ -48,6 +48,8 @@ private val EXTRA_WHITELIST = setOf(
     "navFrom", "navTo", "navBuildings", "navAccessible",
     // Новости: slug + заголовок новости и время чтения в миллисекундах.
     "newsSlug", "newsTitle", "readMs",
+    // Webapp запущен с главного экрана как отдельное приложение.
+    "standalone",
 )
 
 // Событие формы «Сообщить об ошибке»: текст пользователя в errorMessage,

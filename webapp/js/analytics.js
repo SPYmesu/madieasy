@@ -180,6 +180,8 @@ const EXTRA_WHITELIST = new Set([
     'navFrom', 'navTo', 'navBuildings', 'navAccessible',
     // новости: slug + заголовок новости и время чтения в мс
     'newsSlug', 'newsTitle', 'readMs',
+    // запуск webapp с главного экрана
+    'standalone',
 ]);
 
 function filterExtra(extra) {
@@ -282,6 +284,8 @@ async function reportStartup() {
             theme: settings?.themeMode || 'DARK',
             lang: settings?.language || 'ru',
             network: navigator.connection?.effectiveType || 'unknown',
+            // Запуск с главного экрана как отдельное приложение.
+            standalone: window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true,
             ...subjectExtra,
         });
         // Размер CloudStorage отдаём отдельным событием — так его
