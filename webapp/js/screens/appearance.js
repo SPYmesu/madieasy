@@ -24,10 +24,11 @@ const presetName = (id) => currentStrings()?.themePresetNames?.[id] || id;
 const samePalette = (a, b) => !!a && !!b && Object.keys(b).every(k => a[k] === b[k]);
 
 /** Превью палитры: её фон, кружки трёх акцентов, подпись. */
-function presetCard(p, name, selected, onClick) {
+function presetCard(p, name, selected, onClick, open = false) {
     const c = p.colors;
-    return el(`div.preset-card${selected ? '.selected' : ''}`, {
-        style: { background: c.background, color: c.onBackground, borderColor: selected ? '' : c.outlineVariant },
+    const highlighted = selected || open;
+    return el(`div.preset-card${highlighted ? '.selected' : ''}`, {
+        style: { background: c.background, color: c.onBackground, borderColor: highlighted ? '' : c.outlineVariant },
         onClick,
     },
         el('div.preset-dots', null,
@@ -90,13 +91,11 @@ export async function renderAppearance() {
             const own = presets.filter(p => p.family === family);
             // Карточка темы показывает выбранную вариацию, иначе первую.
             const shown = own.find(p => p === active) || own[0];
-            const card = presetCard(shown, presetName(family), active?.family === family, () => {
+            presetGrid.appendChild(presetCard(shown, presetName(family), active?.family === family, () => {
                 if (own.length === 1) return apply(own[0]);
                 openFamily = openFamily === family ? null : family;
                 rerender();
-            });
-            if (openFamily === family) card.classList.add('open');
-            presetGrid.appendChild(card);
+            }, openFamily === family));
         }
         variantGrid.replaceChildren();
         variantGrid.hidden = !openFamily;
