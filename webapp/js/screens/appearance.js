@@ -99,10 +99,10 @@ export async function renderAppearance() {
             const shown = own.find(p => p === active) || own[0];
             // AMOLED без вариаций — отдельной строкой во всю ширину, под ним
             // темы по три в ряд; рамка — у раскрытой темы, галочка — у
-            // выбранной вариации внизу или у самого AMOLED.
-            const card = presetCard(shown, presetName(family), own.length === 1 && active?.family === family, () => {
+            // выбранной вариации внизу или у AMOLED, пока другая тема не раскрыта.
+            const card = presetCard(shown, presetName(family), own.length === 1 && active?.family === family && !openFamily, () => {
+                openFamily = own.length === 1 ? null : family;
                 if (own.length === 1) return apply(own[0]);
-                openFamily = family;
                 rerender();
             }, openFamily === family);
             if (own.length === 1) card.classList.add('preset-wide');

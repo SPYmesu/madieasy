@@ -126,7 +126,7 @@ fun AppearanceScreen(
             var openFamily by remember(active) { mutableStateOf(active?.family?.takeIf { active.variant != null }) }
             // AMOLED без вариаций — отдельной строкой во всю ширину, под ним
             // темы по три в ряд; рамка — у раскрытой темы, галочка — у
-            // выбранной вариации внизу или у самого AMOLED.
+            // выбранной вариации внизу или у AMOLED, пока другая тема не раскрыта.
             val (single, families) = ThemePresets.families.partition { ThemePresets.ofFamily(it).size == 1 }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 single.forEach { family ->
@@ -134,9 +134,12 @@ fun AppearanceScreen(
                     PresetCard(
                         preset = preset,
                         name = ThemePresets.name(s, family),
-                        selected = preset == active,
+                        selected = preset == active && openFamily == null,
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { viewModel.applyPreset(preset) },
+                        onClick = {
+                            openFamily = null
+                            viewModel.applyPreset(preset)
+                        },
                     )
                 }
                 families.chunked(3).forEach { row ->
