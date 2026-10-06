@@ -132,8 +132,9 @@ fun AppearanceScreen(
                     PresetCard(
                         preset = own.firstOrNull { it == active } ?: own.first(),
                         name = ThemePresets.name(s, family),
-                        selected = active?.family == family,
-                        open = openFamily == family,
+                        // Галочка — у выбранной вариации; карточка её темы только в рамке.
+                        selected = own.size == 1 && active?.family == family,
+                        open = openFamily == family || active?.family == family,
                         modifier = Modifier.width(100.dp),
                         onClick = {
                             if (own.size == 1) viewModel.applyPreset(own.first())

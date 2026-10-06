@@ -91,11 +91,12 @@ export async function renderAppearance() {
             const own = presets.filter(p => p.family === family);
             // Карточка темы показывает выбранную вариацию, иначе первую.
             const shown = own.find(p => p === active) || own[0];
-            presetGrid.appendChild(presetCard(shown, presetName(family), active?.family === family, () => {
+            // Галочка — у выбранной вариации; карточка её темы только в рамке.
+            presetGrid.appendChild(presetCard(shown, presetName(family), own.length === 1 && active?.family === family, () => {
                 if (own.length === 1) return apply(own[0]);
                 openFamily = openFamily === family ? null : family;
                 rerender();
-            }, openFamily === family));
+            }, openFamily === family || active?.family === family));
         }
         variantGrid.replaceChildren();
         variantGrid.hidden = !openFamily;
