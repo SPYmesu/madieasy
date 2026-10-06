@@ -38,6 +38,9 @@ class NavGraph(
      * кабинетов.
      */
     fun findBySearchKey(key: String): Node? = roomsBySearchKey[key]
+
+    /** Весь индекс имён: нормализованное имя или синоним → узел. */
+    fun searchKeys(): Map<String, Node> = roomsBySearchKey
 }
 
 typealias NodeId = String

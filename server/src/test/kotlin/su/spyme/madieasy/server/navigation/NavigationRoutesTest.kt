@@ -48,6 +48,15 @@ class NavigationRoutesTest {
     }
 
     @Test
+    fun `GET search находит место по синониму из aliases`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        val body: JsonArray = client.get("/api/navigation/search?q=актзал&client=web").body()
+        val ids = body.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
+        assertEquals("actovy-zal-glk", ids.firstOrNull(), "ожидали актовый зал по синониму в $ids")
+    }
+
+    @Test
     fun `GET route возвращает маршрут со шагами и polyline`() = testApplication {
         configureWithRateLimit(service)
         val client = createClient { install(ClientContentNegotiation) { json() } }
