@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0">
     <title>MadiEasy</title>
     <!--
+      Запуск с главного экрана: без манифеста телефон запоминает адрес, на
+      котором иконку добавили (например, экран выбора группы), и каждый
+      раз открывает его. Строка состояния непрозрачная — вёрстка не
+      отступает от выреза экрана.
+    -->
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/assets/icons/icon-512.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="MadiEasy">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <!--
       Telegram SDK завендорен локально (см. assets/vendor/README.md):
       с telegram.org он блокировал разбор страницы на ~1 с (отдельный
       TLS-хендшейк, плюс замедление telegram.org у российских провайдеров).
