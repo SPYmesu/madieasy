@@ -43,7 +43,8 @@ fun GroupSelectionScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(s.groupSelectionTitle) },
+                // Преподаватель выбирает себя, а не группу — заголовок под роль.
+                title = { Text(if (role == SubjectRole.TEACHER) s.text("teacherSelectionTitle") else s.groupSelectionTitle) },
                 navigationIcon = {
                     // Стрелки нет только при первом запуске, когда уходить
                     // отсюда ещё некуда: субъект не выбран.

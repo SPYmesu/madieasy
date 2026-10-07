@@ -9,6 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
@@ -209,7 +211,7 @@ fun SettingsScreen(
                 )
                 // 6 — Поиск аудитории
                 ExtraEntry(
-                    icon = LocalIcons.CalendarMonth,
+                    icon = Icons.Default.Place,
                     title = s.roomSearchMenu,
                     subtitle = null,
                     onClick = onOpenRoomSearch
@@ -223,7 +225,7 @@ fun SettingsScreen(
                 )
                 // 7 — Экспорт расписания
                 ExtraEntry(
-                    icon = LocalIcons.SwapHoriz,
+                    icon = Icons.Default.DateRange,
                     title = s.exportSchedule,
                     subtitle = null,
                     onClick = onExportSchedule

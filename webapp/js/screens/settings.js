@@ -109,9 +109,9 @@ export async function renderSettings() {
             sectionTitle(t('extraSection')),
             settingsRow({ icon: icons.eventNote(),     title: t('examScheduleMenu'),     subtitle: examSubtitle, onClick: () => navigate('#/settings/exams') }),
             settingsRow({ icon: icons.person(),        title: t('teacherScheduleMenu'),  onClick: () => navigate('#/settings/teacher-search') }),
-            settingsRow({ icon: icons.calendarMonth(), title: t('roomSearchMenu'),       onClick: () => navigate('#/settings/room') }),
+            settingsRow({ icon: icons.place(),         title: t('roomSearchMenu'),       onClick: () => navigate('#/settings/room') }),
             settingsRow({ icon: icons.swapHoriz(),     title: t('compareMenu'),          onClick: () => navigate('#/settings/compare') }),
-            settingsRow({ icon: icons.eventNote(),     title: t('exportSchedule'),       onClick: onExport }),
+            settingsRow({ icon: icons.dateRange(),     title: t('exportSchedule'),       onClick: onExport }),
             settingsRow({ icon: icons.calendarMonth(), title: t('academicCalendarMenu'), subtitle: calendarSubtitle,   onClick: () => navigate('#/settings/calendar') }),
             settingsRow({ icon: icons.menuBook(),      title: t('curriculumMenu'),       subtitle: curriculumSubtitle, onClick: () => navigate('#/settings/curriculum') }),
 

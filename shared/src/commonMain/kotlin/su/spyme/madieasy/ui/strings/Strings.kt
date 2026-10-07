@@ -490,6 +490,7 @@ fun stringsRu() = Strings(
     colorGroupSurface = "Фон, карточки и текст",
     colorGroupOutline = "Линии",
     texts = mapOf(
+        "teacherSelectionTitle" to "Выбор преподавателя",
         "periodNow" to "Сейчас {what}, до {date}",
         "periodNext" to "Дальше {what} с {date}",
         "periodTheory" to "занятия",
@@ -812,6 +813,7 @@ fun stringsEn() = Strings(
     colorGroupSurface = "Background, cards and text",
     colorGroupOutline = "Lines",
     texts = mapOf(
+        "teacherSelectionTitle" to "Choose a teacher",
         "periodNow" to "Now: {what}, until {date}",
         "periodNext" to "Next: {what} from {date}",
         "periodTheory" to "classes",
@@ -1134,6 +1136,7 @@ fun stringsAr() = Strings(
     colorGroupSurface = "الخلفية والبطاقات والنص",
     colorGroupOutline = "الخطوط",
     texts = mapOf(
+        "teacherSelectionTitle" to "اختيار المعلم",
         "periodNow" to "الآن: {what} حتى {date}",
         "periodNext" to "التالي: {what} من {date}",
         "periodTheory" to "المحاضرات",
@@ -1456,6 +1459,7 @@ fun stringsFr() = Strings(
     colorGroupSurface = "Fond, cartes et texte",
     colorGroupOutline = "Lignes",
     texts = mapOf(
+        "teacherSelectionTitle" to "Choix de l’enseignant",
         "periodNow" to "En ce moment : {what}, jusqu’au {date}",
         "periodNext" to "Ensuite : {what} à partir du {date}",
         "periodTheory" to "cours",
@@ -1784,6 +1788,7 @@ fun stringsPt() = Strings(
     colorGroupSurface = "Fundo, cartões e texto",
     colorGroupOutline = "Linhas",
     texts = mapOf(
+        "teacherSelectionTitle" to "Escolha do professor",
         "periodNow" to "Agora: {what}, até {date}",
         "periodNext" to "A seguir: {what} a partir de {date}",
         "periodTheory" to "aulas",

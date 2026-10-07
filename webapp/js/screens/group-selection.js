@@ -184,17 +184,23 @@ export async function renderGroupSelection() {
         state.query = '';
         search.value = '';
         search.placeholder = isTeacher() ? t('searchTeacherHint') : t('searchGroupHint');
+        const title = screen.querySelector('.topbar-title');
+        if (title) title.textContent = selectionTitle();
         renderRoleTabs();
         // Преподавателей грузим лениво при первом переключении.
         if (isTeacher() && !state.teachersLoaded) load();
         else rerenderShell();
     }
 
+    // Преподаватель выбирает себя, а не группу — заголовок под роль.
+    const selectionTitle = () => isTeacher() ? t('teacherSelectionTitle') : t('groupSelectionTitle');
+
     renderRoleTabs();
     load();
 
-    return scaffold({
-        topBar: topBar({ title: t('groupSelectionTitle'), onBack: showBack ? back : undefined }),
+    const screen = scaffold({
+        topBar: topBar({ title: selectionTitle(), onBack: showBack ? back : undefined }),
         children: [roleTabs, search, loader, errorBox, listEl],
     });
+    return screen;
 }
