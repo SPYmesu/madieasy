@@ -81,6 +81,10 @@ export const api = {
     // NAV_DATA_DIR; в dev без данных все три вернут 404. Метка client=web —
     // демо-гейт: сервер отдаёт навигацию только webapp-клиенту (нативное
     // приложение метку не шлёт, поэтому у него навигация скрыта).
+    // Занятость аудиторий по всему МАДИ; 503 rooms_not_ready — сервер ещё собирает.
+    rooms: {
+        search: (q) => request('/api/rooms/search', { query: { q } }),
+    },
     navigation: {
         buildings: ()                                => request('/api/navigation/buildings', { query: { client: 'web' } }),
         search:    (q, limit = 10)                   => request('/api/navigation/search', { query: { q, limit, client: 'web' } }),

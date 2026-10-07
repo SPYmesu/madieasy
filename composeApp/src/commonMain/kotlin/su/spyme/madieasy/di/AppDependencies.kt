@@ -24,6 +24,7 @@ import su.spyme.madieasy.BuildInfo
 import su.spyme.madieasy.createDataStore
 import su.spyme.madieasy.createHttpClient
 import su.spyme.madieasy.data.analytics.AnalyticsClient
+import su.spyme.madieasy.data.model.RoomOccupancy
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
@@ -146,6 +147,19 @@ object AppDependencies {
             _navRooms.value = _navRooms.value + batch.associateWith { it in known }
         }
     }
+
+    /**
+     * Занятость аудиторий по всему МАДИ с нашего сервера. null — сервер не
+     * ответил или ещё собирает данные после перезапуска.
+     */
+    suspend fun searchRooms(query: String): List<RoomOccupancy>? = runCatching {
+        val url = BuildInfo.NAV_WEBAPP_URL.trimEnd('/') + "/api/rooms/search?q=" + query.encodeURLParameter()
+        val resp = httpClient.get(url)
+        if (!resp.status.isSuccess()) return null
+        lenientJson.decodeFromString<List<RoomOccupancy>>(resp.bodyAsText())
+    }.getOrNull()
+
+    private val lenientJson = Json { ignoreUnknownKeys = true }
 
     private suspend fun refreshNavAvailability() {
         // Тот же трёхсекундный потолок, что и у пробы в webapp: проба

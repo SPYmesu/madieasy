@@ -1,61 +1,113 @@
 import { el, topBar, scaffold, spinner, emptyState, textField } from '../components.js';
-import { api, ApiError } from '../api.js';
-import { t } from '../i18n.js';
+import { api } from '../api.js';
+import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { store } from '../cache.js';
 import { firstRoomToken, whenRoutable } from '../nav-helpers.js';
+import { dayIndexOfName, parseTimeRange } from '../dateutil.js';
 
 const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 
+/** Кабинеты из строки расписания: «403л, 405л» → [403л, 405л]. */
+const splitRooms = (raw) => String(raw || '').split(/[,;]/).map(r => r.trim()).filter(Boolean);
+
+/** Зеркало normalizeRoom: регистр, пробелы, точки и «ё» не важны. */
+const normalizeRoom = (s) => s.toLowerCase().replace(/ё/g, 'е').replace(/[\s.\-]/g, '');
+
+const naturalCompare = (a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' });
+
+/**
+ * Зеркало buildRoomOccupancy для своей группы: одинаковые пары в одном слоте
+ * (практика и лабораторная по предмету) — одна строка.
+ */
+function buildRoomOccupancy(schedule, groupName) {
+    const byRoom = new Map();
+    for (const day of schedule?.days || []) {
+        const dayIdx = dayIndexOfName(day.dayOfWeek);
+        if (dayIdx < 0) continue;
+        for (const lesson of day.lessons || []) {
+            for (const room of splitRooms(lesson.room)) {
+                if (!byRoom.has(room)) byRoom.set(room, new Map());
+                const key = [dayIdx, lesson.time, lesson.subject, lesson.frequency].join('|');
+                const slots = byRoom.get(room);
+                if (!slots.has(key)) slots.set(key, {
+                    day: dayIdx, time: lesson.time, subject: lesson.subject,
+                    type: lesson.type, frequency: lesson.frequency, groups: [groupName],
+                });
+            }
+        }
+    }
+    const start = (time) => parseTimeRange(time)?.start ?? 0;
+    return [...byRoom].map(([room, slots]) => ({
+        room,
+        slots: [...slots.values()].sort((a, b) => a.day - b.day || start(a.time) - start(b.time)),
+    })).sort((a, b) => naturalCompare(a.room, b.room));
+}
+
+/** Зеркало searchRooms: точное совпадение, потом начало, потом подстрока. */
+function searchRooms(rooms, query) {
+    const needle = normalizeRoom(query);
+    if (!needle) return rooms;
+    const rank = (r) => { const h = normalizeRoom(r.room); return h === needle ? 0 : h.startsWith(needle) ? 1 : h.includes(needle) ? 2 : -1; };
+    return rooms.map(r => [r, rank(r)]).filter(([, k]) => k >= 0).sort((a, b) => a[1] - b[1]).map(([r]) => r);
+}
+
+/**
+ * Поиск аудитории. Кабинеты своей группы видны сразу и без сети; по запросу
+ * к ним добавляется занятость по всему МАДИ с сервера. Свои — первыми.
+ * Зеркало RoomSearchViewModel.kt.
+ */
 export async function renderRoomSearch() {
     const selectedGroup = appState.selectedGroup.get();
     const state = {
         query: '',
-        rooms: {},     // room -> slots[]
+        own: [],
+        rooms: [],
         loading: !!selectedGroup,
-        error: null,
     };
 
     const body = el('div');
     const listEl = el('div');
+    let searchTimer = 0;
+    let searchSeq = 0;
 
     async function load() {
-        if (!selectedGroup) { render(); return; }
-        try {
-            // Мобильный экран получает уже загруженное расписание и в сеть
-            // не ходит. Берём его из кэша, а в сеть идём, только если кэша
-            // нет: иначе каждый заход — лишний запрос к МАДИ и пустой
-            // экран офлайн.
-            const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
-            const schedule = (cached && cached.groupId === selectedGroup.id
-                && (cached.schedule?.days || []).length > 0)
-                ? cached.schedule
-                : await api.schedule(selectedGroup.id);
-            const map = {};
-            for (const day of schedule.days || []) {
-                for (const lesson of day.lessons || []) {
-                    if (!lesson.room) continue;
-                    for (const room of lesson.room.split(/[,;]/).map(r => r.trim()).filter(Boolean)) {
-                        if (!map[room]) map[room] = [];
-                        map[room].push({
-                            dayOfWeek: day.dayOfWeek,
-                            time: lesson.time,
-                            subject: lesson.subject,
-                            teacher: lesson.teacher,
-                        });
-                    }
-                }
+        if (selectedGroup) {
+            try {
+                // Расписание своей группы — из кэша, в сеть только без него:
+                // иначе каждый заход — лишний запрос к МАДИ и пустой экран офлайн.
+                const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+                const schedule = (cached && cached.groupId === selectedGroup.id
+                    && (cached.schedule?.days || []).length > 0)
+                    ? cached.schedule
+                    : await api.schedule(selectedGroup.id);
+                state.own = buildRoomOccupancy(schedule, selectedGroup.name);
+            } catch {
+                // Без своего расписания поиск по всему МАДИ всё равно работает.
             }
-            state.rooms = map;
-        } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
-        } finally {
-            state.loading = false;
-            render();
         }
+        state.loading = false;
+        render();
+    }
+
+    function onQuery(value) {
+        state.query = value;
+        const q = value.trim();
+        state.rooms = searchRooms(state.own, q);
+        renderList();
+        clearTimeout(searchTimer);
+        if (!q) return;
+        const seq = ++searchSeq;
+        searchTimer = setTimeout(async () => {
+            // null — сервер не ответил или ещё собирает данные: остаются свои кабинеты.
+            const all = await api.rooms.search(q).catch(() => null);
+            if (!Array.isArray(all) || seq !== searchSeq) return;
+            const ownRooms = new Set(state.own.map(r => r.room));
+            // sort устойчивая: внутри своих и чужих остаётся порядок сервера.
+            state.rooms = all.slice().sort((a, b) => (ownRooms.has(a.room) ? 0 : 1) - (ownRooms.has(b.room) ? 0 : 1));
+            renderList();
+        }, 300);
     }
 
     function render() {
@@ -64,32 +116,32 @@ export async function renderRoomSearch() {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
         }
-        if (state.error || !selectedGroup) {
-            body.appendChild(emptyState({
-                title: state.error ? t('loadingError') : t('changeGroup'),
-                subtitle: state.error || '',
-            }));
-            return;
-        }
-        body.appendChild(textField({
-            placeholder: t('roomSearchHint'),
-            onInput: v => { state.query = v; renderList(); },
-        }));
+        state.rooms = state.own;
+        body.appendChild(textField({ placeholder: t('roomSearchHint'), onInput: onQuery }));
         body.appendChild(listEl);
         renderList();
     }
 
+    function weekMark(frequency) {
+        const s = currentStrings();
+        return ({ NUMERATOR: s.numerator, DENOMINATOR: s.denominator,
+            NUMERATOR_MONTHLY: s.numeratorMonthly, DENOMINATOR_MONTHLY: s.denominatorMonthly })[frequency] || '';
+    }
+
     function renderList() {
         listEl.replaceChildren();
-        const q = state.query.trim().toLowerCase();
-        const keys = Object.keys(state.rooms);
-        const filtered = (q ? keys.filter(k => k.toLowerCase().includes(q)) : keys).sort();
-        if (filtered.length === 0) {
+        // Без своей группы (преподаватель, заочка) до запроса показывать
+        // нечего — подсказываем, что искать можно по всему МАДИ.
+        if (state.own.length === 0 && !state.query.trim()) {
+            listEl.appendChild(emptyState({ subtitle: t('roomSearchHint') }));
+            return;
+        }
+        if (state.rooms.length === 0) {
             listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
             return;
         }
-        for (const room of filtered) {
-            const slots = state.rooms[room];
+        const s = currentStrings();
+        for (const { room, slots } of state.rooms) {
             const header = el('div.room-card-header', null, el('div.room-card-title', null, room));
             const block = el('div.card.room-card', null, header);
             // Кнопку «как пройти» показываем только когда навигация доступна
@@ -99,10 +151,16 @@ export async function renderRoomSearch() {
                 onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}`),
             }, t('navBuild'))));
             for (const slot of slots) {
+                // В какие недели и чья пара (неделя первой — список групп длинный
+                // и обрезается): без этого две пары в одном слоте выглядели как накладка.
+                const meta = [weekMark(slot.frequency), (slot.groups || []).join(', ')].filter(Boolean).join(' · ');
                 block.appendChild(el('div.room-slot', null,
-                    el('span.room-day', null, slot.dayOfWeek.slice(0, 3)),
+                    el('span.room-day', null, s.daysShort[slot.day]),
                     el('span.room-time', null, slot.time),
-                    el('span.room-subject', null, slot.subject),
+                    el('div.room-slot-body', null,
+                        el('div.room-subject', null, slot.subject),
+                        meta ? el('div.room-slot-meta', null, meta) : null,
+                    ),
                 ));
             }
             listEl.appendChild(block);

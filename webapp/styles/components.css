@@ -578,6 +578,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.room-slot { margin-bottom: 4px; }
+.room-slot-body { min-width: 0; }
+.room-slot-meta {
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
 /* ---------- Заочка ---------- */
 

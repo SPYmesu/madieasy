@@ -12,22 +12,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import su.spyme.madieasy.data.model.Frequency
+import su.spyme.madieasy.data.model.RoomSlot
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
-
-data class RoomSlot(
-    val dayOfWeek: String,
-    val time: String,
-    val subject: String,
-    val teacher: String
-)
+import su.spyme.madieasy.ui.strings.Strings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomSearchScreen(
     viewModel: RoomSearchViewModel,
     schedule: WeekSchedule?,
+    groupName: String,
     onBack: () -> Unit,
     onOpenRoute: (String) -> Unit = {},
     navAvailable: Boolean = false,
@@ -35,11 +32,11 @@ fun RoomSearchScreen(
     val s = LocalStrings.current
     TrackScreenView("RoomSearch")
     val query by viewModel.query.collectAsState()
-    val allRooms by viewModel.allRooms.collectAsState()
-    val filteredRooms by viewModel.filteredRoomKeys.collectAsState()
+    val rooms by viewModel.rooms.collectAsState()
+    val hasOwn by viewModel.hasOwn.collectAsState()
 
-    LaunchedEffect(schedule) {
-        viewModel.setSchedule(schedule)
+    LaunchedEffect(schedule, groupName) {
+        viewModel.setSchedule(schedule, groupName)
     }
 
     Scaffold(
@@ -71,9 +68,11 @@ fun RoomSearchScreen(
                 singleLine = true
             )
 
-            if (schedule == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(s.loadingError, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Без своей группы (преподаватель, заочка) до запроса показывать
+            // нечего — подсказываем, что искать можно по всему МАДИ.
+            if (!hasOwn && query.isBlank()) {
+                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(s.roomSearchHint, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyColumn(
@@ -81,14 +80,16 @@ fun RoomSearchScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (filteredRooms.isEmpty()) item {
+                    if (rooms.isEmpty()) item {
                         su.spyme.madieasy.ui.groups.EmptyListHint(s.nothingFound)
                     }
-                    filteredRooms.forEach { room ->
+                    rooms.forEach { occupancy ->
+                        val room = occupancy.room
                         item(key = room) {
                             RoomCard(
                                 room = room,
-                                slots = allRooms[room].orEmpty(),
+                                slots = occupancy.slots,
+                                strings = s,
                                 // Кнопку маршрута показываем только при доступной навигации
                                 // и если кабинет есть на схемах.
                                 onRoute = if (navAvailable && su.spyme.madieasy.ui.navigation.routableRoom(room) != null) {
@@ -108,6 +109,7 @@ fun RoomSearchScreen(
 private fun RoomCard(
     room: String,
     slots: List<RoomSlot>,
+    strings: Strings,
     onRoute: (() -> Unit)? = null,
     routeLabel: String,
 ) {
@@ -138,7 +140,8 @@ private fun RoomCard(
             slots.forEach { slot ->
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = slot.dayOfWeek.take(3),
+                        // «ПН», а не обрезок «Пон» от названия дня.
+                        text = strings.daysShort[slot.day],
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -150,16 +153,37 @@ private fun RoomCard(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.width(95.dp)
                     )
-                    Text(
-                        text = slot.subject,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = slot.subject,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        // В какие недели и чья пара (неделя первой — список групп
+                        // длинный и обрезается): без этого две пары в одном слоте
+                        // выглядели как накладка.
+                        val meta = listOf(weekMark(slot.frequency, strings), slot.groups.joinToString(", "))
+                            .filter { it.isNotEmpty() }.joinToString(" · ")
+                        if (meta.isNotEmpty()) Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
             }
         }
     }
+}
+
+private fun weekMark(frequency: Frequency, s: Strings): String = when (frequency) {
+    Frequency.NUMERATOR -> s.numerator
+    Frequency.DENOMINATOR -> s.denominator
+    Frequency.NUMERATOR_MONTHLY -> s.numeratorMonthly
+    Frequency.DENOMINATOR_MONTHLY -> s.denominatorMonthly
+    Frequency.WEEKLY, Frequency.OTHER -> ""
 }

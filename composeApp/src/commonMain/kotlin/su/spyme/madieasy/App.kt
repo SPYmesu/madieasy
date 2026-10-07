@@ -354,10 +354,12 @@ fun App() {
 
                     composable<RoomSearchRoute> {
                         val sched by scheduleViewModel.schedule.collectAsState()
-                        val roomVm = viewModel { RoomSearchViewModel() }
+                        val roomGroup by scheduleViewModel.selectedGroup.collectAsState()
+                        val roomVm = viewModel { RoomSearchViewModel(AppDependencies::searchRooms) }
                         RoomSearchScreen(
                             viewModel = roomVm,
                             schedule = sched,
+                            groupName = roomGroup?.name.orEmpty(),
                             onBack = { navController.popBackStack() },
                             onOpenRoute = { room ->
                                 navController.navigate(NavigationRoute(to = room))
