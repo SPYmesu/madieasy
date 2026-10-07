@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
@@ -42,8 +41,6 @@ class ScheduleRepository(
         private val CACHED_WEEK_CALENDAR = stringPreferencesKey("cached_week_calendar")
     }
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     // ----- Числитель/знаменатель -----
 
     suspend fun getCachedWeekType(): WeekType {
@@ -65,16 +62,14 @@ class ScheduleRepository(
     // ----- Группы -----
 
     suspend fun getCachedGroups(): List<Group>? {
-        val prefs = dataStore.data.first()
-        val cached = prefs[CACHED_GROUPS] ?: return null
-        return runCatching { json.decodeFromString<List<Group>>(cached) }.getOrNull()
+        return dataStore.data.first().decode<List<Group>>(CACHED_GROUPS)
     }
 
     suspend fun refreshGroups(): List<Group> {
         val html = api.getGroupsHtml()
         val groups = ScheduleParser.parseGroups(html)
         dataStore.edit {
-            it[CACHED_GROUPS] = json.encodeToString(groups)
+            it[CACHED_GROUPS] = repoJson.encodeToString(groups)
             it[CACHED_GROUPS_AT] = nowMillis()
         }
         return groups
@@ -102,9 +97,7 @@ class ScheduleRepository(
     // ----- Расписание -----
 
     suspend fun getCachedSchedule(): CachedSchedule? {
-        val prefs = dataStore.data.first()
-        val cached = prefs[CACHED_SCHEDULE] ?: return null
-        return runCatching { json.decodeFromString<CachedSchedule>(cached) }.getOrNull()
+        return dataStore.data.first().decode<CachedSchedule>(CACHED_SCHEDULE)
     }
 
     suspend fun refreshSchedule(groupId: Int): WeekSchedule {
@@ -130,7 +123,7 @@ class ScheduleRepository(
                 schedule = schedule,
                 cachedAt = nowMillis()
             )
-            dataStore.edit { it[CACHED_SCHEDULE] = json.encodeToString(cached) }
+            dataStore.edit { it[CACHED_SCHEDULE] = repoJson.encodeToString(cached) }
         }
         return schedule
     }
@@ -138,9 +131,7 @@ class ScheduleRepository(
     // ----- Расписание экзаменов -----
 
     suspend fun getCachedExamSchedule(): CachedExamSchedule? {
-        val prefs = dataStore.data.first()
-        val raw = prefs[CACHED_EXAMS] ?: return null
-        return runCatching { json.decodeFromString<CachedExamSchedule>(raw) }.getOrNull()
+        return dataStore.data.first().decode<CachedExamSchedule>(CACHED_EXAMS)
     }
 
     /**
@@ -151,10 +142,8 @@ class ScheduleRepository(
      * сразу подхватит новые данные, и пользователю не придётся выходить
      * и заходить снова.
      */
-    fun cachedExamScheduleFlow(): Flow<CachedExamSchedule?> = dataStore.data.map { prefs ->
-        val raw = prefs[CACHED_EXAMS] ?: return@map null
-        runCatching { json.decodeFromString<CachedExamSchedule>(raw) }.getOrNull()
-    }
+    fun cachedExamScheduleFlow(): Flow<CachedExamSchedule?> =
+        dataStore.data.map { it.decode<CachedExamSchedule>(CACHED_EXAMS) }
 
     suspend fun refreshExamSchedule(groupId: Int): ExamScheduleState {
         val html = api.getExamScheduleHtml(groupId)
@@ -164,23 +153,21 @@ class ScheduleRepository(
             state = state,
             cachedAt = nowMillis()
         )
-        dataStore.edit { it[CACHED_EXAMS] = json.encodeToString(cached) }
+        dataStore.edit { it[CACHED_EXAMS] = repoJson.encodeToString(cached) }
         return state
     }
 
     // ----- Календарь числителя/знаменателя (task=14) -----
 
     suspend fun getCachedWeekCalendar(): List<WeekCalendarEntry>? {
-        val prefs = dataStore.data.first()
-        val raw = prefs[CACHED_WEEK_CALENDAR] ?: return null
-        return runCatching { json.decodeFromString<List<WeekCalendarEntry>>(raw) }.getOrNull()
+        return dataStore.data.first().decode<List<WeekCalendarEntry>>(CACHED_WEEK_CALENDAR)
     }
 
     suspend fun refreshWeekCalendar(): List<WeekCalendarEntry> {
         val html = api.getWeekCalendarHtml()
         val entries = WeekCalendarParser.parse(html)
         if (entries.isNotEmpty()) {
-            dataStore.edit { it[CACHED_WEEK_CALENDAR] = json.encodeToString(entries) }
+            dataStore.edit { it[CACHED_WEEK_CALENDAR] = repoJson.encodeToString(entries) }
         }
         return entries
     }
@@ -216,7 +203,7 @@ class ScheduleRepository(
 
     suspend fun saveSelectedSubject(subject: ScheduleSubject) {
         dataStore.edit { prefs ->
-            prefs[SELECTED_SUBJECT] = json.encodeToString(subject)
+            prefs[SELECTED_SUBJECT] = repoJson.encodeToString(subject)
             // Легаси-ключи группы держим актуальными — их читают виджет,
             // сравнение расписаний, экзамены и календарь (очные фичи).
             if (subject is ScheduleSubject.FullTimeGroup) {
@@ -232,9 +219,7 @@ class ScheduleRepository(
 
     fun selectedSubjectFlow(): Flow<ScheduleSubject?> = dataStore.data
         .map { prefs ->
-            prefs[SELECTED_SUBJECT]?.let { raw ->
-                runCatching { json.decodeFromString<ScheduleSubject>(raw) }.getOrNull()
-            } ?: migrateLegacySubject(prefs)
+            prefs.decode<ScheduleSubject>(SELECTED_SUBJECT) ?: migrateLegacySubject(prefs)
         }
         .distinctUntilChanged()
 

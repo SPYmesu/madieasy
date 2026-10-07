@@ -13,7 +13,6 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.LessonPin
 
 class PinRepository(
@@ -23,11 +22,8 @@ class PinRepository(
         private val LESSON_PINS = stringPreferencesKey("lesson_pins")
     }
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     val pinsFlow: Flow<List<LessonPin>> = dataStore.data.map { prefs ->
-        val raw = prefs[LESSON_PINS] ?: return@map emptyList()
-        val all = runCatching { json.decodeFromString<List<LessonPin>>(raw) }.getOrDefault(emptyList())
+        val all = readPins(prefs)
         val cutoff = currentWeekStartEpochDays() - 7 // храним пины только за текущую и прошлую недели
         all.filter { it.weekStartEpochDays >= cutoff }
     }
@@ -57,13 +53,11 @@ class PinRepository(
         }
     }
 
-    private fun readPins(prefs: Preferences): List<LessonPin> {
-        val raw = prefs[LESSON_PINS] ?: return emptyList()
-        return runCatching { json.decodeFromString<List<LessonPin>>(raw) }.getOrDefault(emptyList())
-    }
+    private fun readPins(prefs: Preferences): List<LessonPin> =
+        prefs.decode<List<LessonPin>>(LESSON_PINS).orEmpty()
 
     private fun writePins(prefs: androidx.datastore.preferences.core.MutablePreferences, pins: List<LessonPin>) {
-        prefs[LESSON_PINS] = json.encodeToString(pins)
+        prefs[LESSON_PINS] = repoJson.encodeToString(pins)
     }
 
     private fun cleanup(pins: List<LessonPin>): List<LessonPin> {

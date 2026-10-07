@@ -11,7 +11,6 @@ import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.parser.CurriculumParser
@@ -24,8 +23,6 @@ class CurriculumRepository(
     companion object {
         private val CACHED_CURRICULUM = stringPreferencesKey("cached_curriculum")
     }
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun getEducationLevels(): List<EducationLevel> {
         val html = api.getCurriculumLevelsHtml()
@@ -54,14 +51,12 @@ class CurriculumRepository(
             curriculum = curriculum,
             cachedAt = nowMillis()
         )
-        dataStore.edit { it[CACHED_CURRICULUM] = json.encodeToString(cached) }
+        dataStore.edit { it[CACHED_CURRICULUM] = repoJson.encodeToString(cached) }
         return curriculum
     }
 
-    val cachedCurriculumFlow: Flow<CachedCurriculum?> = dataStore.data.map { prefs ->
-        val raw = prefs[CACHED_CURRICULUM] ?: return@map null
-        runCatching { json.decodeFromString<CachedCurriculum>(raw) }.getOrNull()
-    }
+    val cachedCurriculumFlow: Flow<CachedCurriculum?> =
+        dataStore.data.map { it.decode<CachedCurriculum>(CACHED_CURRICULUM) }
 
     suspend fun getCachedCurriculum(): CachedCurriculum? = cachedCurriculumFlow.first()
 

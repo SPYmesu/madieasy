@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.Teacher
 
@@ -26,15 +25,13 @@ class FavoriteTeacherRepository(private val dataStore: DataStore<Preferences>) {
             teacher.fullTimeId?.let { "id:$it" } ?: "ex:${teacher.extramuralKey.orEmpty()}"
     }
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     val favoritesFlow: Flow<List<ScheduleSubject.Teacher>> = dataStore.data.map { read(it) }
 
     suspend fun addFavorite(teacher: ScheduleSubject.Teacher) {
         dataStore.edit { prefs ->
             val current = read(prefs).toMutableList()
             if (current.none { favKey(it) == favKey(teacher) }) current.add(teacher)
-            prefs[FAV_TEACHERS] = json.encodeToString(current.toList())
+            prefs[FAV_TEACHERS] = repoJson.encodeToString(current.toList())
         }
     }
 
@@ -42,18 +39,16 @@ class FavoriteTeacherRepository(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { prefs ->
             val current = read(prefs).toMutableList()
             current.removeAll { favKey(it) == favKey(teacher) }
-            prefs[FAV_TEACHERS] = json.encodeToString(current.toList())
+            prefs[FAV_TEACHERS] = repoJson.encodeToString(current.toList())
         }
     }
 
     private fun read(prefs: Preferences): List<ScheduleSubject.Teacher> {
-        val raw = prefs[FAV_TEACHERS] ?: return emptyList()
-        runCatching { json.decodeFromString<List<ScheduleSubject.Teacher>>(raw) }
-            .onSuccess { return it }
+        prefs.decode<List<ScheduleSubject.Teacher>>(FAV_TEACHERS)?.let { return it }
         // Старая схема — только очный преподаватель, {id, name}. Мигрируем
         // при чтении: перезапишется само при первом изменении списка.
-        return runCatching { json.decodeFromString<List<Teacher>>(raw) }
-            .getOrDefault(emptyList())
+        return prefs.decode<List<Teacher>>(FAV_TEACHERS)
+            .orEmpty()
             .map {
                 ScheduleSubject.Teacher(
                     displayName = it.name,

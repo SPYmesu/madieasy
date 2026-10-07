@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.parser.CalendarParser
@@ -21,8 +20,6 @@ class CalendarRepository(
     companion object {
         private val CACHED_CALENDAR = stringPreferencesKey("cached_calendar")
     }
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun getEducationLevels(): List<EducationLevel> {
         val html = api.getCalendarLevelsHtml()
@@ -48,14 +45,11 @@ class CalendarRepository(
             calendar = calendar,
             cachedAt = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
         )
-        dataStore.edit { it[CACHED_CALENDAR] = json.encodeToString(cached) }
+        dataStore.edit { it[CACHED_CALENDAR] = repoJson.encodeToString(cached) }
         return calendar
     }
 
-    val cachedCalendarFlow: Flow<CachedCalendar?> = dataStore.data.map { prefs ->
-        val raw = prefs[CACHED_CALENDAR] ?: return@map null
-        runCatching { json.decodeFromString<CachedCalendar>(raw) }.getOrNull()
-    }
+    val cachedCalendarFlow: Flow<CachedCalendar?> = dataStore.data.map { it.decode<CachedCalendar>(CACHED_CALENDAR) }
 
     suspend fun getCachedCalendar(): CachedCalendar? = cachedCalendarFlow.first()
 

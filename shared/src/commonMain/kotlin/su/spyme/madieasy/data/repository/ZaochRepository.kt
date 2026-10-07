@@ -5,7 +5,6 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.ZaochIndex
 import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.model.ZaochTable
@@ -24,14 +23,13 @@ class ZaochRepository(
     private val base = baseUrl.trimEnd('/') + "/assets/generated/zaoch"
     // Парсим тело как текст, а не через .body<T>(): статика отдаётся с
     // Content-Type text/html, и ContentNegotiation на неё не срабатывает.
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val mutex = Mutex()
     private var index: ZaochIndex? = null
     private val tables = mutableMapOf<String, Map<String, ZaochTable>>()
 
     suspend fun getIndex(): ZaochIndex = mutex.withLock {
-        index ?: json.decodeFromString<ZaochIndex>(
+        index ?: repoJson.decodeFromString<ZaochIndex>(
             client.get("$base/index.json").bodyAsText()
         ).also { index = it }
     }
@@ -41,7 +39,7 @@ class ZaochRepository(
         val key = "${section}_$period"
         mutex.withLock { tables[key] }?.let { return it }
         val loaded: Map<String, ZaochTable> =
-            json.decodeFromString(client.get("$base/$key.json").bodyAsText())
+            repoJson.decodeFromString(client.get("$base/$key.json").bodyAsText())
         mutex.withLock { tables[key] = loaded }
         return loaded
     }

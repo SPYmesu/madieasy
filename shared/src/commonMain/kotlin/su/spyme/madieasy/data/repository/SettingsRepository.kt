@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.AppSettings
 import su.spyme.madieasy.data.model.CustomThemeColors
@@ -31,8 +30,6 @@ class SettingsRepository(
         private val SHARE_ANALYTICS = booleanPreferencesKey("share_analytics")
         private val AUTO_SETUP_GROUP = stringPreferencesKey("auto_setup_group")
     }
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
         val themeMode = prefs[THEME_MODE]?.let {
@@ -72,22 +69,18 @@ class SettingsRepository(
         dataStore.edit { it[AUTO_SETUP_GROUP] = groupName }
     }
 
-    val customColorsFlow: Flow<CustomThemeColors> = dataStore.data.map { prefs ->
-        val raw = prefs[CUSTOM_THEME_COLORS] ?: return@map CustomThemeColors()
-        runCatching { json.decodeFromString<CustomThemeColors>(raw) }.getOrDefault(CustomThemeColors())
-    }
+    val customColorsFlow: Flow<CustomThemeColors> =
+        dataStore.data.map { it.decode<CustomThemeColors>(CUSTOM_THEME_COLORS) ?: CustomThemeColors() }
 
     suspend fun setCustomColors(colors: CustomThemeColors) {
-        dataStore.edit { it[CUSTOM_THEME_COLORS] = json.encodeToString(colors) }
+        dataStore.edit { it[CUSTOM_THEME_COLORS] = repoJson.encodeToString(colors) }
     }
 
-    val notificationSettingsFlow: Flow<NotificationSettings> = dataStore.data.map { prefs ->
-        val raw = prefs[NOTIFICATION_SETTINGS] ?: return@map NotificationSettings()
-        runCatching { json.decodeFromString<NotificationSettings>(raw) }.getOrDefault(NotificationSettings())
-    }
+    val notificationSettingsFlow: Flow<NotificationSettings> =
+        dataStore.data.map { it.decode<NotificationSettings>(NOTIFICATION_SETTINGS) ?: NotificationSettings() }
 
     suspend fun setNotificationSettings(settings: NotificationSettings) {
-        dataStore.edit { it[NOTIFICATION_SETTINGS] = json.encodeToString(settings) }
+        dataStore.edit { it[NOTIFICATION_SETTINGS] = repoJson.encodeToString(settings) }
     }
 
     /**
