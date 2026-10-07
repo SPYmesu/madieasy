@@ -4,7 +4,7 @@ import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { store } from '../cache.js';
-import { findDaySchedule } from '../dateutil.js';
+import { findDaySchedule, shouldShowLesson, weekTypeForDate, fallbackWeekType } from '../dateutil.js';
 import { icons } from '../icons.js';
 
 const DAY_INDEXES = [0, 1, 2, 3, 4, 5]; // Mon..Sat
@@ -23,6 +23,9 @@ export async function renderCompare() {
             { group: appState.selectedGroup.get() || null, schedule: null },
             { group: null, schedule: null },
         ],
+        // Пары числителя и знаменателя в одном слоте раньше не различались,
+        // и показывалась первая попавшаяся. Начинаем с текущей недели.
+        weekType: 'UNKNOWN',
     };
     const body = el('div');
 
@@ -47,9 +50,21 @@ export async function renderCompare() {
             : (e.message || t('loadingError'));
     }
 
+    // Тип недели берём из кэша экрана расписания, сдвинув от дня записи
+    // к сегодняшнему; кэша нет (преподаватель, заочка) — считаем от 1 сентября.
+    async function currentWeekType() {
+        const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+        const today = new Date();
+        const wt = cached
+            ? weekTypeForDate(new Date(cached.cachedAt || Date.now()), today, cached.weekType || 'UNKNOWN', cached.weekCalendar)
+            : 'UNKNOWN';
+        return wt === 'UNKNOWN' ? fallbackWeekType(today) : wt;
+    }
+
     async function loadInitial() {
         state.loading = true; state.error = null; render();
         try {
+            state.weekType = await currentWeekType();
             state.groups = await api.groups();
             const mine = state.sides[0].group;
             if (mine) state.sides[0].schedule = await scheduleFor(mine);
@@ -135,9 +150,16 @@ export async function renderCompare() {
             return;
         }
 
+        const s = currentStrings();
+        body.appendChild(el('div.zaoch-tabs', null,
+            ...[['NUMERATOR', s.numerator], ['DENOMINATOR', s.denominator]].map(([type, label]) =>
+                el(`div.zaoch-tab${state.weekType === type ? '.active' : ''}`, {
+                    onClick: () => { state.weekType = type; render(); },
+                }, label)),
+        ));
+
         // Вид сравнения: две колонки под закреплённой шапкой с именами
         // групп — иначе непонятно, где чьё расписание.
-        const s = currentStrings();
         body.appendChild(el('div.compare-row.compare-head',
             null,
             el('div.compare-time'),
@@ -151,7 +173,7 @@ export async function renderCompare() {
 
         for (const idx of DAY_INDEXES) {
             const days = state.sides.map(side => findDaySchedule(side.schedule, idx));
-            const lessons = days.map(d => d?.lessons || []);
+            const lessons = days.map(d => (d?.lessons || []).filter(l => shouldShowLesson(l, state.weekType)));
             const timeSlots = Array.from(new Set(lessons.flat().map(l => l.time))).sort();
             if (timeSlots.length === 0) continue;
 
@@ -162,13 +184,17 @@ export async function renderCompare() {
                     null,
                     el('div.compare-time', null, time),
                     ...lessons.map(list => {
-                        const lesson = list.find(l => l.time === time);
-                        return el('div.compare-cell', null, lesson
-                            ? el('div', null,
+                        // В одном слоте бывает несколько пар — у подгрупп. Практика и
+                        // лабораторная по одному предмету в одной аудитории здесь одна строка.
+                        const seen = new Set();
+                        const slot = list.filter(l => l.time === time && !seen.has(l.subject + '|' + l.room)
+                            && seen.add(l.subject + '|' + l.room));
+                        return el('div.compare-cell', null, ...(slot.length
+                            ? slot.map(lesson => el('div', null,
                                 el('div.compare-subject', null, lesson.subject),
                                 lesson.room ? el('div.lesson-teacher', null, lesson.room) : null,
-                            )
-                            : el('div.compare-empty', null, '—'));
+                            ))
+                            : [el('div.compare-empty', null, '—')]));
                     }),
                 ));
             }

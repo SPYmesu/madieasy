@@ -10,12 +10,21 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.parser.ScheduleParser
 import su.spyme.madieasy.data.repository.ScheduleRepository
 
 class CompareViewModel(
-    private val repository: ScheduleRepository
+    private val repository: ScheduleRepository,
+    currentWeekType: WeekType,
 ) : ViewModel() {
+
+    // Пары числителя и знаменателя в одном слоте раньше не различались, и
+    // показывалась первая попавшаяся. Начинаем с текущей недели.
+    private val _weekType = MutableStateFlow(currentWeekType)
+    val weekType: StateFlow<WeekType> = _weekType
+
+    fun setWeekType(type: WeekType) { _weekType.value = type }
 
     private val _allGroups = MutableStateFlow<List<Group>>(emptyList())
     private val _searchQuery = MutableStateFlow("")

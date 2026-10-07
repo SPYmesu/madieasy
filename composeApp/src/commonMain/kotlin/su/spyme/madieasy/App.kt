@@ -364,7 +364,10 @@ fun App() {
 
                     composable<CompareScheduleRoute> {
                         val compareVm = viewModel {
-                            CompareViewModel(AppDependencies.scheduleRepository)
+                            CompareViewModel(
+                                AppDependencies.scheduleRepository,
+                                scheduleViewModel.weekType.value,
+                            )
                         }
                         CompareScreen(
                             viewModel = compareVm,

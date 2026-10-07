@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.Lesson
+import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -39,6 +41,7 @@ fun CompareScreen(
     val error by viewModel.error.collectAsState()
     val leftSchedule by viewModel.leftSchedule.collectAsState()
     val rightSchedule by viewModel.rightSchedule.collectAsState()
+    val weekType by viewModel.weekType.collectAsState()
 
     Scaffold(
         topBar = {
@@ -110,6 +113,18 @@ fun CompareScreen(
                     CircularProgressIndicator()
                 }
             } else {
+                val weeks = listOf(WeekType.NUMERATOR to s.numerator, WeekType.DENOMINATOR to s.denominator)
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    weeks.forEachIndexed { i, (type, label) ->
+                        SegmentedButton(
+                            selected = weekType == type,
+                            onClick = { viewModel.setWeekType(type) },
+                            shape = SegmentedButtonDefaults.itemShape(i, weeks.size)
+                        ) { Text(label) }
+                    }
+                }
                 // Шапка с именами групп: тап по имени меняет эту сторону.
                 Row(
                     modifier = Modifier
@@ -141,15 +156,17 @@ fun CompareScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     dayNames.forEachIndexed { index, dayName ->
-                        val leftDay = leftSchedule?.days?.find { it.dayOfWeek.lowercase().contains(dayName) }
-                        val rightDay = rightSchedule?.days?.find { it.dayOfWeek.lowercase().contains(dayName) }
+                        val (leftLessons, rightLessons) = listOf(leftSchedule, rightSchedule).map { schedule ->
+                            schedule?.days?.find { it.dayOfWeek.lowercase().contains(dayName) }
+                                ?.lessons.orEmpty().filter { it.frequency.occursIn(weekType) }
+                        }
 
-                        if (leftDay != null || rightDay != null) {
+                        if (leftLessons.isNotEmpty() || rightLessons.isNotEmpty()) {
                             item(key = dayName) {
                                 ComparisonDayCard(
                                     dayName = s.daysFull[index],
-                                    leftLessons = leftDay?.lessons.orEmpty(),
-                                    rightLessons = rightDay?.lessons.orEmpty()
+                                    leftLessons = leftLessons,
+                                    rightLessons = rightLessons
                                 )
                             }
                         }
@@ -193,9 +210,11 @@ private fun ComparisonDayCard(
                         modifier = Modifier.width(78.dp)
                     )
                     listOf(leftLessons, rightLessons).forEach { lessons ->
-                        val lesson = lessons.find { it.time == time }
+                        // В одном слоте бывает несколько пар — у подгрупп. Практика и
+                        // лабораторная по одному предмету в одной аудитории здесь одна строка.
+                        val slot = lessons.filter { it.time == time }.distinctBy { it.subject to it.room }
                         Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                            if (lesson != null) {
+                            slot.forEach { lesson ->
                                 Text(
                                     text = lesson.subject,
                                     style = MaterialTheme.typography.bodySmall,
@@ -208,7 +227,8 @@ private fun ComparisonDayCard(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            } else {
+                            }
+                            if (slot.isEmpty()) {
                                 Text(
                                     text = "—",
                                     style = MaterialTheme.typography.bodySmall,
