@@ -220,9 +220,17 @@ async function main() {
     // (результат нужен только к моменту роутинга ниже), чтобы не тормозить
     // холодный старт. Каталог корпусов приходит только когда навигация
     // готова; пустой ответ / ошибка / 404 → навигация скрыта.
-    const navProbe = api.navigation.buildings()
+    const probeNav = () => api.navigation.buildings()
         .then(b => Array.isArray(b) && b.length > 0)
         .catch(() => false);
+    const navProbe = probeNav();
+    // Не уложившись в 3 с, проба гасила навигацию до перезагрузки. Ждём
+    // запоздавший ответ и повторяем с паузой до минуты, пока не ответит.
+    // Открытый экран не перерисовываем — стрелки появятся при следующей отрисовке.
+    const retryNav = async (probe, pause) => {
+        if (await probe) { appState.navAvailable.set(true); return; }
+        setTimeout(() => retryNav(probeNav(), Math.min(pause * 2, 60000)), pause);
+    };
 
     // Подключаем телеметрию как можно раньше — чтобы любые ошибки в
     // оставшейся части бутстрапа (фейл загрузки i18n, поломанный
@@ -258,6 +266,7 @@ async function main() {
     const navFrom = urlParams.get('from');
     const navTo = urlParams.get('to');
     appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
+    if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
 
     // QR-сценарий: гость кликнул прямую ссылку вида
     // `https://madieasy.spyme.su/?from=...&to=...` без хэш-роута.

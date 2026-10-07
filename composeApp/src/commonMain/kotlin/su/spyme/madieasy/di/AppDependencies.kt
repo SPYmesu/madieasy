@@ -7,6 +7,7 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
@@ -89,8 +90,22 @@ object AppDependencies {
     /** Столько же ждёт проба навигации в webapp (main.js). */
     private val NAV_PROBE_TIMEOUT_MS = 3_000L
 
-    /** Разовая проба доступности навигации. Зовётся при старте из App.kt. */
-    suspend fun refreshNavAvailability() {
+    /**
+     * Пробует навигацию, пока она не ответит. Зовётся при старте из App.kt.
+     * Одна проба на медленном старте или в метро гасила nav-UI до
+     * перезапуска приложения, поэтому повторяем с паузой до минуты.
+     */
+    suspend fun awaitNavAvailability() {
+        var pause = 5_000L
+        while (true) {
+            refreshNavAvailability()
+            if (_navAvailable.value) return
+            delay(pause)
+            pause = (pause * 2).coerceAtMost(60_000L)
+        }
+    }
+
+    private suspend fun refreshNavAvailability() {
         // Тот же трёхсекундный потолок, что и у пробы в webapp: проба
         // висит на старте приложения, и зависший запрос задерживал бы его
         // сколько угодно долго.

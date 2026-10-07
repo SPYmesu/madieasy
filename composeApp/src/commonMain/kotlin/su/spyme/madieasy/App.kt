@@ -202,7 +202,7 @@ fun App() {
                 // навигацию. Включится сама, без релиза.
                 val navAvailable by AppDependencies.navAvailable.collectAsState()
                 androidx.compose.runtime.LaunchedEffect(Unit) {
-                    runCatching { AppDependencies.refreshNavAvailability() }
+                    AppDependencies.awaitNavAvailability()
                 }
 
                 if (!isReady) {
