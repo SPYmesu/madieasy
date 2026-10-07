@@ -82,7 +82,7 @@ object ScheduleParser {
         return WeekSchedule(days)
     }
 
-    private fun isDayOfWeek(text: String): Boolean {
+    internal fun isDayOfWeek(text: String): Boolean {
         val days = listOf(
             "понедельник", "вторник", "среда", "четверг",
             "пятница", "суббота", "воскресенье"
@@ -90,7 +90,7 @@ object ScheduleParser {
         return days.any { text.lowercase().contains(it) }
     }
 
-    private fun parseLessonType(text: String): LessonType {
+    internal fun parseLessonType(text: String): LessonType {
         val lower = text.lowercase()
         return when {
             lower.contains("лекц") -> LessonType.LECTURE
@@ -100,7 +100,7 @@ object ScheduleParser {
         }
     }
 
-    private fun parseFrequency(text: String): Frequency {
+    internal fun parseFrequency(text: String): Frequency {
         val lower = text.lowercase()
         return when {
             lower.contains("еженедельно") -> Frequency.WEEKLY
