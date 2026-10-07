@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.Lesson
+import su.spyme.madieasy.data.model.WEEKDAY_NAMES
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.analytics.TrackScreenView
@@ -146,16 +147,14 @@ fun CompareScreen(
                 }
                 HorizontalDivider()
 
-                // Ищем день в данных по русскому названию (так их отдаёт
-                // парсер), а показываем — локализованное.
-                val dayNames = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
-
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    dayNames.forEachIndexed { index, dayName ->
+                    // Ищем день в данных по русскому названию (так их отдаёт
+                    // парсер), а показываем — локализованное.
+                    WEEKDAY_NAMES.forEachIndexed { index, dayName ->
                         val (leftLessons, rightLessons) = listOf(leftSchedule, rightSchedule).map { schedule ->
                             schedule?.days?.find { it.dayOfWeek.lowercase().contains(dayName) }
                                 ?.lessons.orEmpty().filter { it.frequency.occursIn(weekType) }

@@ -305,7 +305,7 @@ fun ScheduleScreen(
                         nonGroupSubject ->
                             viewModel.subjectLessonsForDate(date, wt, status is DayStatus.Regular).size
                         status is DayStatus.Regular ->
-                            schedule?.let { visibleLessonCount(findDaySchedule(it, dayOfWeekIndex(date)), wt, lessonPins, date) } ?: 0
+                            schedule?.let { visibleLessonCount(it.dayFor(date), wt, lessonPins, date) } ?: 0
                         status is DayStatus.ExamSession ->
                             (examState as? ExamScheduleState.Ready)?.exams?.count { it.date == date } ?: 0
                         else -> 0
@@ -497,7 +497,7 @@ fun ScheduleScreen(
                                 strings = s
                             )
                             DayStatus.Regular -> {
-                                val daySchedule = findDaySchedule(schedule!!, dayIndex)
+                                val daySchedule = schedule!!.dayFor(date)
                                 val pageWeekType = weekTypeForDate(today, date, weekType, weekCalendarEntries)
                                 DayPage(
                                     daySchedule = daySchedule,
@@ -1640,15 +1640,6 @@ private fun computeTimeHint(
 }
 
 private fun dayOfWeekIndex(date: LocalDate): Int = date.dayOfWeek.isoDayNumber - 1
-
-private fun findDaySchedule(schedule: WeekSchedule, dayIndex: Int): DaySchedule? {
-    val dayNames = listOf(
-        "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"
-    )
-    if (dayIndex >= dayNames.size) return null
-    val target = dayNames[dayIndex]
-    return schedule.days.find { it.dayOfWeek.lowercase().contains(target) }
-}
 
 // Разбор времени пары один на весь модуль — в NavigationHelpers.kt, там
 // же проверка диапазона часов и минут.

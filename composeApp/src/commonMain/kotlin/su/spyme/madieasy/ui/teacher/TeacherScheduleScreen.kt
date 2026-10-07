@@ -29,6 +29,7 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
+import su.spyme.madieasy.data.model.WEEKDAY_NAMES
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.data.model.TeacherLesson
@@ -212,7 +213,7 @@ fun TeacherScheduleScreen(
                             }
                             schedule?.days?.forEach { day ->
                                 val lessons = day.lessons.filter { it.frequency.occursIn(weekType) }
-                                val index = dayNames.indexOfFirst { day.dayOfWeek.lowercase().contains(it) }
+                                val index = WEEKDAY_NAMES.indexOfFirst { day.dayOfWeek.lowercase().contains(it) }
                                 val title = if (index < 0) day.dayOfWeek else {
                                     val date = monday.plus(index, DateTimeUnit.DAY)
                                     "${s.daysFull[index]}, ${s.dayMonth(date)}"
@@ -246,9 +247,6 @@ fun TeacherScheduleScreen(
         }
     }
 }
-
-// Ищем день по русскому названию — так их отдаёт парсер.
-private val dayNames = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
 
 @Composable
 private fun TeacherDayCard(title: String, lessons: List<TeacherLesson>, s: Strings, onOpenRoute: ((String) -> Unit)?) {

@@ -26,8 +26,8 @@ import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
-import su.spyme.madieasy.data.model.occursIn
-import su.spyme.madieasy.ui.navigation.parseTimeRange
+import su.spyme.madieasy.data.model.lessonMinutes
+import su.spyme.madieasy.data.model.lessonsOn
 import su.spyme.madieasy.ui.strings.stringsRu
 import kotlinx.datetime.*
 import su.spyme.madieasy.ui.strings.dayMonth
@@ -334,7 +334,6 @@ class ScheduleWidget : AppWidgetProvider() {
 
         private const val GRACE_MIN = 60          // сколько «доживает» закончившийся день
         private const val SINGLE_ROW_MAX_DP = 130 // ниже этой высоты показываем одну пару
-        private val DAY_NAMES = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
         private val SHORT_WEEKDAYS = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 
         /** «Предмет — 15 июня, 10:00» для ближайшего с [date] экзамена. */
@@ -399,17 +398,10 @@ class ScheduleWidget : AppWidgetProvider() {
         }
 
         /** Отфильтрованные по типу недели пары конкретной даты, по времени. */
-        private fun slotsForDate(date: LocalDate, schedule: WeekSchedule, weekType: WeekType): List<Slot> {
-            val dayIndex = date.dayOfWeek.isoDayNumber - 1
-            if (dayIndex > 5) return emptyList()   // воскресенье — расписания нет
-            val daySchedule = schedule.days.find {
-                it.dayOfWeek.lowercase().contains(DAY_NAMES[dayIndex])
-            } ?: return emptyList()
-            return daySchedule.lessons
-                .filter { it.frequency.occursIn(weekType) }
-                .mapNotNull { l -> parseTimeRange(l.time)?.let { Slot(l, it.first, it.second) } }
+        private fun slotsForDate(date: LocalDate, schedule: WeekSchedule, weekType: WeekType): List<Slot> =
+            schedule.lessonsOn(date, weekType)
+                .mapNotNull { l -> lessonMinutes(l.time)?.let { Slot(l, it.first, it.second) } }
                 .sortedBy { it.startMin }
-        }
 
         private fun formatMin(totalMin: Int): String {
             val h = totalMin / 60
