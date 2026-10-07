@@ -14,7 +14,6 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
-import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
@@ -32,7 +31,10 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.occursIn
+import su.spyme.madieasy.data.model.weekTypeForDate
 import su.spyme.madieasy.server.ServerConfig
+import su.spyme.madieasy.ui.strings.stringsRu
 import su.spyme.madieasy.server.service.MadiService
 
 private val log = LoggerFactory.getLogger("WebhookRoute")
@@ -47,12 +49,8 @@ private const val PROMO_RESULT_ID = "promo-v3"
 private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.madieasy"
 private const val LANDING_URL = "https://spyme.su/jobs/madieasy/"
 
-private val DAY_NAMES_RU_SHORT = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
-private val DAY_NAMES_RU = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
-private val MONTHS_GENITIVE = listOf(
-    "января", "февраля", "марта", "апреля", "мая", "июня",
-    "июля", "августа", "сентября", "октября", "ноября", "декабря"
-)
+// Бот пишет только по-русски.
+private val RU = stringsRu()
 
 fun Route.botRoutes(
     config: ServerConfig,
@@ -212,7 +210,7 @@ private suspend fun handleInlineQuery(
         matches.forEach { group ->
             val schedule = runCatching { service.getSchedule(group.id) }.getOrNull()
             addScheduleArticle(group, today, weekType, schedule, "today", bot)
-            addScheduleArticle(group, tomorrow, weekTypeFor(weekType, today, tomorrow), schedule, "tomorrow", bot)
+            addScheduleArticle(group, tomorrow, weekTypeForDate(today, tomorrow, weekType), schedule, "tomorrow", bot)
         }
     }
     bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
@@ -262,8 +260,8 @@ private fun JsonArrayBuilder.addScheduleArticle(
     bot: TelegramBot,
 ) {
     val dayLabel = if (kind == "today") "сегодня" else "завтра"
-    val dayName = DAY_NAMES_RU_SHORT.getOrNull(date.dayOfWeek.isoDayNumber - 1) ?: "?"
-    val dateText = "${date.dayOfMonth} ${MONTHS_GENITIVE[date.monthNumber - 1]}, $dayName"
+    val dayName = RU.daysShort[date.dayOfWeek.isoDayNumber - 1].lowercase()
+    val dateText = "${date.dayOfMonth} ${RU.monthsGenitive[date.monthNumber - 1]}, $dayName"
     val title = "Расписание $dayLabel — ${group.name}"
     val body = formatScheduleMessage(group, date, weekType, schedule)
 
@@ -367,8 +365,8 @@ internal fun formatScheduleMessage(
     schedule: WeekSchedule?,
 ): String {
     val dayIdx = date.dayOfWeek.isoDayNumber - 1
-    val dayName = DAY_NAMES_RU.getOrNull(dayIdx) ?: "?"
-    val dateText = "${date.dayOfMonth} ${MONTHS_GENITIVE[date.monthNumber - 1]}"
+    val dayName = RU.daysFull[dayIdx]
+    val dateText = "${date.dayOfMonth} ${RU.monthsGenitive[date.monthNumber - 1]}"
     val weekLabel = when (weekType) {
         WeekType.NUMERATOR -> " · <i>числитель</i>"
         WeekType.DENOMINATOR -> " · <i>знаменатель</i>"
@@ -382,7 +380,7 @@ internal fun formatScheduleMessage(
     }
 
     val daySchedule = findDay(schedule, dayIdx)
-    val lessons = daySchedule?.lessons?.filter { showInWeek(it.frequency, weekType) }.orEmpty()
+    val lessons = daySchedule?.lessons?.filter { it.frequency.occursIn(weekType) }.orEmpty()
     if (lessons.isEmpty()) {
         return "$header<p>Нет занятий.</p>"
     }
@@ -394,11 +392,7 @@ internal fun formatScheduleMessage(
         for (lesson in lessons) {
             append("""<tr><td valign="top"><b>${escape(lesson.time)}</b></td><td>""")
             append("<b>${escape(lesson.subject)}</b>")
-            if (lesson.frequency == Frequency.NUMERATOR || lesson.frequency == Frequency.DENOMINATOR ||
-                lesson.frequency == Frequency.NUMERATOR_MONTHLY || lesson.frequency == Frequency.DENOMINATOR_MONTHLY
-            ) {
-                append(" <i>(${freqLabel(lesson.frequency)})</i>")
-            }
+            freqLabel(lesson.frequency).takeIf { it.isNotEmpty() }?.let { append(" <i>($it)</i>") }
             append("<br>${shortType(lesson.type)}")
             if (lesson.teacher.isNotBlank()) append(" · ${escape(lesson.teacher)}")
             append("""</td><td align="center" valign="top">${escape(lesson.room)}</td></tr>""")
@@ -409,17 +403,8 @@ internal fun formatScheduleMessage(
 
 private fun findDay(schedule: WeekSchedule?, dayIdx: Int): DaySchedule? {
     if (schedule == null || dayIdx >= 6) return null
-    val target = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")[dayIdx]
+    val target = RU.daysFull[dayIdx].lowercase()
     return schedule.days.firstOrNull { it.dayOfWeek.lowercase().contains(target) }
-}
-
-private fun showInWeek(frequency: Frequency, weekType: WeekType): Boolean = when (frequency) {
-    Frequency.WEEKLY -> true
-    Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY ->
-        weekType == WeekType.NUMERATOR || weekType == WeekType.UNKNOWN
-    Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY ->
-        weekType == WeekType.DENOMINATOR || weekType == WeekType.UNKNOWN
-    Frequency.OTHER -> true
 }
 
 private fun shortType(type: LessonType): String = when (type) {
@@ -436,19 +421,6 @@ private fun freqLabel(f: Frequency): String = when (f) {
     Frequency.NUMERATOR_MONTHLY -> "числ., 1 р/мес"
     Frequency.DENOMINATOR_MONTHLY -> "знам., 1 р/мес"
     else -> ""
-}
-
-/** Меняет числитель на знаменатель (и наоборот), если при переходе на дату пересекли границу понедельника. */
-private fun weekTypeFor(today: WeekType, fromDate: LocalDate, toDate: LocalDate): WeekType {
-    val fromMonday = fromDate.minus(fromDate.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-    val toMonday = toDate.minus(toDate.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-    val weeksDiff = (toMonday.toEpochDays() - fromMonday.toEpochDays()) / 7
-    if (weeksDiff % 2 == 0) return today
-    return when (today) {
-        WeekType.NUMERATOR -> WeekType.DENOMINATOR
-        WeekType.DENOMINATOR -> WeekType.NUMERATOR
-        WeekType.UNKNOWN -> WeekType.UNKNOWN
-    }
 }
 
 private fun escape(s: String): String = s

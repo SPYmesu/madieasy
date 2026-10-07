@@ -32,7 +32,7 @@ class ScheduleMessageTest {
     fun `карточка собирается таблицей, по строке на пару`() {
         val html = formatScheduleMessage(group, LocalDate(2026, 9, 7), WeekType.NUMERATOR, schedule)
 
-        assertTrue(html.startsWith("<h3>📚 1бИТСн3</h3>"), html)
+        assertTrue(html.startsWith("<h3>📚 1бИТСн3</h3><p>Понедельник, 7 сентября · <i>числитель</i></p>"), html)
         assertTrue("<table bordered striped compact>" in html, html)
         // Шапка таблицы плюс строка на каждую пару.
         assertEquals(3, Regex("<tr>").findAll(html).count(), html)
