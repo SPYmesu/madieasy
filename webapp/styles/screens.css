@@ -93,6 +93,17 @@
     font-size: 15px;
     color: var(--md-on-surface);
 }
+/* Пункты меню с иконкой полужирные, как ExtraEntry в приложении. */
+.settings-row-icon + .settings-row-text .settings-row-title { font-size: 16px; font-weight: 600; }
+.settings-row-title.accent { color: var(--md-primary); }
+.settings-group-name { font-size: 16px; font-weight: 600; color: var(--md-on-surface); margin-top: 2px; }
+.settings-section-title {
+    color: var(--md-primary);
+    font-size: 14px;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0;
+}
 .settings-row-sub {
     font-size: 12px;
     color: var(--md-on-surface-variant);

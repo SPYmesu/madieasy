@@ -17,16 +17,18 @@ const DONATE_URL = 'https://boosty.to/spy_me/donate';
 export async function renderSettings() {
     const selectedGroup = appState.selectedGroup.get();
 
-    const sectionTitle = (text) => el('div.section-title', null, text);
+    // Вид — как в мобильном меню: синие заголовки секций, пункты с иконкой
+    // полужирные, в «О приложении» без шевронов.
+    const sectionTitle = (text) => el('div.section-title.settings-section-title', null, text);
 
-    const settingsRow = ({ icon, title, subtitle, onClick }) =>
+    const settingsRow = ({ icon, title, subtitle, onClick, chevron = true, accent = false }) =>
         el('div.card.clickable.settings-row', { onClick },
             icon ? el('div.settings-row-icon', null, icon) : null,
             el('div.settings-row-text', null,
-                el('div.settings-row-title', null, title),
+                el(`div.settings-row-title${accent ? '.accent' : ''}`, null, title),
                 subtitle ? el('div.settings-row-sub', null, subtitle) : null,
             ),
-            el('div.settings-row-chev', null, icons.chevronRight()),
+            chevron ? el('div.settings-row-chev', null, icons.chevronRight()) : null,
         );
 
     // Перед выгрузкой объясняем, что попадёт в календарь: без этого файл
@@ -98,12 +100,14 @@ export async function renderSettings() {
 
             // Раздел группы
             sectionTitle(t('groupSection')),
-            settingsRow({
-                icon: icons.swapHoriz(),
-                title: t('currentGroup'),
-                subtitle: selectedGroup ? selectedGroup.name : '—',
-                onClick: () => navigate('#/groups'),
-            }),
+            // Группа: подпись сверху, имя крупно, значок смены справа.
+            el('div.card.clickable.settings-row', { onClick: () => navigate('#/groups') },
+                el('div.settings-row-text', null,
+                    el('div.settings-row-sub', null, t('currentGroup')),
+                    el('div.settings-group-name', null, selectedGroup ? selectedGroup.name : '—'),
+                ),
+                el('div.settings-row-icon', { 'aria-label': t('changeGroup') }, icons.swapHoriz()),
+            ),
 
             // Дополнительно
             sectionTitle(t('extraSection')),
@@ -141,10 +145,12 @@ export async function renderSettings() {
             sectionTitle(t('aboutSection')),
             settingsRow({
                 title: t('bugReportMenu'),
+                chevron: false,
                 onClick: () => openBugReportDialog('Settings'),
             }),
             settingsRow({
                 title: t('privacyPolicy'),
+                chevron: false,
                 onClick: () => {
                     analyticsEvent('privacy_policy_opened', 'Settings');
                     navigate('#/settings/privacy');
@@ -152,6 +158,8 @@ export async function renderSettings() {
             }),
             settingsRow({
                 title: t('supportAuthor'),
+                chevron: false,
+                accent: true,
                 onClick: () => {
                     analyticsEvent('support_author_clicked', 'Settings');
                     openLink(DONATE_URL);
