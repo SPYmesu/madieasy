@@ -12,11 +12,7 @@ import su.spyme.madieasy.data.model.CustomThemeColors
 import su.spyme.madieasy.ui.about.PRIVACY_POLICY_EN
 import su.spyme.madieasy.ui.about.PRIVACY_POLICY_RU
 import su.spyme.madieasy.ui.strings.Strings
-import su.spyme.madieasy.ui.strings.stringsAr
-import su.spyme.madieasy.ui.strings.stringsEn
-import su.spyme.madieasy.ui.strings.stringsFr
-import su.spyme.madieasy.ui.strings.stringsPt
-import su.spyme.madieasy.ui.strings.stringsRu
+import su.spyme.madieasy.ui.strings.stringsFor
 import su.spyme.madieasy.ui.theme.DefaultThemeColors
 import su.spyme.madieasy.ui.theme.ThemePresets
 import java.io.File
@@ -38,13 +34,7 @@ fun main(args: Array<String>) {
     }
 
     // ---- i18n ----
-    val i18n: Map<String, Strings> = mapOf(
-        AppLanguage.RU.code to stringsRu(),
-        AppLanguage.EN.code to stringsEn(),
-        AppLanguage.AR.code to stringsAr(),
-        AppLanguage.FR.code to stringsFr(),
-        AppLanguage.PT.code to stringsPt(),
-    )
+    val i18n: Map<String, Strings> = AppLanguage.entries.associate { it.code to stringsFor(it) }
     File(outDir, "i18n.json").writeText(
         json.encodeToString(i18n)
     )
