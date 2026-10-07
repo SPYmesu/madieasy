@@ -17,7 +17,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import su.spyme.madieasy.data.model.currentPeriod
 import su.spyme.madieasy.ui.strings.periodText
-import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.ui.icons.LocalIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +33,7 @@ import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.todayIn
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,7 +58,7 @@ fun SettingsScreen(
     val cachedCalendar by viewModel.cachedCalendar.collectAsState()
     val cachedCurriculum by viewModel.cachedCurriculum.collectAsState()
     val today = remember {
-        kotlinx.datetime.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
+        kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
     }
     val examState by viewModel.examState.collectAsState()
     val notifSettings by viewModel.notificationSettings.collectAsState()
@@ -187,8 +186,7 @@ fun SettingsScreen(
                     s.examsAvailableFromShort.replace("{date}", formatShortDate(st.availableFrom))
                 su.spyme.madieasy.data.model.ExamScheduleState.NoData -> s.text("examsNotPublishedShort")
                 is su.spyme.madieasy.data.model.ExamScheduleState.Ready -> {
-                    val today = kotlinx.datetime.Clock.System.now()
-                        .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
+                    val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
                     st.exams.firstOrNull { it.date >= today }?.let {
                         s.text("examsNextShort").replace("{date}", "${it.date.dayOfMonth} ${s.monthsGenitive[it.date.monthNumber - 1]}")
                     }

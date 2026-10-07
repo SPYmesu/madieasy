@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.todayIn
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -587,7 +587,7 @@ private fun ExportDialog(
     scheduleViewModel: su.spyme.madieasy.ui.schedule.ScheduleViewModel,
     onDismiss: () -> Unit,
 ) {
-    val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
     val calendar = scheduleViewModel.academicCalendar.value
     val end = su.spyme.madieasy.data.export.IcsExporter.exportEnd(today, calendar)
     val endText = "${end.dayOfMonth} ${strings.monthsGenitive[end.monthNumber - 1]}"

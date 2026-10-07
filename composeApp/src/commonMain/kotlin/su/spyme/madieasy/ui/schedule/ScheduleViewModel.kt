@@ -17,7 +17,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.todayIn
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.notification.NotificationPlanner
@@ -142,8 +142,7 @@ class ScheduleViewModel(
         _allGroups,
         settingsRepository.yearTransitionSeenFlow
     ) { group, cal, groups, seen ->
-        val today = Clock.System.now()
-            .toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
         YearTransitionDetector.detect(
             today = today,
             currentGroup = group,
@@ -177,7 +176,7 @@ class ScheduleViewModel(
             // Достаём из кэша тип недели и календарь.
             _weekType.value = repository.getCachedWeekType()
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
-            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
             // Календарь точнее, чем простой endpoint, — используем его,
             // если он у нас есть.
             if (_weekCalendar.value.isNotEmpty()) {
@@ -424,7 +423,7 @@ class ScheduleViewModel(
         try {
             val cal = repository.refreshWeekCalendar()
             _weekCalendar.value = cal
-            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
             val calType = repository.getWeekTypeFromCalendar(today, cal)
             if (calType != WeekType.UNKNOWN) _weekType.value = calType
         } catch (_: Exception) { }
@@ -454,7 +453,7 @@ class ScheduleViewModel(
         // Если оба источника не сработали и у нас по-прежнему UNKNOWN —
         // считаем тип недели «руками» из даты (см. fallbackWeekType).
         if (_weekType.value == WeekType.UNKNOWN) {
-            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
             _weekType.value = fallbackWeekType(today)
         }
 

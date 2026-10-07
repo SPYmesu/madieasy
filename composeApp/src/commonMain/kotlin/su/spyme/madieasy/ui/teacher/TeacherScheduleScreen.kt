@@ -28,7 +28,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.todayIn
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.data.model.TeacherLesson
@@ -187,7 +187,7 @@ fun TeacherScheduleScreen(
                         }
                     } else {
                         // Даты — той недели, что выбрана: текущей или следующей.
-                        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+                        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
                         val thisMonday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
                         val monday = if (weekType == viewModel.currentWeekType) thisMonday
                             else thisMonday.plus(7, DateTimeUnit.DAY)

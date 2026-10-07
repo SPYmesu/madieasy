@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.currentPeriod
 import su.spyme.madieasy.ui.strings.periodText
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.todayIn
 import su.spyme.madieasy.data.model.AcademicActivity
 import su.spyme.madieasy.data.model.AcademicCalendar
 import su.spyme.madieasy.data.model.ActivityType
@@ -95,8 +95,7 @@ fun CalendarScreen(
         ) {
             // Главное — что идёт сейчас и семестры; стандарт и форма обучения
             // нужны редко, поэтому они в конце.
-            val today = kotlinx.datetime.Clock.System.now()
-                .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
+            val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
             calendar.currentPeriod(today)?.let { period ->
                 item {
                     Text(
