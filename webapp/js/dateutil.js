@@ -176,8 +176,19 @@ export function periodText(calendar, today) {
     const date = dateFromIso(now ? p.end : p.start);
     return t(now ? 'periodNow' : 'periodNext', {
         what: t(PERIOD_KEYS[p.type]),
-        date: `${date.getDate()} ${currentStrings().monthsGenitive[date.getMonth()]}`,
+        date: dayMonth(date),
     });
+}
+
+/** «8 октября», с `withYear` — «8 октября 2026», на языке интерфейса. */
+export function dayMonth(date, withYear = false) {
+    const text = `${date.getDate()} ${currentStrings().monthsGenitive[date.getMonth()]}`;
+    return withYear ? `${text} ${date.getFullYear()}` : text;
+}
+
+/** Время «09:05». */
+export function hhmm(date) {
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
 /** Локальная дата в виде «YYYY-MM-DD» — как `LocalDate.toString()`. */

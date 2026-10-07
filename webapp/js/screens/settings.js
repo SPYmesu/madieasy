@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, card, openSheet } from '../components.js';
-import { t, currentStrings } from '../i18n.js';
+import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { api } from '../api.js';
@@ -10,7 +10,7 @@ import {
 import { openLink } from '../platform.js';
 import { openBugReportDialog } from '../bug-report.js';
 import { store } from '../cache.js';
-import { dateFromIso, formatDateDot, exportEnd, periodText } from '../dateutil.js';
+import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
@@ -38,7 +38,7 @@ export async function renderSettings() {
         if (!sg) return;
         const calendar = cachedCalendar?.calendar || null;
         const end = exportEnd(new Date(), calendar);
-        const endText = `${end.getDate()} ${currentStrings().monthsGenitive[end.getMonth()]}`;
+        const endText = dayMonth(end);
         const close = openSheet(el('div.note-dialog', null,
             el('div.note-dialog-title', null, t('exportSchedule')),
             el('div.export-dialog-text', null,
@@ -179,5 +179,5 @@ function examMenuSubtitle(examState) {
     const next = (examState.exams || []).find(ex => new Date(ex.dateTime) >= now);
     if (!next) return null;
     const d = new Date(next.dateTime);
-    return t('examsNextShort').replace('{date}', `${d.getDate()} ${currentStrings().monthsGenitive[d.getMonth()]}`);
+    return t('examsNextShort').replace('{date}', dayMonth(d));
 }

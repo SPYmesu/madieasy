@@ -3,12 +3,12 @@
  * Зеркалит `LessonBottomSheet` из мобильного ScheduleScreen.kt.
  */
 import { el, openSheet } from './components.js';
-import { t, currentStrings } from './i18n.js';
+import { t } from './i18n.js';
 import {
     saveNote, deleteNote, findNote, noteOwner,
     pinLesson, unpinLesson, isLessonPinned,
 } from './notes-pins.js';
-import { epochDays, startOfWeek, isoDayNumber, isoDate } from './dateutil.js';
+import { epochDays, startOfWeek, isoDayNumber, isoDate, dayMonth } from './dateutil.js';
 import { appState } from './main.js';
 import { navigate } from './router.js';
 import { api } from './api.js';
@@ -139,7 +139,7 @@ function openNoteDialog({ lesson, date }) {
         }, t('noteDelete'))
         : el('button.btn.btn-text', { onClick: close }, t('colorCancel'));
 
-    const dateText = `${date.getDate()} ${currentStrings().monthsGenitive[date.getMonth()]}`;
+    const dateText = dayMonth(date);
     const repeatTabs = el('div.zaoch-tabs.note-repeat-tabs');
     const renderRepeat = () => repeatTabs.replaceChildren(
         ...[[false, t('noteOnce', { date: dateText })], [true, t('noteEveryWeek')]].map(([weekly, label]) =>

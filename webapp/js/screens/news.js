@@ -1,18 +1,13 @@
 import { el, topBar, scaffold, spinner, emptyState } from '../components.js';
 import { api } from '../api.js';
-import { t, currentStrings } from '../i18n.js';
+import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { event as analyticsEvent, flush as flushAnalytics } from '../analytics.js';
+import { dateFromIso, dayMonth } from '../dateutil.js';
 
-/** ISO `2026-06-24` → «24 июня 2026» через monthsGenitive, фоллбэк `24.06.2026`. */
+/** ISO `2026-06-24` → «24 июня 2026»; не дата — как есть. */
 function formatDate(iso) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
-    if (!m) return iso || '';
-    const day = parseInt(m[3], 10);
-    const monthIdx = parseInt(m[2], 10) - 1;
-    const months = currentStrings()?.monthsGenitive;
-    if (months && months[monthIdx]) return `${day} ${months[monthIdx]} ${m[1]}`;
-    return `${m[3]}.${m[2]}.${m[1]}`;
+    return /^\d{4}-\d{2}-\d{2}/.test(iso || '') ? dayMonth(dateFromIso(iso), true) : (iso || '');
 }
 
 export async function renderNewsList() {

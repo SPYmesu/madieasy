@@ -1,10 +1,10 @@
 import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '../components.js';
 import { api, errorText } from '../api.js';
-import { t, currentStrings } from '../i18n.js';
+import { t } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { attachPullRefresh } from '../pull-refresh.js';
-import { dateFromIso, formatDateDot } from '../dateutil.js';
+import { dateFromIso, formatDateDot, dayMonth, hhmm } from '../dateutil.js';
 import { icons } from '../icons.js';
 import { roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import { store } from '../cache.js';
@@ -60,12 +60,10 @@ export async function renderExamSchedule() {
     // Дата и время — отдельными строками, как в мобильной карточке. В
     // январскую сессию год существенен, поэтому он в дате есть.
     function formatExamDate(iso) {
-        const d = new Date(iso);
-        return `${d.getDate()} ${currentStrings().monthsGenitive[d.getMonth()]} ${d.getFullYear()}`;
+        return dayMonth(new Date(iso), true);
     }
     function formatExamTime(iso) {
-        const d = new Date(iso);
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        return hhmm(new Date(iso));
     }
 
     function render() {

@@ -6,7 +6,7 @@ import { store } from '../cache.js';
 import { attachPullRefresh } from '../pull-refresh.js';
 import {
     dateFromIso, formatDateDot, currentWeekType, dayIndexOfName, shouldShowLesson,
-    todayLocal, startOfWeek, addDays,
+    todayLocal, startOfWeek, addDays, dayMonth, hhmm,
 } from '../dateutil.js';
 import { icons } from '../icons.js';
 import { roomBadge } from '../nav-helpers.js';
@@ -262,9 +262,8 @@ export async function renderTeacherSchedule(params) {
     // Заочные пары препода за день — один общий блок, зеркало mobile ZaochDateCard.
     function zaochDateCard(dateKey, lessons) {
         const s = currentStrings();
-        const [, m, d] = dateKey.split('-').map(Number);
         const card = el('div.zaoch-day-card');
-        card.appendChild(el('div.zaoch-day-title', null, `${d} ${s.monthsGenitive[m - 1]}`));
+        card.appendChild(el('div.zaoch-day-title', null, dayMonth(dateFromIso(dateKey))));
         const sorted = lessons.slice().sort((a, b) => a.time.localeCompare(b.time));
         sorted.forEach((l, i) => {
             card.appendChild(el('div.zaoch-lesson-row', null,
@@ -320,12 +319,10 @@ export async function renderTeacherSchedule(params) {
             const list = el('div.lesson-list');
             for (const exam of exams) {
                 const dt = new Date(exam.dateTime);
-                const hh = String(dt.getHours()).padStart(2, '0');
-                const mm = String(dt.getMinutes()).padStart(2, '0');
                 list.appendChild(el('div.lesson-card', null,
                     el('div.lesson-time-row', null,
                         el('span.lesson-time.exam-time', null,
-                            `${dt.getDate()} ${currentStrings().monthsGenitive[dt.getMonth()]} ${dt.getFullYear()}, ${hh}:${mm}`),
+                            `${dayMonth(dt, true)}, ${hhmm(dt)}`),
                         exam.room ? roomBadge(exam.room) : null,
                     ),
                     el('div.lesson-subject', null, exam.subject),
@@ -359,7 +356,7 @@ export async function renderTeacherSchedule(params) {
             const date = idx >= 0 ? addDays(monday, idx) : null;
             const card = el('div.zaoch-day-card');
             card.appendChild(el('div.zaoch-day-title', null, date
-                ? `${s.daysFull[idx]}, ${date.getDate()} ${s.monthsGenitive[date.getMonth()]}`
+                ? `${s.daysFull[idx]}, ${dayMonth(date)}`
                 : day.dayOfWeek));
             lessons.forEach((lesson, i) => {
                 card.appendChild(renderLesson(lesson));

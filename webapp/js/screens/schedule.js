@@ -7,7 +7,7 @@ import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
     currentMinutes, weekTypeForDate, findDaySchedule, shouldShowLesson,
     resolveDayStatus, epochDays, startOfWeek, isoDayNumber, fallbackWeekType,
-    formatDateDot, dateFromIso, isoDate,
+    formatDateDot, dateFromIso, isoDate, dayMonth, hhmm,
 } from '../dateutil.js';
 import { store } from '../cache.js';
 import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
@@ -106,9 +106,7 @@ export async function renderSchedule() {
         for (const e of state.teacherExams) {
             const d = new Date(e.dateTime);
             if (isSameDate(d, date)) {
-                const hh = String(d.getHours()).padStart(2, '0');
-                const mm = String(d.getMinutes()).padStart(2, '0');
-                out.push({ time: `${hh}:${mm}`, subject: e.subject, type: 'EXAM',
+                out.push({ time: hhmm(d), subject: e.subject, type: 'EXAM',
                     frequency: 'WEEKLY', room: e.room || '', teacher: e.teacher || '' });
             }
         }
@@ -152,7 +150,7 @@ export async function renderSchedule() {
             const di = dayIndex(d);
             const isSunday = di === 6;
             const label = isCenter
-                ? `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}, ${s.daysFull[di].toLowerCase()}`
+                ? `${dayMonth(d)}, ${s.daysFull[di].toLowerCase()}`
                 : `${d.getDate()} ${s.monthsShort[d.getMonth()]}, ${s.daysShort[di]}`;
             const cls = ['date-tab'];
             if (isCenter) cls.push('current');
@@ -232,8 +230,7 @@ export async function renderSchedule() {
         // на экране: молчаливый кэш выглядел как свежий. Зеркало ScheduleScreen.kt.
         if (state.stale) {
             const d = new Date(state.stale.since);
-            const s = currentStrings();
-            const date = `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            const date = `${dayMonth(d)}, ${hhmm(d)}`;
             bannerHostEl.appendChild(
                 el('div.banner.banner-info.clickable', { onClick: () => loadAll(true) },
                     el('span.banner-text', null, t(state.stale.offline ? 'offlineCachedFrom' : 'madiDownCachedFrom', { date })),
@@ -309,11 +306,10 @@ export async function renderSchedule() {
     }
 
     function statusPage(date, { title, subtitle, colorClass = 'primary' }) {
-        const s = currentStrings();
         return el('div.status-page',
             null,
             el(`div.status-title.${colorClass}`, null, title),
-            el('div.status-date', null, `${date.getDate()} ${s.monthsGenitive[date.getMonth()]}`),
+            el('div.status-date', null, dayMonth(date)),
             subtitle ? el('div.status-subtitle', null, subtitle) : null,
         );
     }
@@ -344,13 +340,10 @@ export async function renderSchedule() {
             const list = el('div.lesson-list');
             list.appendChild(el('div.status-title.error.exam-day-title', null, s.dayStatusExamSession));
             for (const exam of todayExams) {
-                const d = new Date(exam.dateTime);
-                const hh = String(d.getHours()).padStart(2, '0');
-                const mm = String(d.getMinutes()).padStart(2, '0');
                 list.appendChild(el('div.lesson-card',
                     null,
                     el('div.lesson-time-row', null,
-                        el('span.lesson-time.exam-time', null, `${hh}:${mm}`),
+                        el('span.lesson-time.exam-time', null, hhmm(new Date(exam.dateTime))),
                         exam.room ? roomBadge(exam.room, DEFAULT_NAV_FROM) : null,
                     ),
                     el('div.lesson-subject', null, exam.subject),
@@ -362,19 +355,17 @@ export async function renderSchedule() {
         const nextExam = (state.examState?.exams || []).find(ex => new Date(ex.dateTime) > date);
         const wrap = el('div.status-page');
         wrap.appendChild(el('div.status-title.error', null, s.dayStatusExamSession));
-        wrap.appendChild(el('div.status-date', null, `${date.getDate()} ${s.monthsGenitive[date.getMonth()]}`));
+        wrap.appendChild(el('div.status-date', null, dayMonth(date)));
         wrap.appendChild(el('div.status-subtitle', null, s.noExamsToday));
         if (nextExam) {
             const d = new Date(nextExam.dateTime);
-            const hh = String(d.getHours()).padStart(2, '0');
-            const mm = String(d.getMinutes()).padStart(2, '0');
             wrap.appendChild(el('div.next-exam-card.clickable', {
                 onClick: () => animateTo(new Date(d.getFullYear(), d.getMonth(), d.getDate())),
             },
                 el('div.next-exam-label', null, s.nextExamLabel),
                 el('div.next-exam-subject', null, nextExam.subject),
                 el('div.next-exam-when', null,
-                    `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}, ${hh}:${mm}`),
+                    `${dayMonth(d)}, ${hhmm(d)}`),
             ));
         }
         return wrap;
@@ -487,14 +478,14 @@ export async function renderSchedule() {
                 else d = addDays(d, 1);
             }
             const wrap = el('div.status-page');
-            wrap.appendChild(el('div.status-date', null, `${date.getDate()} ${s.monthsGenitive[date.getMonth()]}`));
+            wrap.appendChild(el('div.status-date', null, dayMonth(date)));
             wrap.appendChild(el('div.status-subtitle', null, s.noLessons));
             if (nextDate) {
                 wrap.appendChild(el('div.next-exam-card.clickable', {
                     onClick: () => animateTo(nextDate),
                 },
                     el('div.next-exam-label', null, s.nextLessonDayLabel),
-                    el('div.next-exam-when', null, `${nextDate.getDate()} ${s.monthsGenitive[nextDate.getMonth()]}`),
+                    el('div.next-exam-when', null, dayMonth(nextDate)),
                 ));
             }
             return wrap;
