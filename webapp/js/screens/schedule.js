@@ -7,7 +7,7 @@ import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
     currentMinutes, weekTypeForDate, findDaySchedule, shouldShowLesson,
     resolveDayStatus, epochDays, startOfWeek, isoDayNumber, fallbackWeekType,
-    formatDateDot, dateFromIso,
+    formatDateDot, dateFromIso, isoDate,
 } from '../dateutil.js';
 import { store } from '../cache.js';
 import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
@@ -84,9 +84,6 @@ export async function renderSchedule() {
     const subjectTitle = subject.kind === 'teacher' ? subject.displayName : subject.name;
     const subjectDataReady = () => state.zaochLessons.length > 0 || state.teacherWeek != null;
 
-    const WEEKDAYS_RU = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
-    const toDateKey = (d) =>
-        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     // Берём начало из первой половины строки: у заочных экзаменов время
     // одиночное («16:00»), без диапазона, и parseTimeRange на нём молчит —
     // такой экзамен уезжал в начало дня. Зеркалит startMinutesOf из
@@ -100,7 +97,7 @@ export async function renderSchedule() {
     // Заочные сессии и очные экзамены препода привязаны к своим датам всегда;
     // очная недельная сетка препода — только в учебные дни (isRegular).
     function subjectLessonsForDate(date, weekType, isRegular) {
-        const key = toDateKey(date);
+        const key = isoDate(date);
         const out = [];
         for (const z of state.zaochLessons) if (z.date === key) {
             out.push({ time: z.time, subject: z.subject, type: z.isExam ? 'EXAM' : 'OTHER',
@@ -108,8 +105,7 @@ export async function renderSchedule() {
         }
         for (const e of state.teacherExams) {
             const d = new Date(e.dateTime);
-            if (d.getFullYear() === date.getFullYear() && d.getMonth() === date.getMonth()
-                && d.getDate() === date.getDate()) {
+            if (isSameDate(d, date)) {
                 const hh = String(d.getHours()).padStart(2, '0');
                 const mm = String(d.getMinutes()).padStart(2, '0');
                 out.push({ time: `${hh}:${mm}`, subject: e.subject, type: 'EXAM',
@@ -117,9 +113,7 @@ export async function renderSchedule() {
             }
         }
         if (isRegular && state.teacherWeek) {
-            const target = WEEKDAYS_RU[isoDayNumber(date) - 1];
-            const day = target && (state.teacherWeek.days || [])
-                .find(dd => (dd.dayOfWeek || '').toLowerCase().includes(target));
+            const day = findDaySchedule(state.teacherWeek, dayIndex(date));
             if (day) for (const l of day.lessons) {
                 if (shouldShowLesson(l, weekType)) {
                     out.push({ time: l.time, subject: l.subject, type: l.type,
@@ -210,12 +204,7 @@ export async function renderSchedule() {
     }
 
     function examsOn(date) {
-        return (state.examState?.exams || []).filter(ex => {
-            const d = new Date(ex.dateTime);
-            return d.getFullYear() === date.getFullYear()
-                && d.getMonth() === date.getMonth()
-                && d.getDate() === date.getDate();
-        });
+        return (state.examState?.exams || []).filter(ex => isSameDate(new Date(ex.dateTime), date));
     }
 
     // Число пар над вкладкой дня. Считается так же, как страница дня:
@@ -1090,7 +1079,7 @@ export async function renderSchedule() {
             opacity: '0', cursor: 'pointer',
         },
     });
-    dateInput.addEventListener('pointerdown', () => { dateInput.value = toInputDate(pivot); });
+    dateInput.addEventListener('pointerdown', () => { dateInput.value = isoDate(pivot); });
     dateInput.addEventListener('click', () => {
         try { dateInput.showPicker?.(); } catch {}
     });
@@ -1158,12 +1147,3 @@ export async function renderSchedule() {
 
     return screen;
 }
-
-/** Дата → строка "YYYY-MM-DD" для value у <input type="date"> (локальная, без UTC-сдвига). */
-function toInputDate(date) {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-}
-
