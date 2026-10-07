@@ -51,10 +51,8 @@ import su.spyme.madieasy.ui.compare.CompareViewModel
 import su.spyme.madieasy.ui.room.RoomSearchScreen
 import su.spyme.madieasy.ui.room.RoomSearchViewModel
 import su.spyme.madieasy.ui.calendar.CalendarScreen
-import su.spyme.madieasy.ui.calendar.CalendarSetupScreen
 import su.spyme.madieasy.ui.calendar.CalendarViewModel
 import su.spyme.madieasy.ui.curriculum.CurriculumScreen
-import su.spyme.madieasy.ui.curriculum.CurriculumSetupScreen
 import su.spyme.madieasy.ui.curriculum.CurriculumViewModel
 import su.spyme.madieasy.ui.exams.ExamScheduleScreen
 import su.spyme.madieasy.ui.exams.ExamScheduleViewModel
@@ -84,6 +82,7 @@ import su.spyme.madieasy.ui.navigation.SettingsRoute
 import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
 import su.spyme.madieasy.ui.navigation.TeacherScheduleRoute
 import su.spyme.madieasy.ui.schedule.ScheduleScreen
+import su.spyme.madieasy.ui.setup.StudySetupScreen
 import su.spyme.madieasy.ui.schedule.ScheduleViewModel
 import su.spyme.madieasy.ui.settings.SettingsScreen
 import su.spyme.madieasy.ui.settings.SettingsViewModel
@@ -433,8 +432,13 @@ fun App() {
                         val curriculumViewModel = viewModel {
                             CurriculumViewModel(AppDependencies.curriculumRepository)
                         }
-                        CurriculumSetupScreen(
+                        StudySetupScreen(
                             viewModel = curriculumViewModel,
+                            screenName = "CurriculumSetup",
+                            title = strings.curriculumSetupTitle,
+                            courseTitle = strings.stepCourseSemester,
+                            courseId = { it.id },
+                            courseLabel = { it.displayName },
                             onBack = { navController.popBackStack() },
                             onFinished = {
                                 navController.popBackStack(CurriculumSetupRoute, inclusive = true)
@@ -457,8 +461,13 @@ fun App() {
                         val calendarViewModel = viewModel {
                             CalendarViewModel(AppDependencies.calendarRepository)
                         }
-                        CalendarSetupScreen(
+                        StudySetupScreen(
                             viewModel = calendarViewModel,
+                            screenName = "CalendarSetup",
+                            title = strings.calendarSetupTitle,
+                            courseTitle = strings.stepCourse,
+                            courseId = { it },
+                            courseLabel = { "$it" },
                             onBack = { navController.popBackStack() },
                             onFinished = {
                                 navController.popBackStack(CalendarSetupRoute, inclusive = true)
