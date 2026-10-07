@@ -19,8 +19,10 @@ import su.spyme.madieasy.data.model.ThemeMode
  * Источник палитры — `DefaultThemeColors` в :shared, см. также
  * `webapp/README.md`.
  */
-fun CustomThemeColors.toColorScheme(dark: Boolean = true): ColorScheme = if (dark) {
-    darkColorScheme(
+fun CustomThemeColors.toColorScheme(dark: Boolean = true): ColorScheme =
+    // Роли, которых нет в палитре (inversePrimary, errorContainer,
+    // surfaceContainer* и т.п.), остаются базовыми цветами Material 3.
+    (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = Color(primary),
         onPrimary = Color(onPrimary),
         primaryContainer = Color(primaryContainer),
@@ -41,39 +43,12 @@ fun CustomThemeColors.toColorScheme(dark: Boolean = true): ColorScheme = if (dar
         onSurface = Color(onSurface),
         surfaceVariant = Color(surfaceVariant),
         onSurfaceVariant = Color(onSurfaceVariant),
+        surfaceTint = Color(primary),
         outline = Color(outline),
         outlineVariant = Color(outlineVariant),
         inverseSurface = Color(onBackground),
         inverseOnSurface = Color(background),
     )
-} else {
-    lightColorScheme(
-        primary = Color(primary),
-        onPrimary = Color(onPrimary),
-        primaryContainer = Color(primaryContainer),
-        onPrimaryContainer = Color(onPrimaryContainer),
-        secondary = Color(secondary),
-        onSecondary = Color(onSecondary),
-        secondaryContainer = Color(secondaryContainer),
-        onSecondaryContainer = Color(onSecondaryContainer),
-        tertiary = Color(tertiary),
-        onTertiary = Color(onTertiary),
-        tertiaryContainer = Color(tertiaryContainer),
-        onTertiaryContainer = Color(onTertiaryContainer),
-        error = Color(error),
-        onError = Color(onError),
-        background = Color(background),
-        onBackground = Color(onBackground),
-        surface = Color(surface),
-        onSurface = Color(onSurface),
-        surfaceVariant = Color(surfaceVariant),
-        onSurfaceVariant = Color(onSurfaceVariant),
-        outline = Color(outline),
-        outlineVariant = Color(outlineVariant),
-        inverseSurface = Color(onBackground),
-        inverseOnSurface = Color(background),
-    )
-}
 
 @Composable
 fun MadiEasyTheme(
