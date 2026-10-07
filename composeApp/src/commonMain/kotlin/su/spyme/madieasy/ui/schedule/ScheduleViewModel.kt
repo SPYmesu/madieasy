@@ -282,7 +282,7 @@ class ScheduleViewModel(
             val target = weekdayRuName(date)
             if (target != null) {
                 ts.days.firstOrNull { it.dayOfWeek.lowercase().contains(target) }
-                    ?.lessons?.filter { showByWeekType(it.frequency, weekType) }
+                    ?.lessons?.filter { it.frequency.occursIn(weekType) }
                     ?.forEach {
                         out += Lesson(it.time, it.subject, it.type, it.frequency, it.room,
                             it.groups.joinToString(", "))
@@ -296,14 +296,6 @@ class ScheduleViewModel(
     private fun weekdayRuName(date: LocalDate): String? = listOf(
         "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"
     ).getOrNull(date.dayOfWeek.isoDayNumber - 1)
-
-    private fun showByWeekType(freq: Frequency, weekType: WeekType): Boolean = when (freq) {
-        Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY ->
-            weekType == WeekType.NUMERATOR || weekType == WeekType.UNKNOWN
-        Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY ->
-            weekType == WeekType.DENOMINATOR || weekType == WeekType.UNKNOWN
-        else -> true
-    }
 
     private fun startMinutesOf(time: String): Int {
         val hm = time.substringBefore("-").substringBefore("–").trim().split(":")

@@ -667,7 +667,7 @@ private fun visibleLessonCount(
     pins: List<LessonPin>,
     date: LocalDate
 ): Int {
-    val freqFiltered = daySchedule?.lessons?.filter { shouldShowLesson(it, weekType) }.orEmpty()
+    val freqFiltered = daySchedule?.lessons?.filter { it.frequency.occursIn(weekType) }.orEmpty()
     val weekStart = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
     return applyPins(freqFiltered, pins, weekStart, date.dayOfWeek.isoDayNumber).size
 }
@@ -1107,7 +1107,7 @@ private fun DayPage(
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
     navAvailable: Boolean = false,
 ) {
-    val freqFiltered = daySchedule?.lessons?.filter { shouldShowLesson(it, weekType) }
+    val freqFiltered = daySchedule?.lessons?.filter { it.frequency.occursIn(weekType) }
     val filteredLessons = if (freqFiltered != null && date != null) {
         val weekStart = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
         val dayIso = date.dayOfWeek.isoDayNumber
@@ -1815,17 +1815,6 @@ private fun getLessonState(timeStr: String, currentTime: Instant): LessonState {
         now > end -> LessonState.PAST
         now in start..end -> LessonState.CURRENT
         else -> LessonState.UPCOMING
-    }
-}
-
-private fun shouldShowLesson(lesson: Lesson, weekType: WeekType): Boolean {
-    return when (lesson.frequency) {
-        Frequency.WEEKLY -> true
-        Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY ->
-            weekType == WeekType.NUMERATOR || weekType == WeekType.UNKNOWN
-        Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY ->
-            weekType == WeekType.DENOMINATOR || weekType == WeekType.UNKNOWN
-        Frequency.OTHER -> true
     }
 }
 

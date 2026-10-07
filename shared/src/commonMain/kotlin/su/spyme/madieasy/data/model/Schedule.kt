@@ -28,6 +28,13 @@ enum class Frequency {
     OTHER
 }
 
+/** Идёт ли пара с этой периодичностью в неделю [weekType]; при неизвестной неделе — да. */
+fun Frequency.occursIn(weekType: WeekType): Boolean = when (this) {
+    Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY -> weekType != WeekType.DENOMINATOR
+    Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY -> weekType != WeekType.NUMERATOR
+    Frequency.WEEKLY, Frequency.OTHER -> true
+}
+
 @Serializable
 data class Lesson(
     val time: String,

@@ -34,7 +34,7 @@ object NotificationPlanner {
             val daySchedule = schedule.days.find { it.dayOfWeek.lowercase().contains(dayNames[dayIndex]) }
                 ?: continue
 
-            val lessons = daySchedule.lessons.filter { shouldShow(it, weekType) }
+            val lessons = daySchedule.lessons.filter { it.frequency.occursIn(weekType) }
             if (lessons.isEmpty()) continue
 
             // Уведомление перед первой парой дня.
@@ -76,15 +76,6 @@ object NotificationPlanner {
                 }
             }
         }
-    }
-
-    private fun shouldShow(lesson: Lesson, weekType: WeekType): Boolean = when (lesson.frequency) {
-        Frequency.WEEKLY -> true
-        Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY ->
-            weekType == WeekType.NUMERATOR || weekType == WeekType.UNKNOWN
-        Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY ->
-            weekType == WeekType.DENOMINATOR || weekType == WeekType.UNKNOWN
-        Frequency.OTHER -> true
     }
 
     private fun parseStartMinutes(time: String): Int? {
