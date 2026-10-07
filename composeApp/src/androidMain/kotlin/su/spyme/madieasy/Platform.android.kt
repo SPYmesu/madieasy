@@ -38,10 +38,6 @@ fun setCurrentActivity(activity: android.app.Activity?) {
     currentActivity = activity
 }
 
-actual fun getAppVersion(): String = BuildInfo.VERSION_NAME
-
-actual fun getAppBuildNumber(): String = BuildInfo.BUILD_NUMBER
-
 actual fun scheduleNotification(id: Int, title: String, body: String, triggerAtMillis: Long) {
     val intent = android.content.Intent(appContext, NotificationReceiver::class.java).apply {
         putExtra(NotificationReceiver.EXTRA_ID, id)

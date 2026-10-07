@@ -107,7 +107,7 @@ class SettingsViewModel(
             if (text.isNotEmpty()) lines += "$key=$text"
         }
 
-        put("app", "${su.spyme.madieasy.getAppVersion()} (${su.spyme.madieasy.getAppBuildNumber()})")
+        put("app", "${su.spyme.madieasy.BuildInfo.VERSION_NAME} (${su.spyme.madieasy.BuildInfo.BUILD_NUMBER})")
         put("platform", su.spyme.madieasy.getPlatformName())
         put("device", su.spyme.madieasy.screenMetrics())
         put("net", su.spyme.madieasy.networkType())

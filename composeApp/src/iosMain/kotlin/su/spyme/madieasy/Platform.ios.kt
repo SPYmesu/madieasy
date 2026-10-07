@@ -42,10 +42,6 @@ actual fun createDataStore(): DataStore<Preferences> {
     )
 }
 
-actual fun getAppVersion(): String = BuildInfo.VERSION_NAME
-
-actual fun getAppBuildNumber(): String = BuildInfo.BUILD_NUMBER
-
 actual fun openUrl(url: String) {
     val nsUrl = platform.Foundation.NSURL.URLWithString(url) ?: return
     platform.UIKit.UIApplication.sharedApplication.openURL(nsUrl)
