@@ -12,12 +12,9 @@ fun searchMatches(name: String, query: String): Boolean {
     val q = query.trim()
     if (q.isEmpty()) return true
     return listOf(q, latinToCyrillic(q)).distinct().any { variant ->
-        compact(name).contains(compact(variant)) || initialsMatch(name, variant)
+        normalizeRoom(name).contains(normalizeRoom(variant)) || initialsMatch(name, variant)
     }
 }
-
-private fun compact(s: String): String =
-    s.lowercase().replace('ё', 'е').filterNot { it.isWhitespace() || it == '.' || it == '-' }
 
 private fun words(s: String): List<String> =
     s.lowercase().replace('ё', 'е').split(Regex("[\\s.]+")).filter { it.isNotEmpty() }
