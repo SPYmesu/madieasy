@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, button, iconButton } from '../components.js';
+import { el, topBar, scaffold, iconButton, openSheet } from '../components.js';
 import { t, setLanguage, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
@@ -294,8 +294,8 @@ function showColorPickerDialog(title, initial, onApply) {
     let [h, s, v] = rgbToHsv(r, g, b);
     let hex = rgbToHex(r, g, b);
 
-    const scrim = el('div.bottom-sheet-scrim', { onClick: (e) => { if (e.target === scrim) close(); } });
     const sheet = el('div.bottom-sheet.color-picker');
+    const close = openSheet(sheet, { onClose: () => platform.setVerticalSwipes(true) });
     // Было → стало
     const newSwatch = el('div', { style: { background: hex } });
     const swatch = el('div.color-preview', null, el('div', { style: { background: hex } }), newSwatch);
@@ -383,11 +383,8 @@ function showColorPickerDialog(title, initial, onApply) {
             el('button.btn.btn-primary', { onClick: () => { onApply(hex); close(); } }, t('colorApply')),
         ),
     );
-    scrim.appendChild(sheet);
-    document.body.appendChild(scrim);
     // Вертикальный жест по кругу иначе сворачивает Telegram.
     platform.setVerticalSwipes(false);
-    function close() { scrim.remove(); platform.setVerticalSwipes(true); }
 }
 
 function hexToRgb(h) {

@@ -96,6 +96,27 @@ export function iconButton({ label, onClick, glyph, title }) {
     return el('button.icon-btn', { onClick, 'aria-label': label, title }, glyph);
 }
 
+/**
+ * Показывает `content` поверх экрана на затемнении. Закрывается тапом по
+ * затемнению и клавишей Escape. Возвращает функцию закрытия; `onClose`
+ * вызывается при любом закрытии.
+ */
+export function openSheet(content, { onClose } = {}) {
+    const scrim = el('div.bottom-sheet-scrim', {
+        onClick: (e) => { if (e.target === scrim) close(); },
+    }, content);
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    function close() {
+        if (!scrim.isConnected) return;
+        scrim.remove();
+        document.removeEventListener('keydown', onKey);
+        onClose?.();
+    }
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(scrim);
+    return close;
+}
+
 export function card({ onClick, className = '' } = {}, ...children) {
     return el(`div.card ${className}`, { onClick }, ...children);
 }

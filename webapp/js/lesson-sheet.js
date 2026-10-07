@@ -2,7 +2,7 @@
  * Нижний шит с деталями пары — открывается долгим тапом по карточке.
  * Зеркалит `LessonBottomSheet` из мобильного ScheduleScreen.kt.
  */
-import { el } from './components.js';
+import { el, openSheet } from './components.js';
 import { t, currentStrings } from './i18n.js';
 import {
     saveNote, deleteNote, findNote, noteOwner,
@@ -34,11 +34,8 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
         : false;
     const hasConflicts = conflicts.length > 1;
 
-    const scrim = el('div.bottom-sheet-scrim', {
-        onClick: (e) => { if (e.target === scrim) close(); },
-    });
     const sheet = el('div.bottom-sheet.lesson-sheet');
-    function close() { scrim.remove(); }
+    const close = openSheet(sheet);
 
     sheet.appendChild(el('div.bottom-sheet-handle'));
     sheet.appendChild(el('div.lesson-sheet-subject', null, lesson.subject));
@@ -99,9 +96,6 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
             }, t('pinLessonForWeek')));
         }
     }
-
-    scrim.appendChild(sheet);
-    document.body.appendChild(scrim);
 }
 
 function openNoteDialog({ lesson, date }) {
@@ -110,11 +104,8 @@ function openNoteDialog({ lesson, date }) {
     // Новая заметка — на эту дату: чаще пишут «сдать реферат», чем то, что
     // повторяется каждую неделю.
     let everyWeek = !!existing && !existing.date;
-    const scrim = el('div.bottom-sheet-scrim', {
-        onClick: (e) => { if (e.target === scrim) close(); },
-    });
     const dialog = el('div.note-dialog');
-    function close() { scrim.remove(); }
+    const close = openSheet(dialog);
 
     const title = el('div.note-dialog-title', null, lesson.subject);
     const textarea = el('textarea.note-textarea', {
@@ -161,7 +152,5 @@ function openNoteDialog({ lesson, date }) {
     dialog.appendChild(textarea);
     dialog.appendChild(repeatTabs);
     dialog.appendChild(el('div.note-dialog-actions', null, deleteBtn, saveBtn));
-    scrim.appendChild(dialog);
-    document.body.appendChild(scrim);
     queueMicrotask(() => textarea.focus());
 }

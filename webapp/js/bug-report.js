@@ -10,7 +10,7 @@
  * идентификатор аналитики тот же, что и у остальных событий, — по нему
  * отчёт связывается с ошибками этого же клиента.
  */
-import { el } from './components.js';
+import { el, openSheet } from './components.js';
 import { t } from './i18n.js';
 import { sendBugReport, recentErrors, isShareAnalyticsEnabled } from './analytics.js';
 import { store } from './cache.js';
@@ -20,11 +20,8 @@ import { platformName, vkLaunchParams, colorScheme } from './platform.js';
 const MAX_TEXT = 1000;
 
 export function openBugReportDialog(route) {
-    const scrim = el('div.bottom-sheet-scrim', {
-        onClick: (e) => { if (e.target === scrim) close(); },
-    });
     const dialog = el('div.note-dialog.bug-report-dialog');
-    function close() { scrim.remove(); }
+    const close = openSheet(dialog);
 
     const textarea = el('textarea.note-textarea', {
         placeholder: t('bugReportHint'),
@@ -73,8 +70,6 @@ export function openBugReportDialog(route) {
     dialog.appendChild(attachRow);
     dialog.appendChild(status);
     dialog.appendChild(el('div.note-dialog-actions', null, cancelBtn, sendBtn));
-    scrim.appendChild(dialog);
-    document.body.appendChild(scrim);
     queueMicrotask(() => textarea.focus());
 }
 

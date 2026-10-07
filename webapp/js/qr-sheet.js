@@ -6,7 +6,7 @@
  * картинку можно перенести на canvas и получить PNG: будь там внешняя ссылка, canvas стал бы
  * «испорченным» и `toBlob()` бросил бы SecurityError.
  */
-import { el, spinner, emptyState } from './components.js';
+import { el, spinner, emptyState, openSheet } from './components.js';
 import { t } from './i18n.js';
 import { api } from './api.js';
 import { event as analyticsEvent } from './analytics.js';
@@ -25,19 +25,8 @@ const HINT_MS = 1600;
  * @param {string} [opts.caption]  подпись под кодом, по умолчанию `from → to`
  */
 export function openQrSheet({ from, to, caption }) {
-    const scrim = el('div.bottom-sheet-scrim', {
-        onClick: (e) => { if (e.target === scrim) close(); },
-    });
     const sheet = el('div.bottom-sheet.qr-sheet');
-
-    function close() {
-        scrim.remove();
-        document.removeEventListener('keydown', onKey);
-    }
-    function onKey(e) {
-        if (e.key === 'Escape') close();
-    }
-    document.addEventListener('keydown', onKey);
+    openSheet(sheet);
 
     const text = caption || `${from} → ${to}`;
     // Ссылка та же, что у кнопки «скопировать», но с ref=nav-qr — чтобы в дашборде отличать
@@ -89,9 +78,6 @@ export function openQrSheet({ from, to, caption }) {
     sheet.appendChild(el('div.qr-sheet-note', null, t('navQrHint')));
     sheet.appendChild(hint);
     sheet.appendChild(actions);
-
-    scrim.appendChild(sheet);
-    document.body.appendChild(scrim);
     analyticsEvent('nav_qr_opened', null, { navFrom: from, navTo: to });
 
     /** PNG считаем один раз на открытие шита — обе кнопки берут один и тот же блоб. */

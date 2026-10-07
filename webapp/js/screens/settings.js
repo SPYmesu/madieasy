@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, card } from '../components.js';
+import { el, topBar, scaffold, card, openSheet } from '../components.js';
 import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
@@ -39,18 +39,15 @@ export async function renderSettings() {
         const calendar = cachedCalendar?.calendar || null;
         const end = exportEnd(new Date(), calendar);
         const endText = `${end.getDate()} ${currentStrings().monthsGenitive[end.getMonth()]}`;
-        const scrim = el('div.bottom-sheet-scrim', {
-            onClick: (e) => { if (e.target === scrim) scrim.remove(); },
-        });
-        scrim.appendChild(el('div.note-dialog', null,
+        const close = openSheet(el('div.note-dialog', null,
             el('div.note-dialog-title', null, t('exportSchedule')),
             el('div.export-dialog-text', null,
                 t(calendar ? 'icsExportBody' : 'icsExportNoCalendar', { date: endText })),
             el('div.note-dialog-actions', null,
-                el('button.btn.btn-text', { onClick: () => scrim.remove() }, t('colorCancel')),
+                el('button.btn.btn-text', { onClick: () => close() }, t('colorCancel')),
                 el('button.btn.btn-text', {
                     onClick: () => {
-                        scrim.remove();
+                        close();
                         // Через openLink, а не window.open: во встроенном браузере
                         // Telegram всплывающее окно блокируется молча.
                         openLink(api.scheduleIcsUrl(sg.id, sg.name, calendar ? cachedCalendar.selection : null));
@@ -58,7 +55,6 @@ export async function renderSettings() {
                 }, t('icsExportConfirm')),
             ),
         ));
-        document.body.appendChild(scrim);
     };
 
     // Подписи «настроено / не настроено» под графиком и учебным планом —
