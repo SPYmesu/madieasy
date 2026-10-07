@@ -23,10 +23,12 @@ import su.spyme.madieasy.data.model.DayStatus
 import su.spyme.madieasy.data.model.DayStatusResolver
 import su.spyme.madieasy.data.model.Exam
 import su.spyme.madieasy.data.model.ExamScheduleState
-import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.occursIn
+import su.spyme.madieasy.ui.navigation.parseTimeRange
+import su.spyme.madieasy.ui.strings.stringsRu
 import kotlinx.datetime.*
 
 class ScheduleWidget : AppWidgetProvider() {
@@ -335,17 +337,13 @@ class ScheduleWidget : AppWidgetProvider() {
         private const val SINGLE_ROW_MAX_DP = 130 // ниже этой высоты показываем одну пару
         private val DAY_NAMES = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
         private val SHORT_WEEKDAYS = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
-        private val MONTHS_GEN = listOf(
-            "января", "февраля", "марта", "апреля", "мая", "июня",
-            "июля", "августа", "сентября", "октября", "ноября", "декабря"
-        )
 
         /** «Предмет — 15 июня, 10:00» для ближайшего с [date] экзамена. */
         private fun nextExamText(exams: List<Exam>, date: LocalDate): String? {
             val next = exams.sortedBy { it.dateTime }.firstOrNull { it.date >= date } ?: return null
             val t = next.dateTime
             val time = "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
-            return "${next.subject} — ${next.date.dayOfMonth} ${MONTHS_GEN[next.date.monthNumber - 1]}, $time"
+            return "${next.subject} — ${next.date.dayOfMonth} ${stringsRu().monthsGenitive[next.date.monthNumber - 1]}, $time"
         }
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -409,29 +407,9 @@ class ScheduleWidget : AppWidgetProvider() {
                 it.dayOfWeek.lowercase().contains(DAY_NAMES[dayIndex])
             } ?: return emptyList()
             return daySchedule.lessons
-                .filter { filterByWeek(it, weekType) }
+                .filter { it.frequency.occursIn(weekType) }
                 .mapNotNull { l -> parseTimeRange(l.time)?.let { Slot(l, it.first, it.second) } }
                 .sortedBy { it.startMin }
-        }
-
-        private fun filterByWeek(lesson: Lesson, weekType: WeekType): Boolean = when (lesson.frequency) {
-            Frequency.WEEKLY, Frequency.OTHER -> true
-            Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY ->
-                weekType == WeekType.NUMERATOR || weekType == WeekType.UNKNOWN
-            Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY ->
-                weekType == WeekType.DENOMINATOR || weekType == WeekType.UNKNOWN
-        }
-
-        private fun parseTimeRange(time: String): Pair<Int, Int>? {
-            val parts = time.split("-", "–", "—").map { it.trim() }
-            if (parts.size != 2) return null
-            fun toMin(t: String): Int? {
-                val hm = t.split(":")
-                if (hm.size != 2) return null
-                return (hm[0].trim().toIntOrNull() ?: return null) * 60 +
-                    (hm[1].trim().toIntOrNull() ?: return null)
-            }
-            return (toMin(parts[0]) ?: return null) to (toMin(parts[1]) ?: return null)
         }
 
         private fun formatMin(totalMin: Int): String {
