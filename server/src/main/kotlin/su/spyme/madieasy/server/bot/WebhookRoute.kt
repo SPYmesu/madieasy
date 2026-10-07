@@ -25,15 +25,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import net.logstash.logback.marker.Markers
 import org.slf4j.LoggerFactory
-import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
-import su.spyme.madieasy.data.model.occursIn
+import su.spyme.madieasy.data.model.lessonsOn
 import su.spyme.madieasy.data.model.weekTypeForDate
 import su.spyme.madieasy.server.ServerConfig
+import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
 import su.spyme.madieasy.server.service.MadiService
 
@@ -261,7 +261,7 @@ private fun JsonArrayBuilder.addScheduleArticle(
 ) {
     val dayLabel = if (kind == "today") "сегодня" else "завтра"
     val dayName = RU.daysShort[date.dayOfWeek.isoDayNumber - 1].lowercase()
-    val dateText = "${date.dayOfMonth} ${RU.monthsGenitive[date.monthNumber - 1]}, $dayName"
+    val dateText = "${RU.dayMonth(date)}, $dayName"
     val title = "Расписание $dayLabel — ${group.name}"
     val body = formatScheduleMessage(group, date, weekType, schedule)
 
@@ -364,9 +364,8 @@ internal fun formatScheduleMessage(
     weekType: WeekType,
     schedule: WeekSchedule?,
 ): String {
-    val dayIdx = date.dayOfWeek.isoDayNumber - 1
-    val dayName = RU.daysFull[dayIdx]
-    val dateText = "${date.dayOfMonth} ${RU.monthsGenitive[date.monthNumber - 1]}"
+    val dayName = RU.daysFull[date.dayOfWeek.isoDayNumber - 1]
+    val dateText = RU.dayMonth(date)
     val weekLabel = when (weekType) {
         WeekType.NUMERATOR -> " · <i>числитель</i>"
         WeekType.DENOMINATOR -> " · <i>знаменатель</i>"
@@ -379,8 +378,7 @@ internal fun formatScheduleMessage(
         return "$header<p>Выходной день.</p>"
     }
 
-    val daySchedule = findDay(schedule, dayIdx)
-    val lessons = daySchedule?.lessons?.filter { it.frequency.occursIn(weekType) }.orEmpty()
+    val lessons = schedule?.lessonsOn(date, weekType).orEmpty()
     if (lessons.isEmpty()) {
         return "$header<p>Нет занятий.</p>"
     }
@@ -399,12 +397,6 @@ internal fun formatScheduleMessage(
         }
         append("</table>")
     }
-}
-
-private fun findDay(schedule: WeekSchedule?, dayIdx: Int): DaySchedule? {
-    if (schedule == null || dayIdx >= 6) return null
-    val target = RU.daysFull[dayIdx].lowercase()
-    return schedule.days.firstOrNull { it.dayOfWeek.lowercase().contains(target) }
 }
 
 private fun shortType(type: LessonType): String = when (type) {
