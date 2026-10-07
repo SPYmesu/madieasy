@@ -187,7 +187,9 @@ class AnalyticsClient(
      * строкой лога), снимок состояния — в `stackTrace`: сервер хранит
      * его для события `bug_report` так же, как стектрейс у ошибки.
      */
-    suspend fun reportBug(text: String, diagnostics: String?, screen: String? = null): Boolean {
+    private val MAX_CONTACT = 100
+
+    suspend fun reportBug(text: String, diagnostics: String?, screen: String? = null, contact: String? = null): Boolean {
         val record = AnalyticsEvent(
             kind = "event",
             app = app,
@@ -200,6 +202,9 @@ class AnalyticsClient(
             name = BUG_REPORT_EVENT,
             errorMessage = text.take(MAX_MSG),
             stackTrace = diagnostics?.take(MAX_STACK),
+            // Контакт человек оставляет сам, чтобы ему ответили.
+            extra = contact?.takeIf { it.isNotBlank() }
+                ?.let { JsonObject(mapOf("contact" to kotlinx.serialization.json.JsonPrimitive(it.take(MAX_CONTACT)))) },
         )
         return runCatching {
             httpClient.post(endpoint) {

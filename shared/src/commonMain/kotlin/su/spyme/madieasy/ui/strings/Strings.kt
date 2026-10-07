@@ -490,6 +490,7 @@ fun stringsRu() = Strings(
     colorGroupSurface = "Фон, карточки и текст",
     colorGroupOutline = "Линии",
     texts = mapOf(
+        "bugReportContactHint" to "Как с вами связаться, если нужно (Telegram, почта)",
         "teacherSelectionTitle" to "Выбор преподавателя",
         "periodNow" to "Сейчас {what}, до {date}",
         "periodNext" to "Дальше {what} с {date}",
@@ -813,6 +814,7 @@ fun stringsEn() = Strings(
     colorGroupSurface = "Background, cards and text",
     colorGroupOutline = "Lines",
     texts = mapOf(
+        "bugReportContactHint" to "How to reach you, if you like (Telegram, email)",
         "teacherSelectionTitle" to "Choose a teacher",
         "periodNow" to "Now: {what}, until {date}",
         "periodNext" to "Next: {what} from {date}",
@@ -1136,6 +1138,7 @@ fun stringsAr() = Strings(
     colorGroupSurface = "الخلفية والبطاقات والنص",
     colorGroupOutline = "الخطوط",
     texts = mapOf(
+        "bugReportContactHint" to "كيف نتواصل معك إن أردت (تيليغرام، بريد)",
         "teacherSelectionTitle" to "اختيار المعلم",
         "periodNow" to "الآن: {what} حتى {date}",
         "periodNext" to "التالي: {what} من {date}",
@@ -1459,6 +1462,7 @@ fun stringsFr() = Strings(
     colorGroupSurface = "Fond, cartes et texte",
     colorGroupOutline = "Lignes",
     texts = mapOf(
+        "bugReportContactHint" to "Comment vous joindre, si vous voulez (Telegram, e-mail)",
         "teacherSelectionTitle" to "Choix de l’enseignant",
         "periodNow" to "En ce moment : {what}, jusqu’au {date}",
         "periodNext" to "Ensuite : {what} à partir du {date}",
@@ -1788,6 +1792,7 @@ fun stringsPt() = Strings(
     colorGroupSurface = "Fundo, cartões e texto",
     colorGroupOutline = "Linhas",
     texts = mapOf(
+        "bugReportContactHint" to "Como o contactar, se quiser (Telegram, e-mail)",
         "teacherSelectionTitle" to "Escolha do professor",
         "periodNow" to "Agora: {what}, até {date}",
         "periodNext" to "A seguir: {what} a partir de {date}",

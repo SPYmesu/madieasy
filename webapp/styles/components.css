@@ -899,6 +899,8 @@
     overflow-y: auto;
 }
 .bug-report-attach { margin-top: 14px; }
+/* Контакт — одна строка под текстом обращения. */
+.bug-report-contact { min-height: 0; resize: none; margin-top: 8px; }
 .bug-report-status { margin-top: 10px; }
 
 @keyframes dialog-enter {

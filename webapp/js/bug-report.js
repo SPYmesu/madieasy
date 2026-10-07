@@ -32,6 +32,13 @@ export function openBugReportDialog(route) {
         maxlength: String(MAX_TEXT),
     });
 
+    // Без контакта студент не знает, ответят ли ему.
+    const contactInput = el('input.note-textarea.bug-report-contact', {
+        type: 'text',
+        placeholder: t('bugReportContactHint'),
+        maxlength: '100',
+    });
+
     const attach = el('input', { type: 'checkbox', class: 'analytics-toggle' });
     attach.checked = true;
     const attachRow = el('label.analytics-row.bug-report-attach', null,
@@ -50,15 +57,19 @@ export function openBugReportDialog(route) {
             if (!text) { textarea.focus(); return; }
             sendBtn.disabled = true;
             const diagnostics = attach.checked ? await collectDiagnostics(route) : null;
-            const ok = await sendBugReport({ text, screen: route, diagnostics });
+            const ok = await sendBugReport({ text, screen: route, diagnostics, contact: contactInput.value.trim() });
             status.textContent = ok ? t('bugReportSent') : t('bugReportFailed');
             if (ok) setTimeout(close, 1500);
             else sendBtn.disabled = false;
         },
     }, t('bugReportSend'));
+    // Пустое обращение не отправить — кнопка неактивна, а не молчит при нажатии.
+    sendBtn.disabled = true;
+    textarea.addEventListener('input', () => { sendBtn.disabled = !textarea.value.trim(); });
 
     dialog.appendChild(el('div.note-dialog-title', null, t('bugReportMenu')));
     dialog.appendChild(textarea);
+    dialog.appendChild(contactInput);
     dialog.appendChild(attachRow);
     dialog.appendChild(status);
     dialog.appendChild(el('div.note-dialog-actions', null, cancelBtn, sendBtn));

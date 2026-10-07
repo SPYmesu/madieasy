@@ -50,6 +50,8 @@ private val EXTRA_WHITELIST = setOf(
     "newsSlug", "newsTitle", "readMs",
     // Webapp запущен с главного экрана как отдельное приложение.
     "standalone",
+    // Контакт, который человек сам оставил в форме «Сообщить об ошибке».
+    "contact",
 )
 
 // Событие формы «Сообщить об ошибке»: текст пользователя в errorMessage,

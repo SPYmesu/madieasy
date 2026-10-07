@@ -86,13 +86,13 @@ class SettingsViewModel(
     }
 
     /** Отправляет обращение из формы «Сообщить об ошибке». */
-    fun sendBugReport(text: String, attachDiagnostics: Boolean) {
+    fun sendBugReport(text: String, attachDiagnostics: Boolean, contact: String) {
         viewModelScope.launch {
             _bugReportState.value = BugReportState.SENDING
             val diagnostics = if (attachDiagnostics) {
                 runCatching { collectDiagnostics() }.getOrNull()
             } else null
-            val ok = AppDependencies.analytics.reportBug(text, diagnostics, screen = "Settings")
+            val ok = AppDependencies.analytics.reportBug(text, diagnostics, screen = "Settings", contact = contact)
             _bugReportState.value = if (ok) BugReportState.SENT else BugReportState.FAILED
         }
     }

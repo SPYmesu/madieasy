@@ -182,6 +182,8 @@ const EXTRA_WHITELIST = new Set([
     'newsSlug', 'newsTitle', 'readMs',
     // запуск webapp с главного экрана
     'standalone',
+    // контакт, который человек сам оставил в форме «Сообщить об ошибке»
+    'contact',
 ]);
 
 function filterExtra(extra) {
@@ -336,7 +338,7 @@ export function appVersionName() {
  * строкой лога), снимок состояния — в `stackTrace`; сервер хранит его
  * для события с именем `bug_report` так же, как стектрейс у ошибки.
  */
-export async function sendBugReport({ text, screen, diagnostics }) {
+export async function sendBugReport({ text, screen, diagnostics, contact }) {
     const record = {
         kind: 'event',
         app: 'webapp',
@@ -349,6 +351,7 @@ export async function sendBugReport({ text, screen, diagnostics }) {
         screen: (screen || '#/').slice(0, 40),
         errorMessage: String(text || '').slice(0, 1024),
         stackTrace: diagnostics ? String(diagnostics).slice(0, 4096) : undefined,
+        extra: filterExtra(contact ? { contact: String(contact).slice(0, 100) } : null),
     };
     try {
         const res = await fetch(ENDPOINT, {

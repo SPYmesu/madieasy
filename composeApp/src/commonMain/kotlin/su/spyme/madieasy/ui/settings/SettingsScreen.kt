@@ -380,6 +380,7 @@ private fun BugReportDialog(
 ) {
     var text by remember { mutableStateOf("") }
     var attach by remember { mutableStateOf(true) }
+    var contact by remember { mutableStateOf("") }
     val state by viewModel.bugReportState.collectAsState()
 
     fun close() {
@@ -407,6 +408,15 @@ private fun BugReportDialog(
                     placeholder = { Text(strings.bugReportHint) },
                     minLines = 3,
                     maxLines = 6,
+                )
+                Spacer(Modifier.height(8.dp))
+                // Без контакта студент не знает, ответят ли ему.
+                OutlinedTextField(
+                    value = contact,
+                    onValueChange = { if (it.length <= 100) contact = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(strings.text("bugReportContactHint")) },
+                    singleLine = true,
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -447,7 +457,7 @@ private fun BugReportDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { viewModel.sendBugReport(text.trim(), attach) },
+                onClick = { viewModel.sendBugReport(text.trim(), attach, contact.trim()) },
                 enabled = text.isNotBlank() && state != SettingsViewModel.BugReportState.SENDING,
             ) { Text(strings.bugReportSend) }
         },
