@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented } from '../components.js';
-import { api, ApiError } from '../api.js';
+import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { store } from '../cache.js';
@@ -112,9 +112,7 @@ export async function renderTeacherSearch(params) {
             state.all = mergeTeachers(fullTime, extramural);
             state.favs = favs;
         } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            state.error = errorText(e);
         } finally {
             state.loading = false;
             renderList();
@@ -200,9 +198,7 @@ export async function renderTeacherSchedule(params) {
         // другого, поэтому ошибку каждый ловит себе.
         let failure = null;
         const fail = (e) => {
-            failure = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            failure = errorText(e);
         };
         const tasks = [];
         if (hasFullTime) {
@@ -229,9 +225,7 @@ export async function renderTeacherSchedule(params) {
         try {
             state.exams = await api.teacherExams(fullTimeId, fullTimeName);
         } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            state.error = errorText(e);
         } finally {
             state.loading = false; render();
         }

@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented } from '../components.js';
-import { api, ApiError } from '../api.js';
+import { api, errorText } from '../api.js';
 import { t } from '../i18n.js';
 import { appState } from '../main.js';
 import { navigate, back } from '../router.js';
@@ -123,9 +123,7 @@ export async function renderGroupSelection() {
             ]);
             state.groups = mergeGroupChoices(fullTime, extramural);
         } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            state.error = errorText(e);
         } finally {
             state.loading = false;
             rerenderShell();
@@ -146,9 +144,7 @@ export async function renderGroupSelection() {
             state.teachers = mergeTeachers(fullTime, extramural);
             state.teachersLoaded = true;
         } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            state.error = errorText(e);
         } finally {
             state.loading = false;
             rerenderShell();

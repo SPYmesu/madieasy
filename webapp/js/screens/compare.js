@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented } from '../components.js';
-import { api, ApiError } from '../api.js';
+import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
@@ -46,9 +46,7 @@ export async function renderCompare() {
     }
 
     function describeError(e) {
-        return e instanceof ApiError && e.code === 'madi_unavailable'
-            ? t('networkErrorMessage')
-            : (e.message || t('loadingError'));
+        return errorText(e);
     }
 
     async function loadInitial() {

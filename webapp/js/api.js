@@ -3,6 +3,8 @@
  * любой ответ, отличный от 2xx, кидает ApiError — у него есть
  * `error.code`, по которому удобно ветвиться («madi_unavailable» и т.п.).
  */
+import { t } from './i18n.js';
+
 export class ApiError extends Error {
     constructor(message, code, status, details = {}) {
         super(message);
@@ -11,6 +13,13 @@ export class ApiError extends Error {
         // Тело ответа целиком: у ошибок маршрута там unresolved и input.
         this.details = details;
     }
+}
+
+/** Недоступность МАДИ показываем подсказкой про VPN (`key`), а не сырым текстом ошибки. */
+export function errorText(e, key = 'networkErrorMessage') {
+    return e instanceof ApiError && e.code === 'madi_unavailable'
+        ? t(key)
+        : (e?.message || t('loadingError'));
 }
 
 async function request(path, { method = 'GET', body, query } = {}) {

@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
-import { api, ApiError } from '../api.js';
+import { api, ApiError, errorText } from '../api.js';
 import { t, currentStrings, formatDuration } from '../i18n.js';
 import { appState } from '../main.js';
 import { navigate } from '../router.js';
@@ -884,9 +884,7 @@ export async function renderSchedule() {
                 }
             }
         } catch (e) {
-            state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                ? t('networkErrorMessage')
-                : (e.message || t('loadingError'));
+            state.error = errorText(e);
         } finally {
             state.loading = false;
             refresh();
@@ -980,9 +978,7 @@ export async function renderSchedule() {
             if (hasUsableCache) {
                 state.stale = { since: cachedSchedule.cachedAt || Date.now(), offline: !(e instanceof ApiError) };
             } else {
-                state.error = e instanceof ApiError && e.code === 'madi_unavailable'
-                    ? t('networkErrorMessage')
-                    : (e.message || t('loadingError'));
+                state.error = errorText(e);
             }
         } finally {
             state.loading = false;

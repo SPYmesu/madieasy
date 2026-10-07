@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
-import { api, ApiError } from '../api.js';
+import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
@@ -43,9 +43,7 @@ export async function renderExamSchedule() {
         } catch (e) {
             // Ошибку показываем, только когда показать больше нечего.
             if (!state) {
-                error = e instanceof ApiError && e.code === 'madi_unavailable'
-                    ? t('examsMadiUnavailable')
-                    : (e.message || t('loadingError'));
+                error = errorText(e, 'examsMadiUnavailable');
             }
         } finally {
             loading = false;

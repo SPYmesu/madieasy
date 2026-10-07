@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
-import { api, ApiError } from '../api.js';
+import { api, ApiError, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { store } from '../cache.js';
@@ -17,11 +17,6 @@ const STUDY_FORMS = [
     { id: 1, key: 'studyFormDay' },
     { id: 2, key: 'studyFormEvening' },
 ];
-
-/** Недоступность МАДИ показываем подсказкой про VPN, а не сырым текстом ошибки. */
-const madiError = (e) => (e instanceof ApiError && e.code === 'madi_unavailable')
-    ? t('networkErrorMessage')
-    : (e?.message || t('loadingError'));
 
 export async function renderCurriculum() {
     const body = el('div');
@@ -150,7 +145,7 @@ export async function renderCurriculumSetup() {
             // значит показать чужой учебный план как свой.
             wiz.course = wiz.selectors.courses?.[0] || null;
         } catch (e) {
-            wiz.error = madiError(e);
+            wiz.error = errorText(e);
         } finally {
             wiz.loading = false;
             render();
@@ -181,7 +176,7 @@ export async function renderCurriculumSetup() {
         } catch (e) {
             wiz.error = (e instanceof ApiError && e.status === 404)
                 ? t('noDataForSelection')
-                : madiError(e);
+                : errorText(e);
         } finally {
             wiz.applying = false;
             render();
