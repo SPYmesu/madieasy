@@ -197,60 +197,33 @@ private fun processEvent(raw: JsonObject, registry: MeterRegistry?): JsonObject?
         ?: "unknown"
     val appVersion = raw["appVersion"]?.jsonPrimitive?.contentOrNull
         ?.take(32) ?: "unknown"
+    val screen = raw["screen"]?.jsonPrimitive?.contentOrNull
+        ?.take(40) ?: "unknown"
 
-    return when (kind) {
-        "error" -> buildError(raw, app, appVersion, registry)
-        "event" -> buildEvent(raw, app, appVersion, registry)
+    val (counter, labelKey, label) = when (kind) {
+        // error_class — единственное поле отсюда, которое идёт в лейбл
+        // Prometheus, поэтому его обязательно стабилизируем. Берём
+        // только FQCN (часть до `$`, чтобы анонимки-синтетические классы
+        // не плодили варианты), потом ограничиваем 80 символами.
+        "error" -> Triple(
+            "app_errors_total",
+            "error_class",
+            raw["errorClass"]?.jsonPrimitive?.contentOrNull?.substringBefore('$')?.take(80) ?: "unknown",
+        )
+        "event" -> Triple(
+            "app_events_total",
+            "name",
+            raw["name"]?.jsonPrimitive?.contentOrNull?.take(60) ?: "unknown",
+        )
         else -> {
             registry?.counter("app_events_dropped_total", "reason", "invalid")?.increment()
-            null
+            return null
         }
     }
-}
-
-private fun buildError(
-    raw: JsonObject,
-    app: String,
-    appVersion: String,
-    registry: MeterRegistry?,
-): JsonObject {
-    // error_class — единственное поле отсюда, которое идёт в лейбл
-    // Prometheus, поэтому его обязательно стабилизируем. Берём
-    // только FQCN (часть до `$`, чтобы анонимки-синтетические классы
-    // не плодили варианты), потом ограничиваем 80 символами.
-    val errorClass = raw["errorClass"]?.jsonPrimitive?.contentOrNull
-        ?.substringBefore('$')
-        ?.take(80)
-        ?: "unknown"
-    val screen = raw["screen"]?.jsonPrimitive?.contentOrNull
-        ?.take(40) ?: "unknown"
-
     registry?.counter(
-        "app_errors_total",
+        counter,
         "app", app,
-        "error_class", errorClass,
-        "screen", screen,
-        "app_version", appVersion,
-    )?.increment()
-
-    return cleanedCopy(raw, hasStack = true)
-}
-
-private fun buildEvent(
-    raw: JsonObject,
-    app: String,
-    appVersion: String,
-    registry: MeterRegistry?,
-): JsonObject {
-    val name = raw["name"]?.jsonPrimitive?.contentOrNull
-        ?.take(60) ?: "unknown"
-    val screen = raw["screen"]?.jsonPrimitive?.contentOrNull
-        ?.take(40) ?: "unknown"
-
-    registry?.counter(
-        "app_events_total",
-        "app", app,
-        "name", name,
+        labelKey, label,
         "screen", screen,
         "app_version", appVersion,
     )?.increment()
@@ -259,7 +232,7 @@ private fun buildEvent(
     // которую пользователь приложил осознанно, — храним её так же, как
     // стектрейс у обычной ошибки. Текст самого обращения приходит в
     // errorMessage и становится строкой лога в Loki.
-    return cleanedCopy(raw, hasStack = name == BUG_REPORT_EVENT)
+    return cleanedCopy(raw, hasStack = kind == "error" || label == BUG_REPORT_EVENT)
 }
 
 /**
@@ -300,7 +273,5 @@ private fun cleanedCopy(raw: JsonObject, hasStack: Boolean): JsonObject {
     return JsonObject(out)
 }
 
-private fun clipString(element: kotlinx.serialization.json.JsonElement, max: Int): JsonPrimitive {
-    val s = (element as? JsonPrimitive)?.contentOrNull ?: ""
-    return JsonPrimitive(if (s.length <= max) s else s.substring(0, max))
-}
+private fun clipString(element: kotlinx.serialization.json.JsonElement, max: Int): JsonPrimitive =
+    JsonPrimitive(((element as? JsonPrimitive)?.contentOrNull ?: "").take(max))
