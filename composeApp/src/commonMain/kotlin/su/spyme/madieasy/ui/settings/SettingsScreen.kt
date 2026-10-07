@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -204,7 +205,7 @@ fun SettingsScreen(
                 )
                 // 4 — Расписание преподавателей
                 ExtraEntry(
-                    icon = LocalIcons.Person,
+                    icon = Icons.Default.Person,
                     title = s.teacherScheduleMenu,
                     subtitle = null,
                     onClick = onOpenTeacherSchedule

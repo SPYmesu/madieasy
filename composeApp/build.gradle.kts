@@ -79,7 +79,7 @@ kotlin {
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
-            implementation(compose.materialIconsExtended)
+            implementation(libs.compose.material.icons.core)
             implementation(compose.ui)
             implementation(compose.components.resources)
 
