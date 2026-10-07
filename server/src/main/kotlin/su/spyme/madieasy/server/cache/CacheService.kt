@@ -93,20 +93,6 @@ class CacheService(
         }
     }
 
-    fun invalidateAll() {
-        val cleared = synchronized(store) {
-            val n = store.size
-            store.clear()
-            n
-        }
-        // Помечаем синтетическим prefix=all — тогда один и тот же счётчик
-        // годится и для «ручного сброса всего», и для «снятия по
-        // конкретной задаче», и панели в Grafana не приходится плодить.
-        if (cleared > 0) {
-            registry?.counter("cache_invalidations_total", "prefix", "all")?.increment(cleared.toDouble())
-        }
-    }
-
     private suspend inline fun <T> timedLoad(prefix: String, block: () -> T): T {
         val r = registry ?: return block()
         val sample = Timer.start(r)
