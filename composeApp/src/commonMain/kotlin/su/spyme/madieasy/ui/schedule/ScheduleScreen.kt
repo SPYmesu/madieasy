@@ -47,7 +47,6 @@ import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.icons.LocalIcons
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
-import su.spyme.madieasy.ui.navigation.RoomBadge
 import su.spyme.madieasy.ui.navigation.pickNavFromForLesson
 import su.spyme.madieasy.ui.navigation.routableRoom
 import su.spyme.madieasy.ui.strings.LocalStrings
@@ -889,7 +888,13 @@ private fun ExamPage(
                         )
                     }
                     items(examsToday.size) { i ->
-                        ExamCard(examsToday[i], strings, onOpenRoute)
+                        ExamCard(
+                            exam = examsToday[i],
+                            strings = strings,
+                            showDate = false,
+                            showTeacher = true,
+                            onRoute = onOpenRoute?.let { open -> { to: String -> open(DEFAULT_NAV_FROM, to) } }
+                        )
                     }
                 }
             } else {
@@ -916,48 +921,6 @@ private fun ExamPage(
             color = MaterialTheme.colorScheme.error,
             strings = strings
         )
-    }
-}
-
-@Composable
-private fun ExamCard(exam: Exam, strings: Strings, onOpenRoute: ((from: String, to: String) -> Unit)?) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = formatTime(exam.dateTime.hour, exam.dateTime.minute),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.error
-                )
-                if (exam.room.isNotEmpty()) {
-                    RoomBadge(exam.room, onOpenRoute?.let { open -> { to: String -> open(DEFAULT_NAV_FROM, to) } })
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = exam.subject,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (exam.teacher.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = exam.teacher,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
     }
 }
 

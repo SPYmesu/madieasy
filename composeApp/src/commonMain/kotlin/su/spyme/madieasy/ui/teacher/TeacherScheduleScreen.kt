@@ -39,6 +39,7 @@ import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.navigation.RoomBadge
+import su.spyme.madieasy.ui.schedule.ExamCard
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -154,7 +155,13 @@ fun TeacherScheduleScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(es.exams.size) { i ->
-                                        TeacherExamCard(es.exams[i], s, onOpenRoute)
+                                        ExamCard(
+                                            exam = es.exams[i],
+                                            strings = s,
+                                            showDate = true,
+                                            showTeacher = false,
+                                            onRoute = onOpenRoute
+                                        )
                                     }
                                 }
                             }
@@ -409,53 +416,8 @@ private fun frequencyLabel(frequency: Frequency, s: Strings): String = when (fre
     Frequency.OTHER -> ""
 }
 
-@Composable
-private fun TeacherExamCard(exam: su.spyme.madieasy.data.model.Exam, s: Strings, onOpenRoute: ((String) -> Unit)?) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = formatDateWithMonth(exam.date, s),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.error
-                )
-                if (exam.room.isNotEmpty()) RoomBadge(exam.room, onOpenRoute)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = formatTime(exam.dateTime.hour, exam.dateTime.minute),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = exam.subject,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
-
-private fun formatTime(hour: Int, minute: Int): String =
-    "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
-
 private fun formatDate(date: kotlinx.datetime.LocalDate): String {
     val d = date.dayOfMonth.toString().padStart(2, '0')
     val m = date.monthNumber.toString().padStart(2, '0')
     return "$d.$m.${date.year}"
 }
-
-private fun formatDateWithMonth(date: kotlinx.datetime.LocalDate, s: Strings): String =
-    "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]} ${date.year}"

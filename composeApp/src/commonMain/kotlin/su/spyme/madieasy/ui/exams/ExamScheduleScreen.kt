@@ -1,9 +1,7 @@
 package su.spyme.madieasy.ui.exams
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
@@ -18,13 +16,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
-import su.spyme.madieasy.data.model.Exam
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
-import su.spyme.madieasy.ui.navigation.RoomBadge
+import su.spyme.madieasy.ui.schedule.ExamCard
 import su.spyme.madieasy.ui.strings.LocalStrings
-import su.spyme.madieasy.ui.strings.Strings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,8 +87,15 @@ fun ExamScheduleScreen(
                         ) {
                             items(current.exams.size) { i ->
                                 // Стрелка «как пройти» — только при доступной навигации.
-                                ExamListCard(current.exams[i], s,
-                                    onOpenRoute = if (navAvailable) onOpenRoute else null)
+                                ExamCard(
+                                    exam = current.exams[i],
+                                    strings = s,
+                                    showDate = true,
+                                    showTeacher = true,
+                                    onRoute = if (navAvailable) {
+                                        { to: String -> onOpenRoute(DEFAULT_NAV_FROM, to) }
+                                    } else null
+                                )
                             }
                         }
                     }
@@ -158,73 +161,8 @@ private fun EmptyState(text: String, title: String? = null, action: Pair<String,
     }
 }
 
-@Composable
-private fun ExamListCard(
-    exam: Exam,
-    strings: Strings,
-    onOpenRoute: ((from: String, to: String) -> Unit)? = null,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Дата + аудитория
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = formatDateWithMonth(exam.date, strings),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.error
-                )
-                if (exam.room.isNotEmpty()) {
-                    RoomBadge(exam.room, onOpenRoute?.let { open -> { to: String -> open(DEFAULT_NAV_FROM, to) } })
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = formatTime(exam.dateTime.hour, exam.dateTime.minute),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = exam.subject,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (exam.teacher.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = exam.teacher,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-private fun formatTime(hour: Int, minute: Int): String {
-    val h = hour.toString().padStart(2, '0')
-    val m = minute.toString().padStart(2, '0')
-    return "$h:$m"
-}
-
 private fun formatDate(date: LocalDate): String {
     val d = date.dayOfMonth.toString().padStart(2, '0')
     val m = date.monthNumber.toString().padStart(2, '0')
     return "$d.$m.${date.year}"
-}
-
-private fun formatDateWithMonth(date: LocalDate, strings: Strings): String {
-    val month = strings.monthsGenitive[date.monthNumber - 1]
-    return "${date.dayOfMonth} $month ${date.year}"
 }
