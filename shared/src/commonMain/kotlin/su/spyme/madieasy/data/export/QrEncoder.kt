@@ -364,40 +364,28 @@ object QrEncoder {
         private fun penaltyScore(): Int {
             var result = 0
 
-            for (y in 0 until size) {
-                var runColor = false
-                var runLen = 0
-                val history = IntArray(7)
-                for (x in 0 until size) {
-                    if (modules[y * size + x] == runColor) {
-                        runLen++
-                        if (runLen == 5) result += PENALTY_N1 else if (runLen > 5) result++
-                    } else {
-                        addRunToHistory(runLen, history)
-                        if (!runColor) result += countFinderPatterns(history) * PENALTY_N3
-                        runColor = modules[y * size + x]
-                        runLen = 1
+            // Строки и столбцы считаются одинаково: line — номер строки/столбца, i — позиция в нём.
+            for (module in listOf<(Int, Int) -> Boolean>(
+                { line, i -> modules[line * size + i] },
+                { line, i -> modules[i * size + line] },
+            )) {
+                for (line in 0 until size) {
+                    var runColor = false
+                    var runLen = 0
+                    val history = IntArray(7)
+                    for (i in 0 until size) {
+                        if (module(line, i) == runColor) {
+                            runLen++
+                            if (runLen == 5) result += PENALTY_N1 else if (runLen > 5) result++
+                        } else {
+                            addRunToHistory(runLen, history)
+                            if (!runColor) result += countFinderPatterns(history) * PENALTY_N3
+                            runColor = module(line, i)
+                            runLen = 1
+                        }
                     }
+                    result += terminateAndCount(runColor, runLen, history) * PENALTY_N3
                 }
-                result += terminateAndCount(runColor, runLen, history) * PENALTY_N3
-            }
-
-            for (x in 0 until size) {
-                var runColor = false
-                var runLen = 0
-                val history = IntArray(7)
-                for (y in 0 until size) {
-                    if (modules[y * size + x] == runColor) {
-                        runLen++
-                        if (runLen == 5) result += PENALTY_N1 else if (runLen > 5) result++
-                    } else {
-                        addRunToHistory(runLen, history)
-                        if (!runColor) result += countFinderPatterns(history) * PENALTY_N3
-                        runColor = modules[y * size + x]
-                        runLen = 1
-                    }
-                }
-                result += terminateAndCount(runColor, runLen, history) * PENALTY_N3
             }
 
             for (y in 0 until size - 1) {
