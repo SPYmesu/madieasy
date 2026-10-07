@@ -1,13 +1,11 @@
 package su.spyme.madieasy.di
 
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
-import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,9 +47,6 @@ object AppDependencies {
 
     private val httpClient by lazy {
         createHttpClient {
-            install(ContentNegotiation) {
-                json(Json { ignoreUnknownKeys = true })
-            }
             // Прокидываем сетевые ошибки (connect, TLS) и события запрос/ответ
             // через SLF4J. На Android slf4j-android уводит их в logcat под
             // тегом "io.ktor.client.HttpClient", на iOS их подхватывает
