@@ -67,6 +67,10 @@ fun AppearanceScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
+            val active = ThemePresets.all.firstOrNull {
+                settings.themeMode == ThemeMode.CUSTOM && customColors == it.colors
+            }
+
             // Раздел темы
             SectionTitle(s.themeSection)
             ThemeMode.entries.forEach { mode ->
@@ -78,7 +82,9 @@ fun AppearanceScreen(
                 }
                 OptionRow(
                     label = label,
-                    selected = settings.themeMode == mode,
+                    // Готовая тема хранится как «Своя», но студент ничего своего не
+                    // делал — отметка стоит на готовой теме ниже, а не здесь.
+                    selected = settings.themeMode == mode && !(mode == ThemeMode.CUSTOM && active != null),
                     onClick = { viewModel.setTheme(mode) }
                 )
             }
@@ -118,15 +124,12 @@ fun AppearanceScreen(
             }
 
             SectionTitle(s.themePresets)
-            val active = ThemePresets.all.firstOrNull {
-                settings.themeMode == ThemeMode.CUSTOM && customColors == it.colors
-            }
             // Раскрытая тема — та, чья вариация выбрана; смена выбора раскрывает
             // тему заново, тап по другой теме лишь показывает её вариации.
             var openFamily by remember(active) { mutableStateOf(active?.family?.takeIf { active.variant != null }) }
             // AMOLED без вариаций — отдельной строкой во всю ширину, под ним
-            // темы по три в ряд; рамка — у раскрытой темы, галочка — у
-            // выбранной вариации внизу или у AMOLED, пока другая тема не раскрыта.
+            // темы по три в ряд; рамка — у раскрытой темы, галочка — у темы,
+            // чья вариация выбрана, и у самой вариации внизу.
             val (single, families) = ThemePresets.families.partition { ThemePresets.ofFamily(it).size == 1 }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 single.forEach { family ->
@@ -134,7 +137,7 @@ fun AppearanceScreen(
                     PresetCard(
                         preset = preset,
                         name = ThemePresets.name(s, family),
-                        selected = preset == active && openFamily == null,
+                        selected = preset == active,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             openFamily = null
@@ -149,10 +152,15 @@ fun AppearanceScreen(
                             PresetCard(
                                 preset = own.firstOrNull { it == active } ?: own.first(),
                                 name = ThemePresets.name(s, family),
-                                selected = false,
+                                selected = active?.family == family,
                                 open = openFamily == family,
                                 modifier = Modifier.weight(1f),
-                                onClick = { openFamily = family },
+                                // Тап сразу применяет основной вариант темы и раскрывает
+                                // остальные: раньше он только раскрывал, и тема не менялась.
+                                onClick = {
+                                    openFamily = family
+                                    if (active?.family != family) viewModel.applyPreset(own.first())
+                                },
                             )
                         }
                     }

@@ -65,9 +65,14 @@ export async function renderAppearance() {
         themeSection.replaceChildren();
         langSection.replaceChildren();
         const cur = appState.settings.get();
+        const active = cur.themeMode === 'CUSTOM'
+            ? presets.find(p => samePalette(appState.customColors.get(), p.colors)) : null;
         for (const m of THEME_MODES) {
+            // Готовая тема хранится как «Своя», но студент ничего своего не
+            // делал — отметка стоит на готовой теме ниже, а не здесь.
+            const selected = cur.themeMode === m.id && !(m.id === 'CUSTOM' && active);
             themeSection.appendChild(
-                pickerRow(t(m.labelKey), cur.themeMode === m.id, () => {
+                pickerRow(t(m.labelKey), selected, () => {
                     appState.settings.update(s => ({ ...s, themeMode: m.id }));
                     rerender();
                 }),
@@ -81,8 +86,6 @@ export async function renderAppearance() {
             );
         }
         presetsTitle.textContent = t('themePresets');
-        const active = cur.themeMode === 'CUSTOM'
-            ? presets.find(p => samePalette(appState.customColors.get(), p.colors)) : null;
         // Раскрытая тема — та, чья вариация выбрана; смена выбора раскрывает
         // тему заново, тап по другой теме лишь показывает её вариации.
         if (active !== shownActive) {
@@ -100,11 +103,13 @@ export async function renderAppearance() {
             // Карточка темы показывает выбранную вариацию, иначе первую.
             const shown = own.find(p => p === active) || own[0];
             // AMOLED без вариаций — отдельной строкой во всю ширину, под ним
-            // темы по три в ряд; рамка — у раскрытой темы, галочка — у
-            // выбранной вариации внизу или у AMOLED, пока другая тема не раскрыта.
-            const card = presetCard(shown, presetName(family), own.length === 1 && active?.family === family && !openFamily, () => {
+            // темы по три в ряд; рамка — у раскрытой темы, галочка — у темы,
+            // чья вариация выбрана, и у самой вариации внизу.
+            const card = presetCard(shown, presetName(family), active?.family === family, () => {
                 openFamily = own.length === 1 ? null : family;
-                if (own.length === 1) return apply(own[0]);
+                // Тап сразу применяет основной вариант темы и раскрывает
+                // остальные: раньше он только раскрывал, и тема не менялась.
+                if (active?.family !== family) return apply(own[0]);
                 rerender();
             }, openFamily === family);
             if (own.length === 1) card.classList.add('preset-wide');
