@@ -4,6 +4,8 @@
  * платформах считалось одинаково.
  */
 
+import { store } from './cache.js';
+
 export function todayLocal() {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -131,6 +133,26 @@ export function findDaySchedule(weekSchedule, dayIdx) {
     if (!weekSchedule || dayIdx >= 6) return null;
     const target = RU_DAY_NAMES_LC[dayIdx];
     return weekSchedule.days.find(d => d.dayOfWeek && d.dayOfWeek.toLowerCase().includes(target)) || null;
+}
+
+/** Индекс дня 0..5 по русскому названию из парсера, или -1. */
+export function dayIndexOfName(name) {
+    const lower = (name || '').toLowerCase();
+    return RU_DAY_NAMES_LC.findIndex(n => lower.includes(n));
+}
+
+/**
+ * Тип текущей недели для экранов без своей загрузки (сравнение, преподаватель):
+ * из кэша экрана расписания, сдвинутый от дня записи к сегодняшнему. Кэша нет
+ * (выбран преподаватель или заочка) — считаем от 1 сентября.
+ */
+export async function currentWeekType() {
+    const cached = await store.getJson('app.cachedSchedule', null).catch(() => null);
+    const today = new Date();
+    const wt = cached
+        ? weekTypeForDate(new Date(cached.cachedAt || Date.now()), today, cached.weekType || 'UNKNOWN', cached.weekCalendar)
+        : 'UNKNOWN';
+    return wt === 'UNKNOWN' ? fallbackWeekType(today) : wt;
 }
 
 export function shouldShowLesson(lesson, weekType) {

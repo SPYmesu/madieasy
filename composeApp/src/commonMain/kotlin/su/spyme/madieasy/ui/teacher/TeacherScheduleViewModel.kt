@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.TeacherSchedule
+import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
@@ -29,7 +30,15 @@ class TeacherScheduleViewModel(
     val fullTimeId: Int,
     val fullTimeName: String,
     val extramuralKey: String,
+    val currentWeekType: WeekType,
 ) : ViewModel() {
+
+    // Без недели в одном списке стояли пары и числителя, и знаменателя, и
+    // нельзя было понять, где преподаватель будет завтра.
+    private val _weekType = MutableStateFlow(currentWeekType)
+    val weekType: StateFlow<WeekType> = _weekType
+
+    fun setWeekType(type: WeekType) { _weekType.value = type }
 
     private val _schedule = MutableStateFlow<TeacherSchedule?>(null)
     val schedule: StateFlow<TeacherSchedule?> = _schedule

@@ -503,7 +503,8 @@ fun App() {
                                 displayName = route.displayName,
                                 fullTimeId = route.fullTimeId,
                                 fullTimeName = route.fullTimeName,
-                                extramuralKey = route.extramuralKey
+                                extramuralKey = route.extramuralKey,
+                                currentWeekType = scheduleViewModel.weekType.value,
                             )
                         }
                         TeacherScheduleScreen(

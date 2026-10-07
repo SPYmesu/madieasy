@@ -635,6 +635,17 @@
 .zaoch-lesson-subject { color: var(--md-on-surface); font-size: 14px; }
 .zaoch-lesson-meta { color: var(--md-on-surface-variant); font-size: 13px; }
 .zaoch-lesson-exam { color: var(--md-error); font-weight: 700; font-size: 12px; }
+/* Пара в карточке дня преподавателя — как mobile TeacherLessonRow. */
+.teacher-lesson .lesson-subject { margin: 4px 0 2px; }
+.teacher-lesson-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.lesson-chip-freq {
+    background: color-mix(in srgb, var(--md-outline-variant) 50%, transparent);
+    color: var(--md-on-surface-variant);
+}
+.lesson-chip-group {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+}
 
 /* ---------- Конфиденциальность ---------- */
 

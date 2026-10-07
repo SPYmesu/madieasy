@@ -21,8 +21,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
-import su.spyme.madieasy.data.model.TeacherDaySchedule
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.data.model.TeacherLesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Frequency
@@ -60,6 +68,7 @@ fun TeacherScheduleScreen(
     val isFavorite by viewModel.isFavorite.collectAsState()
     val showExams by viewModel.showExams.collectAsState()
     val examState by viewModel.examState.collectAsState()
+    val weekType by viewModel.weekType.collectAsState()
 
     Scaffold(
         topBar = {
@@ -170,14 +179,37 @@ fun TeacherScheduleScreen(
                             }
                         }
                     } else {
+                        // Даты — той недели, что выбрана: текущей или следующей.
+                        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+                        val thisMonday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+                        val monday = if (weekType == viewModel.currentWeekType) thisMonday
+                            else thisMonday.plus(7, DateTimeUnit.DAY)
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            if (schedule != null) item(key = "week") {
+                                val weeks = listOf(WeekType.NUMERATOR to s.numerator, WeekType.DENOMINATOR to s.denominator)
+                                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                    weeks.forEachIndexed { i, (type, label) ->
+                                        SegmentedButton(
+                                            selected = weekType == type,
+                                            onClick = { viewModel.setWeekType(type) },
+                                            shape = SegmentedButtonDefaults.itemShape(i, weeks.size)
+                                        ) { Text(label) }
+                                    }
+                                }
+                            }
                             schedule?.days?.forEach { day ->
-                                item(key = "day-${day.dayOfWeek}") {
-                                    TeacherDayCard(day, s, onOpenRoute)
+                                val lessons = day.lessons.filter { it.frequency.occursIn(weekType) }
+                                val index = dayNames.indexOfFirst { day.dayOfWeek.lowercase().contains(it) }
+                                val title = if (index < 0) day.dayOfWeek else {
+                                    val date = monday.plus(index, DateTimeUnit.DAY)
+                                    "${s.daysFull[index]}, ${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}"
+                                }
+                                if (lessons.isNotEmpty()) item(key = "day-${day.dayOfWeek}") {
+                                    TeacherDayCard(title, lessons, s, onOpenRoute)
                                 }
                             }
                             // Заочные пары преподавателя — по конкретным датам.
@@ -206,8 +238,11 @@ fun TeacherScheduleScreen(
     }
 }
 
+// Ищем день по русскому названию — так их отдаёт парсер.
+private val dayNames = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
+
 @Composable
-private fun TeacherDayCard(day: TeacherDaySchedule, s: Strings, onOpenRoute: ((String) -> Unit)?) {
+private fun TeacherDayCard(title: String, lessons: List<TeacherLesson>, s: Strings, onOpenRoute: ((String) -> Unit)?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -217,15 +252,15 @@ private fun TeacherDayCard(day: TeacherDaySchedule, s: Strings, onOpenRoute: ((S
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = day.dayOfWeek,
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(Modifier.height(8.dp))
-            day.lessons.forEachIndexed { index, lesson ->
+            lessons.forEachIndexed { index, lesson ->
                 TeacherLessonRow(lesson, s, onOpenRoute)
-                if (index < day.lessons.lastIndex) {
+                if (index < lessons.lastIndex) {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 8.dp),
                         color = MaterialTheme.colorScheme.outlineVariant

@@ -4,7 +4,7 @@ import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { store } from '../cache.js';
-import { findDaySchedule, shouldShowLesson, weekTypeForDate, fallbackWeekType } from '../dateutil.js';
+import { findDaySchedule, shouldShowLesson, currentWeekType } from '../dateutil.js';
 import { icons } from '../icons.js';
 
 const DAY_INDEXES = [0, 1, 2, 3, 4, 5]; // Mon..Sat
@@ -48,17 +48,6 @@ export async function renderCompare() {
         return e instanceof ApiError && e.code === 'madi_unavailable'
             ? t('networkErrorMessage')
             : (e.message || t('loadingError'));
-    }
-
-    // Тип недели берём из кэша экрана расписания, сдвинув от дня записи
-    // к сегодняшнему; кэша нет (преподаватель, заочка) — считаем от 1 сентября.
-    async function currentWeekType() {
-        const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
-        const today = new Date();
-        const wt = cached
-            ? weekTypeForDate(new Date(cached.cachedAt || Date.now()), today, cached.weekType || 'UNKNOWN', cached.weekCalendar)
-            : 'UNKNOWN';
-        return wt === 'UNKNOWN' ? fallbackWeekType(today) : wt;
     }
 
     async function loadInitial() {

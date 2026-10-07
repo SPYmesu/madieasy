@@ -4,7 +4,10 @@ import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { store } from '../cache.js';
 import { attachPullRefresh } from '../pull-refresh.js';
-import { dateFromIso, formatDateDot } from '../dateutil.js';
+import {
+    dateFromIso, formatDateDot, currentWeekType, dayIndexOfName, shouldShowLesson,
+    todayLocal, startOfWeek, addDays,
+} from '../dateutil.js';
 import { icons } from '../icons.js';
 import { roomBadge } from '../nav-helpers.js';
 import { event as analyticsEvent } from '../analytics.js';
@@ -160,7 +163,12 @@ export async function renderTeacherSchedule(params) {
         error: null,
         empty: false,
         isFav: canFavorite ? await isFavorite(subject) : false,
+        // Без недели в одном списке стояли пары и числителя, и знаменателя,
+        // и нельзя было понять, где преподаватель будет завтра.
+        currentWeekType: await currentWeekType(),
+        weekType: null,
     };
+    state.weekType = state.currentWeekType;
 
     const body = el('div');
 
@@ -228,26 +236,34 @@ export async function renderTeacherSchedule(params) {
         }
     }
 
+    // Пара внутри карточки дня — зеркало mobile TeacherLessonRow.
     function renderLesson(lesson) {
         const s = currentStrings();
         const typeChipColor = ({ LECTURE: 'secondary', PRACTICE: 'primary', LAB: 'tertiary', OTHER: 'muted', EXAM: 'error' })[lesson.type] || 'muted';
         const typeChipLabel = ({ LECTURE: s.lecture, PRACTICE: s.practice, LAB: s.lab, OTHER: s.lesson, EXAM: s.examLabel })[lesson.type] || s.lesson;
         const freqLabel = ({ WEEKLY: '', NUMERATOR: s.numerator, DENOMINATOR: s.denominator, NUMERATOR_MONTHLY: s.numeratorMonthly, DENOMINATOR_MONTHLY: s.denominatorMonthly })[lesson.frequency] || '';
-        return el('div.lesson-card',
+        return el('div.teacher-lesson',
             null,
             el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
                 lesson.room ? roomBadge(lesson.room) : null,
             ),
             el('div.lesson-subject', null, lesson.subject),
-            el('div.lesson-meta-row', null,
+            el('div.teacher-lesson-chips', null,
                 el(`span.lesson-chip lesson-chip-${typeChipColor}`, null, typeChipLabel),
-                freqLabel ? el('span.lesson-freq', null, freqLabel) : null,
+                freqLabel ? el('span.lesson-chip lesson-chip-freq', null, freqLabel) : null,
+                ...(lesson.groups || []).map(g => el('span.lesson-chip lesson-chip-group', null, g)),
             ),
-            lesson.groups && lesson.groups.length > 0
-                ? el('div.lesson-teacher', null, `${t('groupColumn')}: ${lesson.groups.join(', ')}`)
-                : null,
         );
+    }
+
+    function weekTabs() {
+        const s = currentStrings();
+        return el('div.zaoch-tabs', null,
+            ...[['NUMERATOR', s.numerator], ['DENOMINATOR', s.denominator]].map(([type, label]) =>
+                el(`div.zaoch-tab${state.weekType === type ? '.active' : ''}`, {
+                    onClick: () => { state.weekType = type; render(); },
+                }, label)));
     }
 
     // Заочные пары препода за день — один общий блок, зеркало mobile ZaochDateCard.
@@ -337,19 +353,30 @@ export async function renderTeacherSchedule(params) {
             return;
         }
 
-        const list = el('div.teacher-day-list');
         const s = currentStrings();
+        if (state.schedule) body.appendChild(weekTabs());
+        // Даты — той недели, что выбрана: текущей или следующей.
+        const thisMonday = startOfWeek(todayLocal());
+        const monday = state.weekType === state.currentWeekType ? thisMonday : addDays(thisMonday, 7);
+        const list = el('div.zaoch-schedule');
         for (const day of days) {
-            list.appendChild(el('div.section-title', null, day.dayOfWeek));
-            const dayBlock = el('div.lesson-list');
-            for (const lesson of day.lessons) dayBlock.appendChild(renderLesson(lesson));
-            list.appendChild(dayBlock);
+            const lessons = day.lessons.filter(l => shouldShowLesson(l, state.weekType));
+            if (lessons.length === 0) continue;
+            const idx = dayIndexOfName(day.dayOfWeek);
+            const date = idx >= 0 ? addDays(monday, idx) : null;
+            const card = el('div.zaoch-day-card');
+            card.appendChild(el('div.zaoch-day-title', null, date
+                ? `${s.daysFull[idx]}, ${date.getDate()} ${s.monthsGenitive[date.getMonth()]}`
+                : day.dayOfWeek));
+            lessons.forEach((lesson, i) => {
+                card.appendChild(renderLesson(lesson));
+                if (i < lessons.length - 1) card.appendChild(el('div.zaoch-lesson-divider'));
+            });
+            list.appendChild(card);
         }
         if (dates.length > 0) {
             list.appendChild(el('div.section-title', null, t('educationExtramural')));
-            const zaochBlock = el('div.zaoch-schedule');
-            for (const dk of dates) zaochBlock.appendChild(zaochDateCard(dk, byDate[dk]));
-            list.appendChild(zaochBlock);
+            for (const dk of dates) list.appendChild(zaochDateCard(dk, byDate[dk]));
         }
         body.appendChild(list);
     }
@@ -358,7 +385,7 @@ export async function renderTeacherSchedule(params) {
         topBar: topBar({
             title: displayName,
             onBack: back,
-            actions: [toggleBtn, starBtn].filter(Boolean),
+            actions: [starBtn, toggleBtn].filter(Boolean),
         }),
         children: [body],
     });
