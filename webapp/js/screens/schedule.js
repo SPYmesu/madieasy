@@ -172,6 +172,14 @@ export async function renderSchedule() {
                 count > 0 ? el('span.date-tab-count', null, String(count)) : null,
             );
             tabsTrackEl.appendChild(tab);
+            // При крупном шрифте длинная подпись выбранного дня обрезалась
+            // многоточием — тогда показываем короткую, как у соседних.
+            if (isCenter) requestAnimationFrame(() => {
+                const span = tab.firstChild;
+                if (span.scrollWidth > span.clientWidth) {
+                    span.textContent = `${d.getDate()} ${s.monthsShort[d.getMonth()]}, ${s.daysShort[di]}`;
+                }
+            });
         }
         setStripShift(0, false);
     }

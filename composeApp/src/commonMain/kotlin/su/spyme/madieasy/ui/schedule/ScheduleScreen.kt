@@ -620,6 +620,11 @@ private fun DateTab(
         "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}, ${s.daysShort[dayIndex]}"
     }
 
+    // При крупном системном шрифте длинная подпись выбранного дня не влезала
+    // и обрезалась многоточием — тогда показываем короткую.
+    var tooLong by remember(label) { mutableStateOf(false) }
+    val shown = if (tooLong) "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}, ${s.daysShort[dayIndex]}" else label
+
     Box(modifier = modifier) {
         Surface(
             modifier = Modifier.fillMaxWidth().clickable { onClick(page) },
@@ -631,8 +636,9 @@ private fun DateTab(
             }
         ) {
             Text(
-                text = label,
+                text = shown,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                onTextLayout = { if (isCurrent && !tooLong && it.hasVisualOverflow) tooLong = true },
                 fontSize = if (isCurrent) 13.sp else 11.sp,
                 fontWeight = if (isCurrent || isToday) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
