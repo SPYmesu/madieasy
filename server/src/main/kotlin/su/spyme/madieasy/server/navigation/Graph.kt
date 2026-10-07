@@ -1,5 +1,6 @@
 package su.spyme.madieasy.server.navigation
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -47,9 +48,28 @@ class NavGraph(
 
 typealias NodeId = String
 
-enum class NodeKind { ROOM, JUNCTION, STAIRS, ELEVATOR, ENTRANCE, BRIDGE, YARD_JUNCTION }
+/** Имена в `@SerialName` — значения `kind` в graphs/&#42;.json и campus.json. */
+@Serializable
+enum class NodeKind {
+    @SerialName("room") ROOM,
+    @SerialName("junction") JUNCTION,
+    @SerialName("stairs") STAIRS,
+    @SerialName("elevator") ELEVATOR,
+    @SerialName("entrance") ENTRANCE,
+    @SerialName("bridge") BRIDGE,
 
-enum class EdgeKind { CORRIDOR, SKYBRIDGE, OUTDOOR, STAIRS, ELEVATOR }
+    /** Точка двора: в campus.json она `junction`, тип ей ставит DataLoader. */
+    YARD_JUNCTION,
+}
+
+@Serializable
+enum class EdgeKind {
+    @SerialName("corridor") CORRIDOR,
+    @SerialName("skybridge") SKYBRIDGE,
+    @SerialName("outdoor") OUTDOOR,
+    @SerialName("stairs") STAIRS,
+    @SerialName("elevator") ELEVATOR,
+}
 
 /**
  * Узел графа. `x`/`y` — координаты в системе своего SVG-плана: для

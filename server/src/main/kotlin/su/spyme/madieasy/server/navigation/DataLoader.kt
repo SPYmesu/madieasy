@@ -122,8 +122,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         val flat = mutableMapOf<NodeId, NodeDto>()      // обычные узлы
 
         for (n in file.nodes) {
-            val kind = parseNodeKind(n.kind)
-            when (kind) {
+            when (n.kind) {
                 NodeKind.STAIRS, NodeKind.ELEVATOR -> {
                     // Нерабочий вертикальный узел (`working: false`) целиком
                     // вычеркиваем из графа — и поэтажные инстансы, и привязки
@@ -139,7 +138,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         for ((id, n) in flat) {
             outNodes[id] = Node(
                 id = id,
-                kind = parseNodeKind(n.kind),
+                kind = n.kind,
                 building = buildingId,
                 floor = n.floor ?: error("navigation data: у $id нет поля 'floor'"),
                 x = n.x,
@@ -153,7 +152,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         for ((id, n) in poEtazhno) {
             val floors = n.floors
                 ?: error("navigation data: у узла $id ($buildingId) типа ${n.kind} нет поля 'floors'")
-            val kind = parseNodeKind(n.kind)
+            val kind = n.kind
             for (f in floors) {
                 val instanceId = "$id:$f"
                 outNodes[instanceId] = Node(
@@ -199,7 +198,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         // под таким ключом в outNodes нет, тихо выкидываем такое ребро.
         for (e in file.edges) {
             if (e.a !in outNodes || e.b !in outNodes) continue
-            val kind = parseEdgeKind(e.kind)
+            val kind = e.kind
             val weight = baseWeight(kind, e.lengthM)
             outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
         }
@@ -211,8 +210,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         outEdges: MutableList<Edge>,
     ) {
         for (n in file.nodes) {
-            val kind = parseNodeKind(n.kind)
-            when (kind) {
+            when (n.kind) {
                 NodeKind.ENTRANCE -> {
                     // У входа координаты на плане этажа корпуса и на схеме
                     // двора — разные. Если узел уже зарегистрирован из
@@ -269,7 +267,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             }
         }
         for (e in file.edges) {
-            val kind = parseEdgeKind(e.kind)
+            val kind = e.kind
             val weight = baseWeight(kind, e.lengthM)
             outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
         }
@@ -279,7 +277,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         // Все entrance-узлы из campus должны существовать в графе одного
         // из корпусов. Обратное направление не проверяем — у корпуса
         // может быть служебный entrance, который не выведен в campus.
-        val campusEntrances = campus.nodes.filter { parseNodeKind(it.kind) == NodeKind.ENTRANCE }
+        val campusEntrances = campus.nodes.filter { it.kind == NodeKind.ENTRANCE }
         for (e in campusEntrances) {
             val node = nodes[e.id] ?: continue
             require(node.kind == NodeKind.ENTRANCE) {
@@ -289,7 +287,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
     }
 
     private fun verifyBridgeConsistency(campus: CampusFile, nodes: Map<NodeId, Node>) {
-        val campusBridges = campus.nodes.filter { parseNodeKind(it.kind) == NodeKind.BRIDGE }
+        val campusBridges = campus.nodes.filter { it.kind == NodeKind.BRIDGE }
         for (b in campusBridges) {
             val node = nodes[b.id]
                 ?: error("navigation data: bridge ${b.id} в campus нет в графе корпуса")
@@ -376,25 +374,6 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         EdgeKind.ELEVATOR -> Weights.ELEVATOR_WAIT + Weights.ELEVATOR_PER_FLOOR
     }
 
-    private fun parseNodeKind(s: String): NodeKind = when (s.lowercase()) {
-        "room" -> NodeKind.ROOM
-        "junction" -> NodeKind.JUNCTION
-        "stairs" -> NodeKind.STAIRS
-        "elevator" -> NodeKind.ELEVATOR
-        "entrance" -> NodeKind.ENTRANCE
-        "bridge" -> NodeKind.BRIDGE
-        else -> error("navigation data: неизвестный kind='$s'")
-    }
-
-    private fun parseEdgeKind(s: String): EdgeKind = when (s.lowercase()) {
-        "corridor" -> EdgeKind.CORRIDOR
-        "skybridge" -> EdgeKind.SKYBRIDGE
-        "outdoor" -> EdgeKind.OUTDOOR
-        "stairs" -> EdgeKind.STAIRS
-        "elevator" -> EdgeKind.ELEVATOR
-        else -> error("navigation data: неизвестный kind ребра='$s'")
-    }
-
 }
 
 /** Готовый граф плюс плоский список алиасов для [AliasResolver]. */
@@ -436,7 +415,7 @@ private data class GraphFile(
 @Serializable
 private data class NodeDto(
     val id: String,
-    val kind: String,
+    val kind: NodeKind,
     val floor: Int? = null,
     val floors: List<Int>? = null,
     val x: Double = 0.0,
@@ -452,7 +431,7 @@ private data class NodeDto(
 private data class EdgeDto(
     val a: String,
     val b: String,
-    val kind: String,
+    val kind: EdgeKind,
     val lengthM: Double = 1.0,
 )
 
@@ -467,7 +446,7 @@ private data class CampusFile(
 @Serializable
 private data class CampusNodeDto(
     val id: String,
-    val kind: String,
+    val kind: NodeKind,
     val x: Double = 0.0,
     val y: Double = 0.0,
     val building: String? = null,
