@@ -160,6 +160,13 @@ fun ScheduleScreen(
         weekTypeForDate(today, currentPageDate, weekType, weekCalendarEntries)
     }
 
+    val scrollToDate: (LocalDate) -> Unit = { target ->
+        val offset = target.toEpochDays() - today.toEpochDays()
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(CENTER_PAGE + offset.toInt())
+        }
+    }
+
     if (sheetLesson != null && sheetDate != null) {
         LessonBottomSheet(
             lesson = sheetLesson!!,
@@ -416,12 +423,7 @@ fun ScheduleScreen(
                                     strings = s,
                                     next = nextDate?.let { next ->
                                         {
-                                            NextLessonDayCard(next, s) {
-                                                val offset = next.toEpochDays() - today.toEpochDays()
-                                                coroutineScope.launch {
-                                                    pagerState.animateScrollToPage(CENTER_PAGE + offset.toInt())
-                                                }
-                                            }
+                                            NextLessonDayCard(next, s) { scrollToDate(next) }
                                         }
                                     }
                                 )
@@ -482,12 +484,7 @@ fun ScheduleScreen(
                                 examState = examState,
                                 strings = s,
                                 onOpenRoute = if (navAvailable) onOpenRoute else null,
-                                onNavigateToDate = { target ->
-                                    val offset = target.toEpochDays() - today.toEpochDays()
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(CENTER_PAGE + offset.toInt())
-                                    }
-                                }
+                                onNavigateToDate = scrollToDate
                             )
                             DayStatus.NotInSemester -> StatusPage(
                                 title = s.dayStatusNotInSemester,
