@@ -16,16 +16,11 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class ZaochIndex(
-    val generatedAt: String? = null,
-    val year: String? = null,
     val sections: Map<String, ZaochSectionInfo> = emptyMap()
 )
 
 @Serializable
 data class ZaochSectionInfo(
-    /** "groups" — ключи это группы, "teachers" — преподаватели. */
-    val kind: String = "groups",
-    val what: String = "",
     /** period → список ключей (групп или преподавателей). */
     val periods: Map<String, List<String>> = emptyMap()
 )
@@ -37,18 +32,6 @@ data class ZaochSectionInfo(
  * рисуется группирующий заголовок.
  */
 typealias ZaochTable = List<List<String>>
-
-enum class ZaochSection(val id: String, val teachers: Boolean) {
-    LESSONS("17", false),
-    EXAMS("18", false),
-    TEACHER_LESSONS("15", true),
-    TEACHER_EXAMS("16", true),
-}
-
-enum class ZaochPeriod(val id: String) {
-    AUTUMN("1"),
-    SPRING("2"),
-}
 
 /**
  * Одна заочная пара, привязанная к конкретной дате (в отличие от очной
