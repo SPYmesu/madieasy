@@ -414,15 +414,20 @@ class ScheduleViewModel(
             try {
                 _weekType.value = repository.refreshWeekType()
             } catch (_: Exception) { }
-            try {
-                val cal = repository.refreshWeekCalendar()
-                _weekCalendar.value = cal
-                val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-                val calType = repository.getWeekTypeFromCalendar(today, cal)
-                if (calType != WeekType.UNKNOWN) _weekType.value = calType
-            } catch (_: Exception) { }
+            refreshWeekCalendar()
             runCatching { refreshWidget() }
         }
+    }
+
+    /** Обновляет календарь недель и берёт тип недели из него: он точнее простого endpoint. */
+    private suspend fun refreshWeekCalendar() {
+        try {
+            val cal = repository.refreshWeekCalendar()
+            _weekCalendar.value = cal
+            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            val calType = repository.getWeekTypeFromCalendar(today, cal)
+            if (calType != WeekType.UNKNOWN) _weekType.value = calType
+        } catch (_: Exception) { }
     }
 
     /** Принудительный поход в сеть — за этим скрывается кнопка «Обновить» на тулбаре. */
@@ -444,13 +449,7 @@ class ScheduleViewModel(
             if (newType != WeekType.UNKNOWN) _weekType.value = newType
         } catch (_: Exception) { }
 
-        try {
-            val cal = repository.refreshWeekCalendar()
-            _weekCalendar.value = cal
-            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-            val calType = repository.getWeekTypeFromCalendar(today, cal)
-            if (calType != WeekType.UNKNOWN) _weekType.value = calType
-        } catch (_: Exception) { }
+        refreshWeekCalendar()
 
         // Если оба источника не сработали и у нас по-прежнему UNKNOWN —
         // считаем тип недели «руками» из даты (см. fallbackWeekType).
