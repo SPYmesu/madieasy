@@ -208,7 +208,15 @@ fun ScheduleScreen(
                 TextButton(onClick = { showDatePicker = false }) { Text(s.colorCancel) }
             }
         ) {
-            DatePicker(state = pickerState)
+            su.spyme.madieasy.WithCalendarLocale("${language.language.code}-RU") {
+                DatePicker(
+                    state = pickerState,
+                    // Свой заголовок: стандартный «Select date» берётся из системных ресурсов.
+                    title = {
+                        Text(s.goToDate, modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp))
+                    },
+                )
+            }
         }
     }
 

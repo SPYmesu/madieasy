@@ -216,3 +216,15 @@ fun saveAppNightMode() {
 
 actual fun calendarLocale(languageTag: String): androidx.compose.material3.CalendarLocale =
     java.util.Locale.forLanguageTag(languageTag)
+
+@androidx.compose.runtime.Composable
+actual fun WithCalendarLocale(languageTag: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+    val base = androidx.compose.ui.platform.LocalConfiguration.current
+    val localized = androidx.compose.runtime.remember(base, languageTag) {
+        android.content.res.Configuration(base).apply { setLocale(java.util.Locale.forLanguageTag(languageTag)) }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalConfiguration provides localized,
+        content = content,
+    )
+}

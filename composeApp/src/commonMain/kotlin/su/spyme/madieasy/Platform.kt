@@ -75,3 +75,10 @@ expect fun applySystemTheme(dark: Boolean, followSystem: Boolean)
 
 /** Локаль для DatePicker по тегу вида «ru-RU». */
 expect fun calendarLocale(languageTag: String): androidx.compose.material3.CalendarLocale
+
+/**
+ * Даёт [content] локаль [languageTag]. DatePicker берёт названия месяцев и
+ * первый день недели из конфигурации, а не из DatePickerState.
+ */
+@androidx.compose.runtime.Composable
+expect fun WithCalendarLocale(languageTag: String, content: @androidx.compose.runtime.Composable () -> Unit)

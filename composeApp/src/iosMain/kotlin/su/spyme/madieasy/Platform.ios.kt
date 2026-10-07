@@ -178,3 +178,7 @@ actual fun applySystemTheme(dark: Boolean, followSystem: Boolean) {}
 
 actual fun calendarLocale(languageTag: String): androidx.compose.material3.CalendarLocale =
     platform.Foundation.NSLocale(localeIdentifier = languageTag.replace('-', '_'))
+
+// На iOS DatePicker берёт локаль из DatePickerState — подменять нечего.
+@androidx.compose.runtime.Composable
+actual fun WithCalendarLocale(languageTag: String, content: @androidx.compose.runtime.Composable () -> Unit) = content()
