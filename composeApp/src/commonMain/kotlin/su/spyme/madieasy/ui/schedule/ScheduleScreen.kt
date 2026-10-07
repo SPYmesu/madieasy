@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -407,14 +408,20 @@ fun ScheduleScreen(
                                     }
                                     result
                                 }
-                                NoLessonsPage(
+                                StatusPage(
+                                    title = null,
+                                    subtitle = s.noLessons,
                                     date = date,
-                                    nextDate = nextDate,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     strings = s,
-                                    onNavigateToDate = { target ->
-                                        val offset = target.toEpochDays() - today.toEpochDays()
-                                        coroutineScope.launch {
-                                            pagerState.animateScrollToPage(CENTER_PAGE + offset.toInt())
+                                    next = nextDate?.let { next ->
+                                        {
+                                            NextLessonDayCard(next, s) {
+                                                val offset = next.toEpochDays() - today.toEpochDays()
+                                                coroutineScope.launch {
+                                                    pagerState.animateScrollToPage(CENTER_PAGE + offset.toInt())
+                                                }
+                                            }
                                         }
                                     }
                                 )
@@ -441,7 +448,14 @@ fun ScheduleScreen(
                                 navAvailable = navAvailable,
                             )
                         } else when (status) {
-                            is DayStatus.Weekend -> SundayPage(date, s)
+                            is DayStatus.Weekend -> StatusPage(
+                                title = s.daySunday,
+                                subtitle = s.dayOff,
+                                date = date,
+                                color = MaterialTheme.colorScheme.primary,
+                                strings = s,
+                                subtitleStyle = MaterialTheme.typography.bodyLarge
+                            )
                             is DayStatus.Holiday -> StatusPage(
                                 title = s.dayStatusHoliday,
                                 subtitle = status.rangeText,
@@ -821,13 +835,19 @@ private fun CalendarSetupBanner(text: String, action: String, onClick: () -> Uni
     }
 }
 
+/**
+ * Страница дня без пар: заголовок статуса, дата, пояснение и, если есть,
+ * карточка перехода к ближайшему дню с занятиями или экзаменом.
+ */
 @Composable
 private fun StatusPage(
-    title: String,
+    title: String?,
     subtitle: String?,
     date: LocalDate,
     color: Color,
-    strings: Strings
+    strings: Strings,
+    subtitleStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    next: (@Composable () -> Unit)? = null
 ) {
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -837,13 +857,15 @@ private fun StatusPage(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(32.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = color
-            )
-            Spacer(Modifier.height(8.dp))
+            if (title != null) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = color
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             Text(
                 text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
                 style = MaterialTheme.typography.bodyLarge,
@@ -853,10 +875,14 @@ private fun StatusPage(
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = subtitleStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
+            }
+            if (next != null) {
+                Spacer(Modifier.height(20.dp))
+                next()
             }
         }
     }
@@ -899,11 +925,13 @@ private fun ExamPage(
                 }
             } else {
                 val nextExam = examState.exams.firstOrNull { it.date > date }
-                NoExamPage(
+                StatusPage(
+                    title = strings.dayStatusExamSession,
+                    subtitle = strings.noExamsToday,
                     date = date,
-                    nextExam = nextExam,
+                    color = MaterialTheme.colorScheme.error,
                     strings = strings,
-                    onNavigateToDate = onNavigateToDate
+                    next = nextExam?.let { exam -> { NextExamCard(exam, strings) { onNavigateToDate(exam.date) } } }
                 )
             }
         }
@@ -925,72 +953,36 @@ private fun ExamPage(
 }
 
 @Composable
-private fun NoExamPage(
-    date: LocalDate,
-    nextExam: Exam?,
-    strings: Strings,
-    onNavigateToDate: (LocalDate) -> Unit
-) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+private fun NextExamCard(exam: Exam, strings: Strings, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(12.dp)
     ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp)
+            modifier = Modifier.padding(16.dp)
         ) {
             Text(
-                text = strings.dayStatusExamSession,
-                style = MaterialTheme.typography.titleLarge,
+                text = strings.nextExamLabel,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                text = exam.subject,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
-                text = strings.noExamsToday,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "${exam.date.dayOfMonth} ${strings.monthsGenitive[exam.date.monthNumber - 1]}, ${formatTime(exam.dateTime.hour, exam.dateTime.minute)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
-            if (nextExam != null) {
-                Spacer(Modifier.height(20.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigateToDate(nextExam.date) },
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        Text(
-                            text = strings.nextExamLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = nextExam.subject,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${nextExam.date.dayOfMonth} ${strings.monthsGenitive[nextExam.date.monthNumber - 1]}, ${formatTime(nextExam.dateTime.hour, nextExam.dateTime.minute)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -1007,87 +999,32 @@ private fun formatDate(date: LocalDate): String {
     return "$d.$m.${date.year}"
 }
 
-// Пустой день заочки/препода — с быстрым переходом к следующему дню с
+// Пустой день заочки/препода — быстрый переход к следующему дню с
 // занятиями (как переход к следующему экзамену в сессии).
 @Composable
-private fun NoLessonsPage(
-    date: LocalDate,
-    nextDate: LocalDate?,
-    strings: Strings,
-    onNavigateToDate: (LocalDate) -> Unit
-) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp)
+private fun NextLessonDayCard(date: LocalDate, strings: Strings, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = strings.noLessons,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (nextDate != null) {
-                Spacer(Modifier.height(20.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigateToDate(nextDate) },
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.nextLessonDayLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "${nextDate.dayOfMonth} ${strings.monthsGenitive[nextDate.monthNumber - 1]}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SundayPage(date: LocalDate, s: Strings) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = s.daySunday,
-                style = MaterialTheme.typography.titleLarge,
+                text = strings.nextLessonDayLabel,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = s.dayOff,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
         }
     }
