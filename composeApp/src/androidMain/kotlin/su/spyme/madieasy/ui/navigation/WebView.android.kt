@@ -3,6 +3,7 @@ package su.spyme.madieasy.ui.navigation
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -25,6 +26,12 @@ actual fun MadiWebView(
         modifier = modifier,
         factory = { context ->
             val webView = WebView(context).apply {
+                // AndroidView по умолчанию даёт WRAP_CONTENT, и при такой высоте
+                // WebView считает vh от нуля — экран маршрута схлопывался.
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
                 setBackgroundColor(Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
