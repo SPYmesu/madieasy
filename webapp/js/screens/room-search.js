@@ -3,11 +3,9 @@ import { api } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
-import { store } from '../cache.js';
+import { store, CACHE_KEYS } from '../cache.js';
 import { firstRoomToken, whenRoutable } from '../nav-helpers.js';
 import { dayIndexOfName, parseTimeRange } from '../dateutil.js';
-
-const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 
 /** Кабинеты из строки расписания: «403л, 405л» → [403л, 405л]. */
 const splitRooms = (raw) => String(raw || '').split(/[,;]/).map(r => r.trim()).filter(Boolean);
@@ -77,7 +75,7 @@ export async function renderRoomSearch() {
             try {
                 // Расписание своей группы — из кэша, в сеть только без него:
                 // иначе каждый заход — лишний запрос к МАДИ и пустой экран офлайн.
-                const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+                const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
                 const schedule = (cached && cached.groupId === selectedGroup.id
                     && (cached.schedule?.days || []).length > 0)
                     ? cached.schedule

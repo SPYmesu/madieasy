@@ -4,7 +4,7 @@
  * платформах считалось одинаково.
  */
 
-import { store } from './cache.js';
+import { store, CACHE_KEYS } from './cache.js';
 import { t, currentStrings } from './i18n.js';
 
 export function todayLocal() {
@@ -146,7 +146,7 @@ export function dayIndexOfName(name) {
  * (выбран преподаватель или заочка) — считаем от 1 сентября.
  */
 export async function currentWeekType() {
-    const cached = await store.getJson('app.cachedSchedule', null).catch(() => null);
+    const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
     const today = new Date();
     const wt = cached
         ? weekTypeForDate(new Date(cached.cachedAt || Date.now()), today, cached.weekType || 'UNKNOWN', cached.weekCalendar)

@@ -13,7 +13,7 @@
 import { el, openSheet } from './components.js';
 import { t } from './i18n.js';
 import { sendBugReport, recentErrors, isShareAnalyticsEnabled } from './analytics.js';
-import { store } from './cache.js';
+import { store, CACHE_KEYS } from './cache.js';
 import { appState } from './main.js';
 import { platformName, vkLaunchParams, colorScheme } from './platform.js';
 
@@ -120,8 +120,8 @@ export async function collectDiagnostics(route) {
     }
 
     const [calendar, curriculum, autoSetupGroup, usage] = await Promise.all([
-        store.getJson('app.cachedCalendar', null).catch(() => null),
-        store.getJson('app.cachedCurriculum', null).catch(() => null),
+        store.getJson(CACHE_KEYS.calendar, null).catch(() => null),
+        store.getJson(CACHE_KEYS.curriculum, null).catch(() => null),
         store.getJson('app.autoSetupGroup', null).catch(() => null),
         store.cloudUsage().catch(() => null),
     ]);

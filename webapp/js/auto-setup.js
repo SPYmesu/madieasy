@@ -14,13 +14,10 @@
  * интерфейсе нельзя.
  */
 import { api } from './api.js';
-import { store } from './cache.js';
+import { store, CACHE_KEYS } from './cache.js';
 import {
     parseGroupName, extractSpecialtyCode, LEVEL_ID, FORM_ID,
 } from './year-transition.js';
-
-const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
-const CURRICULUM_CACHE_KEY = 'app.cachedCurriculum';
 
 export async function tryAutoSetupCalendar(groupName) {
     const D = (s) => window.__push?.('cal-auto: ' + s);
@@ -56,7 +53,7 @@ export async function tryAutoSetupCalendar(groupName) {
                 specialtyId: common.specialtyId,
                 courseNo: common.courseNo,
             });
-            await store.setJson(CALENDAR_CACHE_KEY, {
+            await store.setJson(CACHE_KEYS.calendar, {
                 selection: { levelId, yearId: year.id, formId: common.formId, specialtyId: common.specialtyId, courseNo: common.courseNo },
                 calendar,
                 cachedAt: Date.now(),
@@ -113,7 +110,7 @@ export async function tryAutoSetupCurriculum(groupName) {
                 crsNo: course.id,
                 crsSem: course.displayName,
             });
-            await store.setJson(CURRICULUM_CACHE_KEY, {
+            await store.setJson(CACHE_KEYS.curriculum, {
                 selection: { levelId, yearId: year.id, formId, specialtyId: specialty.id, crsNo: course.id, crsSem: course.displayName },
                 curriculum,
                 cachedAt: Date.now(),

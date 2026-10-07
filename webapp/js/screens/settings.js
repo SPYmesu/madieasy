@@ -9,7 +9,7 @@ import {
 } from '../analytics.js';
 import { openLink } from '../platform.js';
 import { openBugReportDialog } from '../bug-report.js';
-import { store } from '../cache.js';
+import { store, CACHE_KEYS } from '../cache.js';
 import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
@@ -60,9 +60,9 @@ export async function renderSettings() {
     // Подписи «настроено / не настроено» под графиком и учебным планом —
     // как в мобильных настройках.
     const [cachedCalendar, cachedCurriculum, cachedSchedule] = await Promise.all([
-        store.getJson('app.cachedCalendar', null).catch(() => null),
-        store.getJson('app.cachedCurriculum', null).catch(() => null),
-        store.getJson('app.cachedSchedule', null).catch(() => null),
+        store.getJson(CACHE_KEYS.calendar, null).catch(() => null),
+        store.getJson(CACHE_KEYS.curriculum, null).catch(() => null),
+        store.getJson(CACHE_KEYS.schedule, null).catch(() => null),
     ]);
     // Состояние сессии видно сразу под пунктом — без захода внутрь, как в
     // мобильных настройках.

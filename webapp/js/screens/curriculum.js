@@ -2,9 +2,10 @@ import { el } from '../components.js';
 import { api } from '../api.js';
 import { currentStrings } from '../i18n.js';
 import { renderSelectionScreen, renderSetupWizard } from './setup-wizard.js';
+import { CACHE_KEYS } from '../cache.js';
 
 const CURRICULUM = {
-    cacheKey: 'app.cachedCurriculum',
+    cacheKey: CACHE_KEYS.curriculum,
     field: 'curriculum',
     setupHref: '#/settings/curriculum/setup',
     fetch: api.curriculum,

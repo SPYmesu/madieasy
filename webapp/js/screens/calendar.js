@@ -3,9 +3,10 @@ import { api } from '../api.js';
 import { currentStrings } from '../i18n.js';
 import { dateFromIso, formatDateDot, periodText } from '../dateutil.js';
 import { renderSelectionScreen, renderSetupWizard } from './setup-wizard.js';
+import { CACHE_KEYS } from '../cache.js';
 
 const CALENDAR = {
-    cacheKey: 'app.cachedCalendar',
+    cacheKey: CACHE_KEYS.calendar,
     field: 'calendar',
     setupHref: '#/settings/calendar/setup',
     fetch: api.calendar,

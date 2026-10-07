@@ -7,11 +7,7 @@ import { attachPullRefresh } from '../pull-refresh.js';
 import { dateFromIso, formatDateDot, dayMonth, hhmm } from '../dateutil.js';
 import { icons } from '../icons.js';
 import { roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
-import { store } from '../cache.js';
-
-// Кэш расписания, который пишет экран расписания: сессия лежит там же,
-// в поле examState.
-const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
+import { store, CACHE_KEYS } from '../cache.js';
 
 export async function renderExamSchedule() {
     const selectedGroup = appState.selectedGroup.get();
@@ -31,7 +27,7 @@ export async function renderExamSchedule() {
         // Сессию показываем из кэша, а сеть догоняет — как в мобилке, где
         // экран подписан на кэш и без него экзамены офлайн не открыть.
         if (!state) {
-            const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+            const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
             if (cached && cached.groupId === selectedGroup.id && cached.examState) {
                 state = cached.examState;
                 loading = false;

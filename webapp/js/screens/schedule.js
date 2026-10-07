@@ -9,7 +9,7 @@ import {
     resolveDayStatus, epochDays, startOfWeek, isoDayNumber, fallbackWeekType,
     formatDateDot, dateFromIso, isoDate, dayMonth, hhmm,
 } from '../dateutil.js';
-import { store } from '../cache.js';
+import { store, CACHE_KEYS } from '../cache.js';
 import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom, findNote, noteOwner, claimLegacyNotes,
@@ -28,15 +28,10 @@ import {
     loadZaochLessons, ZAOCH_GROUP_SECTIONS, ZAOCH_TEACHER_SECTIONS,
 } from '../subject.js';
 
-const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
-const CURRICULUM_CACHE_KEY = 'app.cachedCurriculum';
 // Группа, под которую собраны кэши календаря и учебного плана. План и
 // график зависят от курса, а курс меняется вместе с группой, поэтому
 // кэш от другой группы — всегда чужой учебный год, даже заполненный.
 const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
-// Кэш расписания группы. Лежит в облаке мессенджера, поэтому пишется
-// кусками (см. setJson в cache.js): неделя пар не влезает в один ключ.
-const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 // Группа, для которой автонастройку графика и плана уже пробовали в этой
 // сессии. Зеркалит `autoSetupAttemptedForGroup` из ScheduleViewModel.
 let autoSetupTriedFor = null;
@@ -839,7 +834,7 @@ export async function renderSchedule() {
         state.loading = true;
         state.error = null;
         refillPagerSlots();
-        const cached = await store.getJson(CALENDAR_CACHE_KEY, null);
+        const cached = await store.getJson(CACHE_KEYS.calendar, null);
         state.academicCalendar = cached?.calendar || null;
         try {
             const [weekType, weekCalendar] = await Promise.all([
@@ -875,7 +870,7 @@ export async function renderSchedule() {
     // мгновенно и пережил отсутствие сети. Запись не ждём.
     function cacheSchedule() {
         if (!isGroup || !(state.schedule?.days || []).length) return;
-        store.setJson(SCHEDULE_CACHE_KEY, {
+        store.setJson(CACHE_KEYS.schedule, {
             groupId: selectedGroup.id,
             schedule: state.schedule,
             weekType: state.weekType,
@@ -903,7 +898,7 @@ export async function renderSchedule() {
         refillPagerSlots();
 
         const [cached, seen] = await Promise.all([
-            store.getJson(CALENDAR_CACHE_KEY, null),
+            store.getJson(CACHE_KEYS.calendar, null),
             getSeenYear(),
         ]);
         state.academicCalendar = cached?.calendar || null;
@@ -913,7 +908,7 @@ export async function renderSchedule() {
         // обновляем в фоне — как loadFromCacheOrFetch в мобилке. Пустое
         // расписание за кэш не считаем: обычно оно осталось от мёртвого
         // id группы, и чинит его только поход в сеть.
-        const cachedSchedule = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+        const cachedSchedule = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
         const hasUsableCache = !!cachedSchedule
             && cachedSchedule.groupId === selectedGroup.id
             && (cachedSchedule.schedule?.days || []).length > 0;
@@ -1005,12 +1000,12 @@ export async function renderSchedule() {
         const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
         const groupChanged = builtForGroup !== selectedGroup.name;
         if (groupChanged || !hasUsefulCalendar(state.academicCalendar)) {
-            if (state.academicCalendar) await store.remove(CALENDAR_CACHE_KEY);
+            if (state.academicCalendar) await store.remove(CACHE_KEYS.calendar);
             state.academicCalendar = null;
             tryAutoSetupCalendar(selectedGroup.name).then(async (ok) => {
                 reportAutoSetup('calendar', ok);
                 if (!ok) return;
-                const fresh = await store.getJson(CALENDAR_CACHE_KEY, null);
+                const fresh = await store.getJson(CACHE_KEYS.calendar, null);
                 state.academicCalendar = fresh?.calendar || null;
                 recomputeYearTransition();
                 refresh();
@@ -1018,9 +1013,9 @@ export async function renderSchedule() {
         }
         // Авто-настройка учебного плана идёт параллельно; обратной связи в UI не нужно, потому что
         // экран учебного плана читает из CloudStorage напрямую.
-        const cachedCur = await store.getJson(CURRICULUM_CACHE_KEY, null);
+        const cachedCur = await store.getJson(CACHE_KEYS.curriculum, null);
         if (groupChanged || !hasUsefulCurriculum(cachedCur?.curriculum)) {
-            if (cachedCur) await store.remove(CURRICULUM_CACHE_KEY);
+            if (cachedCur) await store.remove(CACHE_KEYS.curriculum);
             tryAutoSetupCurriculum(selectedGroup.name).then(ok => reportAutoSetup('curriculum', ok));
         }
         await store.setJson(AUTO_SETUP_GROUP_KEY, selectedGroup.name);

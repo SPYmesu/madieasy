@@ -4,12 +4,11 @@ import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { searchMatches } from '../subject.js';
-import { store } from '../cache.js';
+import { store, CACHE_KEYS } from '../cache.js';
 import { findDaySchedule, shouldShowLesson, currentWeekType } from '../dateutil.js';
 import { icons } from '../icons.js';
 
 const DAY_INDEXES = [0, 1, 2, 3, 4, 5]; // Mon..Sat
-const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 
 export async function renderCompare() {
     // Обе стороны равноправны: слева по умолчанию своя группа, но если
@@ -37,7 +36,7 @@ export async function renderCompare() {
     async function scheduleFor(group) {
         const my = appState.selectedGroup.get();
         if (my && my.id === group.id) {
-            const cached = await store.getJson(SCHEDULE_CACHE_KEY, null).catch(() => null);
+            const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
             if (cached && cached.groupId === group.id && (cached.schedule?.days || []).length > 0) {
                 return cached.schedule;
             }

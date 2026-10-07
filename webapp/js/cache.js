@@ -25,6 +25,15 @@
 
 import { hasCloud, cloud } from './platform.js';
 
+/** Кэши, которые читают несколько экранов. */
+export const CACHE_KEYS = {
+    // Расписание группы вместе с сессией (examState). В облако мессенджера
+    // пишется кусками (см. setJson): неделя пар не влезает в один ключ.
+    schedule: 'app.cachedSchedule',
+    calendar: 'app.cachedCalendar',
+    curriculum: 'app.cachedCurriculum',
+};
+
 let cloudIsDead = false;        // ставим в true при первом таймауте и больше не снимаем
 
 /** Кусок значения для setJson. С запасом под лимит Telegram (~4096 символов на ключ). */
