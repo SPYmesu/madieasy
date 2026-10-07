@@ -555,6 +555,16 @@
     padding: 0 !important;
 }
 
+/* В WebView приложения vh бывает нулевым, поэтому высоту берём цепочкой
+   процентов от html (100% в reset.css, при нулевом вьюпорте его задаёт
+   main.js), экран навигации — по inset: 0. */
+html.native-embed #app { min-height: 100%; }
+html.native-embed .nav-screen {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+}
+
 .nav-search-overlay {
     flex: 0 0 auto;
     display: flex;

@@ -193,7 +193,17 @@ async function main() {
     // навигация): приложение добавляет ?native=1. В этом режиме webapp не
     // рисует свой topBar — нативный экран уже даёт заголовок и кнопку назад.
     if (new URLSearchParams(location.search).get('native') === '1') {
-        document.documentElement.classList.add('native-embed');
+        const root = document.documentElement;
+        root.classList.add('native-embed');
+        // Приложения до 0.7.18 создают WebView с высотой WRAP_CONTENT: начальный
+        // блок там нулевой, и ни vh, ни height: 100% не дают высоты — экран
+        // маршрута схлопывался в чёрный. innerHeight при этом верный.
+        const fitRoot = () => {
+            root.style.height = '';
+            if (root.getBoundingClientRect().height === 0) root.style.height = `${innerHeight}px`;
+        };
+        fitRoot();
+        addEventListener('resize', fitRoot);
     }
 
     try { await platform.ready(); } catch (e) { dbg.error('platform.ready: ' + e); }
