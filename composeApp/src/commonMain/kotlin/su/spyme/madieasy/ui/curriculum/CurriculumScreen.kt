@@ -165,7 +165,9 @@ private fun DisciplineCard(d: CurriculumDiscipline, s: Strings) {
             if (d.hasCourseProject) badges += s.controlCourseProject to MaterialTheme.colorScheme.tertiary
             if (badges.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
+                @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -205,19 +207,4 @@ private fun DisciplineCard(d: CurriculumDiscipline, s: Strings) {
             }
         }
     }
-}
-
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun FlowRow(
-    horizontalArrangement: Arrangement.Horizontal,
-    verticalArrangement: Arrangement.Vertical,
-    content: @Composable () -> Unit
-) {
-    androidx.compose.foundation.layout.FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = horizontalArrangement,
-        verticalArrangement = verticalArrangement,
-        content = { content() }
-    )
 }
