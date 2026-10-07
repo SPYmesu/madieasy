@@ -40,20 +40,6 @@ internal object Weights {
  */
 class DataLoader private constructor(private val read: (String) -> String?) {
 
-    /**
-     * Источник данных. Передаётся в [load] как набор уже прочитанных
-     * строк — это позволяет одинаково тестировать на classpath
-     * resources и на реальной директории, не таская I/O в Pathfinder.
-     */
-    fun interface Source {
-        /**
-         * Возвращает содержимое файла по относительному пути
-         * (`"buildings.json"`, `"graphs/glk.json"` и т.п.) или `null`,
-         * если файла нет.
-         */
-        fun read(relativePath: String): String?
-    }
-
     companion object {
         private val json = Json {
             ignoreUnknownKeys = true
@@ -67,8 +53,6 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                 if (f.isFile) f.readText(Charsets.UTF_8) else null
             }.load()
         }
-
-        fun fromSource(source: Source): NavData = DataLoader(source::read).load()
 
         fun fromClasspath(basePath: String, loader: ClassLoader = DataLoader::class.java.classLoader): NavData {
             val prefix = basePath.trimEnd('/')
