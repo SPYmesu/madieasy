@@ -1,7 +1,6 @@
 package su.spyme.madieasy.server.bot
 
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -15,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.slf4j.LoggerFactory
@@ -27,14 +27,11 @@ import org.slf4j.LoggerFactory
 class TelegramBot(
     private val client: HttpClient,
     private val token: String,
-    private val apiBaseUrl: String = "https://api.telegram.org",
-    private val webappUrl: String,
+    val webappUrl: String,
     private val registry: MeterRegistry? = null,
 ) {
     private val log = LoggerFactory.getLogger("TelegramBot")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
-
-    val webappBaseUrl: String get() = webappUrl
 
     /**
      * @username бота. Подтягиваем при первом обращении через метод getMe.
@@ -53,7 +50,7 @@ class TelegramBot(
         return cachedUsername
     }
 
-    private fun endpoint(method: String) = "$apiBaseUrl/bot$token/$method"
+    private fun endpoint(method: String) = "https://api.telegram.org/bot$token/$method"
 
     suspend fun setWebhook(url: String): Boolean {
         val body = buildJsonObject {
@@ -121,7 +118,4 @@ class TelegramBot(
             sample?.stop(r?.timer("bot_send_seconds", "method", method, "outcome", outcome))
         }
     }
-
-    private val JsonPrimitive.booleanOrNull: Boolean?
-        get() = if (isString) content.toBooleanStrictOrNull() else content.toBooleanStrictOrNull()
 }

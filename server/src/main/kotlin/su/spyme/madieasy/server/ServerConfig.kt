@@ -16,7 +16,6 @@ data class ServerConfig(
      */
     val webhookBaseUrl: String,
     val webappDir: File,
-    val telegramApiBaseUrl: String,
     /** Токен для /metrics. Если null — эндпоинт возвращает 503. */
     val metricsToken: String?,
     /**
@@ -52,8 +51,6 @@ data class ServerConfig(
                     ?: File("../webapp").takeIf { it.isDirectory }
                     ?: File("webapp") // если папки нет — упадёт на первом же запросе, и это нормально
             }
-            val telegramApiBaseUrl = System.getenv("TELEGRAM_API_BASE_URL")
-                ?: "https://api.telegram.org"
             val metricsToken = System.getenv("METRICS_TOKEN")?.takeIf { it.isNotBlank() }
             val navDataDir = System.getenv("NAV_DATA_DIR")
                 ?.takeIf { it.isNotBlank() }
@@ -73,7 +70,6 @@ data class ServerConfig(
                 webhookPath = webhookPath,
                 webhookBaseUrl = webhookBaseUrl,
                 webappDir = webappDir,
-                telegramApiBaseUrl = telegramApiBaseUrl,
                 metricsToken = metricsToken,
                 navDataDir = navDataDir,
                 newsDir = newsDir,

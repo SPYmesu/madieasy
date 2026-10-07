@@ -129,7 +129,7 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
                 add(buildJsonArray {
                     add(buildJsonObject {
                         put("text", JsonPrimitive("Открыть расписание"))
-                        put("web_app", buildJsonObject { put("url", JsonPrimitive(bot.webappBaseUrl)) })
+                        put("web_app", buildJsonObject { put("url", JsonPrimitive(bot.webappUrl)) })
                     })
                 })
             })

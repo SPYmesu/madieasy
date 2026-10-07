@@ -54,7 +54,6 @@ fun main() {
         val telegramBot = TelegramBot(
             client = httpClient,
             token = token,
-            apiBaseUrl = config.telegramApiBaseUrl,
             webappUrl = config.webappUrl,
             registry = registry,
         )
