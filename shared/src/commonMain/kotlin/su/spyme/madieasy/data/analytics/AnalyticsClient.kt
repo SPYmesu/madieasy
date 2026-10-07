@@ -8,7 +8,6 @@ import io.ktor.http.contentType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -17,9 +16,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
 import kotlinx.datetime.Clock
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Клиент пакетной телеметрии. Используется мобильным приложением и (в
@@ -66,6 +67,7 @@ class AnalyticsClient(
 
         private const val MAX_MSG = 1024
         private const val MAX_STACK = 4096
+        private const val MAX_CONTACT = 100
 
         /** Имя события формы «Сообщить об ошибке» — то же, что знает сервер. */
         const val BUG_REPORT_EVENT = "bug_report"
@@ -93,18 +95,21 @@ class AnalyticsClient(
         }
     }
 
+    private fun base(kind: String, screen: String?) = AnalyticsEvent(
+        kind = kind,
+        app = app,
+        appVersion = appVersion,
+        buildNumber = buildNumber,
+        platform = platform,
+        anonymousId = anonymousId,
+        ts = Clock.System.now().toEpochMilliseconds(),
+        screen = screen,
+    )
+
     fun event(name: String, screen: String? = null, extra: Map<String, JsonElement>? = null) {
         if (!enabled) return
         enqueue(
-            AnalyticsEvent(
-                kind = "event",
-                app = app,
-                appVersion = appVersion,
-                buildNumber = buildNumber,
-                platform = platform,
-                anonymousId = anonymousId,
-                ts = Clock.System.now().toEpochMilliseconds(),
-                screen = screen,
+            base("event", screen).copy(
                 name = name,
                 extra = extra?.takeIf { it.isNotEmpty() }?.let { JsonObject(it) },
             )
@@ -120,15 +125,7 @@ class AnalyticsClient(
             ?: error::class.simpleName
             ?: error.toString().substringBefore(':').ifEmpty { "Unknown" }
         enqueue(
-            AnalyticsEvent(
-                kind = "error",
-                app = app,
-                appVersion = appVersion,
-                buildNumber = buildNumber,
-                platform = platform,
-                anonymousId = anonymousId,
-                ts = Clock.System.now().toEpochMilliseconds(),
-                screen = screen,
+            base("error", screen).copy(
                 errorClass = errorClass.take(80),
                 errorMessage = error.message?.take(MAX_MSG),
                 stackTrace = error.stackTraceToString().take(MAX_STACK),
@@ -160,22 +157,18 @@ class AnalyticsClient(
     suspend fun flushNow() {
         val batch = mutex.withLock {
             if (queue.isEmpty()) return
-            val out = if (queue.size > MAX_BATCH_SIZE) {
-                buildList { repeat(MAX_BATCH_SIZE) { add(queue.removeFirst()) } }
-            } else {
-                val full = queue.toList()
-                queue.clear()
-                full
-            }
-            out
+            List(minOf(queue.size, MAX_BATCH_SIZE)) { queue.removeFirst() }
         }
-        runCatching {
-            httpClient.post(endpoint) {
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(AnalyticsEvent.serializer()), batch))
-            }
-        }
+        send(batch)
     }
+
+    /** POST пачки событий; `true` — сервер ответил 2xx. */
+    private suspend fun send(batch: List<AnalyticsEvent>): Boolean = runCatching {
+        httpClient.post(endpoint) {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(ListSerializer(AnalyticsEvent.serializer()), batch))
+        }.status.value in 200..299
+    }.getOrDefault(false)
 
     /**
      * Отправляет отчёт формы «Сообщить об ошибке» — сразу и мимо
@@ -187,36 +180,16 @@ class AnalyticsClient(
      * строкой лога), снимок состояния — в `stackTrace`: сервер хранит
      * его для события `bug_report` так же, как стектрейс у ошибки.
      */
-    private val MAX_CONTACT = 100
-
     suspend fun reportBug(text: String, diagnostics: String?, screen: String? = null, contact: String? = null): Boolean {
-        val record = AnalyticsEvent(
-            kind = "event",
-            app = app,
-            appVersion = appVersion,
-            buildNumber = buildNumber,
-            platform = platform,
-            anonymousId = anonymousId,
-            ts = Clock.System.now().toEpochMilliseconds(),
-            screen = screen,
+        val record = base("event", screen).copy(
             name = BUG_REPORT_EVENT,
             errorMessage = text.take(MAX_MSG),
             stackTrace = diagnostics?.take(MAX_STACK),
             // Контакт человек оставляет сам, чтобы ему ответили.
             extra = contact?.takeIf { it.isNotBlank() }
-                ?.let { JsonObject(mapOf("contact" to kotlinx.serialization.json.JsonPrimitive(it.take(MAX_CONTACT)))) },
+                ?.let { JsonObject(mapOf("contact" to JsonPrimitive(it.take(MAX_CONTACT)))) },
         )
-        return runCatching {
-            httpClient.post(endpoint) {
-                contentType(ContentType.Application.Json)
-                setBody(
-                    json.encodeToString(
-                        kotlinx.serialization.builtins.ListSerializer(AnalyticsEvent.serializer()),
-                        listOf(record),
-                    )
-                )
-            }.status.value in 200..299
-        }.getOrDefault(false)
+        return send(listOf(record))
     }
 
     /** Opt-out: перестаём принимать новые события и выкидываем всё, что было в очереди. */
@@ -233,10 +206,5 @@ class AnalyticsClient(
     }
 
     fun isEnabled(): Boolean = enabled
-
-    /** Останавливает фоновую корутину отправки. Звать при выключении приложения. */
-    fun shutdown() {
-        scope.cancel()
-    }
 }
 
