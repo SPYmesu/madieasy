@@ -3,12 +3,13 @@
  * Зеркалит `LessonBottomSheet` из мобильного ScheduleScreen.kt.
  */
 import { el } from './components.js';
-import { t } from './i18n.js';
+import { t, currentStrings } from './i18n.js';
 import {
-    saveNote, deleteNote, findNote,
+    saveNote, deleteNote, findNote, noteOwner,
     pinLesson, unpinLesson, isLessonPinned,
 } from './notes-pins.js';
-import { epochDays, startOfWeek, isoDayNumber } from './dateutil.js';
+import { epochDays, startOfWeek, isoDayNumber, isoDate } from './dateutil.js';
+import { appState } from './main.js';
 import { navigate } from './router.js';
 import { api } from './api.js';
 import { teacherHref } from './subject.js';
@@ -69,7 +70,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
     sheet.appendChild(el('button.lesson-sheet-action', {
         onClick: () => {
             close();
-            openNoteDialog({ lesson, dayIso });
+            openNoteDialog({ lesson, date });
         },
     }, t('noteButton')));
 
@@ -103,8 +104,12 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
     document.body.appendChild(scrim);
 }
 
-function openNoteDialog({ lesson, dayIso }) {
-    const existing = findNote(lesson.subject, dayIso);
+function openNoteDialog({ lesson, date }) {
+    const owner = noteOwner(appState.selectedSubject.get());
+    const existing = findNote(owner, lesson.subject, date);
+    // Новая заметка — на эту дату: чаще пишут «сдать реферат», чем то, что
+    // повторяется каждую неделю.
+    let everyWeek = !!existing && !existing.date;
     const scrim = el('div.bottom-sheet-scrim', {
         onClick: (e) => { if (e.target === scrim) close(); },
     });
@@ -122,7 +127,14 @@ function openNoteDialog({ lesson, dayIso }) {
         onClick: async () => {
             const txt = textarea.value.trim();
             if (!txt) { close(); return; }
-            await saveNote(lesson.subject, dayIso, txt);
+            await saveNote({
+                subject: lesson.subject,
+                dayOfWeek: isoDayNumber(date),
+                text: txt,
+                updatedAt: Date.now(),
+                owner,
+                date: everyWeek ? '' : isoDate(date),
+            }, existing);
             close();
         },
     }, t('noteSave'));
@@ -130,14 +142,24 @@ function openNoteDialog({ lesson, dayIso }) {
     const deleteBtn = existing
         ? el('button.btn.btn-text.action-danger', {
             onClick: async () => {
-                await deleteNote(lesson.subject, dayIso);
+                await deleteNote(existing);
                 close();
             },
         }, t('noteDelete'))
         : el('button.btn.btn-text', { onClick: close }, t('colorCancel'));
 
+    const dateText = `${date.getDate()} ${currentStrings().monthsGenitive[date.getMonth()]}`;
+    const repeatTabs = el('div.zaoch-tabs.note-repeat-tabs');
+    const renderRepeat = () => repeatTabs.replaceChildren(
+        ...[[false, t('noteOnce', { date: dateText })], [true, t('noteEveryWeek')]].map(([weekly, label]) =>
+            el(`div.zaoch-tab${everyWeek === weekly ? '.active' : ''}`, {
+                onClick: () => { everyWeek = weekly; renderRepeat(); },
+            }, label)));
+    renderRepeat();
+
     dialog.appendChild(title);
     dialog.appendChild(textarea);
+    dialog.appendChild(repeatTabs);
     dialog.appendChild(el('div.note-dialog-actions', null, deleteBtn, saveBtn));
     scrim.appendChild(dialog);
     document.body.appendChild(scrim);

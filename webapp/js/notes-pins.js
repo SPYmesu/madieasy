@@ -5,7 +5,7 @@
  */
 import { store } from './cache.js';
 import { atom } from './state.js';
-import { epochDays, startOfWeek, isoDayNumber } from './dateutil.js';
+import { epochDays, startOfWeek, isoDayNumber, isoDate } from './dateutil.js';
 
 const NOTES_KEY = 'app.lessonNotes';
 const PINS_KEY  = 'app.lessonPins';
@@ -24,22 +24,50 @@ export async function bootNotesPins() {
     pinsAtom.set(await pruneOldPins(await store.getJson(PINS_KEY, []) || []));
 }
 
-/** Сохраняет заметку, ключ — (предмет, дeyOfWeekIso). Перезаписывает существующую. */
-export async function saveNote(subject, dayOfWeekIso, text) {
-    const list = (notesAtom.get() || []).filter(n => !(n.subject === subject && n.dayOfWeek === dayOfWeekIso));
-    list.push({ subject, dayOfWeek: dayOfWeekIso, text, updatedAt: Date.now() });
+/**
+ * Ключ владельца заметок — зеркало `ScheduleSubject.noteOwner`: без него
+ * заметка одной группы всплывала у любой другой.
+ */
+export function noteOwner(subject) {
+    if (!subject) return '';
+    if (subject.kind === 'group') return `g:${subject.id}`;
+    if (subject.kind === 'extramural') return `z:${subject.name}`;
+    return subject.fullTimeId != null ? `t:${subject.fullTimeId}` : `tz:${subject.extramuralKey}`;
+}
+
+// owner и date в старых заметках нет: пустой owner — заметка до привязки к
+// группе, пустая date — «каждую неделю».
+const sameSlot = (a, b) => (a.owner || '') === (b.owner || '') && a.subject === b.subject
+    && a.dayOfWeek === b.dayOfWeek && (a.date || '') === (b.date || '');
+
+async function setNotes(list) {
     notesAtom.set(list);
     await store.setJson(NOTES_KEY, list);
 }
 
-export async function deleteNote(subject, dayOfWeekIso) {
-    const list = (notesAtom.get() || []).filter(n => !(n.subject === subject && n.dayOfWeek === dayOfWeekIso));
-    notesAtom.set(list);
-    await store.setJson(NOTES_KEY, list);
+/** Кладёт `note` вместо `replacing` (её могли перевести из «каждую неделю» в разовую). */
+export async function saveNote(note, replacing) {
+    const list = (notesAtom.get() || []).filter(n => !sameSlot(n, note) && !(replacing && sameSlot(n, replacing)));
+    await setNotes([...list, note]);
 }
 
-export function findNote(subject, dayOfWeekIso) {
-    return (notesAtom.get() || []).find(n => n.subject === subject && n.dayOfWeek === dayOfWeekIso) || null;
+export async function deleteNote(note) {
+    await setNotes((notesAtom.get() || []).filter(n => !sameSlot(n, note)));
+}
+
+/** Заметки без владельца — из версий до привязки к группе — отдаёт `owner`. */
+export async function claimLegacyNotes(owner) {
+    const list = notesAtom.get() || [];
+    if (!owner || !list.some(n => !n.owner)) return;
+    await setNotes(list.map(n => n.owner ? n : { ...n, owner }));
+}
+
+/** Заметка к паре в день `date` — зеркало `noteFor`: разовая важнее еженедельной. */
+export function findNote(owner, subject, date) {
+    const iso = isoDate(date);
+    const matches = (notesAtom.get() || []).filter(n => (n.owner || '') === owner && n.subject === subject
+        && n.dayOfWeek === isoDayNumber(date) && (!n.date || n.date === iso));
+    return matches.find(n => n.date) || matches[0] || null;
 }
 
 /** Закрепляет пару на конкретной (неделя, день, временной слот). */

@@ -12,7 +12,7 @@ import {
 import { store } from '../cache.js';
 import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
-    bootNotesPins, notesAtom, pinsAtom,
+    bootNotesPins, notesAtom, pinsAtom, findNote, noteOwner, claimLegacyNotes,
     applyPinRotation, isLessonPinned,
 } from '../notes-pins.js';
 import { openLessonSheet } from '../lesson-sheet.js';
@@ -490,7 +490,7 @@ export async function renderSchedule() {
 
     function subjectLessonList(date, lessons) {
         const s = currentStrings();
-        const notes = notesAtom.get() || [];
+        const owner = noteOwner(appState.selectedSubject.get());
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
         const dayIso = isoDayNumber(date);
@@ -505,7 +505,7 @@ export async function renderSchedule() {
                 list.appendChild(el('div.lesson-gap', null,
                     el('span', null, `${s.lessonGap} ${formatGap(range.start - prevEnd, s)}`)));
             }
-            const hasNote = notes.some(n => n.subject === lesson.subject && n.dayOfWeek === dayIso);
+            const hasNote = !!findNote(owner, lesson.subject, date);
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow, isLessonToday: isToday, isFirstUpcoming: index === firstUpcomingIdx,
                 conflicts: [lesson], isPinned: false, hasNote, previousLesson: lessons[index - 1] || null,
@@ -554,7 +554,7 @@ export async function renderSchedule() {
             return statusPage(date, { title: s.daysFull[di], subtitle: s.noLessons, colorClass: 'primary' });
         }
 
-        const notes = notesAtom.get() || [];
+        const owner = noteOwner(appState.selectedSubject.get());
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
         // Как в мобилке: подсказку "Через N" получает только первая ещё не начавшаяся пара.
@@ -577,7 +577,7 @@ export async function renderSchedule() {
             }
             const conflicts = freqFiltered.filter(l => l.time === lesson.time);
             const isPinned = isLessonPinned(lesson, conflicts, pins, weekStart, dayIso);
-            const hasNote = notes.some(n => n.subject === lesson.subject && n.dayOfWeek === dayIso);
+            const hasNote = !!findNote(owner, lesson.subject, date);
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow,
                 isLessonToday: isToday,
@@ -1111,7 +1111,10 @@ export async function renderSchedule() {
         }
     }, 30_000);
 
-    bootNotesPins().then(() => refillPagerSlots());
+    // Заметки до привязки к группе достаются той, что выбрана сейчас.
+    bootNotesPins()
+        .then(() => claimLegacyNotes(noteOwner(appState.selectedSubject.get())))
+        .then(() => refillPagerSlots());
     const unsubNotes = notesAtom.subscribe(() => refillPagerSlots());
     const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });
 

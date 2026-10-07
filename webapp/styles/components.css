@@ -865,6 +865,8 @@
     outline: none;
 }
 .note-textarea:focus { border-color: var(--md-primary); }
+/* Выбор «только эта дата / каждую неделю» под полем заметки. */
+.note-repeat-tabs { padding: 12px 0 0; position: static; background: none; flex-wrap: wrap; }
 .note-dialog-actions {
     display: flex;
     justify-content: flex-end;

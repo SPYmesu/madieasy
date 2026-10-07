@@ -95,23 +95,27 @@ fun ScheduleScreen(
 
     // Состояние диалога заметки.
     var noteDialogLesson by remember { mutableStateOf<Lesson?>(null) }
-    var noteDialogDayIso by remember { mutableIntStateOf(0) }
+    var noteDialogDate by remember { mutableStateOf<LocalDate?>(null) }
+    val noteOwner = selectedSubject?.noteOwner.orEmpty()
 
     noteDialogLesson?.let { lesson ->
-        val existingNote = lessonNotes.firstOrNull {
-            it.subject == lesson.subject && it.dayOfWeek == noteDialogDayIso
-        }
+        val date = noteDialogDate ?: return@let
+        val existingNote = lessonNotes.noteFor(noteOwner, lesson.subject, date)
         NoteDialog(
             subject = lesson.subject,
             initialText = existingNote?.text ?: "",
+            // Новая заметка — на эту дату: чаще пишут «сдать реферат», чем
+            // то, что повторяется каждую неделю.
+            initialEveryWeek = existingNote != null && existingNote.date.isEmpty(),
+            dateText = "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}",
             strings = s,
-            onSave = { text ->
-                viewModel.saveNote(lesson.subject, noteDialogDayIso, text)
+            onSave = { text, everyWeek ->
+                viewModel.saveNote(lesson.subject, date, text, everyWeek, existingNote)
                 noteDialogLesson = null
             },
             onDelete = if (existingNote != null) {
                 {
-                    viewModel.deleteNote(lesson.subject, noteDialogDayIso)
+                    viewModel.deleteNote(existingNote)
                     noteDialogLesson = null
                 }
             } else null,
@@ -168,7 +172,7 @@ fun ScheduleScreen(
             onFindTeacher = { name -> sheetLesson = null; onFindTeacher(name) },
             onNote = {
                 noteDialogLesson = sheetLesson
-                noteDialogDayIso = sheetDate!!.dayOfWeek.isoDayNumber
+                noteDialogDate = sheetDate
                 sheetLesson = null
             },
             onDismiss = { sheetLesson = null }
@@ -401,6 +405,7 @@ fun ScheduleScreen(
                                 // схлопывает чужие пары в тот же слот.
                                 pins = emptyList(),
                                 notes = lessonNotes,
+                                noteOwner = noteOwner,
                                 date = date,
                                 onLessonLongPress = { lesson, conflicts ->
                                     sheetLesson = lesson
@@ -464,6 +469,7 @@ fun ScheduleScreen(
                                     strings = s,
                                     pins = lessonPins,
                                     notes = lessonNotes,
+                                    noteOwner = noteOwner,
                                     date = date,
                                     onLessonLongPress = { lesson, conflicts ->
                                         sheetLesson = lesson
@@ -1102,6 +1108,7 @@ private fun DayPage(
     strings: Strings,
     pins: List<LessonPin> = emptyList(),
     notes: List<LessonNote> = emptyList(),
+    noteOwner: String = "",
     date: LocalDate? = null,
     onLessonLongPress: ((Lesson, List<Lesson>) -> Unit)? = null,
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
@@ -1186,9 +1193,7 @@ private fun DayPage(
                     isLessonPinned(lesson, allAtTime, pins, ws, date.dayOfWeek.isoDayNumber)
                 } else false
 
-                val hasNote = if (date != null) {
-                    notes.any { it.subject == lesson.subject && it.dayOfWeek == date.dayOfWeek.isoDayNumber }
-                } else false
+                val hasNote = date != null && notes.noteFor(noteOwner, lesson.subject, date) != null
 
                 // Стрелку «как пройти» показываем только когда навигация
                 // доступна (рантайм-гейт).
@@ -1392,28 +1397,47 @@ private fun LessonCard(
 private fun NoteDialog(
     subject: String,
     initialText: String,
+    initialEveryWeek: Boolean,
+    dateText: String,
     strings: Strings,
-    onSave: (String) -> Unit,
+    onSave: (text: String, everyWeek: Boolean) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     var text by remember { mutableStateOf(initialText) }
+    var everyWeek by remember { mutableStateOf(initialEveryWeek) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(subject, maxLines = 2) },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(strings.noteHint) },
-                minLines = 3,
-                maxLines = 6
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(strings.noteHint) },
+                    minLines = 3,
+                    maxLines = 6
+                )
+                val options = listOf(
+                    false to strings.text("noteOnce").replace("{date}", dateText),
+                    true to strings.text("noteEveryWeek"),
+                )
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { (weekly, label) ->
+                        FilterChip(
+                            selected = everyWeek == weekly,
+                            onClick = { everyWeek = weekly },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank()) {
+            TextButton(onClick = { onSave(text, everyWeek) }, enabled = text.isNotBlank()) {
                 Text(strings.noteSave)
             }
         },

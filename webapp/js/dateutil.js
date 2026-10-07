@@ -155,9 +155,14 @@ export async function currentWeekType() {
     return wt === 'UNKNOWN' ? fallbackWeekType(today) : wt;
 }
 
+/** Локальная дата в виде «YYYY-MM-DD» — как `LocalDate.toString()`. */
+export function isoDate(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 /** Зеркало IcsExporter.exportEnd: конец теории по учебному графику, без него — конец полугодия. */
 export function exportEnd(today, calendar) {
-    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const iso = isoDate(today);
     const theory = (calendar?.semesters || []).flatMap(s => s.activities || [])
         .filter(a => a.type === 'THEORY' && a.end && a.end >= iso)
         .sort((a, b) => a.start.localeCompare(b.start))[0];

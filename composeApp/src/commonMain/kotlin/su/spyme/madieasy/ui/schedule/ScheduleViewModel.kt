@@ -88,12 +88,24 @@ class ScheduleViewModel(
         initialValue = emptyList()
     )
 
-    fun saveNote(subject: String, dayOfWeek: Int, text: String) {
-        viewModelScope.launch { noteRepository.saveNote(subject, dayOfWeek, text) }
+    /** Владелец заметок — выбранная группа или преподаватель. */
+    val noteOwner: String get() = _selectedSubject.value?.noteOwner.orEmpty()
+
+    /** [everyWeek] = false — заметка только на [date]. */
+    fun saveNote(subject: String, date: LocalDate, text: String, everyWeek: Boolean, replacing: LessonNote?) {
+        val note = LessonNote(
+            subject = subject,
+            dayOfWeek = date.dayOfWeek.isoDayNumber,
+            text = text,
+            updatedAt = Clock.System.now().toEpochMilliseconds(),
+            owner = noteOwner,
+            date = if (everyWeek) "" else date.toString(),
+        )
+        viewModelScope.launch { noteRepository.saveNote(note, replacing) }
     }
 
-    fun deleteNote(subject: String, dayOfWeek: Int) {
-        viewModelScope.launch { noteRepository.deleteNote(subject, dayOfWeek) }
+    fun deleteNote(note: LessonNote) {
+        viewModelScope.launch { noteRepository.deleteNote(note) }
     }
 
     val lessonPins: StateFlow<List<LessonPin>> = pinRepository.pinsFlow.stateIn(
@@ -186,6 +198,8 @@ class ScheduleViewModel(
 
             repository.selectedSubjectFlow().collect { subject ->
                 _selectedSubject.value = subject
+                // Заметки до привязки к группе достаются той, что выбрана сейчас.
+                if (subject != null) noteRepository.claimLegacyNotes(subject.noteOwner)
                 loadSubject(subject)
                 _isReady.value = true
             }
