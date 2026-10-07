@@ -2,6 +2,7 @@ package su.spyme.madieasy.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import io.ktor.http.encodeURLParameter
 import su.spyme.madieasy.BuildInfo
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
@@ -30,8 +31,8 @@ fun NavigationScreen(
 
 private fun buildNavUrl(from: String?, to: String?): String {
     val params = buildList {
-        if (!from.isNullOrBlank()) add("from=" + urlEncode(from))
-        if (!to.isNullOrBlank()) add("to=" + urlEncode(to))
+        if (!from.isNullOrBlank()) add("from=" + from.encodeURLParameter())
+        if (!to.isNullOrBlank()) add("to=" + to.encodeURLParameter())
     }
     return buildString {
         append(BuildInfo.NAV_WEBAPP_URL.trimEnd('/'))
@@ -41,21 +42,6 @@ private fun buildNavUrl(from: String?, to: String?): String {
         if (params.isNotEmpty()) {
             append('?')
             append(params.joinToString("&"))
-        }
-    }
-}
-
-private fun urlEncode(s: String): String = buildString {
-    for (byte in s.encodeToByteArray()) {
-        val b = byte.toInt() and 0xFF
-        val ch = b.toChar()
-        if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' ||
-            ch == '-' || ch == '_' || ch == '.' || ch == '~'
-        ) {
-            append(ch)
-        } else {
-            append('%')
-            append(b.toString(16).uppercase().padStart(2, '0'))
         }
     }
 }
