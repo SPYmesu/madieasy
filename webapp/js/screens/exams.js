@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '../components.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
@@ -133,10 +133,7 @@ export async function renderExamSchedule() {
 
     // Кнопка «Обновить» рядом с заголовком — как в мобильном экране;
     // раньше в webapp расписание сессии обновлялось только потягиванием.
-    const refreshBtn = el('button.icon-btn', {
-        onClick: load,
-        'aria-label': t('refresh'),
-    }, icons.refresh());
+    const refreshBtn = iconButton({ label: t('refresh'), glyph: icons.refresh(), onClick: load });
 
     const screen = scaffold({
         topBar: topBar({

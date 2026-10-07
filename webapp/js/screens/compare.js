@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented, iconButton } from '../components.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
@@ -91,10 +91,7 @@ export async function renderCompare() {
 
     // Кнопку сброса объявляем до первого render(): topBar собирает свои
     // actions один раз, при создании экрана.
-    const closeBtn = el('button.icon-btn', {
-        onClick: () => clearSide(1),
-        'aria-label': 'close',
-    }, icons.close());
+    const closeBtn = iconButton({ label: 'close', glyph: icons.close(), onClick: () => clearSide(1) });
     closeBtn.hidden = true;
 
     function render() {

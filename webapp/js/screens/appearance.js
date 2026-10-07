@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, button } from '../components.js';
+import { el, topBar, scaffold, button, iconButton } from '../components.js';
 import { t, setLanguage, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
@@ -267,14 +267,15 @@ export async function renderThemeEditor() {
     }
     rerender();
 
-    const resetBtn = el('button.icon-btn', {
+    const resetBtn = iconButton({
+        label: t('resetColors'),
+        glyph: icons.refresh(),
         onClick: () => {
             palette = { ...defaultDark };
             appState.customColors.set(null);
             rerender();
         },
-        'aria-label': t('resetColors'),
-    }, icons.refresh());
+    });
 
     return scaffold({
         topBar: topBar({

@@ -1,4 +1,4 @@
-import { el, topBar, emptyState } from '../components.js';
+import { el, topBar, emptyState, iconButton } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
@@ -541,9 +541,10 @@ function debounce(fn, ms) {
 // ---- Действия «Поделиться» ----
 
 function buildShareActions(getState) {
-    const copyBtn = el('button.icon-btn', {
-        'aria-label': t('navCopyLink'),
+    const copyBtn = iconButton({
+        label: t('navCopyLink'),
         title: t('navCopyLink'),
+        glyph: '🔗',
         onClick: async () => {
             const { from, to } = getState();
             if (!from || !to) return;
@@ -559,17 +560,18 @@ function buildShareActions(getState) {
                 flashTitle(copyBtn, '×');
             }
         },
-    }, '🔗');
+    });
 
-    const qrBtn = el('button.icon-btn', {
-        'aria-label': t('navShareQr'),
+    const qrBtn = iconButton({
+        label: t('navShareQr'),
         title: t('navShareQr'),
+        glyph: icons.qrCode(),
         onClick: () => {
             const { from, to } = getState();
             if (!from || !to) return;
             openQrSheet({ from, to, caption: routeCaption(getState()) });
         },
-    }, icons.qrCode());
+    });
 
     return [copyBtn, qrBtn];
 }

@@ -91,8 +91,9 @@ function backArrowSvg() {
     return svg;
 }
 
-export function iconButton({ label, onClick, glyph }) {
-    return el('button.icon-btn', { onClick, 'aria-label': label }, glyph);
+/** Кнопка-иконка для действий верхней панели. */
+export function iconButton({ label, onClick, glyph, title }) {
+    return el('button.icon-btn', { onClick, 'aria-label': label, title }, glyph);
 }
 
 export function card({ onClick, className = '' } = {}, ...children) {

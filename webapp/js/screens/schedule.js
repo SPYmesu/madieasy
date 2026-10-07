@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '../components.js';
 import { api, ApiError, errorText } from '../api.js';
 import { t, currentStrings, formatDuration } from '../i18n.js';
 import { appState } from '../main.js';
@@ -1067,10 +1067,11 @@ export async function renderSchedule() {
             el('div', null, subjectTitle),
             el('div.topbar-title-sub', null, weekTypeTextEl),
         );
-    const homeBtn = el('button.icon-btn', {
+    const homeBtn = iconButton({
+        label: t('today'),
+        glyph: icons.home(),
         onClick: () => { if (!isSameDate(pivot, today)) animateTo(new Date(today), 'home'); },
-        'aria-label': t('today'),
-    }, icons.home());
+    });
     // Прыжок к произвольной дате через нативный date-picker. Прозрачный
     // <input type="date"> лежит поверх кнопки-иконки: во встроенном браузере
     // Telegram на телефоне пикер открывается только от касания самого поля,
@@ -1107,14 +1108,8 @@ export async function renderSchedule() {
     function updateHomeBtnVisibility() {
         homeBtn.style.display = isSameDate(pivot, today) ? 'none' : '';
     }
-    const refreshBtn = el('button.icon-btn', {
-        onClick: () => loadAll(true),
-        'aria-label': t('refresh'),
-    }, icons.refresh());
-    const settingsBtn = el('button.icon-btn', {
-        onClick: () => navigate('#/settings'),
-        'aria-label': t('settings'),
-    }, icons.settings());
+    const refreshBtn = iconButton({ label: t('refresh'), glyph: icons.refresh(), onClick: () => loadAll(true) });
+    const settingsBtn = iconButton({ label: t('settings'), glyph: icons.settings(), onClick: () => navigate('#/settings') });
 
     const screen = scaffold({
         topBar: topBar({

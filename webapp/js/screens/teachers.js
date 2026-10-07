@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented, iconButton } from '../components.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
@@ -171,14 +171,15 @@ export async function renderTeacherSchedule(params) {
 
     const body = el('div');
 
-    const starBtn = canFavorite ? el('button.icon-btn', {
+    const starBtn = canFavorite ? iconButton({
+        label: 'favorite',
+        glyph: state.isFav ? icons.star() : icons.starOutline(),
         onClick: async () => {
             state.isFav = await toggleFavorite(subject);
             starBtn.replaceChildren(state.isFav ? icons.star() : icons.starOutline());
             starBtn.classList.toggle('starred', state.isFav);
         },
-        'aria-label': 'favorite',
-    }, state.isFav ? icons.star() : icons.starOutline()) : null;
+    }) : null;
     if (starBtn && state.isFav) starBtn.classList.add('starred');
 
     const toggleBtn = hasFullTime ? el('button.btn.btn-text.topbar-toggle', {
