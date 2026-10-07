@@ -9,14 +9,12 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import su.spyme.madieasy.di.AppDependencies
-import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.AppSettings
 import su.spyme.madieasy.data.model.CachedCalendar
 import su.spyme.madieasy.data.model.CachedCurriculum
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.NotificationSettings
 import su.spyme.madieasy.data.model.Group
-import su.spyme.madieasy.data.model.ThemeMode
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
 import su.spyme.madieasy.data.repository.ScheduleRepository
@@ -155,14 +153,6 @@ class SettingsViewModel(
 
     fun setNotificationSettings(settings: NotificationSettings) {
         viewModelScope.launch { settingsRepository.setNotificationSettings(settings) }
-    }
-
-    fun setTheme(mode: ThemeMode) {
-        viewModelScope.launch { settingsRepository.setThemeMode(mode) }
-    }
-
-    fun setLanguage(lang: AppLanguage) {
-        viewModelScope.launch { settingsRepository.setLanguage(lang) }
     }
 
     fun setShareAnalytics(enabled: Boolean) {

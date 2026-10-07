@@ -73,9 +73,6 @@ class ScheduleViewModel(
     private val _teacherExams = MutableStateFlow<List<Exam>>(emptyList())
     val teacherExams: StateFlow<List<Exam>> = _teacherExams
 
-    private val _cachedAt = MutableStateFlow<Long?>(null)
-    val cachedAt: StateFlow<Long?> = _cachedAt
-
     /** Обновление не удалось и показан кэш — от этого момента. null — данные свежие. */
     private val _staleSince = MutableStateFlow<Long?>(null)
     val staleSince: StateFlow<Long?> = _staleSince
@@ -331,7 +328,6 @@ class ScheduleViewModel(
         // похода в сеть починить его некому — см. refreshSchedule.
         if (cached != null && cached.group.id == groupId && cached.schedule.days.isNotEmpty()) {
             _schedule.value = cached.schedule
-            _cachedAt.value = cached.cachedAt
             _error.value = null
             // Расписание экзаменов — то же самое: кэш или сеть.
             val cachedExams = repository.getCachedExamSchedule()
@@ -471,7 +467,6 @@ class ScheduleViewModel(
         var scheduleError: Exception? = null
         try {
             _schedule.value = repository.refreshSchedule(groupId)
-            _cachedAt.value = null
             _staleSince.value = null
         } catch (e: Exception) {
             scheduleError = e
@@ -485,7 +480,6 @@ class ScheduleViewModel(
             val cached = repository.getCachedSchedule()
             if (cached != null) {
                 _schedule.value = cached.schedule
-                _cachedAt.value = cached.cachedAt
                 _staleSince.value = cached.cachedAt
             } else {
                 _error.value = scheduleError.message
