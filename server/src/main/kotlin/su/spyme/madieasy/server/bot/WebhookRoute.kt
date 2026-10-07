@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import net.logstash.logback.marker.Markers
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Frequency
@@ -240,21 +241,14 @@ private suspend fun handleChosenInlineResult(
     val group = runCatching { service.getGroups() }.getOrDefault(emptyList())
         .firstOrNull { it.id == groupId } ?: return
 
-    val inlineLog = LoggerFactory.getLogger("AppEvents")
-    try {
-        org.slf4j.MDC.put("name", "inline_match")
-        org.slf4j.MDC.put("app", "bot")
-        org.slf4j.MDC.put("groupId", group.id.toString())
-        org.slf4j.MDC.put("groupName", group.name)
-        org.slf4j.MDC.put("kind", "event")
-        inlineLog.info("inline_match")
-    } finally {
-        org.slf4j.MDC.remove("name")
-        org.slf4j.MDC.remove("app")
-        org.slf4j.MDC.remove("groupId")
-        org.slf4j.MDC.remove("groupName")
-        org.slf4j.MDC.remove("kind")
-    }
+    val fields = mapOf(
+        "name" to "inline_match",
+        "app" to "bot",
+        "groupId" to group.id.toString(),
+        "groupName" to group.name,
+        "kind" to "event",
+    )
+    LoggerFactory.getLogger("AppEvents").info(Markers.appendEntries(fields), "inline_match")
 }
 
 // ---- Сборка результатов для inline-режима ----

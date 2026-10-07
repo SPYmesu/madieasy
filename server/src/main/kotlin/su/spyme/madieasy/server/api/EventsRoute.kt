@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import net.logstash.logback.marker.Markers
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.server.service.MadiService
 
@@ -145,39 +146,28 @@ fun Route.eventsRoutes(registry: MeterRegistry?, service: MadiService? = null) {
 }
 
 /**
- * Логирует событие с **плоскими** полями верхнего уровня через SLF4J MDC.
- * В Loki в итоговом JSON `kind`, `app`, `name`, `errorClass`, `groupId`
- * и прочее лежат сразу на верхнем уровне — в LogQL фильтруем через
- * `| json | groupId="..."`, не возясь с `extra.groupId`. С
- * кардинальностью всё в порядке: значения этих полей уже ограничены
- * выше в валидаторе /api/_events.
+ * Логирует событие с **плоскими** полями верхнего уровня: LogstashEncoder
+ * раскладывает entries маркера по корню JSON-строки. В Loki `kind`, `app`,
+ * `name`, `errorClass`, `groupId` и прочее лежат сразу на верхнем уровне —
+ * в LogQL фильтруем через `| json | groupId="..."`, не возясь с
+ * `extra.groupId`. С кардинальностью всё в порядке: значения этих полей
+ * уже ограничены выше в валидаторе /api/_events.
  */
 private fun logEvent(payload: JsonObject) {
-    val mdc = mutableMapOf<String, String>()
-    // stackTrace тоже кладём в MDC: logback пишет в лог только MDC и
-    // сообщение, поэтому без этого ни стектрейс падения, ни снимок
+    val fields = mutableMapOf<String, String>()
+    // stackTrace тоже кладём в поля маркера: logback пишет в лог только
+    // их и сообщение, поэтому без этого ни стектрейс падения, ни снимок
     // состояния из формы «Сообщить об ошибке» до Loki не доезжают.
     // Размер уже ограничен выше (4 КБ).
     listOf("kind", "app", "appVersion", "platform", "screen", "name", "errorClass", "anonymousId", "stackTrace")
-        .forEach { key -> payload[key]?.jsonPrimitive?.contentOrNull?.let { mdc[key] = it } }
+        .forEach { key -> payload[key]?.jsonPrimitive?.contentOrNull?.let { fields[key] = it } }
     (payload["extra"] as? JsonObject)?.forEach { (k, v) ->
-        (v as? JsonPrimitive)?.contentOrNull?.let { mdc[k] = it }
+        (v as? JsonPrimitive)?.contentOrNull?.let { fields[k] = it }
     }
-    val previous = HashMap<String, String?>(mdc.size)
-    try {
-        mdc.forEach { (k, v) ->
-            previous[k] = org.slf4j.MDC.get(k)
-            org.slf4j.MDC.put(k, v)
-        }
-        val msg = payload["errorMessage"]?.jsonPrimitive?.contentOrNull
-            ?: payload["name"]?.jsonPrimitive?.contentOrNull
-            ?: "app_event"
-        log.info(msg)
-    } finally {
-        previous.forEach { (k, old) ->
-            if (old == null) org.slf4j.MDC.remove(k) else org.slf4j.MDC.put(k, old)
-        }
-    }
+    val msg = payload["errorMessage"]?.jsonPrimitive?.contentOrNull
+        ?: payload["name"]?.jsonPrimitive?.contentOrNull
+        ?: "app_event"
+    log.info(Markers.appendEntries(fields), msg)
 }
 
 /**
