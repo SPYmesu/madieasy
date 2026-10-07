@@ -11,36 +11,8 @@ import su.spyme.madieasy.data.model.CustomThemeColors
  */
 object DefaultThemeColors {
 
-    val Dark = CustomThemeColors(
-        primary = 0xFF5B9BD5,
-        onPrimary = 0xFFFFFFFF.toLong(),
-        primaryContainer = 0xFF274C75,
-        onPrimaryContainer = 0xFFCDE3F8.toLong(),
-
-        secondary = 0xFF4CAF50,
-        onSecondary = 0xFFFFFFFF.toLong(),
-        secondaryContainer = 0xFF1B3A1B,
-        onSecondaryContainer = 0xFFA5D6A7.toLong(),
-
-        tertiary = 0xFFFF9800.toLong(),
-        onTertiary = 0xFFFFFFFF.toLong(),
-        tertiaryContainer = 0xFF3E2723,
-        onTertiaryContainer = 0xFFFFCC80.toLong(),
-
-        error = 0xFFE57373.toLong(),
-        onError = 0xFFFFFFFF.toLong(),
-
-        background = 0xFF0F0F0F,
-        onBackground = 0xFFE8E8E8.toLong(),
-
-        surface = 0xFF1A1A1A,
-        onSurface = 0xFFE8E8E8.toLong(),
-        surfaceVariant = 0xFF252525,
-        onSurfaceVariant = 0xFFB0B0B0.toLong(),
-
-        outline = 0xFF404040,
-        outlineVariant = 0xFF303030,
-    )
+    /** Тёмная тема — это значения по умолчанию [CustomThemeColors]. */
+    val Dark = CustomThemeColors()
 
     val Light = CustomThemeColors(
         primary = 0xFF2D6BA8,
