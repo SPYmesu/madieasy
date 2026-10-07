@@ -133,10 +133,6 @@ fun Route.navigationRoutes(
                         HttpStatusCode.BadRequest,
                         RouteError("invalid_room", unresolved = out.unresolved, input = out.input),
                     )
-                    is RouteOutcome.PatternMissing -> call.respond(
-                        HttpStatusCode.BadRequest,
-                        RouteError("invalid_room", unresolved = out.unresolved, input = out.input),
-                    )
                     RouteOutcome.NoPath -> call.respond(
                         HttpStatusCode.NotFound,
                         RouteError("no_path"),
