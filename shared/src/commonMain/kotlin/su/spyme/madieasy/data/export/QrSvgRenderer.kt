@@ -1,6 +1,7 @@
 package su.spyme.madieasy.data.export
 
 import su.spyme.madieasy.ui.theme.DefaultThemeColors
+import kotlin.math.roundToInt
 
 /**
  * Рисует матрицу [QrMatrix] в фирменный SVG: скруглённые модули, скруглённые «глаза»,
@@ -29,25 +30,11 @@ object QrSvgRenderer {
 
     private const val PX_PER_MODULE = 12
 
-    /** Верх градиента — `primary` светлой темы. */
-    val GRADIENT_TOP: String = hex(DefaultThemeColors.Light.primary)
-
-    /** Низ градиента — `onPrimaryContainer` светлой темы. */
-    val GRADIENT_BOTTOM: String = hex(DefaultThemeColors.Light.onPrimaryContainer)
-
-    /**
-     * @param logoDataUri картинка для центра в виде `data:`-URI. Если null, плашка не рисуется
-     *   и центр остаётся кодом — так тоже читается, просто без фирменного знака.
-     */
-    fun render(
-        matrix: QrMatrix,
-        gradientTop: String = GRADIENT_TOP,
-        gradientBottom: String = GRADIENT_BOTTOM,
-        logoDataUri: String? = null,
-    ): String {
+    /** @param logoDataUri картинка для центра в виде `data:`-URI. */
+    fun render(matrix: QrMatrix, logoDataUri: String): String {
         val size = matrix.size
         val total = size + QUIET_ZONE * 2
-        val logo = if (logoDataUri != null) logoSpan(size) else null
+        val logo = logoSpan(size)
 
         val sb = StringBuilder()
         sb.append(
@@ -55,10 +42,11 @@ object QrSvgRenderer {
                 """viewBox="0 0 $total $total" width="${total * PX_PER_MODULE}" """ +
                 """height="${total * PX_PER_MODULE}" shape-rendering="geometricPrecision">"""
         )
+        // Градиент сверху вниз: `primary` светлой темы → её `onPrimaryContainer`.
         sb.append(
             """<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">""" +
-                """<stop offset="0" stop-color="$gradientTop"/>""" +
-                """<stop offset="1" stop-color="$gradientBottom"/>""" +
+                """<stop offset="0" stop-color="${hex(DefaultThemeColors.Light.primary)}"/>""" +
+                """<stop offset="1" stop-color="${hex(DefaultThemeColors.Light.onPrimaryContainer)}"/>""" +
                 """</linearGradient></defs>"""
         )
         sb.append("""<rect width="$total" height="$total" rx="3" fill="#FFFFFF"/>""")
@@ -68,7 +56,7 @@ object QrSvgRenderer {
         for (y in 0 until size) {
             for (x in 0 until size) {
                 if (!matrix[x, y] || matrix.isFinder(x, y)) continue
-                if (logo != null && x in logo && y in logo) continue
+                if (x in logo && y in logo) continue
                 val px = x + QUIET_ZONE
                 val py = y + QUIET_ZONE
                 sb.append("""<rect x="$px" y="$py" width="1" height="1" rx="$MODULE_RADIUS"/>""")
@@ -76,7 +64,8 @@ object QrSvgRenderer {
         }
 
         // «Глаз» = тёмный квадрат 7x7, поверх белый 5x5, поверх тёмное ядро 3x3.
-        for ((fx, fy) in finderOrigins(size)) {
+        // Перебираем левые верхние углы трёх «глаз».
+        for ((fx, fy) in listOf(0 to 0, size - 7 to 0, 0 to size - 7)) {
             val ox = fx + QUIET_ZONE
             val oy = fy + QUIET_ZONE
             sb.append("""<rect x="$ox" y="$oy" width="7" height="7" rx="${EYE_RADIUS + 0.5}"/>""")
@@ -91,21 +80,19 @@ object QrSvgRenderer {
         }
         sb.append("</g>")
 
-        if (logo != null && logoDataUri != null) {
-            val lx = logo.first + QUIET_ZONE
-            val span = logo.last - logo.first + 1
-            val pad = span * 0.16
-            sb.append(
-                """<rect x="${lx - pad}" y="${lx - pad}" width="${span + pad * 2}" """ +
-                    """height="${span + pad * 2}" rx="${span * 0.22}" fill="#FFFFFF"/>"""
-            )
-            // href и xlink:href разом: первый — SVG2, второй нужен старым движкам.
-            sb.append(
-                """<image x="$lx" y="$lx" width="$span" height="$span" """ +
-                    """preserveAspectRatio="xMidYMid meet" """ +
-                    """href="$logoDataUri" xlink:href="$logoDataUri"/>"""
-            )
-        }
+        val lx = logo.first + QUIET_ZONE
+        val span = logo.last - logo.first + 1
+        val pad = span * 0.16
+        sb.append(
+            """<rect x="${lx - pad}" y="${lx - pad}" width="${span + pad * 2}" """ +
+                """height="${span + pad * 2}" rx="${span * 0.22}" fill="#FFFFFF"/>"""
+        )
+        // href и xlink:href разом: первый — SVG2, второй нужен старым движкам.
+        sb.append(
+            """<image x="$lx" y="$lx" width="$span" height="$span" """ +
+                """preserveAspectRatio="xMidYMid meet" """ +
+                """href="$logoDataUri" xlink:href="$logoDataUri"/>"""
+        )
 
         sb.append("</svg>")
         return sb.toString()
@@ -116,17 +103,11 @@ object QrSvgRenderer {
      * иначе плашка встанет несимметрично относительно центра кода.
      */
     private fun logoSpan(size: Int): IntRange {
-        var span = (size * LOGO_RATIO).roundToNearest()
+        var span = (size * LOGO_RATIO).roundToInt()
         span += (size - span) % 2
         val start = (size - span) / 2
         return start until (start + span)
     }
-
-    /** Левые верхние углы трёх «глаз». */
-    private fun finderOrigins(size: Int): List<Pair<Int, Int>> =
-        listOf(0 to 0, size - 7 to 0, 0 to size - 7)
-
-    private fun Double.roundToNearest(): Int = (this + 0.5).toInt()
 
     /** 0xFF2D6BA8 -> "#2d6ba8". Альфа отбрасывается: в SVG цвет задаётся без неё. */
     private fun hex(color: Long): String =
