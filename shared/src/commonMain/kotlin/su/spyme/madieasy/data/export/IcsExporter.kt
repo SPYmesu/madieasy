@@ -9,7 +9,8 @@ import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.WeekCalendarEntry
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
-import su.spyme.madieasy.data.model.occursIn
+import su.spyme.madieasy.data.model.lessonMinutes
+import su.spyme.madieasy.data.model.lessonsOn
 import su.spyme.madieasy.data.model.weekTypeForDate
 
 /**
@@ -19,8 +20,6 @@ import su.spyme.madieasy.data.model.weekTypeForDate
  * пропускаются. Файл импортируют в Google Calendar / Apple Calendar.
  */
 object IcsExporter {
-
-    private val DAY_NAMES = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
 
     /** Конец теоретических занятий по учебному графику — ближайший, ещё не прошедший. */
     fun theoryEnd(today: LocalDate, calendar: AcademicCalendar?): LocalDate? =
@@ -68,13 +67,10 @@ object IcsExporter {
         val end = exportEnd(today, calendar)
         var date = today
         while (date <= end) {
-            val dayName = DAY_NAMES.getOrNull(date.dayOfWeek.isoDayNumber - 1)
-            if (dayName != null && DayStatusResolver.resolve(date, calendar) == DayStatus.Regular) {
+            if (DayStatusResolver.resolve(date, calendar) == DayStatus.Regular) {
                 val weekType = weekTypeForDate(today, date, currentWeekType, weekCalendar)
-                val lessons = schedule.days.find { it.dayOfWeek.lowercase().contains(dayName) }
-                    ?.lessons.orEmpty().filter { it.frequency.occursIn(weekType) }
-                lessons.forEachIndexed { index, lesson ->
-                    val (from, to) = parseTime(lesson.time) ?: return@forEachIndexed
+                schedule.lessonsOn(date, weekType).forEachIndexed { index, lesson ->
+                    val (from, to) = lessonMinutes(lesson.time) ?: return@forEachIndexed
                     val start = LocalDateTime(date, LocalTime(from / 60, from % 60))
                     val description = listOfNotNull(
                         lesson.teacher.takeIf { it.isNotEmpty() }?.let { "Преподаватель: $it" },
@@ -108,20 +104,6 @@ object IcsExporter {
 
     // В расписании МАДИ не сказано, в какую из недель месяца идёт такая пара.
     private const val MONTHLY_NOTE = "Раз в месяц: в календаре стоит во все свои недели, уточните дату"
-
-    private fun parseTime(timeStr: String): Pair<Int, Int>? {
-        val parts = timeStr.split("-", "–", "—").map { it.trim() }
-        if (parts.size != 2) return null
-        fun toMin(t: String): Int? {
-            val hm = t.split(":")
-            if (hm.size != 2) return null
-            return (hm[0].trim().toIntOrNull() ?: return null) * 60 +
-                (hm[1].trim().toIntOrNull() ?: return null)
-        }
-        val s = toMin(parts[0]) ?: return null
-        val e = toMin(parts[1]) ?: return null
-        return s to e
-    }
 
     private fun formatDateTime(dt: LocalDateTime): String =
         "${dt.year}${dt.monthNumber.pad()}${dt.dayOfMonth.pad()}T${dt.hour.pad()}${dt.minute.pad()}00"

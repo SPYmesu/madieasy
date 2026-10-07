@@ -36,11 +36,8 @@ fun planNotifications(
 
     for (dayOffset in 0..6) {
         val date = today.plus(dayOffset, DateTimeUnit.DAY)
-        val dayName = DAY_NAMES.getOrNull(date.dayOfWeek.isoDayNumber - 1) ?: continue // воскресенье
         if (DayStatusResolver.resolve(date, calendar) != DayStatus.Regular) continue
-        val weekType = weekTypeForDate(today, date, currentWeekType, weekCalendar)
-        val lessons = schedule.days.find { it.dayOfWeek.lowercase().contains(dayName) }
-            ?.lessons.orEmpty().filter { it.frequency.occursIn(weekType) }
+        val lessons = schedule.lessonsOn(date, weekTypeForDate(today, date, currentWeekType, weekCalendar))
         if (lessons.isEmpty()) continue
 
         if (settings.firstLessonEnabled) {
@@ -56,8 +53,6 @@ fun planNotifications(
     }
     return out
 }
-
-private val DAY_NAMES = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
 
 private fun timeParts(time: String) = time.split("-", "–", "—").map { it.trim() }
 

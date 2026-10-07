@@ -16,8 +16,6 @@ data class RoomSlot(
 @Serializable
 data class RoomOccupancy(val room: String, val slots: List<RoomSlot>)
 
-private val DAY_NAMES = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
-
 /** Кабинеты из строки расписания: «403л, 405л» → [403л, 405л]. */
 fun splitRooms(raw: String): List<String> = raw.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -31,7 +29,7 @@ fun buildRoomOccupancy(schedules: Map<String, WeekSchedule>): List<RoomOccupancy
     val slots = LinkedHashMap<Key, Pair<LessonType, MutableSet<String>>>()
     for ((group, schedule) in schedules) {
         for (day in schedule.days) {
-            val index = DAY_NAMES.indexOfFirst { day.dayOfWeek.lowercase().contains(it) }
+            val index = WEEKDAY_NAMES.indexOfFirst { day.dayOfWeek.lowercase().contains(it) }
             if (index < 0) continue
             for (lesson in day.lessons) for (room in splitRooms(lesson.room)) {
                 val key = Key(room, index, lesson.time, lesson.subject, lesson.frequency)

@@ -1,5 +1,7 @@
 package su.spyme.madieasy.data.model
 
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.isoDayNumber
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -55,6 +57,34 @@ data class DaySchedule(
 data class WeekSchedule(
     val days: List<DaySchedule>
 )
+
+/** Учебные дни недели с понедельника — так, как МАДИ пишет их в заголовках дней расписания. */
+val WEEKDAY_NAMES = listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
+
+/** День расписания, на который приходится [date]; в воскресенье — `null`. */
+fun WeekSchedule.dayFor(date: LocalDate): DaySchedule? {
+    val name = WEEKDAY_NAMES.getOrNull(date.dayOfWeek.isoDayNumber - 1) ?: return null
+    return days.find { it.dayOfWeek.lowercase().contains(name) }
+}
+
+/** Пары дня [date], которые идут в неделю [weekType]. */
+fun WeekSchedule.lessonsOn(date: LocalDate, weekType: WeekType): List<Lesson> =
+    dayFor(date)?.lessons.orEmpty().filter { it.frequency.occursIn(weekType) }
+
+/** Начало и конец пары в минутах от полуночи из «09:00 - 10:30»; разделитель — дефис или тире. */
+fun lessonMinutes(time: String): Pair<Int, Int>? {
+    val parts = time.split("-", "–", "—").map { it.trim() }
+    if (parts.size != 2) return null
+    fun toMin(t: String): Int? {
+        val hm = t.split(":")
+        if (hm.size != 2) return null
+        return (hm[0].trim().toIntOrNull() ?: return null) * 60 +
+            (hm[1].trim().toIntOrNull() ?: return null)
+    }
+    val s = toMin(parts[0]) ?: return null
+    val e = toMin(parts[1]) ?: return null
+    return s to e
+}
 
 @Serializable
 data class CachedSchedule(
