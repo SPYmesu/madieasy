@@ -3,6 +3,7 @@ package su.spyme.madieasy.server.navigation
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLParameter
 import io.ktor.serialization.kotlinx.json.json
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import su.spyme.madieasy.server.plugins.configureSerialization
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -35,6 +37,25 @@ class NavigationRoutesTest {
         val body: JsonArray = response.body()
         val ids = body.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
         assertEquals(setOf("glk", "nk"), ids.toSet())
+    }
+
+    @Test
+    fun `GET buildings отдаёт каталог в прежней форме`() = testApplication {
+        application {
+            configureSerialization()
+            configureNavigationRateLimit()
+            routing { navigationRoutes(service) }
+        }
+        val body = client.get("/api/navigation/buildings?client=web").bodyAsText()
+        assertEquals(
+            """[{"id":"glk","name":"Главный корпус","shortName":"ГК",""" +
+                """"floors":[{"num":1,"name":"1 этаж"},{"num":2,"name":"2 этаж"}],""" +
+                """"entrances":[{"id":"main-entrance-glk","displayName":"Главный вход (ГК)","isMain":true}]},""" +
+                """{"id":"nk","name":"Новый корпус","shortName":"НК",""" +
+                """"floors":[{"num":1,"name":"1 этаж"},{"num":2,"name":"2 этаж"}],""" +
+                """"entrances":[{"id":"main-entrance-nk","displayName":"Вход (НК)","isMain":true}]}]""",
+            body,
+        )
     }
 
     @Test
