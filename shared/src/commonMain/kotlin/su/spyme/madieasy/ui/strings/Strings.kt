@@ -490,6 +490,7 @@ fun stringsRu() = Strings(
     colorGroupSurface = "Фон, карточки и текст",
     colorGroupOutline = "Линии",
     texts = mapOf(
+        "navSwap" to "Поменять местами",
         "navRoomNotOnPlans" to "Кабинета {room} пока нет на схемах",
         "noteOnce" to "Только {date}",
         "noteEveryWeek" to "Каждую неделю",
@@ -805,6 +806,7 @@ fun stringsEn() = Strings(
     colorGroupSurface = "Background, cards and text",
     colorGroupOutline = "Lines",
     texts = mapOf(
+        "navSwap" to "Swap",
         "navRoomNotOnPlans" to "Room {room} isn’t on the maps yet",
         "noteOnce" to "Only {date}",
         "noteEveryWeek" to "Every week",
@@ -1120,6 +1122,7 @@ fun stringsAr() = Strings(
     colorGroupSurface = "الخلفية والبطاقات والنص",
     colorGroupOutline = "الخطوط",
     texts = mapOf(
+        "navSwap" to "تبديل",
         "navRoomNotOnPlans" to "القاعة {room} غير موجودة على المخططات بعد",
         "noteOnce" to "فقط {date}",
         "noteEveryWeek" to "كل أسبوع",
@@ -1435,6 +1438,7 @@ fun stringsFr() = Strings(
     colorGroupSurface = "Fond, cartes et texte",
     colorGroupOutline = "Lignes",
     texts = mapOf(
+        "navSwap" to "Inverser",
         "navRoomNotOnPlans" to "La salle {room} n’est pas encore sur les plans",
         "noteOnce" to "Seulement le {date}",
         "noteEveryWeek" to "Chaque semaine",
@@ -1756,6 +1760,7 @@ fun stringsPt() = Strings(
     colorGroupSurface = "Fundo, cartões e texto",
     colorGroupOutline = "Linhas",
     texts = mapOf(
+        "navSwap" to "Trocar",
         "navRoomNotOnPlans" to "A sala {room} ainda não está nos mapas",
         "noteOnce" to "Só a {date}",
         "noteEveryWeek" to "Todas as semanas",

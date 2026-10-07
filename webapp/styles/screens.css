@@ -568,12 +568,34 @@ html.native-embed .nav-screen {
 .nav-search-overlay {
     flex: 0 0 auto;
     display: flex;
-    flex-direction: column;
-    gap: 6px;
+    align-items: center;
+    gap: 8px;
     padding: 8px 12px;
     background: var(--md-surface);
     border-bottom: 1px solid var(--md-surface-variant);
     z-index: 5;
+}
+.nav-search-fields {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.nav-swap {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+}
+.nav-swap:hover {
+    background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
 }
 .nav-search-row {
     position: relative;
@@ -588,13 +610,6 @@ html.native-embed .nav-screen {
 }
 .nav-search-row:focus-within {
     border-color: var(--md-primary);
-}
-.nav-search-row.is-drag-over {
-    border-color: var(--md-primary);
-    background: color-mix(in srgb, var(--md-primary) 12%, var(--md-surface-variant));
-}
-.nav-search-row.is-dragging {
-    opacity: 0.55;
 }
 .nav-search-marker {
     flex: 0 0 auto;
@@ -621,7 +636,7 @@ html.native-embed .nav-screen {
     font-size: 15px;
     outline: none;
 }
-.nav-search-clear, .nav-search-drag {
+.nav-search-clear {
     flex: 0 0 auto;
     width: 28px;
     height: 28px;
@@ -637,15 +652,8 @@ html.native-embed .nav-screen {
     justify-content: center;
     padding: 0;
 }
-.nav-search-clear:hover, .nav-search-drag:hover {
+.nav-search-clear:hover {
     background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
-}
-.nav-search-drag {
-    cursor: grab;
-    font-size: 18px;
-}
-.nav-search-drag:active {
-    cursor: grabbing;
 }
 .nav-suggestions {
     position: absolute;

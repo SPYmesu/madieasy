@@ -75,7 +75,6 @@ export async function renderNavigation(params) {
         value: state.from,
         onPick: (query) => { state.from = query; rebuild(); },
         onClear: () => { state.from = ''; fromInput.setValue(''); rebuild(); },
-        onSwapRequested: () => swapPoints(),
     });
     const toInput = createSearchInput({
         kind: 'to',
@@ -83,7 +82,6 @@ export async function renderNavigation(params) {
         value: state.to,
         onPick: (query) => { state.to = query; rebuild(); },
         onClear: () => { state.to = ''; toInput.setValue(''); rebuild(); },
-        onSwapRequested: () => swapPoints(),
     });
 
     function swapPoints(animate = true) {
@@ -129,9 +127,17 @@ export async function renderNavigation(params) {
         }, duration);
     }
 
+    // Одна кнопка «поменять местами» вместо ручки «≡» у каждого поля: её
+    // перетаскивание никто не находил.
+    const swapBtn = el('button.nav-swap', {
+        type: 'button',
+        'aria-label': t('navSwap'),
+        title: t('navSwap'),
+        onClick: () => swapPoints(),
+    }, '⇅');
     const searchOverlay = el('div.nav-search-overlay', null,
-        fromInput.root,
-        toInput.root,
+        el('div.nav-search-fields', null, fromInput.root, toInput.root),
+        swapBtn,
     );
 
     const inspector = debug ? createInspector({ onPickStep: (i) => renderer.selectSegment(i) }) : null;
@@ -442,7 +448,7 @@ function fallbackCopy(text) {
 
 // ---- Поле ввода с автоподсказками ----
 
-function createSearchInput({ kind, placeholder, value, onPick, onClear, onSwapRequested }) {
+function createSearchInput({ kind, placeholder, value, onPick, onClear }) {
     const input = el('input.nav-search-input', {
         type: 'text',
         placeholder,
@@ -458,71 +464,7 @@ function createSearchInput({ kind, placeholder, value, onPick, onClear, onSwapRe
         title: 'Очистить',
         onClick: (e) => { e.preventDefault(); onClear?.(); },
     }, '✕');
-    const dragBtn = el('button.nav-search-drag', {
-        type: 'button',
-        'aria-label': 'Поменять местами',
-        title: 'Перетащить, чтобы поменять местами',
-    }, '≡');
-    const root = el('div.nav-search-row', { dataset: { kind } }, marker, input, clearBtn, dragBtn, suggestions);
-
-    // Pointer Events работают и для мыши, и для тача — HTML5 native
-    // drag-and-drop на touch-устройствах не срабатывает. Мы вручную
-    // отслеживаем pointer, подсвечиваем целевой ряд и на pointerup
-    // зовём swap, если цель — другое поле.
-    let dragging = false;
-    let dragPointerId = null;
-    let lastHoveredRow = null;
-
-    function clearHover() {
-        if (lastHoveredRow) lastHoveredRow.classList.remove('is-drag-over');
-        lastHoveredRow = null;
-    }
-
-    function rowAt(x, y) {
-        const el = document.elementFromPoint(x, y);
-        return el && el.closest('.nav-search-row');
-    }
-
-    dragBtn.addEventListener('pointerdown', (e) => {
-        if (e.button != null && e.button !== 0 && e.pointerType === 'mouse') return;
-        // Останавливаем native browser drag — мы тащим сами.
-        e.preventDefault();
-        dragging = true;
-        dragPointerId = e.pointerId;
-        dragBtn.setPointerCapture?.(e.pointerId);
-        root.classList.add('is-dragging');
-    });
-    dragBtn.addEventListener('pointermove', (e) => {
-        if (!dragging || e.pointerId !== dragPointerId) return;
-        const target = rowAt(e.clientX, e.clientY);
-        if (target !== lastHoveredRow) {
-            clearHover();
-            if (target && target !== root) {
-                target.classList.add('is-drag-over');
-                lastHoveredRow = target;
-            }
-        }
-    });
-    dragBtn.addEventListener('pointerup', (e) => {
-        if (!dragging || e.pointerId !== dragPointerId) return;
-        const target = rowAt(e.clientX, e.clientY);
-        dragging = false;
-        dragPointerId = null;
-        root.classList.remove('is-dragging');
-        clearHover();
-        if (target && target !== root && target.dataset.kind && target.dataset.kind !== kind) {
-            onSwapRequested?.();
-        }
-    });
-    dragBtn.addEventListener('pointercancel', () => {
-        dragging = false;
-        dragPointerId = null;
-        root.classList.remove('is-dragging');
-        clearHover();
-    });
-    // На touch браузеры пытаются прокрутить страницу при долгом нажатии
-    // на handle — отключаем это поведение явно.
-    dragBtn.style.touchAction = 'none';
+    const root = el('div.nav-search-row', { dataset: { kind } }, marker, input, clearBtn, suggestions);
 
     let pickGuard = false;
     const debounced = debounce(async (q) => {
