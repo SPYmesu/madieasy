@@ -24,6 +24,7 @@ import su.spyme.madieasy.server.plugins.configureSerialization
 import su.spyme.madieasy.server.plugins.configureStatusPages
 import su.spyme.madieasy.server.service.HttpClientFactory
 import su.spyme.madieasy.server.service.MadiService
+import su.spyme.madieasy.server.service.RoomIndex
 
 private val log = LoggerFactory.getLogger("Main")
 
@@ -92,5 +93,7 @@ fun Application.module(
     configureSerialization()
     configureCors()
     configureStatusPages()
-    configureRouting(config, service, navigation, news, bot, registry)
+    val rooms = RoomIndex(service)
+    if (bot == null) rooms.start(this)
+    configureRouting(config, service, navigation, news, bot, registry, rooms)
 }
