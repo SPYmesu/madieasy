@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
@@ -126,11 +127,7 @@ class ScheduleViewModel(
 
     val academicCalendar: StateFlow<AcademicCalendar?> =
         calendarRepository.cachedCalendarFlow
-            .let { flow ->
-                kotlinx.coroutines.flow.flow {
-                    flow.collect { emit(it?.calendar) }
-                }
-            }
+            .map { it?.calendar }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,

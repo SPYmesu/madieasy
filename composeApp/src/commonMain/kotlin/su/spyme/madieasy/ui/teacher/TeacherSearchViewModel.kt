@@ -40,18 +40,15 @@ class TeacherSearchViewModel(
 
     // Единый список: очные (API) + заочные (скрапер), сматченные по ФИО,
     // с полным именем, как в выборе субъекта.
-    private val _filteredTeachers = MutableStateFlow<List<ScheduleSubject.Teacher>>(emptyList())
-    val filteredTeachers: StateFlow<List<ScheduleSubject.Teacher>> = _filteredTeachers
+    val filteredTeachers: StateFlow<List<ScheduleSubject.Teacher>> =
+        combine(_allTeachers, _searchQuery) { teachers, rawQuery ->
+            val query = rawQuery.trim()
+            if (query.isBlank()) teachers
+            else teachers.filter { searchMatches(it.displayName, query) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
         loadTeachers()
-        viewModelScope.launch {
-            combine(_allTeachers, _searchQuery) { teachers, rawQuery ->
-                val query = rawQuery.trim()
-                if (query.isBlank()) teachers
-                else teachers.filter { searchMatches(it.displayName, query) }
-            }.collect { _filteredTeachers.value = it }
-        }
     }
 
     fun onSearchQueryChanged(query: String) {
