@@ -50,7 +50,7 @@ function renderCurriculumBody(body, c) {
     // Дисциплины
     for (const d of c.disciplines || []) {
         const chips = el('div.discipline-chips');
-        if (d.hasExam) chips.appendChild(el('span.lesson-chip lesson-chip-muted', { style: { background: 'color-mix(in srgb, var(--md-error) 15%, transparent)', color: 'var(--md-error)' } }, s.controlExam));
+        if (d.hasExam) chips.appendChild(el('span.lesson-chip lesson-chip-error', null, s.controlExam));
         if (d.hasZachet) chips.appendChild(el('span.lesson-chip lesson-chip-secondary', null, s.controlZachet));
         if (d.hasCourseWork) chips.appendChild(el('span.lesson-chip lesson-chip-tertiary', null, s.controlCourseWork));
         if (d.hasCourseProject) chips.appendChild(el('span.lesson-chip lesson-chip-tertiary', null, s.controlCourseProject));

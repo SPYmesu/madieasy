@@ -411,25 +411,18 @@
     font-size: 11px;
     font-weight: 600;
 }
-.lesson-chip-secondary {
-    background: color-mix(in srgb, var(--md-secondary) 15%, transparent);
-    color: var(--md-secondary);
+/* Цветная плашка — её цвет на 15% фоном; варианты задают только --chip. */
+.lesson-chip-secondary, .lesson-chip-primary, .lesson-chip-tertiary, .lesson-chip-error {
+    background: color-mix(in srgb, var(--chip) 15%, transparent);
+    color: var(--chip);
 }
-.lesson-chip-primary {
-    background: color-mix(in srgb, var(--md-primary) 15%, transparent);
-    color: var(--md-primary);
-}
-.lesson-chip-tertiary {
-    background: color-mix(in srgb, var(--md-tertiary) 15%, transparent);
-    color: var(--md-tertiary);
-}
+.lesson-chip-secondary { --chip: var(--md-secondary); }
+.lesson-chip-primary   { --chip: var(--md-primary); }
+.lesson-chip-tertiary  { --chip: var(--md-tertiary); }
+.lesson-chip-error     { --chip: var(--md-error); }
 .lesson-chip-muted {
     background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
     color: var(--md-on-surface-variant);
-}
-.lesson-chip-error {
-    background: color-mix(in srgb, var(--md-error) 15%, transparent);
-    color: var(--md-error);
 }
 
 .lesson-freq {
