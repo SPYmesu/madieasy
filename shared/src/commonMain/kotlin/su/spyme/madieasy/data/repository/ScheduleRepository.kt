@@ -179,25 +179,10 @@ class ScheduleRepository(
      * В календаре лежат интервалы день+месяц для учебного года
      * (сентябрь — сентябрь следующего). Год тут нам не нужен, потому
      * что внутри одного академического года интервалы не пересекаются.
+     * Даты нет в календаре — [WeekType.UNKNOWN].
      */
-    fun getWeekTypeFromCalendar(date: LocalDate, calendar: List<WeekCalendarEntry>): WeekType {
-        val day = date.dayOfMonth
-        val month = date.monthNumber
-        for (entry in calendar) {
-            if (dateInEntry(day, month, entry)) return entry.type
-        }
-        return WeekType.UNKNOWN
-    }
-
-    private fun dateInEntry(day: Int, month: Int, e: WeekCalendarEntry): Boolean {
-        // Интервал внутри одного месяца.
-        if (e.startMonth == e.endMonth) {
-            return month == e.startMonth && day in e.startDay..e.endDay
-        }
-        // Интервал на стыке двух месяцев (например, 29.09 — 04.10).
-        return (month == e.startMonth && day >= e.startDay) ||
-            (month == e.endMonth && day <= e.endDay)
-    }
+    fun getWeekTypeFromCalendar(date: LocalDate, calendar: List<WeekCalendarEntry>): WeekType =
+        weekTypeForDate(date, date, WeekType.UNKNOWN, calendar)
 
     // ----- Выбранный субъект расписания (группа очная/заочная / препод) -----
 

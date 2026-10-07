@@ -46,9 +46,11 @@ fun weekTypeForDate(
 }
 
 private fun dateInCalendarEntry(day: Int, month: Int, e: WeekCalendarEntry): Boolean {
+    // Интервал внутри одного месяца.
     if (e.startMonth == e.endMonth) {
         return month == e.startMonth && day in e.startDay..e.endDay
     }
+    // Интервал на стыке двух месяцев (например, 29.09 — 04.10).
     return (month == e.startMonth && day >= e.startDay) ||
         (month == e.endMonth && day <= e.endDay)
 }
