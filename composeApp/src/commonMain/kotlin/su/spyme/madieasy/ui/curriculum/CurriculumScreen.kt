@@ -176,9 +176,10 @@ private fun DisciplineCard(d: CurriculumDiscipline, s: Strings) {
 
             // Часы в неделю по дисциплине.
             val parts = mutableListOf<String>()
-            if (d.lectureHours > 0) parts += "${s.hoursLectures}: ${d.lectureHours}"
-            if (d.practiceHours > 0) parts += "${s.hoursPractice}: ${d.practiceHours}"
-            if (d.labHours > 0) parts += "${s.hoursLab}: ${d.labHours}"
+            // «Часов в неделю: Лекции 1, Практика 2» — без второго двоеточия.
+            if (d.lectureHours > 0) parts += "${s.hoursLectures} ${d.lectureHours}"
+            if (d.practiceHours > 0) parts += "${s.hoursPractice} ${d.practiceHours}"
+            if (d.labHours > 0) parts += "${s.hoursLab} ${d.labHours}"
             if (parts.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(

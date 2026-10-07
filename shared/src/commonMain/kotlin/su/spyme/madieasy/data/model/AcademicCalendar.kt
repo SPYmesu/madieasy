@@ -105,3 +105,21 @@ data class CachedCalendar(
     val calendar: AcademicCalendar,
     val cachedAt: Long
 )
+
+/** Период графика для подписи «сейчас занятия, до …» / «дальше сессия с …». */
+data class AcademicPeriod(val activity: AcademicActivity, val isNow: Boolean)
+
+private val PERIOD_TYPES = setOf(
+    ActivityType.THEORY, ActivityType.EXAM_SESSION, ActivityType.VACATION,
+    ActivityType.INTERNSHIP_PRODUCTION, ActivityType.INTERNSHIP_ACADEMIC,
+)
+
+/**
+ * Что идёт по графику на [today], а если ничего — что начнётся следующим.
+ * Это главное в графике: стандарт и форма обучения студенту не нужны каждый день.
+ */
+fun AcademicCalendar.currentPeriod(today: LocalDate): AcademicPeriod? {
+    val periods = semesters.flatMap { it.activities }.filter { it.type in PERIOD_TYPES && it.end != null }
+    periods.firstOrNull { today in it.start..it.end!! }?.let { return AcademicPeriod(it, isNow = true) }
+    return periods.filter { it.start > today }.minByOrNull { it.start }?.let { AcademicPeriod(it, isNow = false) }
+}

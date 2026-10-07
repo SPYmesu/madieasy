@@ -322,8 +322,8 @@ export function isShareAnalyticsEnabled() {
 }
 
 /** «0.7.15-BETA (1757148000000)» — то же, что мобилка пишет в настройках. */
-export function appVersionLabel() {
-    return `${_appVersion} (${_buildNumber})`;
+export function appVersionName() {
+    return _appVersion;
 }
 
 /**

@@ -5,6 +5,7 @@
  */
 
 import { store } from './cache.js';
+import { t, currentStrings } from './i18n.js';
 
 export function todayLocal() {
     const d = new Date();
@@ -153,6 +154,30 @@ export async function currentWeekType() {
         ? weekTypeForDate(new Date(cached.cachedAt || Date.now()), today, cached.weekType || 'UNKNOWN', cached.weekCalendar)
         : 'UNKNOWN';
     return wt === 'UNKNOWN' ? fallbackWeekType(today) : wt;
+}
+
+const PERIOD_KEYS = {
+    THEORY: 'periodTheory', EXAM_SESSION: 'periodSession', VACATION: 'periodVacation',
+    INTERNSHIP_PRODUCTION: 'periodInternship', INTERNSHIP_ACADEMIC: 'periodInternship',
+};
+
+/**
+ * «Сейчас занятия, до 29 декабря» / «Дальше сессия с 30 декабря» по учебному
+ * графику, или null. Зеркало currentPeriod + periodText из shared.
+ */
+export function periodText(calendar, today) {
+    const iso = isoDate(today);
+    const periods = (calendar?.semesters || []).flatMap(s => s.activities || [])
+        .filter(a => PERIOD_KEYS[a.type] && a.end);
+    const now = periods.find(a => a.start <= iso && iso <= a.end);
+    const next = now ? null : periods.filter(a => a.start > iso).sort((a, b) => a.start.localeCompare(b.start))[0];
+    const p = now || next;
+    if (!p) return null;
+    const date = dateFromIso(now ? p.end : p.start);
+    return t(now ? 'periodNow' : 'periodNext', {
+        what: t(PERIOD_KEYS[p.type]),
+        date: `${date.getDate()} ${currentStrings().monthsGenitive[date.getMonth()]}`,
+    });
 }
 
 /** Локальная дата в виде «YYYY-MM-DD» — как `LocalDate.toString()`. */

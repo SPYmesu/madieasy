@@ -97,4 +97,14 @@ class DayStatusResolverTest {
     fun `праздник важнее теории`() {
         assertIs<DayStatus.Holiday>(DayStatusResolver.resolve(LocalDate(2026, 11, 4), calendar))
     }
+
+    @Test
+    fun `период графика — текущий, а в промежутке следующий`() {
+        val now = calendar.currentPeriod(LocalDate(2026, 10, 7))!!
+        assertEquals(ActivityType.THEORY to true, now.activity.type to now.isNow)
+        assertEquals(LocalDate(2026, 12, 29), now.activity.end)
+        // 24 января сессия уже кончилась, каникулы с 25-го.
+        val next = calendar.currentPeriod(LocalDate(2027, 1, 24))!!
+        assertEquals(ActivityType.VACATION to false, next.activity.type to next.isNow)
+    }
 }

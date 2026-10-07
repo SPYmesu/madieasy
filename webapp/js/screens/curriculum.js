@@ -65,9 +65,10 @@ export async function renderCurriculum() {
             if (d.hasCourseProject) chips.appendChild(el('span.lesson-chip lesson-chip-tertiary', null, s.controlCourseProject));
 
             const hoursLine = [];
-            if (d.lectureHours) hoursLine.push(`${s.hoursLectures}: ${d.lectureHours}`);
-            if (d.practiceHours) hoursLine.push(`${s.hoursPractice}: ${d.practiceHours}`);
-            if (d.labHours) hoursLine.push(`${s.hoursLab}: ${d.labHours}`);
+            // «Часов в неделю: Лекции 1, Практика 2» — без второго двоеточия.
+            if (d.lectureHours) hoursLine.push(`${s.hoursLectures} ${d.lectureHours}`);
+            if (d.practiceHours) hoursLine.push(`${s.hoursPractice} ${d.practiceHours}`);
+            if (d.labHours) hoursLine.push(`${s.hoursLab} ${d.labHours}`);
 
             const extras = [];
             if (d.rgrCount) extras.push(`${s.workRgr}: ${d.rgrCount}`);

@@ -5,12 +5,12 @@ import { appState } from '../main.js';
 import { api } from '../api.js';
 import { icons } from '../icons.js';
 import {
-    isShareAnalyticsEnabled, setShareAnalytics, event as analyticsEvent, appVersionLabel,
+    isShareAnalyticsEnabled, setShareAnalytics, event as analyticsEvent, appVersionName,
 } from '../analytics.js';
 import { openLink } from '../platform.js';
 import { openBugReportDialog } from '../bug-report.js';
 import { store } from '../cache.js';
-import { dateFromIso, formatDateDot, exportEnd } from '../dateutil.js';
+import { dateFromIso, formatDateDot, exportEnd, periodText } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
@@ -69,11 +69,13 @@ export async function renderSettings() {
     // Состояние сессии видно сразу под пунктом — без захода внутрь, как в
     // мобильных настройках.
     const examSubtitle = examMenuSubtitle(cachedSchedule?.examState);
+    // Вместо «Настроен» — что идёт сейчас и какой план выбран: студент
+    // ничего не настраивал, а «сейчас занятия, до 29 декабря» ему полезно.
     const calendarSubtitle = cachedCalendar
-        ? t('academicCalendarConfigured')
+        ? (periodText(cachedCalendar.calendar, new Date()) || t('academicCalendarConfigured'))
         : t('academicCalendarNotConfigured');
     const curriculumSubtitle = cachedCurriculum
-        ? t('academicCalendarConfigured')
+        ? (cachedCurriculum.curriculum?.meta?.courseSemester || t('academicCalendarConfigured'))
         : t('curriculumNotConfigured');
 
     return scaffold({
@@ -155,7 +157,8 @@ export async function renderSettings() {
                     openLink(DONATE_URL);
                 },
             }),
-            el('div.settings-version', null, `${t('appVersion')} ${appVersionLabel()}`),
+            // Номер сборки студенту ничего не говорит; он уходит в форму обращения.
+            el('div.settings-version', null, `${t('appVersion')} ${appVersionName()}`),
         ],
     });
 }

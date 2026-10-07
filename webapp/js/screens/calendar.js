@@ -4,7 +4,7 @@ import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { store } from '../cache.js';
 import { icons } from '../icons.js';
-import { dateFromIso, formatDateDot } from '../dateutil.js';
+import { dateFromIso, formatDateDot, periodText } from '../dateutil.js';
 
 const CALENDAR_CACHE_KEY = 'app.cachedCalendar';
 
@@ -54,22 +54,28 @@ export async function renderCalendar() {
         if (c.meta?.semester1Start) addRow(s.semester1Start, fmt(c.meta.semester1Start));
         if (c.meta?.semester2Start) addRow(s.semester2Start, fmt(c.meta.semester2Start));
 
-        body.appendChild(el('div.card', null,
+        const metaCard = el('div.card', null,
             el('div.section-subtitle', null, s.academicMeta),
             metaRows,
-        ));
+        );
+
+        // Главное — что идёт сейчас и семестры; стандарт и форма обучения
+        // нужны редко, поэтому они в конце. Зеркало CalendarScreen.kt.
+        const period = periodText(c, new Date());
+        if (period) body.appendChild(el('div.calendar-period', null, period));
 
         // Праздники
+        let holidaysCard = null;
         if (c.holidays && c.holidays.length > 0) {
             const list = el('div');
             for (const h of c.holidays) {
                 const text = h.start === h.end ? fmt(h.start) : `${fmt(h.start)} – ${fmt(h.end)}`;
                 list.appendChild(el('div.holiday-row', null, text));
             }
-            body.appendChild(el('div.card.holidays-card', null,
+            holidaysCard = el('div.card.holidays-card', null,
                 el('div.section-subtitle.error', null, s.holidaysSection),
                 list,
-            ));
+            );
         }
 
         // Семестры
@@ -95,6 +101,8 @@ export async function renderCalendar() {
             }
             body.appendChild(semCard);
         }
+        if (holidaysCard) body.appendChild(holidaysCard);
+        body.appendChild(metaCard);
     }
 
     render();

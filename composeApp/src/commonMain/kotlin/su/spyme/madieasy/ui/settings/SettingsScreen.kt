@@ -12,6 +12,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
+import su.spyme.madieasy.data.model.currentPeriod
+import su.spyme.madieasy.ui.strings.periodText
+import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.ui.icons.LocalIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +55,9 @@ fun SettingsScreen(
     val selectedGroup by viewModel.selectedGroup.collectAsState()
     val cachedCalendar by viewModel.cachedCalendar.collectAsState()
     val cachedCurriculum by viewModel.cachedCurriculum.collectAsState()
+    val today = remember {
+        kotlinx.datetime.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
+    }
     val examState by viewModel.examState.collectAsState()
     val notifSettings by viewModel.notificationSettings.collectAsState()
     TrackScreenView("Settings")
@@ -226,14 +232,19 @@ fun SettingsScreen(
                 ExtraEntry(
                     icon = LocalIcons.CalendarMonth,
                     title = s.academicCalendarMenu,
-                    subtitle = if (cachedCalendar != null) s.academicCalendarConfigured else s.academicCalendarNotConfigured,
+                    // Вместо «Настроен» — что идёт сейчас: студент ничего не настраивал,
+                    // а «сейчас занятия, до 29 декабря» ему полезно.
+                    subtitle = cachedCalendar?.let { cached ->
+                        cached.calendar.currentPeriod(today)?.let { s.periodText(it) } ?: s.academicCalendarConfigured
+                    } ?: s.academicCalendarNotConfigured,
                     onClick = onOpenCalendar
                 )
                 // 3 — Рабочий учебный план
                 ExtraEntry(
                     icon = LocalIcons.MenuBook,
                     title = s.curriculumMenu,
-                    subtitle = if (cachedCurriculum != null) s.academicCalendarConfigured else s.curriculumNotConfigured,
+                    subtitle = cachedCurriculum?.let { it.curriculum.meta.courseSemester.ifBlank { s.academicCalendarConfigured } }
+                        ?: s.curriculumNotConfigured,
                     onClick = onOpenCurriculum
                 )
             }
@@ -340,7 +351,8 @@ fun SettingsScreen(
                 }
                 // Версия
                 Text(
-                    text = "${s.appVersion} ${su.spyme.madieasy.BuildInfo.VERSION_NAME} (${su.spyme.madieasy.BuildInfo.BUILD_NUMBER})",
+                    // Номер сборки студенту ничего не говорит; он уходит в форму обращения.
+                    text = "${s.appVersion} ${su.spyme.madieasy.BuildInfo.VERSION_NAME}",
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),

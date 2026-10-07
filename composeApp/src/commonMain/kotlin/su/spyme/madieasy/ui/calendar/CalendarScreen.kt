@@ -19,6 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
+import su.spyme.madieasy.data.model.currentPeriod
+import su.spyme.madieasy.ui.strings.periodText
+import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.data.model.AcademicActivity
 import su.spyme.madieasy.data.model.AcademicCalendar
 import su.spyme.madieasy.data.model.ActivityType
@@ -90,15 +93,30 @@ fun CalendarScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { MetaCard(calendar, s) }
-
-            if (calendar.holidays.isNotEmpty()) {
-                item { HolidaysCard(calendar.holidays, s) }
+            // Главное — что идёт сейчас и семестры; стандарт и форма обучения
+            // нужны редко, поэтому они в конце.
+            val today = kotlinx.datetime.Clock.System.now()
+                .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
+            calendar.currentPeriod(today)?.let { period ->
+                item {
+                    Text(
+                        text = s.periodText(period),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
             calendar.semesters.forEach { semester ->
                 item { SemesterCard(semester, s) }
             }
+
+            if (calendar.holidays.isNotEmpty()) {
+                item { HolidaysCard(calendar.holidays, s) }
+            }
+
+            item { MetaCard(calendar, s) }
         }
     }
 }
