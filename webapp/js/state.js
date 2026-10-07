@@ -30,26 +30,3 @@ export function atom(initial) {
         },
     };
 }
-
-/** Склеивает несколько атомов в один производный атом. */
-export function derived(atoms, combine) {
-    let value = combine(atoms.map(a => a.get()));
-    const target = new EventTarget();
-    const evt = 'change';
-    atoms.forEach(a => a.subscribe(() => {
-        const next = combine(atoms.map(x => x.get()));
-        if (next !== value) {
-            value = next;
-            target.dispatchEvent(new Event(evt));
-        }
-    }));
-    return {
-        get() { return value; },
-        subscribe(listener) {
-            const handler = () => listener(value);
-            target.addEventListener(evt, handler);
-            queueMicrotask(() => listener(value));
-            return () => target.removeEventListener(evt, handler);
-        },
-    };
-}
