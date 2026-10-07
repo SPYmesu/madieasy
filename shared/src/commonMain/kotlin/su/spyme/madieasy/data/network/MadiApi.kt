@@ -49,12 +49,11 @@ class MadiApi(private val client: HttpClient) {
         response.requireOk()
     }
 
-    suspend fun getGroupsHtml(): String = runRequest {
+    private suspend fun form(path: String, vararg params: Pair<String, Any>): String = runRequest {
         val response = client.submitForm(
-            url = "$BASE_URL/tasks/task3,7_fastview.php",
+            url = "$BASE_URL/tasks/$path",
             formParameters = parameters {
-                append("step_no", "1")
-                append("task_id", "7")
+                params.forEach { (name, value) -> append(name, value.toString()) }
             }
         ) {
             header("X-Requested-With", "XMLHttpRequest")
@@ -62,60 +61,22 @@ class MadiApi(private val client: HttpClient) {
         response.requireOk()
     }
 
-    suspend fun getScheduleHtml(groupId: Int): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/tableFiller.php",
-            formParameters = parameters {
-                append("tab", "7")
-                append("gp_id", groupId.toString())
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    suspend fun getGroupsHtml(): String =
+        form("task3,7_fastview.php", "step_no" to 1, "task_id" to 7)
 
-    suspend fun getExamScheduleHtml(groupId: Int): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/tableFiller.php",
-            formParameters = parameters {
-                append("tab", "3")
-                append("gp_id", groupId.toString())
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    suspend fun getScheduleHtml(groupId: Int): String =
+        form("tableFiller.php", "tab" to 7, "gp_id" to groupId)
+
+    suspend fun getExamScheduleHtml(groupId: Int): String =
+        form("tableFiller.php", "tab" to 3, "gp_id" to groupId)
 
     // ----- task=2: календарь учебного процесса -----
 
-    suspend fun getCalendarLevelsHtml(): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/task2_uchplan.php",
-            formParameters = parameters {
-                append("step_no", "1")
-                append("task_id", "2")
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    suspend fun getCalendarLevelsHtml(): String =
+        form("task2_uchplan.php", "step_no" to 1, "task_id" to 2)
 
-    suspend fun getCalendarSelectorsHtml(levelId: Int): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/task2_uchplan.php",
-            formParameters = parameters {
-                append("step_no", "2")
-                append("task_id", "2")
-                append("kvl_id", levelId.toString())
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    suspend fun getCalendarSelectorsHtml(levelId: Int): String =
+        form("task2_uchplan.php", "step_no" to 2, "task_id" to 2, "kvl_id" to levelId)
 
     suspend fun getCalendarHtml(
         levelId: Int,
@@ -123,22 +84,15 @@ class MadiApi(private val client: HttpClient) {
         formId: Int,
         specialtyId: Int,
         courseNo: Int
-    ): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/tableFiller.php",
-            formParameters = parameters {
-                append("tab", "2")
-                append("tp_year", yearId.toString())
-                append("fo_id", formId.toString())
-                append("spec_id", specialtyId.toString())
-                append("crs_no", courseNo.toString())
-                append("kvl_id", levelId.toString())
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    ): String = form(
+        "tableFiller.php",
+        "tab" to 2,
+        "tp_year" to yearId,
+        "fo_id" to formId,
+        "spec_id" to specialtyId,
+        "crs_no" to courseNo,
+        "kvl_id" to levelId
+    )
 
     // ----- task=4: расписание экзаменов преподавателя -----
 
@@ -147,101 +101,46 @@ class MadiApi(private val client: HttpClient) {
         prName: String,
         yearId: Int,
         semNo: Int
-    ): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/tableFiller.php",
-            formParameters = parameters {
-                append("tab", "4")
-                append("tp_year", yearId.toString())
-                append("sem_no", semNo.toString())
-                append("pr_id", prId.toString())
-                append("pr_name", prName)
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    ): String = form(
+        "tableFiller.php",
+        "tab" to 4,
+        "tp_year" to yearId,
+        "sem_no" to semNo,
+        "pr_id" to prId,
+        "pr_name" to prName
+    )
 
     // ----- task=14: календарь числителя/знаменателя -----
 
-    suspend fun getWeekCalendarHtml(): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/print_calendar.php",
-            formParameters = parameters {
-                append("task_id", "14")
-                append("step_no", "1")
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    suspend fun getWeekCalendarHtml(): String =
+        form("print_calendar.php", "task_id" to 14, "step_no" to 1)
 
     // ----- task=8: расписание преподавателя -----
 
-    suspend fun getTeacherListHtml(): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/task8_prepview.php",
-            formParameters = parameters {
-                append("step_no", "1")
-                append("task_id", "8")
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    suspend fun getTeacherListHtml(): String =
+        form("task8_prepview.php", "step_no" to 1, "task_id" to 8)
 
     suspend fun getTeacherScheduleHtml(
         prId: Int,
         prName: String,
         yearId: Int,
         semNo: Int
-    ): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/tableFiller.php",
-            formParameters = parameters {
-                append("tab", "8")
-                append("tp_year", yearId.toString())
-                append("sem_no", semNo.toString())
-                append("pr_id", prId.toString())
-                append("pr_name", prName)
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    ): String = form(
+        "tableFiller.php",
+        "tab" to 8,
+        "tp_year" to yearId,
+        "sem_no" to semNo,
+        "pr_id" to prId,
+        "pr_name" to prName
+    )
 
     // ----- task=1: рабочий учебный план -----
 
-    suspend fun getCurriculumLevelsHtml(): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/task1_rabplan.php",
-            formParameters = parameters {
-                append("step_no", "1")
-                append("task_id", "1")
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    suspend fun getCurriculumLevelsHtml(): String =
+        form("task1_rabplan.php", "step_no" to 1, "task_id" to 1)
 
-    suspend fun getCurriculumSelectorsHtml(levelId: Int): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/task1_rabplan.php",
-            formParameters = parameters {
-                append("step_no", "2")
-                append("task_id", "1")
-                append("kvl_id", levelId.toString())
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    suspend fun getCurriculumSelectorsHtml(levelId: Int): String =
+        form("task1_rabplan.php", "step_no" to 2, "task_id" to 1, "kvl_id" to levelId)
 
     suspend fun getCurriculumHtml(
         levelId: Int,
@@ -250,21 +149,14 @@ class MadiApi(private val client: HttpClient) {
         specialtyId: Int,
         crsNo: Int,
         crsSem: String
-    ): String = runRequest {
-        val response = client.submitForm(
-            url = "$BASE_URL/tasks/tableFiller.php",
-            formParameters = parameters {
-                append("tab", "1")
-                append("tp_year", yearId.toString())
-                append("fo_id", formId.toString())
-                append("spec_id", specialtyId.toString())
-                append("crs_no", crsNo.toString())
-                append("crs_sem", crsSem)
-                append("kvl_id", levelId.toString())
-            }
-        ) {
-            header("X-Requested-With", "XMLHttpRequest")
-        }
-        response.requireOk()
-    }
+    ): String = form(
+        "tableFiller.php",
+        "tab" to 1,
+        "tp_year" to yearId,
+        "fo_id" to formId,
+        "spec_id" to specialtyId,
+        "crs_no" to crsNo,
+        "crs_sem" to crsSem,
+        "kvl_id" to levelId
+    )
 }
