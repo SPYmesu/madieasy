@@ -1,9 +1,6 @@
 package su.spyme.madieasy.server.api
 
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.Application
-import io.ktor.server.application.install
-import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receiveText
@@ -12,7 +9,6 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
 import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.serialization.json.Json
-import kotlin.time.Duration.Companion.minutes
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -62,34 +58,6 @@ private const val BUG_REPORT_EVENT = "bug_report"
 // "unknown" — иначе кто-нибудь нечестный мог бы раздуть кардинальность
 // метрики.
 private val APP_VALUES = setOf("android", "ios", "webapp")
-
-/**
- * Регистрирует лимитер "app-events" (60 батчей в минуту с одного IP)
- * внутри **единого** install(RateLimit) — Ktor допускает только одну
- * установку плагина на приложение, и эта функция вызывается из общего
- * блока в `module()`.
- */
-fun io.ktor.server.plugins.ratelimit.RateLimitConfig.registerAppEventsLimiter() {
-    register(RateLimitName("app-events")) {
-        rateLimiter(limit = 60, refillPeriod = 1.minutes)
-        requestKey { call ->
-            // Сначала смотрим X-Forwarded-For — публичный трафик ходит
-            // через proxy-хост, и без этого заголовка мы бы лимитировали
-            // по IP proxy-loopback'а, а не реального клиента.
-            call.request.headers["X-Forwarded-For"]?.substringBefore(',')?.trim()
-                ?: call.request.local.remoteHost
-        }
-    }
-}
-
-/**
- * Старый интерфейс, оставлен для тестов, которым достаточно одного
- * лимитера. В проде используется [registerAppEventsLimiter] из общего
- * блока install(RateLimit).
- */
-fun Application.configureAppEventsRateLimit() {
-    install(RateLimit) { registerAppEventsLimiter() }
-}
 
 /**
  * Эндпоинт для пакетной телеметрии от клиентов (мобилка + WebApp).

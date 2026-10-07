@@ -9,6 +9,8 @@ import io.ktor.http.encodeURLParameter
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.ratelimit.RateLimit
+import su.spyme.madieasy.server.plugins.perIp
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.JsonArray
@@ -43,7 +45,7 @@ class NavigationRoutesTest {
     fun `GET buildings отдаёт каталог в прежней форме`() = testApplication {
         application {
             configureSerialization()
-            configureNavigationRateLimit()
+            install(RateLimit) { perIp("nav-route") }
             routing { navigationRoutes(service) }
         }
         val body = client.get("/api/navigation/buildings?client=web").bodyAsText()
@@ -148,7 +150,7 @@ class NavigationRoutesTest {
     private fun io.ktor.server.testing.ApplicationTestBuilder.configureWithRateLimit(svc: NavigationService) {
         application {
             install(ContentNegotiation) { json() }
-            configureNavigationRateLimit()
+            install(RateLimit) { perIp("nav-route") }
             routing { navigationRoutes(svc) }
         }
     }

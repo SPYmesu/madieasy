@@ -4,9 +4,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLParameter
-import io.ktor.server.application.Application
-import io.ktor.server.application.install
-import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.response.header
@@ -18,7 +15,6 @@ import io.ktor.server.routing.route
 import su.spyme.madieasy.data.export.QrEncoder
 import su.spyme.madieasy.data.export.QrSvgRenderer
 import su.spyme.madieasy.server.navigation.model.RouteError
-import kotlin.time.Duration.Companion.minutes
 
 private const val SEARCH_LIMIT_DEFAULT = 10
 private const val SEARCH_LIMIT_MAX = 50
@@ -31,30 +27,6 @@ private const val KNOWN_ROOMS_MAX = 100
  * кириллицы в каждом параметре — не больше 32-й версии) и заодно режет абьюз эндпоинта.
  */
 private const val QR_PARAM_MAX_LENGTH = 64
-
-/**
- * Регистрирует лимитер "nav-route" (60 запросов в минуту на IP) внутри
- * единого install(RateLimit) — Ktor допускает только одну установку
- * плагина, и этот метод вызывается из общего блока в `module()`.
- */
-fun io.ktor.server.plugins.ratelimit.RateLimitConfig.registerNavRouteLimiter() {
-    register(RateLimitName("nav-route")) {
-        rateLimiter(limit = 60, refillPeriod = 1.minutes)
-        requestKey { call ->
-            call.request.headers["X-Forwarded-For"]?.substringBefore(',')?.trim()
-                ?: call.request.local.remoteHost
-        }
-    }
-}
-
-/**
- * Старый интерфейс, оставлен для тестов, которым достаточно одного
- * лимитера. В проде вместо него работает [registerNavRouteLimiter] из
- * общего блока install(RateLimit).
- */
-fun Application.configureNavigationRateLimit() {
-    install(RateLimit) { registerNavRouteLimiter() }
-}
 
 /**
  * @param publicBaseUrl origin, который зашивается в QR-код (`WEBAPP_URL`). Дефолт нужен тестам,

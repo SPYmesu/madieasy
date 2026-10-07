@@ -9,11 +9,32 @@ import io.ktor.server.plugins.compression.deflate
 import io.ktor.server.plugins.compression.gzip
 import io.ktor.server.plugins.compression.minimumSize
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
+import io.ktor.server.plugins.ratelimit.RateLimitConfig
+import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.request.path
 import io.ktor.http.CacheControl
 import io.ktor.http.content.CachingOptions
 import org.slf4j.event.Level
 import su.spyme.madieasy.server.webapp.VERSIONED_PREFIX
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * Лимитер [name] на 60 запросов в минуту с одного IP. Регистрируется
+ * внутри единственного install(RateLimit) — Ktor допускает только одну
+ * установку плагина на приложение.
+ */
+fun RateLimitConfig.perIp(name: String) {
+    register(RateLimitName(name)) {
+        rateLimiter(limit = 60, refillPeriod = 1.minutes)
+        requestKey { call ->
+            // Сначала смотрим X-Forwarded-For — публичный трафик ходит
+            // через proxy-хост, и без этого заголовка мы бы лимитировали
+            // по IP proxy-loopback'а, а не реального клиента.
+            call.request.headers["X-Forwarded-For"]?.substringBefore(',')?.trim()
+                ?: call.request.local.remoteHost
+        }
+    }
+}
 
 fun Application.configureCommon() {
     install(DefaultHeaders) {

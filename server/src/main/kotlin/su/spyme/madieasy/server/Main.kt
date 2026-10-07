@@ -11,9 +11,7 @@ import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
 import io.ktor.server.application.install
 import io.ktor.server.plugins.ratelimit.RateLimit
-import su.spyme.madieasy.server.api.registerAppEventsLimiter
 import su.spyme.madieasy.server.navigation.NavigationService
-import su.spyme.madieasy.server.navigation.registerNavRouteLimiter
 import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.plugins.buildMeterRegistry
 import su.spyme.madieasy.server.plugins.configureCommon
@@ -22,6 +20,7 @@ import su.spyme.madieasy.server.plugins.configureMetrics
 import su.spyme.madieasy.server.plugins.configureRouting
 import su.spyme.madieasy.server.plugins.configureSerialization
 import su.spyme.madieasy.server.plugins.configureStatusPages
+import su.spyme.madieasy.server.plugins.perIp
 import su.spyme.madieasy.server.service.HttpClientFactory
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.service.RoomIndex
@@ -87,8 +86,8 @@ fun Application.module(
     // Все имена лимитеров регистрируем одним install — Ktor допускает
     // ровно одну установку плагина RateLimit на приложение.
     install(RateLimit) {
-        registerAppEventsLimiter()
-        if (navigation != null) registerNavRouteLimiter()
+        perIp("app-events")
+        if (navigation != null) perIp("nav-route")
     }
     configureSerialization()
     configureCors()
