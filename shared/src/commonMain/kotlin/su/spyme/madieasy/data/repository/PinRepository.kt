@@ -22,44 +22,29 @@ class PinRepository(
         private val LESSON_PINS = stringPreferencesKey("lesson_pins")
     }
 
-    val pinsFlow: Flow<List<LessonPin>> = dataStore.data.map { prefs ->
-        val all = readPins(prefs)
-        val cutoff = currentWeekStartEpochDays() - 7 // храним пины только за текущую и прошлую недели
-        all.filter { it.weekStartEpochDays >= cutoff }
+    val pinsFlow: Flow<List<LessonPin>> = dataStore.data.map { cleanup(readPins(it)) }
+
+    suspend fun pinLesson(pin: LessonPin) = update { pins ->
+        pins.filterNot { it.sameSlot(pin.weekStartEpochDays, pin.dayOfWeekIso, pin.timeSlot) } + pin
     }
 
-    suspend fun pinLesson(pin: LessonPin) {
-        dataStore.edit { prefs ->
-            val current = readPins(prefs).toMutableList()
-            current.removeAll {
-                it.weekStartEpochDays == pin.weekStartEpochDays &&
-                    it.dayOfWeekIso == pin.dayOfWeekIso &&
-                    it.timeSlot == pin.timeSlot
-            }
-            current.add(pin)
-            writePins(prefs, cleanup(current))
-        }
+    suspend fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) = update { pins ->
+        pins.filterNot { it.sameSlot(weekStartEpochDays, dayOfWeekIso, timeSlot) }
     }
 
-    suspend fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) {
+    private fun LessonPin.sameSlot(weekStart: Int, day: Int, slot: String) =
+        weekStartEpochDays == weekStart && dayOfWeekIso == day && timeSlot == slot
+
+    private suspend fun update(block: (List<LessonPin>) -> List<LessonPin>) {
         dataStore.edit { prefs ->
-            val current = readPins(prefs).toMutableList()
-            current.removeAll {
-                it.weekStartEpochDays == weekStartEpochDays &&
-                    it.dayOfWeekIso == dayOfWeekIso &&
-                    it.timeSlot == timeSlot
-            }
-            writePins(prefs, cleanup(current))
+            prefs[LESSON_PINS] = repoJson.encodeToString(cleanup(block(readPins(prefs))))
         }
     }
 
     private fun readPins(prefs: Preferences): List<LessonPin> =
         prefs.decode<List<LessonPin>>(LESSON_PINS).orEmpty()
 
-    private fun writePins(prefs: androidx.datastore.preferences.core.MutablePreferences, pins: List<LessonPin>) {
-        prefs[LESSON_PINS] = repoJson.encodeToString(pins)
-    }
-
+    // Храним пины только за текущую и прошлую недели.
     private fun cleanup(pins: List<LessonPin>): List<LessonPin> {
         val cutoff = currentWeekStartEpochDays() - 7
         return pins.filter { it.weekStartEpochDays >= cutoff }
