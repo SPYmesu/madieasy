@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
@@ -83,7 +84,7 @@ class CompareViewModel(
                 val taken = listOfNotNull(left?.id, right?.id)
                 val q = rawQuery.trim()
                 groups.filter {
-                    it.id !in taken && (q.isBlank() || it.name.contains(q, ignoreCase = true))
+                    it.id !in taken && searchMatches(it.name, q)
                 }
             }.collect { _filteredGroups.value = it }
         }

@@ -136,3 +136,30 @@ export async function loadZaochLessons(api, sections, key) {
     }
     return out;
 }
+
+// ---- Поиск по спискам групп и преподавателей ----
+
+const LATIN = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+const CYRILLIC = 'йцукенгшщзхъфывапролджэячсмитьбюё';
+const compactName = (s) => s.toLowerCase().replace(/ё/g, 'е').replace(/[\s.\-]/g, '');
+const nameWords = (s) => s.toLowerCase().replace(/ё/g, 'е').split(/[\s.]+/).filter(Boolean);
+const latinToCyrillic = (s) => [...s.toLowerCase()].map(c => { const i = LATIN.indexOf(c); return i >= 0 ? CYRILLIC[i] : c; }).join('');
+
+/** «фурсов сергей» ↔ «Фурсов С.Б.»: слово запроса — начало слова имени или слово начинается с инициала. */
+function initialsMatch(name, query) {
+    const n = nameWords(name);
+    const w = nameWords(query);
+    if (w.length < 2 || w.length > n.length) return false;
+    return w.every((word, i) => n[i].startsWith(word) || (n[i].length === 1 && word.startsWith(n[i])));
+}
+
+/**
+ * Подходит ли `name` под `query` — зеркало `searchMatches` из shared: не важны
+ * регистр, «ё», пробелы, точки, раскладка («2,bdn1»), полное имя вместо инициалов.
+ */
+export function searchMatches(name, query) {
+    const q = String(query || '').trim();
+    if (!q) return true;
+    return [...new Set([q, latinToCyrillic(q)])].some(v =>
+        compactName(name).includes(compactName(v)) || initialsMatch(name, v));
+}

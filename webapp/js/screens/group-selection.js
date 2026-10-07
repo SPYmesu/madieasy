@@ -7,6 +7,7 @@ import { event as analyticsEvent } from '../analytics.js';
 import {
     mergeGroupChoices, mergeTeachers,
     loadZaochGroupKeys, loadZaochTeacherKeys,
+    searchMatches,
 } from '../subject.js';
 
 // Экран выбора субъекта расписания — зеркало mobile GroupSelectionScreen.
@@ -39,7 +40,7 @@ export async function renderGroupSelection() {
         listEl.replaceChildren();
         if (isTeacher()) {
             const items = q
-                ? state.teachers.filter(x => x.displayName.toLowerCase().includes(q))
+                ? state.teachers.filter(x => searchMatches(x.displayName, q))
                 : state.teachers;
             if (items.length === 0 && !state.loading) {
                 listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
@@ -48,7 +49,7 @@ export async function renderGroupSelection() {
             for (const teacher of items) listEl.appendChild(teacherCard(teacher));
         } else {
             const items = q
-                ? state.groups.filter(g => g.name.toLowerCase().includes(q))
+                ? state.groups.filter(g => searchMatches(g.name, q))
                 : state.groups;
             if (items.length === 0 && !state.loading) {
                 listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));

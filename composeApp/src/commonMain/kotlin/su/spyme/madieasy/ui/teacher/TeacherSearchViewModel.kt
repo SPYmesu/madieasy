@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.Teacher
 import su.spyme.madieasy.data.model.mergeTeachers
@@ -48,7 +49,7 @@ class TeacherSearchViewModel(
             combine(_allTeachers, _searchQuery) { teachers, rawQuery ->
                 val query = rawQuery.trim()
                 if (query.isBlank()) teachers
-                else teachers.filter { it.displayName.contains(query, ignoreCase = true) }
+                else teachers.filter { searchMatches(it.displayName, query) }
             }.collect { _filteredTeachers.value = it }
         }
     }

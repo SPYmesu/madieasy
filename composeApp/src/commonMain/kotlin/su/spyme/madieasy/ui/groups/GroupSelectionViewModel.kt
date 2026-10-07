@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.GroupChoice
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.mergeGroupChoices
@@ -71,9 +72,9 @@ class GroupSelectionViewModel(
     private fun applyFilter() {
         val q = _searchQuery.value.trim()
         _filteredGroups.value = if (q.isBlank()) allGroups
-            else allGroups.filter { it.name.contains(q, ignoreCase = true) }
+            else allGroups.filter { searchMatches(it.name, q) }
         _filteredTeachers.value = if (q.isBlank()) allTeachers
-            else allTeachers.filter { it.displayName.contains(q, ignoreCase = true) }
+            else allTeachers.filter { searchMatches(it.displayName, q) }
     }
 
     fun selectGroup(choice: GroupChoice) {

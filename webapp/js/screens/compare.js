@@ -3,6 +3,7 @@ import { api, ApiError } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
+import { searchMatches } from '../subject.js';
 import { store } from '../cache.js';
 import { findDaySchedule, shouldShowLesson, currentWeekType } from '../dateutil.js';
 import { icons } from '../icons.js';
@@ -128,7 +129,7 @@ export async function renderCompare() {
             const renderList = () => {
                 list.replaceChildren();
                 const q = state.query.trim().toLowerCase();
-                const items = (q ? state.groups.filter(g => g.name.toLowerCase().includes(q)) : state.groups)
+                const items = (q ? state.groups.filter(g => searchMatches(g.name, q)) : state.groups)
                     .filter(g => !taken.includes(g.id));
                 for (const g of items) {
                     list.appendChild(el('div.card.clickable.group-card', { onClick: () => chooseGroup(picking, g) },

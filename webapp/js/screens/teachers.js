@@ -14,6 +14,7 @@ import { event as analyticsEvent } from '../analytics.js';
 import {
     mergeTeachers, loadZaochTeacherKeys, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
     teacherHref,
+    searchMatches,
 } from '../subject.js';
 
 const FAVORITES_KEY = 'app.favoriteTeachers';
@@ -58,7 +59,7 @@ export async function renderTeacherSearch(params) {
     function renderList() {
         listEl.replaceChildren();
         const q = state.query.trim().toLowerCase();
-        const all = q ? state.all.filter(x => x.displayName.toLowerCase().includes(q)) : state.all;
+        const all = q ? state.all.filter(x => searchMatches(x.displayName, q)) : state.all;
 
         if (!q && state.favs.length > 0) {
             listEl.appendChild(el('div.section-title', null, '★'));
