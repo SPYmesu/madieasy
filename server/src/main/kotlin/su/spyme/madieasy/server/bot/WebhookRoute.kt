@@ -59,7 +59,7 @@ fun Route.botRoutes(
     config: ServerConfig,
     bot: TelegramBot,
     service: MadiService,
-    registry: MeterRegistry? = null,
+    registry: MeterRegistry,
 ) {
     post(config.webhookPath) {
         val raw = call.receiveText()
@@ -80,10 +80,10 @@ private suspend fun handleUpdate(
     update: JsonObject,
     bot: TelegramBot,
     service: MadiService,
-    registry: MeterRegistry?,
+    registry: MeterRegistry,
 ) {
     val type = UPDATE_TYPES.firstOrNull { update[it] != null } ?: "unknown"
-    registry?.counter("bot_updates_total", "type", type)?.increment()
+    registry.counter("bot_updates_total", "type", type).increment()
 
     val payload = update[type]?.jsonObject ?: return
     timed(registry, type) {
@@ -96,12 +96,11 @@ private suspend fun handleUpdate(
 }
 
 private inline fun timed(
-    registry: MeterRegistry?,
+    registry: MeterRegistry,
     handler: String,
     block: () -> Unit,
 ) {
-    val r = registry ?: return run { block() }
-    val sample = Timer.start(r)
+    val sample = Timer.start(registry)
     var outcome = "ok"
     try {
         block()
@@ -109,7 +108,7 @@ private inline fun timed(
         outcome = "error"
         throw e
     } finally {
-        sample.stop(r.timer("bot_handler_seconds", "handler", handler, "outcome", outcome))
+        sample.stop(registry.timer("bot_handler_seconds", "handler", handler, "outcome", outcome))
     }
 }
 
@@ -147,7 +146,7 @@ private suspend fun handleInlineQuery(
     query: JsonObject,
     bot: TelegramBot,
     service: MadiService,
-    registry: MeterRegistry?,
+    registry: MeterRegistry,
 ) {
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
@@ -156,22 +155,20 @@ private suspend fun handleInlineQuery(
     // цифры (скорее всего ищут номер группы), только буквы (скорее всего
     // ищут по факультету/кафедре) или смешанное. Сам текст никуда не
     // пишем — чтобы поисковые истории пользователей не утекали в метрики.
-    if (registry != null) {
-        registry.summary("bot_inline_query_length").record(q.length.toDouble())
-        val shape = when {
-            q.isEmpty() -> "empty"
-            q.any { it.isDigit() } && q.any { it.isLetter() } -> "mixed"
-            q.any { it.isDigit() } -> "numeric"
-            q.any { it.isLetter() } -> "alpha"
-            else -> "other"
-        }
-        registry.counter("bot_inline_query_shape_total", "shape", shape).increment()
+    registry.summary("bot_inline_query_length").record(q.length.toDouble())
+    val shape = when {
+        q.isEmpty() -> "empty"
+        q.any { it.isDigit() } && q.any { it.isLetter() } -> "mixed"
+        q.any { it.isDigit() } -> "numeric"
+        q.any { it.isLetter() } -> "alpha"
+        else -> "other"
     }
+    registry.counter("bot_inline_query_shape_total", "shape", shape).increment()
 
     if (PROMO_TRIGGERS.any { q.equals(it, ignoreCase = true) }) {
         val results = buildJsonArray { addPromoArticle(bot) }
         bot.answerInlineQuery(queryId, results, cacheTimeSec = 60)
-        registry?.counter("bot_inline_query_results_total", "outcome", "promo")?.increment()
+        registry.counter("bot_inline_query_results_total", "outcome", "promo").increment()
         return
     }
 
@@ -182,12 +179,12 @@ private suspend fun handleInlineQuery(
     }
 
     if (matches.isEmpty()) {
-        registry?.counter("bot_inline_query_results_total", "outcome", "no_match")?.increment()
+        registry.counter("bot_inline_query_results_total", "outcome", "no_match").increment()
         bot.answerInlineQuery(queryId, buildJsonArray { /* пусто */ }, cacheTimeSec = 5)
         return
     }
-    registry?.counter("bot_inline_query_results_total", "outcome", "match")?.increment()
-    registry?.summary("bot_inline_query_matches")?.record(matches.size.toDouble())
+    registry.counter("bot_inline_query_results_total", "outcome", "match").increment()
+    registry.summary("bot_inline_query_matches").record(matches.size.toDouble())
 
     // Здесь `inline_match` НЕ пишем. Каждое нажатие клавиши — это новый
     // inline_query, и если логировать здесь, любая «промежуточная»

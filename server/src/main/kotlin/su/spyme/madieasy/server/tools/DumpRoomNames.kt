@@ -2,6 +2,7 @@ package su.spyme.madieasy.server.tools
 
 import kotlinx.coroutines.runBlocking
 import su.spyme.madieasy.data.network.MadiApi
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.navigation.AliasResolver
 import su.spyme.madieasy.server.navigation.DataLoader
@@ -31,8 +32,8 @@ fun main(args: Array<String>) {
     outDir.mkdirs()
 
     val httpClient = HttpClientFactory.create()
-    val cache = CacheService(null)
-    val service = MadiService(MadiApi(httpClient), cache, null)
+    val cache = CacheService(SimpleMeterRegistry())
+    val service = MadiService(MadiApi(httpClient), cache, SimpleMeterRegistry())
 
     val navDataDirEnv = System.getenv("NAV_DATA_DIR")
     val navData = if (navDataDirEnv != null) {

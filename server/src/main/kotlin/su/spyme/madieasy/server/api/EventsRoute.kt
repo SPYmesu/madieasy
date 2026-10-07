@@ -90,35 +90,35 @@ private val APP_VALUES = setOf("android", "ios", "webapp")
  * обрезается до 4KB, поле `extra` фильтруется по whitelist'у, длинные
  * строки тоже обрезаются.
  */
-fun Route.eventsRoutes(registry: MeterRegistry?, service: MadiService? = null) {
+fun Route.eventsRoutes(registry: MeterRegistry, service: MadiService) {
     rateLimit(RateLimitName("app-events")) {
         post("/api/_events") {
             val text = call.receiveText()
             if (text.length > MAX_PAYLOAD_BYTES) {
-                registry?.counter("app_events_dropped_total", "reason", "too_big")?.increment()
+                registry.counter("app_events_dropped_total", "reason", "too_big").increment()
                 call.respond(HttpStatusCode.PayloadTooLarge)
                 return@post
             }
 
             val array: JsonArray = try {
                 json.parseToJsonElement(text) as? JsonArray ?: run {
-                    registry?.counter("app_events_dropped_total", "reason", "invalid")?.increment()
+                    registry.counter("app_events_dropped_total", "reason", "invalid").increment()
                     call.respond(HttpStatusCode.BadRequest, "expected JSON array")
                     return@post
                 }
             } catch (_: Exception) {
-                registry?.counter("app_events_dropped_total", "reason", "invalid")?.increment()
+                registry.counter("app_events_dropped_total", "reason", "invalid").increment()
                 call.respond(HttpStatusCode.BadRequest, "malformed JSON")
                 return@post
             }
 
             if (array.size > MAX_BATCH_SIZE) {
-                registry?.counter("app_events_dropped_total", "reason", "too_big")?.increment()
+                registry.counter("app_events_dropped_total", "reason", "too_big").increment()
                 call.respond(HttpStatusCode.PayloadTooLarge, "max $MAX_BATCH_SIZE events per batch")
                 return@post
             }
 
-            registry?.summary("app_events_batch_size")?.record(array.size.toDouble())
+            registry.summary("app_events_batch_size").record(array.size.toDouble())
 
             // Один раз на батч подтягиваем словарь id → название группы.
             // Зачем: при заходе через deep-link ?startapp=group-NNNN
@@ -128,9 +128,8 @@ fun Route.eventsRoutes(registry: MeterRegistry?, service: MadiService? = null) {
             // на две строки — "1бИТСн3 (9959)" и "#9959 (9959)".
             // Подмена идёт через 12-часовой кэш групп в MadiService,
             // так что накладные расходы тут практически нулевые.
-            val groupNames: Map<Int, String>? = service?.let {
-                runCatching { it.getGroups().associate { g -> g.id to g.name } }.getOrNull()
-            }
+            val groupNames: Map<Int, String>? =
+                runCatching { service.getGroups().associate { it.id to it.name } }.getOrNull()
 
             var accepted = 0
             for (raw in array) {
@@ -190,7 +189,7 @@ private fun healGroupName(raw: JsonObject, groupNames: Map<Int, String>?): JsonO
     return JsonObject(newRaw)
 }
 
-private fun processEvent(raw: JsonObject, registry: MeterRegistry?): JsonObject? {
+private fun processEvent(raw: JsonObject, registry: MeterRegistry): JsonObject? {
     val kind = raw["kind"]?.jsonPrimitive?.contentOrNull ?: return null
     val app = raw["app"]?.jsonPrimitive?.contentOrNull
         ?.takeIf { it in APP_VALUES }
@@ -216,17 +215,17 @@ private fun processEvent(raw: JsonObject, registry: MeterRegistry?): JsonObject?
             raw["name"]?.jsonPrimitive?.contentOrNull?.take(60) ?: "unknown",
         )
         else -> {
-            registry?.counter("app_events_dropped_total", "reason", "invalid")?.increment()
+            registry.counter("app_events_dropped_total", "reason", "invalid").increment()
             return null
         }
     }
-    registry?.counter(
+    registry.counter(
         counter,
         "app", app,
         labelKey, label,
         "screen", screen,
         "app_version", appVersion,
-    )?.increment()
+    ).increment()
 
     // У события «сообщить об ошибке» в stackTrace лежит диагностика,
     // которую пользователь приложил осознанно, — храним её так же, как

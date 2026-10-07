@@ -13,7 +13,7 @@ import kotlin.time.Duration
  * запросы не запустят несколько загрузчиков — выполнится один, остальные
  * подождут результата.
  *
- * Если передан [MeterRegistry], отдаёт метрики Prometheus:
+ * Пишет метрики Prometheus в [MeterRegistry]:
  *
  * - `cache_hits_total{prefix}` — попадания в кэш. Префикс — это часть
  *   ключа до двоеточия: `schedule:123` → `schedule`.
@@ -26,7 +26,7 @@ import kotlin.time.Duration
  * - `cache_size` — gauge с текущим количеством записей.
  */
 class CacheService(
-    private val registry: MeterRegistry? = null,
+    private val registry: MeterRegistry,
 ) {
 
     private data class Entry<T>(val value: T, val expiresAtMillis: Long)
@@ -38,11 +38,9 @@ class CacheService(
     init {
         // Gauge живой — Micrometer сам вызовет .size при каждом скрейпе,
         // никакого таймера крутить не нужно.
-        if (registry != null) {
-            Gauge.builder("cache_size") { synchronized(store) { store.size.toDouble() } }
-                .description("Сколько записей сейчас лежит в кэше (по всем префиксам)")
-                .register(registry)
-        }
+        Gauge.builder("cache_size") { synchronized(store) { store.size.toDouble() } }
+            .description("Сколько записей сейчас лежит в кэше (по всем префиксам)")
+            .register(registry)
     }
 
     suspend fun <T : Any> getOrLoad(
@@ -56,11 +54,11 @@ class CacheService(
         synchronized(store) {
             val entry = store[key]
             if (entry != null && entry.expiresAtMillis > now()) {
-                registry?.counter("cache_hits_total", "prefix", prefix)?.increment()
+                registry.counter("cache_hits_total", "prefix", prefix).increment()
                 return entry.value as T
             }
         }
-        registry?.counter("cache_misses_total", "prefix", prefix)?.increment()
+        registry.counter("cache_misses_total", "prefix", prefix).increment()
         // Медленный путь — берём mutex именно по этому ключу, чтобы
         // параллельные запросы не запустили loader дважды.
         val mutex = globalMutex.withLock {
@@ -73,7 +71,7 @@ class CacheService(
             synchronized(store) {
                 val entry = store[key]
                 if (entry != null && entry.expiresAtMillis > now()) {
-                    registry?.counter("cache_hits_total", "prefix", prefix)?.increment()
+                    registry.counter("cache_hits_total", "prefix", prefix).increment()
                     return@withLock entry.value as T
                 }
             }
@@ -89,19 +87,18 @@ class CacheService(
         val removed = synchronized(store) { store.remove(key) != null }
         if (removed) {
             val prefix = key.substringBefore(':')
-            registry?.counter("cache_invalidations_total", "prefix", prefix)?.increment()
+            registry.counter("cache_invalidations_total", "prefix", prefix).increment()
         }
     }
 
     private suspend inline fun <T> timedLoad(prefix: String, block: () -> T): T {
-        val r = registry ?: return block()
-        val sample = Timer.start(r)
+        val sample = Timer.start(registry)
         return try {
             val result = block()
-            sample.stop(r.timer("cache_loads_seconds", "prefix", prefix, "outcome", "ok"))
+            sample.stop(registry.timer("cache_loads_seconds", "prefix", prefix, "outcome", "ok"))
             result
         } catch (e: Throwable) {
-            sample.stop(r.timer("cache_loads_seconds", "prefix", prefix, "outcome", "error"))
+            sample.stop(registry.timer("cache_loads_seconds", "prefix", prefix, "outcome", "error"))
             throw e
         }
     }

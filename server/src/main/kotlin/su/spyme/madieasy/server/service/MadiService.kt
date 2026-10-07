@@ -31,7 +31,7 @@ import kotlin.time.Duration.Companion.minutes
 class MadiService(
     private val api: MadiApi,
     private val cache: CacheService,
-    private val registry: MeterRegistry? = null,
+    private val registry: MeterRegistry,
 ) {
     /**
      * Время последнего успешного запроса к МАДИ по каждой задаче, в
@@ -45,26 +45,24 @@ class MadiService(
     private val lastSuccessMillis = ConcurrentHashMap<String, Long>()
 
     init {
-        if (registry != null) {
-            // Заранее регистрируем gauge на все известные task'и, чтобы
-            // метрика существовала с самого старта. Иначе после деплоя
-            // в Grafana будет «No data» до первого реального запроса —
-            // и это выглядит как сломанный мониторинг.
-            val tasks = listOf(
-                "groups", "schedule", "exams", "weekType", "weekCalendar",
-                "calendarLevels", "calendarSelectors", "calendar",
-                "curriculumLevels", "curriculumSelectors", "curriculum",
-                "teachers", "teacherSchedule", "teacherExams",
-            )
-            tasks.forEach { task ->
-                Gauge.builder("madi_last_success_seconds") {
-                    val ts = lastSuccessMillis[task] ?: return@builder Double.NaN
-                    (System.currentTimeMillis() - ts) / 1000.0
-                }
-                    .tag("task", task)
-                    .description("Секунд с момента последнего успешного запроса к МАДИ по этой задаче")
-                    .register(registry)
+        // Заранее регистрируем gauge на все известные task'и, чтобы
+        // метрика существовала с самого старта. Иначе после деплоя
+        // в Grafana будет «No data» до первого реального запроса —
+        // и это выглядит как сломанный мониторинг.
+        val tasks = listOf(
+            "groups", "schedule", "exams", "weekType", "weekCalendar",
+            "calendarLevels", "calendarSelectors", "calendar",
+            "curriculumLevels", "curriculumSelectors", "curriculum",
+            "teachers", "teacherSchedule", "teacherExams",
+        )
+        tasks.forEach { task ->
+            Gauge.builder("madi_last_success_seconds") {
+                val ts = lastSuccessMillis[task] ?: return@builder Double.NaN
+                (System.currentTimeMillis() - ts) / 1000.0
             }
+                .tag("task", task)
+                .description("Секунд с момента последнего успешного запроса к МАДИ по этой задаче")
+                .register(registry)
         }
     }
 
@@ -239,18 +237,17 @@ class MadiService(
      * - `error` — любая другая ошибка, включая баги парсера.
      */
     private suspend inline fun <T> timedUpstream(task: String, block: () -> T): T {
-        val r = registry ?: return block()
-        val sample = Timer.start(r)
+        val sample = Timer.start(registry)
         return try {
             val result = block()
-            sample.stop(r.timer("madi_upstream_seconds", "task", task, "outcome", "ok"))
+            sample.stop(registry.timer("madi_upstream_seconds", "task", task, "outcome", "ok"))
             lastSuccessMillis[task] = System.currentTimeMillis()
             result
         } catch (e: MadiNetworkException) {
-            sample.stop(r.timer("madi_upstream_seconds", "task", task, "outcome", "network_error"))
+            sample.stop(registry.timer("madi_upstream_seconds", "task", task, "outcome", "network_error"))
             throw e
         } catch (e: Throwable) {
-            sample.stop(r.timer("madi_upstream_seconds", "task", task, "outcome", "error"))
+            sample.stop(registry.timer("madi_upstream_seconds", "task", task, "outcome", "error"))
             throw e
         }
     }

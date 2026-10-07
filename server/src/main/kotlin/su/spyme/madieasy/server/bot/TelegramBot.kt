@@ -28,7 +28,7 @@ class TelegramBot(
     private val client: HttpClient,
     private val token: String,
     val webappUrl: String,
-    private val registry: MeterRegistry? = null,
+    private val registry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger("TelegramBot")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -92,8 +92,7 @@ class TelegramBot(
     }
 
     private suspend fun postJson(method: String, body: JsonObject): JsonObject? {
-        val r = registry
-        val sample = r?.let { Timer.start(it) }
+        val sample = Timer.start(registry)
         var outcome = "ok"
         try {
             val response = client.post(endpoint(method)) {
@@ -114,8 +113,8 @@ class TelegramBot(
             outcome = "exception"
             return null
         } finally {
-            r?.counter("bot_send_total", "method", method, "outcome", outcome)?.increment()
-            sample?.stop(r?.timer("bot_send_seconds", "method", method, "outcome", outcome))
+            registry.counter("bot_send_total", "method", method, "outcome", outcome).increment()
+            sample.stop(registry.timer("bot_send_seconds", "method", method, "outcome", outcome))
         }
     }
 }
