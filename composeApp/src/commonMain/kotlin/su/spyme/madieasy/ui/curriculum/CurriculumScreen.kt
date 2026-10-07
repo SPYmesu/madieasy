@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.Curriculum
 import su.spyme.madieasy.data.model.CurriculumDiscipline
 import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.ui.schedule.Pill
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 
@@ -169,7 +170,7 @@ private fun DisciplineCard(d: CurriculumDiscipline, s: Strings) {
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     badges.forEach { (label, color) ->
-                        ControlBadge(label, color)
+                        Pill(label, color)
                     }
                 }
             }
@@ -219,20 +220,4 @@ private fun FlowRow(
         verticalArrangement = verticalArrangement,
         content = { content() }
     )
-}
-
-@Composable
-private fun ControlBadge(label: String, color: Color) {
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = color.copy(alpha = 0.15f)
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
 }

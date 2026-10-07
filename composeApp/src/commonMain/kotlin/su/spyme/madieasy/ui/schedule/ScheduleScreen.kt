@@ -1335,22 +1335,11 @@ private fun LessonCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LessonTypeChip(type = lesson.type, alpha = contentAlpha, strings = strings)
+                LessonTypeChip(type = lesson.type, strings = strings, alpha = contentAlpha)
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isPinned) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = strings.pinnedBadge,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        Pill(strings.pinnedBadge, MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
                     }
                     val freqLabel = frequencyLabel(lesson.frequency, strings)
@@ -1509,30 +1498,6 @@ private fun LessonProgressBar(progress: Float, isCurrent: Boolean) {
                 .fillMaxWidth(fraction = animatedProgress.coerceIn(0f, 1f))
                 .clip(RoundedCornerShape(2.dp))
                 .background(barColor)
-        )
-    }
-}
-
-@Composable
-private fun LessonTypeChip(type: LessonType, alpha: Float, strings: Strings) {
-    val (label, color) = when (type) {
-        LessonType.LECTURE -> strings.lecture to MaterialTheme.colorScheme.secondary
-        LessonType.PRACTICE -> strings.practice to MaterialTheme.colorScheme.primary
-        LessonType.LAB -> strings.lab to MaterialTheme.colorScheme.tertiary
-        LessonType.OTHER -> strings.lesson to MaterialTheme.colorScheme.onSurfaceVariant
-        LessonType.EXAM -> strings.examLabel to MaterialTheme.colorScheme.error
-    }
-
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = color.copy(alpha = 0.15f * alpha)
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = color.copy(alpha = alpha),
-            fontWeight = FontWeight.SemiBold
         )
     }
 }
@@ -1796,13 +1761,4 @@ private fun getLessonState(timeStr: String, currentTime: Instant): LessonState {
         now in start..end -> LessonState.CURRENT
         else -> LessonState.UPCOMING
     }
-}
-
-private fun frequencyLabel(frequency: Frequency, s: Strings): String = when (frequency) {
-    Frequency.WEEKLY -> ""
-    Frequency.NUMERATOR -> s.numerator
-    Frequency.DENOMINATOR -> s.denominator
-    Frequency.NUMERATOR_MONTHLY -> s.numeratorMonthly
-    Frequency.DENOMINATOR_MONTHLY -> s.denominatorMonthly
-    Frequency.OTHER -> ""
 }

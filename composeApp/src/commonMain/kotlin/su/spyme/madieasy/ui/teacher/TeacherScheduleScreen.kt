@@ -32,14 +32,14 @@ import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.data.model.TeacherLesson
-import su.spyme.madieasy.data.model.LessonType
-import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.navigation.RoomBadge
 import su.spyme.madieasy.ui.schedule.ExamCard
+import su.spyme.madieasy.ui.schedule.LessonTypeChip
+import su.spyme.madieasy.ui.schedule.frequencyLabel
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -382,38 +382,6 @@ private fun ZaochDateCard(date: LocalDate, lessons: List<ZaochLesson>, s: String
             }
         }
     }
-}
-
-@Composable
-private fun LessonTypeChip(type: LessonType, s: Strings) {
-    val (label, color) = when (type) {
-        LessonType.LECTURE -> s.lecture to MaterialTheme.colorScheme.secondary
-        LessonType.PRACTICE -> s.practice to MaterialTheme.colorScheme.primary
-        LessonType.LAB -> s.lab to MaterialTheme.colorScheme.tertiary
-        LessonType.OTHER -> s.lesson to MaterialTheme.colorScheme.onSurfaceVariant
-        LessonType.EXAM -> s.examLabel to MaterialTheme.colorScheme.error
-    }
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = color.copy(alpha = 0.15f)
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-private fun frequencyLabel(frequency: Frequency, s: Strings): String = when (frequency) {
-    Frequency.WEEKLY -> ""
-    Frequency.NUMERATOR -> s.numerator
-    Frequency.DENOMINATOR -> s.denominator
-    Frequency.NUMERATOR_MONTHLY -> s.numeratorMonthly
-    Frequency.DENOMINATOR_MONTHLY -> s.denominatorMonthly
-    Frequency.OTHER -> ""
 }
 
 private fun formatDate(date: kotlinx.datetime.LocalDate): String {
