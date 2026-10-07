@@ -90,34 +90,11 @@ function tgCloudUsable() {
  * таймаутом. Если callback так и не пришёл (привет, tdesktop 9.6) —
  * Promise отклоняется, и вызывающий честно идёт в localStorage.
  */
-function tgCall(method, key, value) {
-    const cloud = TG().CloudStorage;
-    return new Promise((resolve, reject) => {
-        let done = false;
-        const timer = setTimeout(() => {
-            if (done) return;
-            done = true;
-            reject(new Error(`CloudStorage.${method} timeout`));
-        }, CLOUD_TIMEOUT_MS);
-        const cb = (err, val) => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            if (err) reject(err);
-            else resolve(val);
-        };
-        try {
-            if (method === 'setItem') cloud.setItem(key, value, cb);
-            else if (method === 'removeItem') cloud.removeItem(key, cb);
-            else if (method === 'getKeys') cloud.getKeys(cb);
-            else if (method === 'getItems') cloud.getItems(key, cb);
-            else cloud.getItem(key, cb);
-        } catch (e) {
-            done = true;
-            clearTimeout(timer);
-            reject(e);
-        }
+function tgCall(method, ...args) {
+    const call = new Promise((resolve, reject) => {
+        TG().CloudStorage[method](...args, (err, val) => (err ? reject(err) : resolve(val)));
     });
+    return withTimeout(call, CLOUD_TIMEOUT_MS, `CloudStorage.${method}`);
 }
 
 const tgCloud = {
