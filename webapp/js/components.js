@@ -6,22 +6,9 @@
 
 /** Фабрика DOM-элементов. `el('div.card', { onClick, dataset: {…} }, children…)`. */
 export function el(tag, props, ...children) {
-    let cls = '';
-    let id = '';
-    const hashIdx = tag.indexOf('#');
-    const dotIdx = tag.indexOf('.');
-    let name = tag;
-    if (hashIdx >= 0 || dotIdx >= 0) {
-        const cut = Math.min(...[hashIdx, dotIdx].filter(i => i >= 0));
-        name = tag.slice(0, cut);
-        const rest = tag.slice(cut);
-        cls = rest.split('.').slice(1).join(' ').replace(/#[^.]+/, '');
-        const m = rest.match(/#([^.]+)/);
-        if (m) id = m[1];
-    }
+    const [name, ...classes] = tag.split('.');
     const node = document.createElement(name);
-    if (cls) node.className = cls;
-    if (id) node.id = id;
+    if (classes.length) node.className = classes.join(' ');
     if (props) {
         for (const [k, v] of Object.entries(props)) {
             if (v === undefined || v === null || v === false) continue;
