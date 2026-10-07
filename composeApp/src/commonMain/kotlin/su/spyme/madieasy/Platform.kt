@@ -65,3 +65,10 @@ expect fun networkType(): String
  * мерить cold-start latency.
  */
 expect fun millisSinceStart(): Long
+
+/**
+ * Подстраивает системное оформление под тему приложения, а не под тему
+ * телефона: значки статус-бара и панели навигации, на Android 12+ ещё и
+ * заставку при запуске. [followSystem] — тема выбрана «как в системе».
+ */
+expect fun applySystemTheme(dark: Boolean, followSystem: Boolean)

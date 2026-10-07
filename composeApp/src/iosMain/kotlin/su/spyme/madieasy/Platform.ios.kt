@@ -172,3 +172,6 @@ actual fun installAnalyticsCrashHandler() {
         }
     )
 }
+
+// На iOS статус-бар пока следует системной теме.
+actual fun applySystemTheme(dark: Boolean, followSystem: Boolean) {}

@@ -178,3 +178,38 @@ actual fun installAnalyticsCrashHandler() {
             ?: kotlin.system.exitProcess(1)
     }
 }
+
+private var appNightMode: Int? = null
+
+actual fun applySystemTheme(dark: Boolean, followSystem: Boolean) {
+    currentActivity?.window?.let { window ->
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            // До Android 10 подложку под кнопками рисует enableEdgeToEdge по
+            // системной теме, и значки под неё не трогаем — иначе пропадут.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+    appNightMode = when {
+        followSystem -> android.app.UiModeManager.MODE_NIGHT_AUTO
+        dark -> android.app.UiModeManager.MODE_NIGHT_YES
+        else -> android.app.UiModeManager.MODE_NIGHT_NO
+    }
+    // Тема «как в системе» читает её из конфигурации приложения, а там до
+    // записи лежит тема, сохранённая для заставки в прошлый раз.
+    if (followSystem) saveAppNightMode()
+}
+
+/**
+ * Запоминает тему приложения для системной заставки (Android 12+). Зовётся,
+ * когда приложение уходит с экрана: на старте тема сначала берётся по
+ * умолчанию, а сохранённая приходит следом, и запись сразу дёргала бы
+ * конфигурацию дважды на каждом запуске.
+ */
+fun saveAppNightMode() {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+    val mode = appNightMode ?: return
+    appContext.getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(mode)
+}

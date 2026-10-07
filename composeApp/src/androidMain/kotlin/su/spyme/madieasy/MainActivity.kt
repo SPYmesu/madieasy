@@ -15,6 +15,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        saveAppNightMode()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         setCurrentActivity(null)
