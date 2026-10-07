@@ -141,5 +141,3 @@ export function isLessonPinned(lesson, allAtTime, pins, weekStartEpochDays, dayO
     const targetIdx = ((pinnedIdx + sameTypeOffset) % n + n) % n;
     return allAtTime[targetIdx].subject === lesson.subject;
 }
-
-export { isoDayNumber };

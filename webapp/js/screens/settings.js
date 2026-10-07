@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, card, openSheet } from '../components.js';
+import { el, topBar, scaffold, openSheet } from '../components.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';

@@ -117,10 +117,6 @@ export function openSheet(content, { onClose } = {}) {
     return close;
 }
 
-export function card({ onClick, className = '' } = {}, ...children) {
-    return el(`div.card ${className}`, { onClick }, ...children);
-}
-
 export function scaffold({ topBar, children, padBottom = true } = {}) {
     return el('section.screen',
         null,

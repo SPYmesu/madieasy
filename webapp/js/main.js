@@ -181,9 +181,6 @@ async function withTimeout(label, ms, p) {
 }
 
 async function main() {
-    // Сообщаем inline-проверке из index.html, что ES-модули реально
-    // запустились (а не свалились на парсе).
-    try { window.__bootReady = true; } catch {}
     dbg.step('starting…');
 
     // Статические JSON не зависят от настроек — запускаем их сразу и
