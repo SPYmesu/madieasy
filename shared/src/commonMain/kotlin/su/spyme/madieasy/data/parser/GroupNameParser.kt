@@ -1,6 +1,7 @@
 package su.spyme.madieasy.data.parser
 
 import su.spyme.madieasy.data.model.EducationLevel
+import su.spyme.madieasy.data.model.SpecialtyOption
 import su.spyme.madieasy.data.model.StudyForm
 
 data class GroupNameInfo(
@@ -8,7 +9,15 @@ data class GroupNameInfo(
     val form: StudyForm,
     val level: EducationLevel,
     val specialtyCode: String
-)
+) {
+    /** Форма обучения группы, если МАДИ её предлагает, иначе первая из предложенных. */
+    internal fun pickFormId(forms: List<StudyForm>): Int? =
+        (forms.firstOrNull { it == form } ?: forms.firstOrNull())?.id
+
+    /** Специальность, чей код совпал с кодом из имени группы. */
+    internal fun pickSpecialty(specialties: List<SpecialtyOption>): SpecialtyOption? =
+        specialties.firstOrNull { GroupNameParser.extractSpecialtyCode(it.displayName) == specialtyCode }
+}
 
 object GroupNameParser {
     /**

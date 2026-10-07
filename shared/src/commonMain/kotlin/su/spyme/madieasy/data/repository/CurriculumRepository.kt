@@ -79,13 +79,8 @@ class CurriculumRepository(
         val selectors = CurriculumParser.parseSelectors(selectorsHtml)
         if (selectors.years.isEmpty()) return false
 
-        val formId = selectors.forms.firstOrNull { it == info.form }?.id
-            ?: selectors.forms.firstOrNull()?.id
-            ?: return false
-
-        val specialty = selectors.specialties.firstOrNull { spec ->
-            GroupNameParser.extractSpecialtyCode(spec.displayName) == info.specialtyCode
-        } ?: return false
+        val formId = info.pickFormId(selectors.forms) ?: return false
+        val specialty = info.pickSpecialty(selectors.specialties) ?: return false
 
         val currentMonth = Clock.System.now()
             .toLocalDateTime(TimeZone.currentSystemDefault()).monthNumber

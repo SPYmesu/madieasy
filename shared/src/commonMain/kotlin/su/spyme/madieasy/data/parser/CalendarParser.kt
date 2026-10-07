@@ -1,6 +1,7 @@
 package su.spyme.madieasy.data.parser
 
 import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.nodes.Document
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.*
 
@@ -17,31 +18,34 @@ object CalendarParser {
 
     fun parseSelectors(html: String): CalendarSelectors {
         val doc = Ksoup.parse(html)
+        val courses = doc.select("select#kurs_sel option").mapNotNull { opt ->
+            opt.attr("value").toIntOrNull()
+        }
+        return CalendarSelectors(parseYears(doc), parseForms(doc), parseSpecialties(doc), courses)
+    }
 
-        val years = doc.select("select#year_sel option").mapNotNull { opt ->
+    // Год, форма и специальность в формах календаря и учебного плана одинаковые.
+
+    internal fun parseYears(doc: Document): List<AcademicYearOption> =
+        doc.select("select#year_sel option").mapNotNull { opt ->
             val id = opt.attr("value").toIntOrNull() ?: return@mapNotNull null
             val display = opt.text().trim().ifEmpty { return@mapNotNull null }
             AcademicYearOption(id, display)
         }
 
-        val forms = doc.select("select#forma_sel option").mapNotNull { opt ->
+    internal fun parseForms(doc: Document): List<StudyForm> =
+        doc.select("select#forma_sel option").mapNotNull { opt ->
             val id = opt.attr("value").toIntOrNull() ?: return@mapNotNull null
             StudyForm.fromId(id)
         }
 
-        val specialties = doc.select("select#spec_sel option").mapNotNull { opt ->
+    internal fun parseSpecialties(doc: Document): List<SpecialtyOption> =
+        doc.select("select#spec_sel option").mapNotNull { opt ->
             val id = opt.attr("value").toIntOrNull() ?: return@mapNotNull null
             if (id <= 0) return@mapNotNull null
             val display = opt.text().trim().ifEmpty { return@mapNotNull null }
             SpecialtyOption(id, display)
         }
-
-        val courses = doc.select("select#kurs_sel option").mapNotNull { opt ->
-            opt.attr("value").toIntOrNull()
-        }
-
-        return CalendarSelectors(years, forms, specialties, courses)
-    }
 
     fun parseCalendar(html: String): AcademicCalendar? {
         val text = html.trim()
@@ -56,7 +60,7 @@ object CalendarParser {
         return AcademicCalendar(meta = meta, holidays = holidays, semesters = semesters)
     }
 
-    private fun parseMeta(doc: com.fleeksoft.ksoup.nodes.Document): CalendarMeta? {
+    private fun parseMeta(doc: Document): CalendarMeta? {
         val infoTable = doc.selectFirst("table#uch_info") ?: return null
         val rows = infoTable.select("tr")
         var standard = ""
@@ -95,7 +99,7 @@ object CalendarParser {
         )
     }
 
-    private fun parseHolidays(doc: com.fleeksoft.ksoup.nodes.Document): List<DateRange> {
+    private fun parseHolidays(doc: Document): List<DateRange> {
         val table = doc.selectFirst("table#holidays") ?: return emptyList()
         return table.select("tr").mapNotNull { row ->
             val td = row.selectFirst("td") ?: return@mapNotNull null
@@ -103,7 +107,7 @@ object CalendarParser {
         }
     }
 
-    private fun parseSemesters(doc: com.fleeksoft.ksoup.nodes.Document): List<SemesterSchedule> {
+    private fun parseSemesters(doc: Document): List<SemesterSchedule> {
         // Берём все timetable-таблицы, кроме таблицы каникул.
         val tables = doc.select("table.timetable").filter { it.id() != "holidays" }
         val result = mutableListOf<SemesterSchedule>()

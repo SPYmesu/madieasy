@@ -9,22 +9,6 @@ object CurriculumParser {
 
     fun parseSelectors(html: String): CurriculumSelectors {
         val doc = Ksoup.parse(html)
-
-        val years = doc.select("select#year_sel option").mapNotNull { opt ->
-            val id = opt.attr("value").toIntOrNull() ?: return@mapNotNull null
-            val display = opt.text().trim().ifEmpty { return@mapNotNull null }
-            AcademicYearOption(id, display)
-        }
-        val forms = doc.select("select#forma_sel option").mapNotNull { opt ->
-            val id = opt.attr("value").toIntOrNull() ?: return@mapNotNull null
-            StudyForm.fromId(id)
-        }
-        val specialties = doc.select("select#spec_sel option").mapNotNull { opt ->
-            val id = opt.attr("value").toIntOrNull() ?: return@mapNotNull null
-            if (id <= 0) return@mapNotNull null
-            val display = opt.text().trim().ifEmpty { return@mapNotNull null }
-            SpecialtyOption(id, display)
-        }
         val courses = doc.select("select#kurs_sel option").mapNotNull { opt ->
             val id = opt.attr("value").toIntOrNull() ?: return@mapNotNull null
             val display = opt.text().trim().ifEmpty { return@mapNotNull null }
@@ -34,7 +18,12 @@ object CurriculumParser {
             CourseSemesterOption(id, display, course, isAutumn)
         }
 
-        return CurriculumSelectors(years, forms, specialties, courses)
+        return CurriculumSelectors(
+            CalendarParser.parseYears(doc),
+            CalendarParser.parseForms(doc),
+            CalendarParser.parseSpecialties(doc),
+            courses
+        )
     }
 
     fun parseCurriculum(html: String): Curriculum? {
