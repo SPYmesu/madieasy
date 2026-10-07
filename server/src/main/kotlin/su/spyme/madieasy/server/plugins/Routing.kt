@@ -46,10 +46,8 @@ fun Application.configureRouting(
 
         // Эндпоинт для Prometheus scrape. Закрыт METRICS_TOKEN — на хосте
         // proxy виртхост публичный, в открытый интернет /metrics торчать
-        // не должно. Токен можно передать тремя способами (по приоритету):
-        //   - Authorization: Bearer <token>  (как делает сам Prometheus)
-        //   - X-Metrics-Token: <token>       (для ручных тулзов)
-        //   - ?token=<token>                 (удобно для curl)
+        // не должно. Токен приходит как `Authorization: Bearer <token>` —
+        // так его шлёт Prometheus.
         get("/metrics") {
             val expected = config.metricsToken
             if (expected.isNullOrBlank()) {
@@ -57,10 +55,7 @@ fun Application.configureRouting(
                 return@get
             }
             val authHeader = call.request.headers["Authorization"]
-            val bearerToken = authHeader?.removePrefix("Bearer ")?.takeIf { it != authHeader }
-            val provided = bearerToken
-                ?: call.request.headers["X-Metrics-Token"]
-                ?: call.request.queryParameters["token"]
+            val provided = authHeader?.removePrefix("Bearer ")?.takeIf { it != authHeader }
             if (provided != expected) {
                 // Считаем неудачные попытки доступа — по ним хорошо видно
                 // сканеры, которые ломятся на /metrics. reason=missing
