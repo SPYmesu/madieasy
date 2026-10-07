@@ -490,6 +490,8 @@ fun stringsRu() = Strings(
     colorGroupSurface = "Фон, карточки и текст",
     colorGroupOutline = "Линии",
     texts = mapOf(
+        "offlineCachedFrom" to "Нет интернета — показано расписание от {date}",
+        "madiDownCachedFrom" to "Сайт МАДИ не отвечает — показано расписание от {date}",
         "bugReportContactHint" to "Как с вами связаться, если нужно (Telegram, почта)",
         "teacherSelectionTitle" to "Выбор преподавателя",
         "periodNow" to "Сейчас {what}, до {date}",
@@ -814,6 +816,8 @@ fun stringsEn() = Strings(
     colorGroupSurface = "Background, cards and text",
     colorGroupOutline = "Lines",
     texts = mapOf(
+        "offlineCachedFrom" to "No internet — showing the schedule from {date}",
+        "madiDownCachedFrom" to "The MADI website isn’t responding — showing the schedule from {date}",
         "bugReportContactHint" to "How to reach you, if you like (Telegram, email)",
         "teacherSelectionTitle" to "Choose a teacher",
         "periodNow" to "Now: {what}, until {date}",
@@ -1138,6 +1142,8 @@ fun stringsAr() = Strings(
     colorGroupSurface = "الخلفية والبطاقات والنص",
     colorGroupOutline = "الخطوط",
     texts = mapOf(
+        "offlineCachedFrom" to "لا يوجد إنترنت — يُعرض الجدول من {date}",
+        "madiDownCachedFrom" to "موقع MADI لا يستجيب — يُعرض الجدول من {date}",
         "bugReportContactHint" to "كيف نتواصل معك إن أردت (تيليغرام، بريد)",
         "teacherSelectionTitle" to "اختيار المعلم",
         "periodNow" to "الآن: {what} حتى {date}",
@@ -1462,6 +1468,8 @@ fun stringsFr() = Strings(
     colorGroupSurface = "Fond, cartes et texte",
     colorGroupOutline = "Lignes",
     texts = mapOf(
+        "offlineCachedFrom" to "Pas d’internet — emploi du temps du {date}",
+        "madiDownCachedFrom" to "Le site du MADI ne répond pas — emploi du temps du {date}",
         "bugReportContactHint" to "Comment vous joindre, si vous voulez (Telegram, e-mail)",
         "teacherSelectionTitle" to "Choix de l’enseignant",
         "periodNow" to "En ce moment : {what}, jusqu’au {date}",
@@ -1792,6 +1800,8 @@ fun stringsPt() = Strings(
     colorGroupSurface = "Fundo, cartões e texto",
     colorGroupOutline = "Linhas",
     texts = mapOf(
+        "offlineCachedFrom" to "Sem internet — a mostrar o horário de {date}",
+        "madiDownCachedFrom" to "O site do MADI não responde — a mostrar o horário de {date}",
         "bugReportContactHint" to "Como o contactar, se quiser (Telegram, e-mail)",
         "teacherSelectionTitle" to "Escolha do professor",
         "periodNow" to "Agora: {what}, até {date}",

@@ -231,6 +231,19 @@ export async function renderSchedule() {
             bannerHostEl.appendChild(renderYearTransitionBanner(state.yearTransitionPrompt));
             return;
         }
+        // Обновить не вышло — говорим, почему и насколько старое расписание
+        // на экране: молчаливый кэш выглядел как свежий. Зеркало ScheduleScreen.kt.
+        if (state.stale) {
+            const d = new Date(state.stale.since);
+            const s = currentStrings();
+            const date = `${d.getDate()} ${s.monthsGenitive[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            bannerHostEl.appendChild(
+                el('div.banner.banner-info.clickable', { onClick: () => loadAll(true) },
+                    el('span.banner-text', null, t(state.stale.offline ? 'offlineCachedFrom' : 'madiDownCachedFrom', { date })),
+                    el('span.banner-action', null, t('retry')),
+                ),
+            );
+        }
         if (isGroup && !state.academicCalendar) {
             bannerHostEl.appendChild(
                 el('div.banner.banner-info.clickable', {
@@ -950,11 +963,15 @@ export async function renderSchedule() {
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
             state.examState = examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
+            state.stale = null;
             cacheSchedule();
         } catch (e) {
-            // Сеть отвалилась, но кэш уже нарисован — молчим и оставляем
-            // его: экран с ошибкой вместо расписания тут только мешает.
-            if (!hasUsableCache) {
+            // Сеть отвалилась, но кэш уже нарисован — вместо экрана ошибки
+            // оставляем его и подписываем плашкой, от какого он числа.
+            // ApiError — сервер ответил, но МАДИ нет; иначе не дошёл запрос.
+            if (hasUsableCache) {
+                state.stale = { since: cachedSchedule.cachedAt || Date.now(), offline: !(e instanceof ApiError) };
+            } else {
                 state.error = e instanceof ApiError && e.code === 'madi_unavailable'
                     ? t('networkErrorMessage')
                     : (e.message || t('loadingError'));

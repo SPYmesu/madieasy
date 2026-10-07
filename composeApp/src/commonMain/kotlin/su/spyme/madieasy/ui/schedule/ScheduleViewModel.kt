@@ -76,6 +76,10 @@ class ScheduleViewModel(
     private val _cachedAt = MutableStateFlow<Long?>(null)
     val cachedAt: StateFlow<Long?> = _cachedAt
 
+    /** Обновление не удалось и показан кэш — от этого момента. null — данные свежие. */
+    private val _staleSince = MutableStateFlow<Long?>(null)
+    val staleSince: StateFlow<Long?> = _staleSince
+
     private val _weekCalendar = MutableStateFlow<List<WeekCalendarEntry>>(emptyList())
     val weekCalendar: StateFlow<List<WeekCalendarEntry>> = _weekCalendar
 
@@ -466,6 +470,7 @@ class ScheduleViewModel(
         try {
             _schedule.value = repository.refreshSchedule(groupId)
             _cachedAt.value = null
+            _staleSince.value = null
         } catch (e: Exception) {
             scheduleError = e
         }
@@ -479,6 +484,7 @@ class ScheduleViewModel(
             if (cached != null) {
                 _schedule.value = cached.schedule
                 _cachedAt.value = cached.cachedAt
+                _staleSince.value = cached.cachedAt
             } else {
                 _error.value = scheduleError.message
             }

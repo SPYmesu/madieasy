@@ -82,6 +82,7 @@ fun ScheduleScreen(
     val examState by viewModel.examState.collectAsState()
     val lessonPins by viewModel.lessonPins.collectAsState()
     val lessonNotes by viewModel.lessonNotes.collectAsState()
+    val staleSince by viewModel.staleSince.collectAsState()
     // Субъект: очная группа рендерится из [schedule], заочная группа и
     // преподаватель — из сессионных пар по датам (collectAsState нужны,
     // чтобы пейджер перерисовался, когда данные догрузятся).
@@ -303,6 +304,16 @@ fun ScheduleScreen(
                     },
                     onDismiss = { viewModel.dismissYearTransition(prompt) }
                 )
+            }
+
+            // Обновить не вышло — говорим, почему и насколько старое расписание
+            // на экране: молчаливый кэш выглядел как свежий.
+            staleSince?.let { at ->
+                val dt = Instant.fromEpochMilliseconds(at).toLocalDateTime(TimeZone.currentSystemDefault())
+                val date = "${dt.dayOfMonth} ${s.monthsGenitive[dt.monthNumber - 1]}, " +
+                    "${dt.hour.toString().padStart(2, '0')}:${dt.minute.toString().padStart(2, '0')}"
+                val key = if (su.spyme.madieasy.networkType() == "none") "offlineCachedFrom" else "madiDownCachedFrom"
+                CalendarSetupBanner(text = s.text(key).replace("{date}", date), action = s.retry, onClick = viewModel::refresh)
             }
 
             if (calendar == null) {
