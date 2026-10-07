@@ -2,29 +2,9 @@ package su.spyme.madieasy.analytics
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import su.spyme.madieasy.di.AppDependencies
-
-/**
- * Возвращает [CoroutineExceptionHandler], который отправляет
- * неперехваченные ошибки корутин в
- * [AppDependencies.analytics.error]. Удобно навесить на
- * `viewModelScope.launch` в ViewModel'ях, где ошибки сейчас тонут
- * в блоках `try { ... } catch (_: Exception) { }`.
- *
- * CancellationException игнорируем — это нормальная ситуация, когда
- * экран ушёл из back stack посреди загрузки.
- */
-fun analyticsExceptionHandler(screen: String): CoroutineExceptionHandler =
-    CoroutineExceptionHandler { _, error ->
-        if (error is CancellationException) return@CoroutineExceptionHandler
-        runCatching {
-            AppDependencies.analytics.error(error, screen = screen)
-        }
-    }
 
 /** Хелпер: разово отправить событие из не-композабельного кода. */
 fun track(name: String, screen: String? = null, extra: Map<String, JsonElement>? = null) {
