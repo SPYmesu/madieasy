@@ -49,9 +49,6 @@ class SettingsRepository(
 
     val yearTransitionSeenFlow: Flow<String?> = dataStore.data.map { it[YEAR_TRANSITION_SEEN] }
 
-    suspend fun getYearTransitionSeen(): String? =
-        dataStore.data.first()[YEAR_TRANSITION_SEEN]
-
     suspend fun markYearTransitionSeen(year: String) {
         dataStore.edit { it[YEAR_TRANSITION_SEEN] = year }
     }

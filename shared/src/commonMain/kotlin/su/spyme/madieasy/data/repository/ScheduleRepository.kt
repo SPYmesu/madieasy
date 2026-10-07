@@ -36,7 +36,6 @@ class ScheduleRepository(
         // Столько же, сколько сервер держит список групп в своём кэше.
         private const val GROUPS_TTL_MILLIS = 12L * 60 * 60 * 1000
         private val CACHED_WEEK_TYPE = stringPreferencesKey("cached_week_type")
-        private val CACHED_WEEK_TYPE_AT = longPreferencesKey("cached_week_type_at")
         private val CACHED_EXAMS = stringPreferencesKey("cached_exams")
         private val CACHED_WEEK_CALENDAR = stringPreferencesKey("cached_week_calendar")
     }
@@ -52,10 +51,7 @@ class ScheduleRepository(
     suspend fun refreshWeekType(): WeekType {
         val response = api.getWeekType()
         val type = ScheduleParser.parseWeekType(response)
-        dataStore.edit { prefs ->
-            prefs[CACHED_WEEK_TYPE] = type.name
-            prefs[CACHED_WEEK_TYPE_AT] = nowMillis()
-        }
+        dataStore.edit { it[CACHED_WEEK_TYPE] = type.name }
         return type
     }
 

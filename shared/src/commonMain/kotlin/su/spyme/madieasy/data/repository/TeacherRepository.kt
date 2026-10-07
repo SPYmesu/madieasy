@@ -22,11 +22,6 @@ class TeacherRepository(private val api: MadiApi) {
         return list
     }
 
-    fun findByName(name: String): Teacher? {
-        val trimmed = name.trim().replace(Regex("\\s+"), " ")
-        return cachedTeachers?.firstOrNull { it.name == trimmed }
-    }
-
     // Год и семестр приезжают вместе со списком преподавателей — если
     // расписание запросили раньше списка (избранный преподаватель на
     // старте), список подгружаем сами.
