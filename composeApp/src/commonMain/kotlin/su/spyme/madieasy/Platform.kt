@@ -72,3 +72,6 @@ expect fun millisSinceStart(): Long
  * заставку при запуске. [followSystem] — тема выбрана «как в системе».
  */
 expect fun applySystemTheme(dark: Boolean, followSystem: Boolean)
+
+/** Локаль для DatePicker по тегу вида «ru-RU». */
+expect fun calendarLocale(languageTag: String): androidx.compose.material3.CalendarLocale

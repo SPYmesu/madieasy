@@ -213,3 +213,6 @@ fun saveAppNightMode() {
     val mode = appNightMode ?: return
     appContext.getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(mode)
 }
+
+actual fun calendarLocale(languageTag: String): androidx.compose.material3.CalendarLocale =
+    java.util.Locale.forLanguageTag(languageTag)

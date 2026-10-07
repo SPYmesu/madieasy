@@ -181,9 +181,16 @@ fun ScheduleScreen(
     }
 
     if (showDatePicker) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = currentPageDate.toEpochDays() * MILLIS_PER_DAY
-        )
+        val language by su.spyme.madieasy.di.AppDependencies.settingsRepository.settings
+            .collectAsState(initial = su.spyme.madieasy.data.model.AppSettings())
+        // Месяцы и дни — на языке приложения, а не системы; регион RU даёт
+        // неделю с понедельника при любом языке, как в расписании МАДИ.
+        val pickerState = remember(language.language) {
+            DatePickerState(
+                locale = su.spyme.madieasy.calendarLocale("${language.language.code}-RU"),
+                initialSelectedDateMillis = currentPageDate.toEpochDays() * MILLIS_PER_DAY,
+            )
+        }
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {

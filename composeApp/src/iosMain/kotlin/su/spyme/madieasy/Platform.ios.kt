@@ -175,3 +175,6 @@ actual fun installAnalyticsCrashHandler() {
 
 // На iOS статус-бар пока следует системной теме.
 actual fun applySystemTheme(dark: Boolean, followSystem: Boolean) {}
+
+actual fun calendarLocale(languageTag: String): androidx.compose.material3.CalendarLocale =
+    platform.Foundation.NSLocale(localeIdentifier = languageTag.replace('-', '_'))
