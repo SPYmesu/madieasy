@@ -165,14 +165,16 @@ class ScheduleViewModel(
     init {
         // Перепланируем уведомления, если поменялись настройки или
         // расписание — чтобы пользователю не приходили старые/чужие.
+        // Календарь недель и учебный график тоже: по ним считается тип недели
+        // каждого дня и пропускаются праздники.
         viewModelScope.launch {
             combine(
                 settingsRepository.notificationSettingsFlow,
                 _schedule,
-                _weekType,
+                combine(_weekType, _weekCalendar, academicCalendar, ::Triple),
                 _selectedGroup
-            ) { notifSettings, sched, wt, group ->
-                NotificationPlanner.reschedule(sched, wt, notifSettings, group)
+            ) { notifSettings, sched, (wt, weekCal, calendar), group ->
+                NotificationPlanner.reschedule(sched, wt, weekCal, calendar, notifSettings, group)
             }.collect {}
         }
 
