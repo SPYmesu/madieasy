@@ -224,9 +224,14 @@ export function resolveDayStatus(date, calendar) {
     if (dayIndex(date) === 6) return { kind: 'Weekend' };
     if (!calendar) return { kind: 'Regular' };
 
+    // Даты графика — «YYYY-MM-DD», как kotlinx-serialization пишет LocalDate:
+    // такие строки сравниваются как даты.
+    const iso = isoDate(date);
+    const inRange = (start, end) => !!start && !!end && start <= iso && iso <= end;
+
     // Праздники имеют приоритет надо всем остальным.
     for (const h of calendar.holidays || []) {
-        if (isDateInRange(date, h.start, h.end)) {
+        if (inRange(h.start, h.end)) {
             const text = h.start === h.end ? h.start : `${h.start} – ${h.end}`;
             return { kind: 'Holiday', rangeText: text };
         }
@@ -237,9 +242,9 @@ export function resolveDayStatus(date, calendar) {
         .filter(a => a.end != null);
     if (activities.length === 0) return { kind: 'Regular' };
 
-    const match = activities.find(a => isDateInRange(date, a.start, a.end || a.start));
+    const match = activities.find(a => inRange(a.start, a.end || a.start));
     if (!match) {
-        return inSemesterWithoutRanges(date, calendar)
+        return inSemesterWithoutRanges(iso, calendar)
             ? { kind: 'Regular' }
             : { kind: 'NotInSemester' };
     }
@@ -263,52 +268,24 @@ export function resolveDayStatus(date, calendar) {
  * опубликовано. Такой семестр считается идущим от своего начала до
  * начала следующего, иначе он целиком выглядел бы как «вне семестра».
  */
-function inSemesterWithoutRanges(date, calendar) {
+function inSemesterWithoutRanges(iso, calendar) {
     const semesters = calendar.semesters || [];
-    const startOf = (sem) => parseIso(
-        (sem.activities || []).find(a => a.type === 'SEMESTER_START')?.start);
-    const starts = semesters.map(startOf).filter(s => s != null).sort((a, b) => a - b);
+    const startOf = (sem) => (sem.activities || []).find(a => a.type === 'SEMESTER_START')?.start || null;
+    const starts = semesters.map(startOf).filter(s => s != null).sort();
     // У последнего семестра следующего маркера нет, поэтому его край —
     // начало следующего учебного года: сам маркер конца не задаёт.
-    const anchor = parseIso(calendar.meta?.semester1Start) ?? starts[0] ?? null;
+    const anchor = calendar.meta?.semester1Start || starts[0] || null;
     const nextYearStart = anchor == null ? null : plusYear(anchor);
-    const d = isoToDate(date);
     return semesters.some(sem => {
         if ((sem.activities || []).some(a => a.end != null)) return false;
         const start = startOf(sem);
         if (start == null) return false;
         const limit = starts.find(s => s > start) ?? nextYearStart;
-        return limit != null && d >= start && d < limit;
+        return limit != null && iso >= start && iso < limit;
     });
 }
 
-function plusYear(ms) {
-    const d = new Date(ms);
-    const year = d.getUTCFullYear() + 1;
-    const month = d.getUTCMonth();
-    // 29 февраля прижимаем к последнему дню месяца, как kotlinx-datetime:
-    // без этого Date.UTC переносит дату на 1 марта.
-    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-    return Date.UTC(year, month, Math.min(d.getUTCDate(), lastDay));
-}
-
-function isDateInRange(date, startIso, endIso) {
-    const d = isoToDate(date);
-    const s = parseIso(startIso);
-    const e = parseIso(endIso);
-    if (!s || !e) return false;
-    return d >= s && d <= e;
-}
-
-function parseIso(iso) {
-    if (!iso) return null;
-    // Принимаем «YYYY-MM-DD» — это формат, в который
-    // kotlinx-serialization сериализует LocalDate по умолчанию.
-    const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return null;
-    return Date.UTC(+m[1], +m[2] - 1, +m[3]);
-}
-
-function isoToDate(date) {
-    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+/** Та же дата годом позже. 29 февраля прижимаем к 28-му, как kotlinx-datetime. */
+function plusYear(iso) {
+    return `${+iso.slice(0, 4) + 1}${iso.slice(4, 10)}`.replace(/-02-29$/, '-02-28');
 }

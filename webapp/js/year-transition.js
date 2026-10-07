@@ -7,6 +7,7 @@
  * поздравляет с выпуском.
  */
 import { store } from './cache.js';
+import { isoDate } from './dateutil.js';
 
 const SEEN_KEY = 'app.yearTransitionSeen';
 
@@ -31,10 +32,11 @@ export function detectYearTransition({ today, currentGroup, calendar, allGroups,
         .filter(a => a.type !== 'VACATION' && a.type !== 'SEMESTER_START');
     if (activities.length === 0) return null;
 
-    const ends = activities.map(a => isoEpoch(a.end || a.start)).filter(x => x != null);
+    // Даты «YYYY-MM-DD» сравниваются как строки.
+    const ends = activities.map(a => a.end || a.start).filter(Boolean);
     if (ends.length === 0) return null;
-    const lastStudyEndEpoch = Math.max(...ends);
-    if (todayEpoch(today) <= lastStudyEndEpoch) return null;
+    const lastStudyEnd = ends.sort()[ends.length - 1];
+    if (isoDate(today) <= lastStudyEnd) return null;
 
     const info = parseGroupName(currentGroup.name);
     if (!info) return null;
@@ -43,14 +45,6 @@ export function detectYearTransition({ today, currentGroup, calendar, allGroups,
 
     if (nextGroup) return { kind: 'NextCourse', currentGroup, nextGroup, year };
     return { kind: 'Graduation', currentGroup, year };
-}
-
-function todayEpoch(d) { return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); }
-function isoEpoch(iso) {
-    if (!iso) return null;
-    const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return null;
-    return Date.UTC(+m[1], +m[2] - 1, +m[3]);
 }
 
 /**
