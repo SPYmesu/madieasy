@@ -371,7 +371,7 @@ export async function renderSchedule() {
     }
 
     function renderLessonCard(lesson, date, opts) {
-        const { dayMinutesNow, isLessonToday, isFirstUpcoming, conflicts, isPinned, hasNote, previousLesson } = opts;
+        const { dayMinutesNow, isLessonToday, isFirstUpcoming, conflicts, isPinned, note, previousLesson } = opts;
         const s = currentStrings();
         const range = parseTimeRange(lesson.time);
         let stateOfLesson = 'UPCOMING';
@@ -422,10 +422,7 @@ export async function renderSchedule() {
                     }),
                 )
                 : null,
-            el('div.lesson-subject-row', null,
-                el('span.lesson-subject', null, lesson.subject),
-                hasNote ? el('span.note-dot', { title: t('noteButton') }) : null,
-            ),
+            el('div.lesson-subject', null, lesson.subject),
             el('div.lesson-meta-row', null,
                 el(`span.lesson-chip lesson-chip-${typeChipColor}`, null, typeChipLabel),
                 el('div.lesson-meta-right', null,
@@ -434,13 +431,20 @@ export async function renderSchedule() {
                 ),
             ),
             lesson.teacher ? el('div.lesson-teacher', null, lesson.teacher) : null,
+            // Сама заметка, а не точка-намёк: чтобы прочесть «сдать отчёт»,
+            // не нужно открывать шторку.
+            note ? el('div.lesson-note', null, `✎ ${note}`) : null,
         );
 
-        attachLongPress(card, () => {
-            openLessonSheet({
-                lesson, date, conflicts, pins: pinsAtom.get() || [],
-            });
+        const openSheet = () => openLessonSheet({
+            lesson, date, conflicts, pins: pinsAtom.get() || [],
         });
+        let longPressedAt = 0;
+        attachLongPress(card, () => { longPressedAt = Date.now(); openSheet(); });
+        // Шторка открывается и обычным тапом: долгое нажатие никто не находил.
+        // После долгого нажатия браузер досылает click — его пропускаем,
+        // иначе шторка открылась бы дважды.
+        card.addEventListener('click', () => { if (Date.now() - longPressedAt > 700) openSheet(); });
         return card;
     }
 
@@ -505,10 +509,10 @@ export async function renderSchedule() {
                 list.appendChild(el('div.lesson-gap', null,
                     el('span', null, `${s.lessonGap} ${formatGap(range.start - prevEnd, s)}`)));
             }
-            const hasNote = !!findNote(owner, lesson.subject, date);
+            const note = findNote(owner, lesson.subject, date)?.text || null;
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow, isLessonToday: isToday, isFirstUpcoming: index === firstUpcomingIdx,
-                conflicts: [lesson], isPinned: false, hasNote, previousLesson: lessons[index - 1] || null,
+                conflicts: [lesson], isPinned: false, note, previousLesson: lessons[index - 1] || null,
             }));
             if (range) prevEnd = range.end;
         });
@@ -577,12 +581,12 @@ export async function renderSchedule() {
             }
             const conflicts = freqFiltered.filter(l => l.time === lesson.time);
             const isPinned = isLessonPinned(lesson, conflicts, pins, weekStart, dayIso);
-            const hasNote = !!findNote(owner, lesson.subject, date);
+            const note = findNote(owner, lesson.subject, date)?.text || null;
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow,
                 isLessonToday: isToday,
                 isFirstUpcoming: index === firstUpcomingIdx,
-                conflicts, isPinned, hasNote,
+                conflicts, isPinned, note,
                 previousLesson: lessons[index - 1] || null,
             }));
             if (range) prevEnd = range.end;

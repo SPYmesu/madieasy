@@ -1193,7 +1193,7 @@ private fun DayPage(
                     isLessonPinned(lesson, allAtTime, pins, ws, date.dayOfWeek.isoDayNumber)
                 } else false
 
-                val hasNote = date != null && notes.noteFor(noteOwner, lesson.subject, date) != null
+                val note = date?.let { notes.noteFor(noteOwner, lesson.subject, it) }?.text
 
                 // Стрелку «как пройти» показываем только когда навигация
                 // доступна (рантайм-гейт) и кабинет есть на схемах.
@@ -1205,8 +1205,8 @@ private fun DayPage(
                     strings = strings,
                     timeHint = timeHint,
                     isPinned = isPinned,
-                    hasNote = hasNote,
-                    onLongPress = if (onLessonLongPress != null) {
+                    note = note,
+                    onOpenDetails = if (onLessonLongPress != null) {
                         { onLessonLongPress(lesson, allAtTime) }
                     } else null,
                     onOpenRoute = if (navTo != null) {
@@ -1227,8 +1227,8 @@ private fun LessonCard(
     strings: Strings,
     timeHint: String? = null,
     isPinned: Boolean = false,
-    hasNote: Boolean = false,
-    onLongPress: (() -> Unit)? = null,
+    note: String? = null,
+    onOpenDetails: (() -> Unit)? = null,
     onOpenRoute: (() -> Unit)? = null,
 ) {
     val progress = if (showProgress) calculateLessonProgress(lesson.time, currentTime) else null
@@ -1246,9 +1246,11 @@ private fun LessonCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (onLongPress != null) Modifier.combinedClickable(
-                    onClick = {},
-                    onLongClick = onLongPress
+                // Шторка с деталями открывается и обычным тапом: долгое нажатие
+                // никто не находил, а тап по карточке ничего не делал.
+                if (onOpenDetails != null) Modifier.combinedClickable(
+                    onClick = onOpenDetails,
+                    onLongClick = onOpenDetails
                 ) else Modifier
             ),
         colors = CardDefaults.cardColors(containerColor = cardColor),
@@ -1323,25 +1325,12 @@ private fun LessonCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Название предмета и маленькая точка-индикатор заметки (если есть).
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = lesson.subject,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
-                )
-                if (hasNote) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(MaterialTheme.colorScheme.tertiary)
-                    )
-                }
-            }
+            Text(
+                text = lesson.subject,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
+            )
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -1387,6 +1376,19 @@ private fun LessonCard(
                     text = lesson.teacher,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
+                )
+            }
+
+            // Сама заметка, а не точка-намёк: чтобы прочесть «сдать отчёт»,
+            // не нужно открывать шторку.
+            if (note != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "✎ $note",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = contentAlpha),
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }
