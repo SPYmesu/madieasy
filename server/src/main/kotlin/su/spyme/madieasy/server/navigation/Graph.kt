@@ -1,5 +1,7 @@
 package su.spyme.madieasy.server.navigation
 
+import kotlinx.serialization.Serializable
+
 /**
  * Внутреннее представление графа навигации. Строится один раз при
  * старте сервера и хранится в памяти как иммутабельная структура.
@@ -106,26 +108,29 @@ data class Edge(
 }
 
 /**
- * Метаданные корпуса для каталога /buildings. Складываются из
- * `buildings.json`. `pxPerMeter` нужен эвристике A* для перевода
- * пиксельных расстояний в метры.
+ * Корпус из `buildings.json`. `pxPerMeter` нужен эвристике A* для
+ * перевода пиксельных расстояний в метры; в каталог /buildings он не
+ * уходит — там [su.spyme.madieasy.server.navigation.model.BuildingInfo].
  */
+@Serializable
 data class BuildingMeta(
     val id: String,
     val name: String,
     val shortName: String,
-    val pxPerMeter: Double,
+    val pxPerMeter: Double = 1.0,
     val floors: List<FloorMeta>,
     val entrances: List<EntranceMeta>,
 )
 
+@Serializable
 data class FloorMeta(
     val num: Int,
     val name: String,
 )
 
+@Serializable
 data class EntranceMeta(
     val id: String,
     val displayName: String,
-    val isMain: Boolean,
+    val isMain: Boolean = false,
 )

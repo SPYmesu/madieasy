@@ -1,6 +1,8 @@
 package su.spyme.madieasy.server.navigation.model
 
 import kotlinx.serialization.Serializable
+import su.spyme.madieasy.server.navigation.EntranceMeta
+import su.spyme.madieasy.server.navigation.FloorMeta
 
 /**
  * Каталог корпуса для ответа `/api/navigation/buildings`.
@@ -11,19 +13,6 @@ data class BuildingInfo(
     val id: String,
     val name: String,
     val shortName: String,
-    val floors: List<FloorInfo>,
-    val entrances: List<EntranceInfo>,
-)
-
-@Serializable
-data class FloorInfo(
-    val num: Int,
-    val name: String,
-)
-
-@Serializable
-data class EntranceInfo(
-    val id: String,
-    val displayName: String,
-    val isMain: Boolean,
+    val floors: List<FloorMeta>,
+    val entrances: List<EntranceMeta>,
 )

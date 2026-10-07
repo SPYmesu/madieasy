@@ -102,7 +102,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         val searchIndex = buildSearchIndex(withRoomNames, aliases)
 
         val graph = NavGraph(
-            buildings = buildings.map { it.toMeta() },
+            buildings = buildings,
             nodesById = withRoomNames,
             edgesByNode = edgesByNode,
             roomsBySearchKey = searchIndex,
@@ -420,27 +420,7 @@ data class AliasEntry(
 // ---- DTO для парсинга JSON ----
 
 @Serializable
-private data class BuildingsFile(val version: Int = 1, val buildings: List<BuildingDto>)
-
-@Serializable
-private data class BuildingDto(
-    val id: String,
-    val name: String,
-    val shortName: String,
-    val pxPerMeter: Double = 1.0,
-    val floors: List<FloorDto>,
-    val entrances: List<EntranceDto>,
-)
-
-@Serializable
-private data class FloorDto(val num: Int, val name: String, val svg: String? = null)
-
-@Serializable
-private data class EntranceDto(
-    val id: String,
-    val displayName: String,
-    val isMain: Boolean = false,
-)
+private data class BuildingsFile(val version: Int = 1, val buildings: List<BuildingMeta>)
 
 @Serializable
 private data class AliasesFile(val version: Int = 1, val rooms: List<AliasEntry>)
@@ -492,15 +472,6 @@ private data class CampusNodeDto(
     val y: Double = 0.0,
     val building: String? = null,
     val floor: Int? = null,
-)
-
-private fun BuildingDto.toMeta(): BuildingMeta = BuildingMeta(
-    id = id,
-    name = name,
-    shortName = shortName,
-    pxPerMeter = pxPerMeter,
-    floors = floors.map { FloorMeta(it.num, it.name) },
-    entrances = entrances.map { EntranceMeta(it.id, it.displayName, it.isMain) },
 )
 
 internal fun normalize(s: String): String =
