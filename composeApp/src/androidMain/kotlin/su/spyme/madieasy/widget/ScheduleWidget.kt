@@ -34,16 +34,7 @@ import kotlinx.datetime.*
 class ScheduleWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val pendingResult = goAsync()
-        scope.launch {
-            try {
-                ids.forEach { id -> updateWidget(context, manager, id) }
-                runCatching { scheduleNextRefresh(context) }
-                reportWidgetUpdate(trigger = "onUpdate", outcome = "ok", count = ids.size)
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        updateAll(context, trigger = "onUpdate") { manager to ids }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -66,18 +57,24 @@ class ScheduleWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH) {
-            val pendingResult = goAsync()
-            scope.launch {
-                try {
-                    val manager = AppWidgetManager.getInstance(context)
-                    val ids = manager.getAppWidgetIds(ComponentName(context, ScheduleWidget::class.java))
-                    ids.forEach { id -> updateWidget(context, manager, id) }
-                    // Алярм одноразовый — перевзводим на следующую границу.
-                    runCatching { scheduleNextRefresh(context) }
-                    reportWidgetUpdate(trigger = "manual", outcome = "ok", count = ids.size)
-                } finally {
-                    pendingResult.finish()
-                }
+            updateAll(context, trigger = "manual") {
+                val manager = AppWidgetManager.getInstance(context)
+                manager to manager.getAppWidgetIds(ComponentName(context, ScheduleWidget::class.java))
+            }
+        }
+    }
+
+    /** Перерисовывает виджеты из [widgets] и перевзводит одноразовый алярм на следующую границу. */
+    private fun updateAll(context: Context, trigger: String, widgets: () -> Pair<AppWidgetManager, IntArray>) {
+        val pendingResult = goAsync()
+        scope.launch {
+            try {
+                val (manager, ids) = widgets()
+                ids.forEach { id -> updateWidget(context, manager, id) }
+                runCatching { scheduleNextRefresh(context) }
+                reportWidgetUpdate(trigger = trigger, outcome = "ok", count = ids.size)
+            } finally {
+                pendingResult.finish()
             }
         }
     }
