@@ -100,11 +100,12 @@ tasks.register<JavaExec>("navCheckData") {
     description = "Проверяет согласованность данных indoor-навигации (graphs/*.json, campus.json, aliases.json, SVG)"
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("su.spyme.madieasy.server.tools.NavCheckDataKt")
-    val defaultData = rootProject.layout.projectDirectory.dir("server/data/navigation").asFile.absolutePath
     val defaultSvg = rootProject.layout.projectDirectory.dir("webapp/assets/floors").asFile.absolutePath
-    val dataPath = providers.gradleProperty("navData").orElse(defaultData)
+    val dataPath = providers.gradleProperty("navData")
     val svgPath = providers.gradleProperty("navSvg").orElse(defaultSvg)
-    argumentProviders.add(CommandLineArgumentProvider { listOf(dataPath.get(), svgPath.get()) })
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(dataPath.orNull ?: throw GradleException("Укажи -PnavData=<каталог nav-data>"), svgPath.get())
+    })
     dependsOn(tasks.named("classes"))
     // Чтобы CI мог завалить сборку при невалидных данных.
     isIgnoreExitValue = false

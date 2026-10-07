@@ -25,14 +25,15 @@ import kotlin.system.exitProcess
  * Exit code 0 — данные валидны, 1 — найдены ошибки.
  */
 fun main(args: Array<String>) {
-    val dataDir = File(args.getOrNull(0) ?: "server/data/navigation")
+    val dataDir = args.getOrNull(0)?.let(::File) ?: run {
+        System.err.println("Использование: NavCheckData <каталог nav-data> [каталог SVG-планов]")
+        exitProcess(2)
+    }
     val svgDir = args.getOrNull(1)?.let(::File)
 
     if (!dataDir.isDirectory) {
-        // Без данных проверять нечего — это не ошибка, такое бывает в
-        // dev до того, как реальные планы оттрассированы.
-        println("Директории $dataDir нет — пропускаю проверку.")
-        return
+        System.err.println("Директории $dataDir нет.")
+        exitProcess(1)
     }
 
     val errors = mutableListOf<String>()

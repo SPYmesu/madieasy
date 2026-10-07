@@ -10,6 +10,7 @@ import su.spyme.madieasy.server.service.HttpClientFactory
 import su.spyme.madieasy.server.service.MadiService
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.system.exitProcess
 
 /**
  * Запускается gradle-таском `:server:dumpRoomNames`.
@@ -24,25 +25,22 @@ import java.util.concurrent.ConcurrentHashMap
  *                                    кандидаты для `aliases.json` (именные кабинеты, опечатки,
  *                                    кабинеты ещё не оттрассированных корпусов).
  *
- * Источник навигационных данных — `NAV_DATA_DIR` (как и у самого сервера);
- * если не задан — берётся тестовая фикстура из classpath.
+ * Источник навигационных данных — обязательный `NAV_DATA_DIR` (как и у
+ * самого сервера).
  */
 fun main(args: Array<String>) {
+    val navDataDir = System.getenv("NAV_DATA_DIR")?.takeIf { it.isNotBlank() } ?: run {
+        System.err.println("Задай NAV_DATA_DIR — каталог с buildings.json и graphs/ (обычно nav-data в корне репозитория).")
+        exitProcess(2)
+    }
+    val resolver = AliasResolver(DataLoader.fromDirectory(File(navDataDir)).graph)
+
     val outDir = File(args.firstOrNull() ?: "room-inventory")
     outDir.mkdirs()
 
     val httpClient = HttpClientFactory.create()
     val cache = CacheService(SimpleMeterRegistry())
     val service = MadiService(MadiApi(httpClient), cache, SimpleMeterRegistry())
-
-    val navDataDirEnv = System.getenv("NAV_DATA_DIR")
-    val navData = if (navDataDirEnv != null) {
-        DataLoader.fromDirectory(File(navDataDirEnv))
-    } else {
-        println("NAV_DATA_DIR не задан — резолвер работает на тестовой фикстуре")
-        DataLoader.fromClasspath("navigation")
-    }
-    val resolver = AliasResolver(navData.graph)
 
     val roomCounts = ConcurrentHashMap<String, Int>()
     val skipped = mutableListOf<Pair<Int, String>>()
