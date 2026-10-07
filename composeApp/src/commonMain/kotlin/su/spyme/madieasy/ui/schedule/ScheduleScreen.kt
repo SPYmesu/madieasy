@@ -54,6 +54,7 @@ import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
 import androidx.compose.ui.graphics.Color
+import su.spyme.madieasy.ui.strings.dayMonth
 
 private const val TOTAL_PAGES = 10001 // large enough for "infinite" scroll
 private const val CENTER_PAGE = 5000
@@ -108,7 +109,7 @@ fun ScheduleScreen(
             // Новая заметка — на эту дату: чаще пишут «сдать реферат», чем
             // то, что повторяется каждую неделю.
             initialEveryWeek = existingNote != null && existingNote.date.isEmpty(),
-            dateText = "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}",
+            dateText = s.dayMonth(date),
             strings = s,
             onSave = { text, everyWeek ->
                 viewModel.saveNote(lesson.subject, date, text, everyWeek, existingNote)
@@ -332,7 +333,7 @@ fun ScheduleScreen(
             // на экране: молчаливый кэш выглядел как свежий.
             staleSince?.let { at ->
                 val dt = Instant.fromEpochMilliseconds(at).toLocalDateTime(TimeZone.currentSystemDefault())
-                val date = "${dt.dayOfMonth} ${s.monthsGenitive[dt.monthNumber - 1]}, " +
+                val date = "${s.dayMonth(dt.date)}, " +
                     "${dt.hour.toString().padStart(2, '0')}:${dt.minute.toString().padStart(2, '0')}"
                 val key = if (su.spyme.madieasy.networkType() == "none") "offlineCachedFrom" else "madiDownCachedFrom"
                 CalendarSetupBanner(text = s.text(key).replace("{date}", date), action = s.retry, onClick = viewModel::refresh)
@@ -633,7 +634,7 @@ private fun DateTab(
     val isToday = page == CENTER_PAGE
 
     val label = if (isCurrent) {
-        "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}, ${s.daysFull[dayIndex].lowercase()}"
+        "${s.dayMonth(date)}, ${s.daysFull[dayIndex].lowercase()}"
     } else {
         "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}, ${s.daysShort[dayIndex]}"
     }
@@ -864,7 +865,7 @@ private fun StatusPage(
                 Spacer(Modifier.height(8.dp))
             }
             Text(
-                text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                text = strings.dayMonth(date),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -976,7 +977,7 @@ private fun NextExamCard(exam: Exam, strings: Strings, onClick: () -> Unit) {
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "${exam.date.dayOfMonth} ${strings.monthsGenitive[exam.date.monthNumber - 1]}, ${formatTime(exam.dateTime.hour, exam.dateTime.minute)}",
+                text = "${strings.dayMonth(exam.date)}, ${formatTime(exam.dateTime.hour, exam.dateTime.minute)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -1019,7 +1020,7 @@ private fun NextLessonDayCard(date: LocalDate, strings: Strings, onClick: () -> 
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                text = strings.dayMonth(date),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -1065,7 +1066,7 @@ private fun DayPage(
                 if (date != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "${date.dayOfMonth} ${strings.monthsGenitive[date.monthNumber - 1]}",
+                        text = strings.dayMonth(date),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

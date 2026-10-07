@@ -43,6 +43,7 @@ import su.spyme.madieasy.ui.schedule.frequencyLabel
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
+import su.spyme.madieasy.ui.strings.dayMonth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -213,7 +214,7 @@ fun TeacherScheduleScreen(
                                 val index = dayNames.indexOfFirst { day.dayOfWeek.lowercase().contains(it) }
                                 val title = if (index < 0) day.dayOfWeek else {
                                     val date = monday.plus(index, DateTimeUnit.DAY)
-                                    "${s.daysFull[index]}, ${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}"
+                                    "${s.daysFull[index]}, ${s.dayMonth(date)}"
                                 }
                                 if (lessons.isNotEmpty()) item(key = "day-${day.dayOfWeek}") {
                                     TeacherDayCard(title, lessons, s, onOpenRoute)
@@ -350,7 +351,7 @@ private fun ZaochDateCard(date: LocalDate, lessons: List<ZaochLesson>, s: String
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "${date.dayOfMonth} ${s.monthsGenitive[date.monthNumber - 1]}",
+                text = s.dayMonth(date),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary

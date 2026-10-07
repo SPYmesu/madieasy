@@ -18,6 +18,7 @@ import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.ui.navigation.RoomBadge
 import su.spyme.madieasy.ui.strings.Strings
+import su.spyme.madieasy.ui.strings.dayMonth
 
 /** Цветная плашка-метка: тип пары, форма контроля, «закреплено». [alpha] гасит её у прошедших пар. */
 @Composable
@@ -83,7 +84,7 @@ internal fun ExamCard(
             ) {
                 Text(
                     text = if (showDate) {
-                        "${exam.date.dayOfMonth} ${strings.monthsGenitive[exam.date.monthNumber - 1]} ${exam.date.year}"
+                        strings.dayMonth(exam.date, withYear = true)
                     } else time,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,

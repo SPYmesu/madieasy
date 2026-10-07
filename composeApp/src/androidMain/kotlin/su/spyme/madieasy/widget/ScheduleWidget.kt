@@ -30,6 +30,7 @@ import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.ui.navigation.parseTimeRange
 import su.spyme.madieasy.ui.strings.stringsRu
 import kotlinx.datetime.*
+import su.spyme.madieasy.ui.strings.dayMonth
 
 class ScheduleWidget : AppWidgetProvider() {
 
@@ -340,7 +341,7 @@ class ScheduleWidget : AppWidgetProvider() {
             val next = exams.sortedBy { it.dateTime }.firstOrNull { it.date >= date } ?: return null
             val t = next.dateTime
             val time = "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
-            return "${next.subject} — ${next.date.dayOfMonth} ${stringsRu().monthsGenitive[next.date.monthNumber - 1]}, $time"
+            return "${next.subject} — ${stringsRu().dayMonth(next.date)}, $time"
         }
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

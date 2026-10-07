@@ -91,6 +91,7 @@ import su.spyme.madieasy.ui.settings.SettingsViewModel
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.stringsFor
 import su.spyme.madieasy.ui.theme.MadiEasyTheme
+import su.spyme.madieasy.ui.strings.dayMonth
 
 @Composable
 fun App() {
@@ -590,7 +591,7 @@ private fun ExportDialog(
     val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
     val calendar = scheduleViewModel.academicCalendar.value
     val end = su.spyme.madieasy.data.export.IcsExporter.exportEnd(today, calendar)
-    val endText = "${end.dayOfMonth} ${strings.monthsGenitive[end.monthNumber - 1]}"
+    val endText = strings.dayMonth(end)
     val body = strings.text(if (calendar != null) "icsExportBody" else "icsExportNoCalendar")
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,

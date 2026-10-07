@@ -34,6 +34,7 @@ import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import kotlinx.datetime.todayIn
+import su.spyme.madieasy.ui.strings.dayMonth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -188,7 +189,7 @@ fun SettingsScreen(
                 is su.spyme.madieasy.data.model.ExamScheduleState.Ready -> {
                     val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
                     st.exams.firstOrNull { it.date >= today }?.let {
-                        s.text("examsNextShort").replace("{date}", "${it.date.dayOfMonth} ${s.monthsGenitive[it.date.monthNumber - 1]}")
+                        s.text("examsNextShort").replace("{date}", s.dayMonth(it.date))
                     }
                 }
                 null -> null
