@@ -10,7 +10,9 @@ import { atom } from './state.js';
 import { initRouter, navigate, onBeforeRoute, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
-import { platform } from './platform.js';
+import {
+    platformName, isVkMobile, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
+} from './platform.js';
 
 import { renderGroupSelection } from './screens/group-selection.js';
 import { renderSchedule }        from './screens/schedule.js';
@@ -112,7 +114,7 @@ async function applySettingsToUi() {
     const customColors = appState.customColors.get();
     const palette = themeMode === 'CUSTOM' && customColors ? customColors
                    : themeMode === 'LIGHT' ? 'light'
-                   : themeMode === 'SYSTEM' ? platform.colorScheme()
+                   : themeMode === 'SYSTEM' ? colorScheme()
                    : 'dark';
     await applyTheme(palette);
     setLanguage(language);
@@ -189,7 +191,7 @@ async function main() {
     // кешируются в i18n.js/theme.js, ошибки всплывут ниже в initI18n.
     const assetsReady = Promise.all([loadBundle(), loadTheme()]).catch(() => {});
     const versionInfo = fetch('/assets/generated/version.json').then(r => r.json()).catch(() => null);
-    const envInfo = `env=${platform.name}`;
+    const envInfo = `env=${platformName}`;
 
     // Признак загрузки внутри нативного WebView приложения (новости /
     // навигация): приложение добавляет ?native=1. В этом режиме webapp не
@@ -208,12 +210,12 @@ async function main() {
         addEventListener('resize', fitRoot);
     }
 
-    try { await platform.ready(); } catch (e) { dbg.error('platform.ready: ' + e); }
+    try { await ready(); } catch (e) { dbg.error('platform.ready: ' + e); }
 
     // В мобильном клиенте VK его кнопки «о приложении»/«закрыть» висят
     // поверх правого верхнего угла — класс сдвигает действия topBar
     // левее, чтобы не перекрывались (см. components.css).
-    if (platform.isVkMobile) document.body.classList.add('vk-mobile');
+    if (isVkMobile) document.body.classList.add('vk-mobile');
 
     dbg.step(`${envInfo} — bootSettings…`);
     await withTimeout('bootSettings', 8000, bootSettings());
@@ -252,7 +254,7 @@ async function main() {
     appState.customColors.subscribe(applySettingsToUi);
     // Живое переключение системной темы: VK шлёт VKWebAppUpdateConfig,
     // браузер/Telegram — media query. Перекрашиваемся только в SYSTEM.
-    platform.onColorSchemeChange(() => {
+    onColorSchemeChange(() => {
         if (appState.settings.get().themeMode === 'SYSTEM') applySettingsToUi();
     });
 
@@ -288,9 +290,9 @@ async function main() {
         history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
     }
 
-    const startParam = platform.startParam();
-    if (startParam && startParam.startsWith('group-')) {
-        const id = parseInt(startParam.slice('group-'.length), 10);
+    const deepLink = startParam();
+    if (deepLink && deepLink.startsWith('group-')) {
+        const id = parseInt(deepLink.slice('group-'.length), 10);
         if (Number.isFinite(id) && !appState.selectedSubject.get()) {
             appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
         }
@@ -305,7 +307,7 @@ async function main() {
     }
     registerScreens();
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
-    onBeforeRoute(route => platform.setVerticalSwipes(!route.path.startsWith('/nav')));
+    onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
     initRouter();
     // Standalone-сценарий: гость попал на /nav по QR — у него нет
     // выбранной группы, лезть за списком групп бессмысленно. CSS-класс

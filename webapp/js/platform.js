@@ -306,16 +306,3 @@ export function openLink(url) {
     window.open(url, '_blank');
 }
 
-/**
- * Единый объект-фасад — удобно импортировать `import { platform }`.
- * Дублирует именованные экспорты выше.
- */
-export const platform = {
-    name: platformName,
-    isTelegram, isVk, isWeb, isVkMobile,
-    hasCloud, cloud,
-    backButton,
-    ready, userId, anonIdPrefix, platformLabel, startupSource, startParam,
-    colorScheme, onColorSchemeChange, haptic, openLink,
-    vkLaunchParams, setVerticalSwipes,
-};
