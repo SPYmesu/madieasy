@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
@@ -260,11 +260,8 @@ export async function renderTeacherSchedule(params) {
 
     function weekTabs() {
         const s = currentStrings();
-        return el('div.zaoch-tabs', null,
-            ...[['NUMERATOR', s.numerator], ['DENOMINATOR', s.denominator]].map(([type, label]) =>
-                el(`div.zaoch-tab${state.weekType === type ? '.active' : ''}`, {
-                    onClick: () => { state.weekType = type; render(); },
-                }, label)));
+        return segmented([['NUMERATOR', s.numerator], ['DENOMINATOR', s.denominator]], state.weekType,
+            (type) => { state.weekType = type; render(); });
     }
 
     // Заочные пары препода за день — один общий блок, зеркало mobile ZaochDateCard.

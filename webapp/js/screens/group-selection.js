@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { appState } from '../main.js';
@@ -166,16 +166,13 @@ export async function renderGroupSelection() {
     });
 
     // Сегмент роли: студент выбирает группу, преподаватель — себя.
-    const roleTabs = el('div.zaoch-tabs');
+    const roleTabs = el('div');
     function renderRoleTabs() {
-        roleTabs.replaceChildren(
-            el(`div.zaoch-tab${!isTeacher() ? '.active' : ''}`, {
-                onClick: () => switchRole('student'),
-            }, t('roleStudent')),
-            el(`div.zaoch-tab${isTeacher() ? '.active' : ''}`, {
-                onClick: () => switchRole('teacher'),
-            }, t('roleTeacher')),
-        );
+        roleTabs.replaceChildren(segmented(
+            [['student', t('roleStudent')], ['teacher', t('roleTeacher')]],
+            isTeacher() ? 'teacher' : 'student',
+            switchRole,
+        ));
     }
 
     function switchRole(role) {

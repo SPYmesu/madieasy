@@ -184,19 +184,44 @@
 
 /* ---------- Поля ввода ---------- */
 
+/* Поле поиска — как OutlinedTextField с иконкой лупы в приложении. */
 .text-field {
     width: calc(100% - 32px);
-    margin: 12px 16px;
-    padding: 12px 14px;
-    background: var(--md-surface-variant);
+    margin: 8px 16px;
+    padding: 14px 14px 14px 46px;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%238e9099'%3E%3Cpath d='M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'/%3E%3C/svg%3E") no-repeat 14px center / 22px;
     color: var(--md-on-surface);
-    border: 1px solid var(--md-outline-variant);
-    border-radius: 12px;
+    border: 1px solid var(--md-outline);
+    border-radius: 4px;
     outline: none;
-    font-size: 14px;
+    font-size: 15px;
 }
 .text-field::placeholder { color: var(--md-on-surface-variant); }
-.text-field:focus { border-color: var(--md-primary); }
+.text-field:focus { border-color: var(--md-primary); box-shadow: inset 0 0 0 1px var(--md-primary); }
+
+/* Сегменты с галочкой — как SegmentedButton в приложении. */
+.segmented {
+    display: flex;
+    margin: 8px 16px;
+    border: 1px solid var(--md-outline);
+    border-radius: 20px;
+    overflow: hidden;
+}
+.segment {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 12px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--md-on-surface);
+    cursor: pointer;
+}
+.segment + .segment { border-left: 1px solid var(--md-outline); }
+.segment.active { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.segment.active::before { content: '✓'; }
 
 /* ---------- Спиннер ---------- */
 

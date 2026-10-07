@@ -138,6 +138,15 @@ export function button({ label, onClick, kind = 'primary', disabled }) {
     return el(`button.btn.btn-${kind}`, { onClick, disabled }, label);
 }
 
+/**
+ * Сегменты с галочкой у выбранного — как SegmentedButton в приложении.
+ * `options` — пары [значение, подпись].
+ */
+export function segmented(options, selected, onSelect) {
+    return el('div.segmented', null, ...options.map(([value, label]) =>
+        el(`div.segment${value === selected ? '.active' : ''}`, { onClick: () => onSelect(value) }, label)));
+}
+
 export function textField({ value, placeholder, onInput, autofocus } = {}) {
     const node = el('input.text-field', {
         type: 'text',

@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
@@ -141,12 +141,8 @@ export async function renderCompare() {
         }
 
         const s = currentStrings();
-        body.appendChild(el('div.zaoch-tabs', null,
-            ...[['NUMERATOR', s.numerator], ['DENOMINATOR', s.denominator]].map(([type, label]) =>
-                el(`div.zaoch-tab${state.weekType === type ? '.active' : ''}`, {
-                    onClick: () => { state.weekType = type; render(); },
-                }, label)),
-        ));
+        body.appendChild(segmented([['NUMERATOR', s.numerator], ['DENOMINATOR', s.denominator]], state.weekType,
+            (type) => { state.weekType = type; render(); }));
 
         // Вид сравнения: две колонки под закреплённой шапкой с именами
         // групп — иначе непонятно, где чьё расписание.
