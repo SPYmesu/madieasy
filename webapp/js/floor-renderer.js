@@ -126,7 +126,8 @@ export function createFloorRenderer(container) {
     }
 
     function markNode(svg, nodeId, klass) {
-        const el = svg.querySelector(`#${cssEscape(nodeId)}`);
+        // В id графа бывает «:», без эскейпа селектор невалиден.
+        const el = svg.querySelector(`#${CSS.escape(nodeId)}`);
         if (!el) return;
         el.classList.add(klass);
     }
@@ -359,10 +360,3 @@ export function createFloorRenderer(container) {
 }
 
 function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
-
-// id из JSON-графа могут содержать дефисы, цифры, иногда «:» —
-// последний делает CSS-селектор невалидным без эскейпа.
-function cssEscape(s) {
-    if (window.CSS && CSS.escape) return CSS.escape(s);
-    return s.replace(/[^a-zA-Z0-9_-]/g, ch => '\\' + ch);
-}

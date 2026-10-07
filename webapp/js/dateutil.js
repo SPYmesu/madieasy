@@ -58,9 +58,7 @@ export function dateFromIso(iso) {
 
 /** Форматирует дату как «01.09.2025». */
 export function formatDateDot(date) {
-    const dd = String(date.getDate()).padStart(2, '0');
-    const mm = String(date.getMonth() + 1).padStart(2, '0');
-    return `${dd}.${mm}.${date.getFullYear()}`;
+    return date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 /** Разбирает диапазон вида «HH:MM-HH:MM» (с любым видом тире) в `{ start, end }` в минутах. */
