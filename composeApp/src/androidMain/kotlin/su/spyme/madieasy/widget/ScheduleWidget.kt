@@ -31,6 +31,7 @@ import su.spyme.madieasy.ui.navigation.parseTimeRange
 import su.spyme.madieasy.ui.strings.stringsRu
 import kotlinx.datetime.*
 import su.spyme.madieasy.ui.strings.dayMonth
+import su.spyme.madieasy.ui.formatTime
 
 class ScheduleWidget : AppWidgetProvider() {
 
@@ -340,7 +341,7 @@ class ScheduleWidget : AppWidgetProvider() {
         private fun nextExamText(exams: List<Exam>, date: LocalDate): String? {
             val next = exams.sortedBy { it.dateTime }.firstOrNull { it.date >= date } ?: return null
             val t = next.dateTime
-            val time = "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
+            val time = formatTime(t.hour, t.minute)
             return "${next.subject} — ${stringsRu().dayMonth(next.date)}, $time"
         }
 

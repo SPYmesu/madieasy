@@ -35,6 +35,7 @@ import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import kotlinx.datetime.todayIn
 import su.spyme.madieasy.ui.strings.dayMonth
+import su.spyme.madieasy.ui.formatDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -184,7 +185,7 @@ fun SettingsScreen(
             // Состояние сессии видно сразу под пунктом — без захода внутрь.
             val examSubtitle: String? = when (val st = examState) {
                 is su.spyme.madieasy.data.model.ExamScheduleState.NotYet ->
-                    s.examsAvailableFromShort.replace("{date}", formatShortDate(st.availableFrom))
+                    s.examsAvailableFromShort.replace("{date}", formatDate(st.availableFrom))
                 su.spyme.madieasy.data.model.ExamScheduleState.NoData -> s.text("examsNotPublishedShort")
                 is su.spyme.madieasy.data.model.ExamScheduleState.Ready -> {
                     val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
@@ -541,12 +542,6 @@ private fun NotifCard(
             }
         }
     }
-}
-
-private fun formatShortDate(date: kotlinx.datetime.LocalDate): String {
-    val d = date.dayOfMonth.toString().padStart(2, '0')
-    val m = date.monthNumber.toString().padStart(2, '0')
-    return "$d.$m.${date.year}"
 }
 
 @Composable

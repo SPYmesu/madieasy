@@ -19,6 +19,7 @@ import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.ui.navigation.RoomBadge
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.dayMonth
+import su.spyme.madieasy.ui.formatTime
 
 /** Цветная плашка-метка: тип пары, форма контроля, «закреплено». [alpha] гасит её у прошедших пар. */
 @Composable
@@ -70,7 +71,7 @@ internal fun ExamCard(
     showTeacher: Boolean,
     onRoute: ((to: String) -> Unit)?
 ) {
-    val time = "${exam.dateTime.hour.toString().padStart(2, '0')}:${exam.dateTime.minute.toString().padStart(2, '0')}"
+    val time = formatTime(exam.dateTime.hour, exam.dateTime.minute)
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),

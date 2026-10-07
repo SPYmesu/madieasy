@@ -44,6 +44,7 @@ import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
 import su.spyme.madieasy.ui.strings.dayMonth
+import su.spyme.madieasy.ui.formatDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -385,8 +386,3 @@ private fun ZaochDateCard(date: LocalDate, lessons: List<ZaochLesson>, s: String
     }
 }
 
-private fun formatDate(date: kotlinx.datetime.LocalDate): String {
-    val d = date.dayOfMonth.toString().padStart(2, '0')
-    val m = date.monthNumber.toString().padStart(2, '0')
-    return "$d.$m.${date.year}"
-}

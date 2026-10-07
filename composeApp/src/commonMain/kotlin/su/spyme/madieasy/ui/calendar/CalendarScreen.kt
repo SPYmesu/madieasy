@@ -30,6 +30,7 @@ import su.spyme.madieasy.data.model.SemesterSchedule
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
+import su.spyme.madieasy.ui.formatDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -269,12 +270,6 @@ private fun activityLabel(type: ActivityType, s: Strings): String = when (type) 
     ActivityType.VACATION -> s.activityVacation
     ActivityType.SEMESTER_START -> s.activitySemesterStart
     ActivityType.OTHER -> ""
-}
-
-private fun formatDate(date: LocalDate): String {
-    val d = date.dayOfMonth.toString().padStart(2, '0')
-    val m = date.monthNumber.toString().padStart(2, '0')
-    return "$d.$m.${date.year}"
 }
 
 private fun formatRange(range: DateRange): String {

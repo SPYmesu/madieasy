@@ -55,6 +55,8 @@ import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
 import androidx.compose.ui.graphics.Color
 import su.spyme.madieasy.ui.strings.dayMonth
+import su.spyme.madieasy.ui.formatDate
+import su.spyme.madieasy.ui.formatTime
 
 private const val TOTAL_PAGES = 10001 // large enough for "infinite" scroll
 private const val CENTER_PAGE = 5000
@@ -334,7 +336,7 @@ fun ScheduleScreen(
             staleSince?.let { at ->
                 val dt = Instant.fromEpochMilliseconds(at).toLocalDateTime(TimeZone.currentSystemDefault())
                 val date = "${s.dayMonth(dt.date)}, " +
-                    "${dt.hour.toString().padStart(2, '0')}:${dt.minute.toString().padStart(2, '0')}"
+                    formatTime(dt.hour, dt.minute)
                 val key = if (su.spyme.madieasy.networkType() == "none") "offlineCachedFrom" else "madiDownCachedFrom"
                 CalendarSetupBanner(text = s.text(key).replace("{date}", date), action = s.retry, onClick = viewModel::refresh)
             }
@@ -983,18 +985,6 @@ private fun NextExamCard(exam: Exam, strings: Strings, onClick: () -> Unit) {
             )
         }
     }
-}
-
-private fun formatTime(hour: Int, minute: Int): String {
-    val h = hour.toString().padStart(2, '0')
-    val m = minute.toString().padStart(2, '0')
-    return "$h:$m"
-}
-
-private fun formatDate(date: LocalDate): String {
-    val d = date.dayOfMonth.toString().padStart(2, '0')
-    val m = date.monthNumber.toString().padStart(2, '0')
-    return "$d.$m.${date.year}"
 }
 
 // Пустой день заочки/препода — быстрый переход к следующему дню с

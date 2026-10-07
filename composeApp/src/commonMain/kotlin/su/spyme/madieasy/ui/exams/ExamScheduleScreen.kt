@@ -21,6 +21,7 @@ import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
 import su.spyme.madieasy.ui.schedule.ExamCard
 import su.spyme.madieasy.ui.strings.LocalStrings
+import su.spyme.madieasy.ui.formatDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -161,8 +162,3 @@ private fun EmptyState(text: String, title: String? = null, action: Pair<String,
     }
 }
 
-private fun formatDate(date: LocalDate): String {
-    val d = date.dayOfMonth.toString().padStart(2, '0')
-    val m = date.monthNumber.toString().padStart(2, '0')
-    return "$d.$m.${date.year}"
-}
