@@ -5,30 +5,15 @@
  */
 let themeCache = null;
 
-const CSS_VAR_MAP = {
-    primary: '--md-primary',
-    onPrimary: '--md-on-primary',
-    primaryContainer: '--md-primary-container',
-    onPrimaryContainer: '--md-on-primary-container',
-    secondary: '--md-secondary',
-    onSecondary: '--md-on-secondary',
-    secondaryContainer: '--md-secondary-container',
-    onSecondaryContainer: '--md-on-secondary-container',
-    tertiary: '--md-tertiary',
-    onTertiary: '--md-on-tertiary',
-    tertiaryContainer: '--md-tertiary-container',
-    onTertiaryContainer: '--md-on-tertiary-container',
-    error: '--md-error',
-    onError: '--md-on-error',
-    background: '--md-background',
-    onBackground: '--md-on-background',
-    surface: '--md-surface',
-    onSurface: '--md-on-surface',
-    surfaceVariant: '--md-surface-variant',
-    onSurfaceVariant: '--md-on-surface-variant',
-    outline: '--md-outline',
-    outlineVariant: '--md-outline-variant',
-};
+/** Цвета палитры, которые красят страницу: `onPrimary` → `--md-on-primary`. */
+const COLOR_KEYS = [
+    'primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer',
+    'secondary', 'onSecondary', 'secondaryContainer', 'onSecondaryContainer',
+    'tertiary', 'onTertiary', 'tertiaryContainer', 'onTertiaryContainer',
+    'error', 'onError', 'background', 'onBackground',
+    'surface', 'onSurface', 'surfaceVariant', 'onSurfaceVariant',
+    'outline', 'outlineVariant',
+];
 
 export async function loadTheme() {
     if (themeCache) return themeCache;
@@ -60,7 +45,7 @@ export async function applyTheme(mode /* 'light' | 'dark' | { ...custom palette 
     }
     if (!palette) return;
     const root = document.documentElement;
-    for (const [key, cssVar] of Object.entries(CSS_VAR_MAP)) {
-        if (palette[key]) root.style.setProperty(cssVar, palette[key]);
+    for (const key of COLOR_KEYS) {
+        if (palette[key]) root.style.setProperty('--md-' + key.replace(/[A-Z]/g, c => '-' + c.toLowerCase()), palette[key]);
     }
 }
