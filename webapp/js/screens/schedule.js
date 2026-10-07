@@ -528,7 +528,7 @@ export async function renderSchedule() {
             const range = parseTimeRange(lesson.time);
             if (range && prevEnd != null && range.start - prevEnd >= 30) {
                 list.appendChild(el('div.lesson-gap', null,
-                    el('span', null, `${s.lessonGap} ${formatGap(range.start - prevEnd, s)}`)));
+                    el('span', null, `${s.lessonGap} ${formatDuration(range.start - prevEnd)}`)));
             }
             const note = findNote(owner, lesson.subject, date)?.text || null;
             list.appendChild(renderLessonCard(lesson, date, {
@@ -596,7 +596,7 @@ export async function renderSchedule() {
             if (range && prevEnd != null && range.start - prevEnd >= 30) {
                 list.appendChild(
                     el('div.lesson-gap', null,
-                        el('span', null, `${s.lessonGap} ${formatGap(range.start - prevEnd, s)}`),
+                        el('span', null, `${s.lessonGap} ${formatDuration(range.start - prevEnd)}`),
                     ),
                 );
             }
@@ -1167,18 +1167,3 @@ function toInputDate(date) {
     return `${y}-${m}-${d}`;
 }
 
-function formatGap(minutes, s) {
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    const pl = (n, one, few, many) => {
-        const mod10 = n % 10;
-        const mod100 = n % 100;
-        if (mod10 === 1 && mod100 !== 11) return one;
-        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-        return many;
-    };
-    const parts = [];
-    if (h > 0) parts.push(`${h} ${pl(h, s.hourOne, s.hourFew, s.hourMany)}`);
-    if (m > 0 || h === 0) parts.push(`${m} ${pl(m, s.minuteOne, s.minuteFew, s.minuteMany)}`);
-    return parts.join(' ');
-}
