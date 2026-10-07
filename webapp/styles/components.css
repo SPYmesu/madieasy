@@ -300,9 +300,13 @@
     align-items: center;
     justify-content: space-between;
 }
+/* Выбранная тема и язык — заливка и галочка, как OptionRow в приложении. */
 .picker-row.selected {
-    border: 1.5px solid var(--md-primary);
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    font-weight: 700;
 }
+.picker-row.selected .picker-check { color: var(--md-on-primary-container); }
 .picker-label {
     font-size: 14px;
 }
@@ -570,7 +574,14 @@
     font-weight: 600;
 }
 .compare-head-cell { cursor: pointer; }
-.compare-day { padding: 0 16px 16px; }
+/* День сравнения — отдельная карточка, как ComparisonDayCard в приложении. */
+.compare-day {
+    margin: 0 16px 12px;
+    padding: 12px;
+    background: var(--md-surface-variant);
+    border-radius: 12px;
+}
+.compare-day .section-title { padding: 0 0 8px; }
 .compare-row {
     display: grid;
     grid-template-columns: 80px 1fr 1fr;
@@ -789,7 +800,7 @@
 }
 .lesson-sheet-action {
     width: 100%;
-    text-align: left;
+    text-align: center;
     padding: 14px 4px;
     font-size: 15px;
     color: var(--md-primary);

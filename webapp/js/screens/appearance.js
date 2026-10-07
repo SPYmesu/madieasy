@@ -44,7 +44,8 @@ function presetCard(p, name, selected, onClick, open = false) {
 export async function renderAppearance() {
     const presets = (await loadTheme())?.presets || [];
 
-    const sectionTitle = (text) => el('div.section-title', null, text);
+    // Синие заголовки секций — как SectionTitle в приложении.
+    const sectionTitle = (text) => el('div.section-title.settings-section-title', null, text);
 
     function pickerRow(label, selected, onPick) {
         return el(`div.card.clickable.picker-row${selected ? '.selected' : ''}`, {

@@ -279,11 +279,15 @@
     min-height: 60vh;
 }
 
+/* «Нет занятий» — по центру экрана под полосой дней, как в приложении. */
 .status-page {
-    padding: 96px 32px 32px;
+    box-sizing: border-box;
+    min-height: calc(100vh - 200px);
+    padding: 32px;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     text-align: center;
     gap: 8px;
 }
