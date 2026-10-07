@@ -4,6 +4,7 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.encodeURLParameter
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
@@ -54,6 +55,17 @@ class NavigationRoutesTest {
         val body: JsonArray = client.get("/api/navigation/search?q=актзал&client=web").body()
         val ids = body.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
         assertEquals("actovy-zal-glk", ids.firstOrNull(), "ожидали актовый зал по синониму в $ids")
+    }
+
+    @Test
+    fun `GET known оставляет только кабинеты со схем`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        // 101 и актовый зал на тестовых схемах есть, 999 — нет.
+        val body: JsonArray = client.get(
+            "/api/navigation/known?client=web&room=101&room=999&room=${"Акт. Зал".encodeURLParameter()}"
+        ).body()
+        assertEquals(listOf("101", "Акт. Зал"), body.map { it.jsonPrimitive.content })
     }
 
     @Test

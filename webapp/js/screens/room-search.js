@@ -4,6 +4,7 @@ import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { store } from '../cache.js';
+import { firstRoomToken, whenRoutable } from '../nav-helpers.js';
 
 const SCHEDULE_CACHE_KEY = 'app.cachedSchedule';
 
@@ -89,18 +90,14 @@ export async function renderRoomSearch() {
         }
         for (const room of filtered) {
             const slots = state.rooms[room];
-            const block = el('div.card.room-card', null,
-                el('div.room-card-header', null,
-                    el('div.room-card-title', null, room),
-                    // Кнопку «как пройти» показываем только когда навигация
-                    // доступна (рантайм-гейт).
-                    appState.navAvailable.get()
-                        ? el('button.btn.btn-secondary.room-card-route', {
-                            onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}`),
-                        }, t('navBuild'))
-                        : null,
-                ),
-            );
+            const header = el('div.room-card-header', null, el('div.room-card-title', null, room));
+            const block = el('div.card.room-card', null, header);
+            // Кнопку «как пройти» показываем только когда навигация доступна
+            // (рантайм-гейт) и кабинет есть на схемах.
+            const to = appState.navAvailable.get() ? firstRoomToken(room) : null;
+            if (to) whenRoutable(to, () => header.appendChild(el('button.btn.btn-secondary.room-card-route', {
+                onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}`),
+            }, t('navBuild'))));
             for (const slot of slots) {
                 block.appendChild(el('div.room-slot', null,
                     el('span.room-day', null, slot.dayOfWeek.slice(0, 3)),

@@ -4,10 +4,12 @@
  * `error.code`, по которому удобно ветвиться («madi_unavailable» и т.п.).
  */
 export class ApiError extends Error {
-    constructor(message, code, status) {
+    constructor(message, code, status, details = {}) {
         super(message);
         this.code = code;
         this.status = status;
+        // Тело ответа целиком: у ошибок маршрута там unresolved и input.
+        this.details = details;
     }
 }
 
@@ -34,7 +36,7 @@ async function request(path, { method = 'GET', body, query } = {}) {
     }
     if (!res.ok) {
         const err = json || {};
-        throw new ApiError(err.error || res.statusText, err.code || 'http_error', res.status);
+        throw new ApiError(err.error || res.statusText, err.code || 'http_error', res.status, err);
     }
     return json;
 }
@@ -82,6 +84,9 @@ export const api = {
     navigation: {
         buildings: ()                                => request('/api/navigation/buildings', { query: { client: 'web' } }),
         search:    (q, limit = 10)                   => request('/api/navigation/search', { query: { q, limit, client: 'web' } }),
+        // Какие из кабинетов есть на схемах: room повторяется, поэтому строку собираем сами.
+        known:     (rooms)                           => request('/api/navigation/known?'
+            + new URLSearchParams(rooms.map(r => ['room', r])), { query: { client: 'web' } }),
         route:     (from, to, accessible = false)    => request('/api/navigation/route', { query: { from, to, accessible, client: 'web' } }),
         // Сеть коридоров этажа — только для режима разбора маршрута.
         graph:     (building, floor)                 => request('/api/navigation/graph', { query: { building, floor, client: 'web' } }),

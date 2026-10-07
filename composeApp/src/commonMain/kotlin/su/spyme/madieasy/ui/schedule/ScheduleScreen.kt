@@ -48,8 +48,8 @@ import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.icons.LocalIcons
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
 import su.spyme.madieasy.ui.navigation.RoomBadge
-import su.spyme.madieasy.ui.navigation.firstRoomToken
 import su.spyme.madieasy.ui.navigation.pickNavFromForLesson
+import su.spyme.madieasy.ui.navigation.routableRoom
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.resolveErrorText
@@ -1196,8 +1196,8 @@ private fun DayPage(
                 val hasNote = date != null && notes.noteFor(noteOwner, lesson.subject, date) != null
 
                 // Стрелку «как пройти» показываем только когда навигация
-                // доступна (рантайм-гейт).
-                val navTo = if (navAvailable) firstRoomToken(lesson.room) else null
+                // доступна (рантайм-гейт) и кабинет есть на схемах.
+                val navTo = if (navAvailable) routableRoom(lesson.room) else null
                 LessonCard(
                     lesson = lesson,
                     showProgress = dayIsActive,

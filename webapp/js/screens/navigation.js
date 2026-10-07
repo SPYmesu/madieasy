@@ -247,11 +247,24 @@ export async function renderNavigation(params) {
         }).catch(err => {
             analyticsEvent('nav_route_failed', null, { navFrom: state.from, navTo: state.to });
             const code = err instanceof ApiError ? err.code : 'http_error';
-            const msg = code === 'invalid_room' ? t('navInvalidRoom')
+            const input = err instanceof ApiError ? err.details?.input : null;
+            const msg = code === 'invalid_room'
+                ? (input ? t('navRoomNotOnPlans', { room: input }) : t('navInvalidRoom'))
                 : code === 'no_path' ? t('navNoPath')
                 : t('networkErrorMessage');
             showEmpty(msg);
+            // Маршрут не построен, и в полях остались id из ссылки
+            // (main-entrance-glk) — подставляем вместо них имена точек.
+            showPointName(fromInput, state.from);
+            showPointName(toInput, state.to);
         });
+    }
+
+    function showPointName(input, id) {
+        if (!id) return;
+        api.navigation.search(id, 1)
+            .then(found => { if (found[0]?.id === id) input.setValue(found[0].displayName); })
+            .catch(() => {});
     }
 
     /** Сеть коридоров слоя: тянем один раз и держим до ухода с экрана. */

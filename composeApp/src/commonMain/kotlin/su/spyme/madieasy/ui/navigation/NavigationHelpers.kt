@@ -1,6 +1,24 @@
 package su.spyme.madieasy.ui.navigation
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import su.spyme.madieasy.data.model.Lesson
+import su.spyme.madieasy.di.AppDependencies
+
+/**
+ * Куда вести «как пройти» для строки кабинета — первый кабинет из неё, если
+ * он есть на схемах; иначе `null`. Без этой проверки стрелка стояла и у
+ * кабинетов, до которых маршрут не строится.
+ */
+@Composable
+fun routableRoom(room: String?): String? {
+    val target = firstRoomToken(room) ?: return null
+    val known by AppDependencies.navRooms.collectAsState()
+    LaunchedEffect(target) { AppDependencies.requestNavRoom(target) }
+    return target.takeIf { known[it] == true }
+}
 
 /**
  * Главный вход ГК — дефолт `from`, когда предыдущей пары нет или

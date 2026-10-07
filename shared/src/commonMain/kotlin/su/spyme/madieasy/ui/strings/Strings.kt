@@ -490,6 +490,7 @@ fun stringsRu() = Strings(
     colorGroupSurface = "Фон, карточки и текст",
     colorGroupOutline = "Линии",
     texts = mapOf(
+        "navRoomNotOnPlans" to "Кабинета {room} пока нет на схемах",
         "noteOnce" to "Только {date}",
         "noteEveryWeek" to "Каждую неделю",
         "icsExportBody" to "В календарь попадут пары с сегодняшнего дня до {date}. Пары числителя и знаменателя встанут только в свои недели, праздники и каникулы пропущены. Пары «раз в месяц» стоят во все свои недели, их дату уточните.",
@@ -804,6 +805,7 @@ fun stringsEn() = Strings(
     colorGroupSurface = "Background, cards and text",
     colorGroupOutline = "Lines",
     texts = mapOf(
+        "navRoomNotOnPlans" to "Room {room} isn’t on the maps yet",
         "noteOnce" to "Only {date}",
         "noteEveryWeek" to "Every week",
         "icsExportBody" to "Your classes from today until {date} will be added to the calendar. Numerator and denominator classes go only into their own weeks; holidays and breaks are skipped. Once-a-month classes appear in every matching week, so check their date.",
@@ -1118,6 +1120,7 @@ fun stringsAr() = Strings(
     colorGroupSurface = "الخلفية والبطاقات والنص",
     colorGroupOutline = "الخطوط",
     texts = mapOf(
+        "navRoomNotOnPlans" to "القاعة {room} غير موجودة على المخططات بعد",
         "noteOnce" to "فقط {date}",
         "noteEveryWeek" to "كل أسبوع",
         "icsExportBody" to "ستُضاف إلى التقويم محاضراتك من اليوم حتى {date}. محاضرات البسط والمقام تُوضع في أسابيعها فقط، وتُستثنى العطل والإجازات. المحاضرات التي تُقام مرة في الشهر تظهر في كل أسابيعها، فتحقّق من موعدها.",
@@ -1432,6 +1435,7 @@ fun stringsFr() = Strings(
     colorGroupSurface = "Fond, cartes et texte",
     colorGroupOutline = "Lignes",
     texts = mapOf(
+        "navRoomNotOnPlans" to "La salle {room} n’est pas encore sur les plans",
         "noteOnce" to "Seulement le {date}",
         "noteEveryWeek" to "Chaque semaine",
         "icsExportBody" to "Vos cours d’aujourd’hui jusqu’au {date} seront ajoutés au calendrier. Les cours du numérateur et du dénominateur ne vont que dans leurs semaines ; les jours fériés et les vacances sont ignorés. Les cours mensuels apparaissent dans toutes leurs semaines, vérifiez leur date.",
@@ -1752,6 +1756,7 @@ fun stringsPt() = Strings(
     colorGroupSurface = "Fundo, cartões e texto",
     colorGroupOutline = "Linhas",
     texts = mapOf(
+        "navRoomNotOnPlans" to "A sala {room} ainda não está nos mapas",
         "noteOnce" to "Só a {date}",
         "noteEveryWeek" to "Todas as semanas",
         "icsExportBody" to "As suas aulas de hoje até {date} serão adicionadas ao calendário. As aulas de numerador e denominador ficam só nas suas semanas; feriados e férias são ignorados. As aulas mensais aparecem em todas as suas semanas, confirme a data.",

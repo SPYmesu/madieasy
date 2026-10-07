@@ -8,6 +8,7 @@ import { el } from './components.js';
 import { t } from './i18n.js';
 import { navigate } from './router.js';
 import { appState } from './main.js';
+import { api } from './api.js';
 
 /** Главный вход ГК — дефолт `from`, когда предыдущей пары нет или она слишком давно. */
 export const DEFAULT_NAV_FROM = 'main-entrance-glk';
@@ -21,18 +22,55 @@ export const NAV_PREV_LESSON_MAX_GAP_MIN = 30;
  * точкой «откуда» — её выберет пользователь. Зеркало `RoomBadge.kt`.
  */
 export function roomBadge(room, from = null) {
+    const badge = el('span.lesson-room', null, room);
     const to = appState.navAvailable.get() ? firstRoomToken(room) : null;
-    if (!to) return el('span.lesson-room', null, room);
+    if (!to) return badge;
     const query = (from ? `from=${encodeURIComponent(from)}&` : '') + `to=${encodeURIComponent(to)}`;
-    return el('span.lesson-room.lesson-room-nav', {
-        role: 'button',
-        'aria-label': t('navHowToGet'),
-        title: t('navHowToGet'),
-        onClick: (e) => {
+    // Стрелку ставим, только когда сервер подтвердил кабинет на схемах:
+    // известный рисуется сразу, остальные — когда придёт ответ.
+    whenRoutable(to, () => {
+        badge.classList.add('lesson-room-nav');
+        badge.setAttribute('role', 'button');
+        badge.setAttribute('aria-label', t('navHowToGet'));
+        badge.title = t('navHowToGet');
+        badge.textContent = `${room}  →`;
+        badge.addEventListener('click', (e) => {
             e.stopPropagation();
             navigate(`#/nav?${query}`);
-        },
-    }, `${room}  →`);
+        });
+    });
+    return badge;
+}
+
+// Есть ли кабинет на схемах — зеркало AppDependencies.navRooms. Плашки
+// спрашивают по одной, а на сервер уходит пачка за короткое окно.
+const knownRooms = new Map();   // кабинет → true/false
+const waiting = new Map();      // кабинет → колбэки, ждущие ответа
+let flushTimer = 0;
+
+/** Зовёт `onRoutable`, если кабинет `room` есть на схемах (сразу или когда ответит сервер). */
+export function whenRoutable(room, onRoutable) {
+    if (knownRooms.has(room)) {
+        if (knownRooms.get(room)) onRoutable();
+        return;
+    }
+    if (!waiting.has(room)) waiting.set(room, []);
+    waiting.get(room).push(onRoutable);
+    if (!flushTimer) flushTimer = setTimeout(flushRooms, 50);
+}
+
+async function flushRooms() {
+    flushTimer = 0;
+    const batch = new Map(waiting);
+    waiting.clear();
+    const answer = await api.navigation.known([...batch.keys()]).catch(() => null);
+    // Не ответил — кабинеты не запоминаем: спросим при следующей отрисовке.
+    if (!Array.isArray(answer)) return;
+    const known = new Set(answer);
+    for (const [room, callbacks] of batch) {
+        knownRooms.set(room, known.has(room));
+        if (known.has(room)) callbacks.forEach(cb => cb());
+    }
 }
 
 /** Берёт первый кабинет из строки вида "403л, 405л" или "242; 244". */

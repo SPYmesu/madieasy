@@ -23,6 +23,9 @@ import kotlin.time.Duration.Companion.minutes
 private const val SEARCH_LIMIT_DEFAULT = 10
 private const val SEARCH_LIMIT_MAX = 50
 
+/** Столько кабинетов проверяет один запрос /known — с запасом на неделю расписания. */
+private const val KNOWN_ROOMS_MAX = 100
+
 /**
  * Ограничение длины `from`/`to` для QR. Держит версию кода в разумных рамках (при 64 символах
  * кириллицы в каждом параметре — не больше 32-й версии) и заодно режет абьюз эндпоинта.
@@ -92,6 +95,14 @@ fun Route.navigationRoutes(
                 return@get
             }
             call.respond(floorGraph)
+        }
+
+        // ?room=403л&room=акт.з. → те из них, что есть на схемах.
+        get("/known") {
+            if (!call.webOnly()) return@get
+            val rooms = call.request.queryParameters.getAll("room").orEmpty()
+                .map { it.take(QR_PARAM_MAX_LENGTH) }.distinct().take(KNOWN_ROOMS_MAX)
+            call.respond(service.knownRooms(rooms))
         }
 
         get("/search") {

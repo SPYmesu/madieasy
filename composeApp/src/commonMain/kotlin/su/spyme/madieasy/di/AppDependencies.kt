@@ -5,15 +5,21 @@ import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import su.spyme.madieasy.BuildInfo
 import su.spyme.madieasy.createDataStore
 import su.spyme.madieasy.createHttpClient
@@ -102,6 +108,42 @@ object AppDependencies {
             if (_navAvailable.value) return
             delay(pause)
             pause = (pause * 2).coerceAtMost(60_000L)
+        }
+    }
+
+    private val _navRooms = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+
+    /** Есть ли кабинет на схемах навигации. Нет ключа — сервер ещё не спрашивали. */
+    val navRooms: StateFlow<Map<String, Boolean>> = _navRooms
+
+    // Плашки кабинетов просят проверку по одной, а уходит она пачкой:
+    // запросы, пришедшие за короткое окно, копятся здесь. Всё на главном
+    // потоке — зовут из композиции, гонок нет.
+    private val navScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val pendingRooms = mutableSetOf<String>()
+    private val askedRooms = mutableSetOf<String>()
+
+    /** Ставит [room] в очередь проверки «есть ли на схемах», если её ещё не спрашивали. */
+    fun requestNavRoom(room: String) {
+        if (!askedRooms.add(room)) return
+        val first = pendingRooms.isEmpty()
+        pendingRooms += room
+        if (first) navScope.launch {
+            delay(50)
+            val batch = pendingRooms.toList()
+            pendingRooms.clear()
+            val known = runCatching {
+                val url = BuildInfo.NAV_WEBAPP_URL.trimEnd('/') + "/api/navigation/known?client=web" +
+                    batch.joinToString("") { "&room=" + it.encodeURLParameter() }
+                val resp = httpClient.get(url)
+                if (!resp.status.isSuccess()) error("HTTP ${resp.status}")
+                Json.parseToJsonElement(resp.bodyAsText()).jsonArray.map { it.jsonPrimitive.content }.toSet()
+            }.getOrElse {
+                // Не ответил — спросим снова при следующей отрисовке.
+                askedRooms -= batch.toSet()
+                return@launch
+            }
+            _navRooms.value = _navRooms.value + batch.associateWith { it in known }
         }
     }
 

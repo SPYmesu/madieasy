@@ -89,8 +89,11 @@ fun RoomSearchScreen(
                             RoomCard(
                                 room = room,
                                 slots = allRooms[room].orEmpty(),
-                                // Кнопку маршрута показываем только при доступной навигации.
-                                onRoute = if (navAvailable) ({ onOpenRoute(room) }) else null,
+                                // Кнопку маршрута показываем только при доступной навигации
+                                // и если кабинет есть на схемах.
+                                onRoute = if (navAvailable && su.spyme.madieasy.ui.navigation.routableRoom(room) != null) {
+                                    { onOpenRoute(room) }
+                                } else null,
                                 routeLabel = s.navBuild,
                             )
                         }

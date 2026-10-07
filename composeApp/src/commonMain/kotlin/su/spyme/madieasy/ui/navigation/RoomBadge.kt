@@ -17,11 +17,11 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun RoomBadge(room: String, onRoute: ((to: String) -> Unit)? = null) {
-    val target = onRoute?.let { firstRoomToken(room) }
+    val target = if (onRoute != null) routableRoom(room) else null
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = if (target != null) Modifier.clickable { onRoute(target) } else Modifier,
+        modifier = if (target != null && onRoute != null) Modifier.clickable { onRoute(target) } else Modifier,
     ) {
         Text(
             text = room + if (target != null) "  →" else "",
