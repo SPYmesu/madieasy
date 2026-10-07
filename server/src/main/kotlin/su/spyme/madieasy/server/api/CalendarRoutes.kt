@@ -57,13 +57,11 @@ fun Route.calendarRoutes(service: MadiService) {
 
         post {
             val selection = call.receive<CalendarSelection>()
-            val calendar = service.getCalendar(selection)
             // Если у МАДИ нет данных для выбранной комбинации, MadiService
-            // возвращает пустую заглушку. Отвечаем 404, чтобы WebApp не
-            // кэшировал пустой «настроенный» календарь.
-            if (calendar == null || (calendar.semesters.isEmpty() && calendar.meta.standard.isEmpty())) {
-                return@post call.respond(HttpStatusCode.NotFound)
-            }
+            // возвращает null. Отвечаем 404, чтобы WebApp не кэшировал
+            // пустой «настроенный» календарь.
+            val calendar = service.getCalendar(selection)
+                ?: return@post call.respond(HttpStatusCode.NotFound)
             call.respond(calendar)
         }
     }

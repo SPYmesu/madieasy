@@ -200,7 +200,7 @@ class MadiService(
 
     suspend fun getTeachers(): List<Teacher> = teacherDirectory().teachers
 
-    suspend fun getTeacherSchedule(prId: Int, prName: String): TeacherSchedule? {
+    suspend fun getTeacherSchedule(prId: Int, prName: String): TeacherSchedule {
         val term = teacherDirectory().term
         return cache.getOrLoad("teacherSchedule:$prId", 30.minutes) {
             timedUpstream("teacherSchedule") {

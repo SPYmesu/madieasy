@@ -46,9 +46,7 @@ fun Route.curriculumRoutes(service: MadiService) {
         post {
             val selection = call.receive<CurriculumSelection>()
             val curriculum = service.getCurriculum(selection)
-            if (curriculum == null || (curriculum.disciplines.isEmpty() && curriculum.meta.standard.isEmpty())) {
-                return@post call.respond(HttpStatusCode.NotFound)
-            }
+                ?: return@post call.respond(HttpStatusCode.NotFound)
             call.respond(curriculum)
         }
     }

@@ -1,6 +1,5 @@
 package su.spyme.madieasy.server.api
 
-import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -20,9 +19,7 @@ fun Route.teacherRoutes(service: MadiService) {
                     ?: throw IllegalArgumentException("id преподавателя должен быть числом")
                 val name = call.request.queryParameters["name"]
                     ?: throw IllegalArgumentException("обязательный параметр 'name' не передан")
-                val schedule = service.getTeacherSchedule(id, name)
-                    ?: return@get call.respond(HttpStatusCode.NotFound)
-                call.respond(schedule)
+                call.respond(service.getTeacherSchedule(id, name))
             }
 
             get("/exams") {
