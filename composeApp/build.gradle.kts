@@ -84,20 +84,16 @@ kotlin {
             implementation(compose.components.resources)
 
             implementation(libs.lifecycle.viewmodel.compose)
-            implementation(libs.lifecycle.runtime.compose)
             implementation(libs.navigation.compose)
             implementation(libs.androidx.datastore.preferences)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
-            implementation(libs.coil.compose)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.logging)
-            implementation(libs.ksoup)
         }
 
         commonTest.dependencies {
             implementation(libs.kotlin.test)
-            implementation(libs.ksoup)
         }
 
         androidMain.dependencies {
@@ -142,8 +138,6 @@ android {
         targetSdk = 35
         versionCode = 18
         versionName = appVersionName
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
