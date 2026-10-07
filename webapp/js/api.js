@@ -44,7 +44,10 @@ export const api = {
     groups:          ()        => request('/api/groups'),
     schedule:        (gid)     => request(`/api/groups/${gid}/schedule`),
     exams:           (gid)     => request(`/api/groups/${gid}/exams`),
-    scheduleIcsUrl:  (gid, n)  => `/api/groups/${gid}/schedule.ics?name=${encodeURIComponent(n)}`,
+    // selection — выбор учебного графика: по нему сервер пропускает праздники
+    // и выгружает до конца теории.
+    scheduleIcsUrl:  (gid, n, selection) => `/api/groups/${gid}/schedule.ics?` +
+        new URLSearchParams({ name: n, ...(selection || {}) }),
     weekType:        ()        => request('/api/week-type'),
     weekCalendar:    ()        => request('/api/week-calendar'),
 

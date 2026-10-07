@@ -9,13 +9,12 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import kotlinx.datetime.Clock
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.isoDayNumber
-import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import io.ktor.http.encodeURLParameter
 import su.spyme.madieasy.data.export.IcsExporter
+import su.spyme.madieasy.data.model.CalendarSelection
+import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.server.service.MadiService
 
 // Учебная неделя у МАДИ московская, а контейнер живёт в UTC: по местному
@@ -57,9 +56,29 @@ fun Route.scheduleRoutes(service: MadiService) {
                 val groupName = call.request.queryParameters["name"] ?: id.toString()
 
                 val schedule = service.getSchedule(id)
-                val today = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date
-                val monday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-                val ics = IcsExporter.export(schedule, monday, groupName)
+                // Учебный график у каждого свой — webapp передаёт выбор из своих
+                // настроек. Без него выгрузка идёт до конца полугодия без праздников.
+                val q = call.request.queryParameters
+                val selection = runCatching {
+                    CalendarSelection(
+                        levelId = q["levelId"]!!.toInt(),
+                        yearId = q["yearId"]!!.toInt(),
+                        formId = q["formId"]!!.toInt(),
+                        specialtyId = q["specialtyId"]!!.toInt(),
+                        courseNo = q["courseNo"]!!.toInt(),
+                    )
+                }.getOrNull()
+                val calendar = selection?.let { runCatching { service.getCalendar(it) }.getOrNull() }
+                val now = Clock.System.now()
+                val ics = IcsExporter.export(
+                    schedule = schedule,
+                    groupName = groupName,
+                    today = now.toLocalDateTime(MOSCOW_TZ).date,
+                    currentWeekType = runCatching { service.getWeekType() }.getOrDefault(WeekType.UNKNOWN),
+                    weekCalendar = runCatching { service.getWeekCalendar() }.getOrDefault(emptyList()),
+                    calendar = calendar,
+                    stamp = now,
+                )
 
                 // Имя группы кириллическое и приходит из запроса: в кавычках
                 // оставляем ASCII-запаску, настоящее имя отдаём отдельным

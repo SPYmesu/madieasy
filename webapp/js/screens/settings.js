@@ -10,7 +10,7 @@ import {
 import { openLink } from '../platform.js';
 import { openBugReportDialog } from '../bug-report.js';
 import { store } from '../cache.js';
-import { dateFromIso, formatDateDot } from '../dateutil.js';
+import { dateFromIso, formatDateDot, exportEnd } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
@@ -29,12 +29,34 @@ export async function renderSettings() {
             el('div.settings-row-chev', null, icons.chevronRight()),
         );
 
+    // Перед выгрузкой объясняем, что попадёт в календарь: без этого файл
+    // открывался молча, и было непонятно, на какой срок и с какими неделями.
     const onExport = () => {
         const sg = appState.selectedGroup.get();
         if (!sg) return;
-        // Через openLink, а не window.open: во встроенном браузере
-        // Telegram всплывающее окно блокируется молча.
-        openLink(api.scheduleIcsUrl(sg.id, sg.name));
+        const calendar = cachedCalendar?.calendar || null;
+        const end = exportEnd(new Date(), calendar);
+        const endText = `${end.getDate()} ${currentStrings().monthsGenitive[end.getMonth()]}`;
+        const scrim = el('div.bottom-sheet-scrim', {
+            onClick: (e) => { if (e.target === scrim) scrim.remove(); },
+        });
+        scrim.appendChild(el('div.note-dialog', null,
+            el('div.note-dialog-title', null, t('exportSchedule')),
+            el('div.export-dialog-text', null,
+                t(calendar ? 'icsExportBody' : 'icsExportNoCalendar', { date: endText })),
+            el('div.note-dialog-actions', null,
+                el('button.btn.btn-text', { onClick: () => scrim.remove() }, t('colorCancel')),
+                el('button.btn.btn-text', {
+                    onClick: () => {
+                        scrim.remove();
+                        // Через openLink, а не window.open: во встроенном браузере
+                        // Telegram всплывающее окно блокируется молча.
+                        openLink(api.scheduleIcsUrl(sg.id, sg.name, calendar ? cachedCalendar.selection : null));
+                    },
+                }, t('icsExportConfirm')),
+            ),
+        ));
+        document.body.appendChild(scrim);
     };
 
     // Подписи «настроено / не настроено» под графиком и учебным планом —

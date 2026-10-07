@@ -1728,47 +1728,6 @@ private fun computeTimeHint(
     }
 }
 
-/**
- * Определяет тип недели (числитель/знаменатель) для конкретной даты.
- * Если есть [weekCalendar] от МАДИ — берём точное значение из него.
- * Если нет — считаем «руками», чередуя от [currentWeekType] по
- * понедельникам.
- */
-private fun weekTypeForDate(
-    today: LocalDate,
-    date: LocalDate,
-    currentWeekType: WeekType,
-    weekCalendar: List<WeekCalendarEntry> = emptyList()
-): WeekType {
-    // Сначала пытаемся точно по календарю МАДИ.
-    if (weekCalendar.isNotEmpty()) {
-        val day = date.dayOfMonth
-        val month = date.monthNumber
-        for (entry in weekCalendar) {
-            if (dateInCalendarEntry(day, month, entry)) return entry.type
-        }
-    }
-    // Не получилось — чередуем по понедельникам.
-    if (currentWeekType == WeekType.UNKNOWN) return WeekType.UNKNOWN
-    val todayMonday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-    val dateMonday = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-    val weeksDiff = (dateMonday.toEpochDays() - todayMonday.toEpochDays()) / 7
-    return if (weeksDiff % 2 == 0) currentWeekType
-    else when (currentWeekType) {
-        WeekType.NUMERATOR -> WeekType.DENOMINATOR
-        WeekType.DENOMINATOR -> WeekType.NUMERATOR
-        WeekType.UNKNOWN -> WeekType.UNKNOWN
-    }
-}
-
-private fun dateInCalendarEntry(day: Int, month: Int, e: WeekCalendarEntry): Boolean {
-    if (e.startMonth == e.endMonth) {
-        return month == e.startMonth && day in e.startDay..e.endDay
-    }
-    return (month == e.startMonth && day >= e.startDay) ||
-        (month == e.endMonth && day <= e.endDay)
-}
-
 private fun dayOfWeekIndex(date: LocalDate): Int = date.dayOfWeek.isoDayNumber - 1
 
 private fun findDaySchedule(schedule: WeekSchedule, dayIndex: Int): DaySchedule? {

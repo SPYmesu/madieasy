@@ -19,10 +19,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.isoDayNumber
-import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
@@ -289,6 +286,9 @@ fun App() {
                     }
 
                     composable<SettingsRoute> {
+                        var showExportDialog by androidx.compose.runtime.saveable.rememberSaveable {
+                            androidx.compose.runtime.mutableStateOf(false)
+                        }
                         val settingsViewModel = viewModel {
                             SettingsViewModel(
                                 AppDependencies.settingsRepository,
@@ -331,14 +331,18 @@ fun App() {
                                 navController.navigate(NewsRoute)
                             },
                             onExportSchedule = {
-                                val sched = scheduleViewModel.schedule.value ?: return@SettingsScreen
-                                val group = scheduleViewModel.selectedGroup.value ?: return@SettingsScreen
-                                val td = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-                                val monday = td.minus(td.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-                                val ics = su.spyme.madieasy.data.export.IcsExporter.export(sched, monday, group.name)
-                                shareText(ics, "${group.name}.ics")
+                                if (scheduleViewModel.schedule.value != null &&
+                                    scheduleViewModel.selectedGroup.value != null
+                                ) showExportDialog = true
                             }
                         )
+                        if (showExportDialog) {
+                            ExportDialog(
+                                strings = strings,
+                                scheduleViewModel = scheduleViewModel,
+                                onDismiss = { showExportDialog = false },
+                            )
+                        }
                     }
 
                     composable<PrivacyPolicyRoute> {
@@ -560,4 +564,48 @@ private fun SplashScreen() {
             )
         }
     }
+}
+
+/**
+ * Перед выгрузкой объясняет, что попадёт в календарь: без этого файл .ics
+ * открывался молча, и было непонятно, на какой срок и с какими неделями.
+ */
+@Composable
+private fun ExportDialog(
+    strings: su.spyme.madieasy.ui.strings.Strings,
+    scheduleViewModel: su.spyme.madieasy.ui.schedule.ScheduleViewModel,
+    onDismiss: () -> Unit,
+) {
+    val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val calendar = scheduleViewModel.academicCalendar.value
+    val end = su.spyme.madieasy.data.export.IcsExporter.exportEnd(today, calendar)
+    val endText = "${end.dayOfMonth} ${strings.monthsGenitive[end.monthNumber - 1]}"
+    val body = strings.text(if (calendar != null) "icsExportBody" else "icsExportNoCalendar")
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { androidx.compose.material3.Text(strings.exportSchedule) },
+        text = { androidx.compose.material3.Text(body.replace("{date}", endText)) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                onDismiss()
+                val sched = scheduleViewModel.schedule.value ?: return@TextButton
+                val group = scheduleViewModel.selectedGroup.value ?: return@TextButton
+                val ics = su.spyme.madieasy.data.export.IcsExporter.export(
+                    schedule = sched,
+                    groupName = group.name,
+                    today = today,
+                    currentWeekType = scheduleViewModel.weekType.value,
+                    weekCalendar = scheduleViewModel.weekCalendar.value,
+                    calendar = calendar,
+                    stamp = Clock.System.now(),
+                )
+                shareText(ics, "${group.name}.ics")
+            }) { androidx.compose.material3.Text(strings.text("icsExportConfirm")) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                androidx.compose.material3.Text(strings.colorCancel)
+            }
+        },
+    )
 }

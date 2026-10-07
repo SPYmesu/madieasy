@@ -872,6 +872,11 @@
     margin-top: 12px;
 }
 .note-dialog-actions .action-danger { color: var(--md-error); }
+.export-dialog-text {
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--md-on-surface-variant);
+}
 
 /* Центрируем диалог заметки (переопределяем flex-end у scrim по умолчанию). */
 .bottom-sheet-scrim:has(.note-dialog) {

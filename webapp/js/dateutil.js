@@ -155,6 +155,16 @@ export async function currentWeekType() {
     return wt === 'UNKNOWN' ? fallbackWeekType(today) : wt;
 }
 
+/** Зеркало IcsExporter.exportEnd: конец теории по учебному графику, без него — конец полугодия. */
+export function exportEnd(today, calendar) {
+    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const theory = (calendar?.semesters || []).flatMap(s => s.activities || [])
+        .filter(a => a.type === 'THEORY' && a.end && a.end >= iso)
+        .sort((a, b) => a.start.localeCompare(b.start))[0];
+    if (theory) return dateFromIso(theory.end);
+    return today.getMonth() + 1 >= 7 ? new Date(today.getFullYear(), 11, 31) : new Date(today.getFullYear(), 4, 31);
+}
+
 export function shouldShowLesson(lesson, weekType) {
     switch (lesson.frequency) {
         case 'WEEKLY': return true;
