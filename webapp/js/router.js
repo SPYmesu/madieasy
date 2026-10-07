@@ -26,11 +26,16 @@
 import { event as analyticsEvent } from './analytics.js';
 import { backButton } from './platform.js';
 
-const screens = new Map(); // pattern -> render(params) -> Promise<HTMLElement>
+const screens = new Map(); // pattern -> { render(params) -> Promise<HTMLElement>, name }
 const before  = []; // массив хуков (route) -> void | Promise<void>, дёргаются перед рендером
 
-export function registerScreen(pattern, render) {
-    screens.set(pattern, render);
+/**
+ * `name` — имя экрана для аналитики, то же, что мобилка передаёт в
+ * TrackScreenView("X"): иначе панель «Использование разделов» в Grafana
+ * разделит `#/schedule` и `Schedule` на две колонки.
+ */
+export function registerScreen(pattern, render, name) {
+    screens.set(pattern, { render, name });
 }
 
 export function onBeforeRoute(fn) {
@@ -73,7 +78,7 @@ function parseHash() {
 }
 
 function matchRoute({ path, params }) {
-    for (const [pattern, render] of screens.entries()) {
+    for (const [pattern, { render, name }] of screens.entries()) {
         // В паттернах допустимы плейсхолдеры вида "{id}".
         const placeholders = [];
         const re = '^' + pattern.replace(/\{(\w+)\}/g, (_, name) => {
@@ -84,7 +89,7 @@ function matchRoute({ path, params }) {
         if (m) {
             const out = { ...params };
             placeholders.forEach((name, idx) => { out[name] = decodeURIComponent(m[idx + 1]); });
-            return { render, params: out, pattern };
+            return { render, params: out, pattern, name };
         }
     }
     return null;
@@ -137,35 +142,8 @@ async function renderCurrent() {
     updateBackButton();
     // Зеркалит мобильный TrackScreenView — одно событие на каждую
     // навигацию, чтобы панель «Использование разделов» в Grafana
-    // могла считать открытия по экранам. Имена используем те же
-    // самые, что и в composeApp/.../TrackScreenView("X") — иначе
-    // bargauge разделит `#/schedule` и `Schedule` на две колонки.
-    try { analyticsEvent('screen_view', canonicalScreenName(route.path)); } catch {}
-}
-
-// Превращает hash-path в каноничное имя экрана — то же самое, что
-// мобилка передаёт в TrackScreenView. Обязательно держать в синхроне
-// с composeApp/.../ui/**/TrackScreenView("X").
-function canonicalScreenName(path) {
-    if (path === '/' || path === '/schedule') return 'Schedule';
-    if (path === '/groups') return 'GroupSelection';
-    if (path === '/settings') return 'Settings';
-    if (path === '/settings/appearance') return 'Appearance';
-    if (path === '/settings/appearance/editor') return 'AppearanceEditor';
-    if (path === '/settings/calendar') return 'Calendar';
-    if (path === '/settings/calendar/setup') return 'CalendarSetup';
-    if (path === '/settings/curriculum') return 'Curriculum';
-    if (path === '/settings/curriculum/setup') return 'CurriculumSetup';
-    if (path === '/settings/exams') return 'ExamSchedule';
-    if (path === '/settings/teacher-search') return 'TeacherSearch';
-    if (/^\/settings\/teacher\/[^/]+$/.test(path)) return 'TeacherSchedule';
-    if (path === '/settings/compare') return 'Compare';
-    if (path === '/settings/room') return 'RoomSearch';
-    if (path === '/settings/privacy') return 'PrivacyPolicy';
-    if (path === '/news') return 'News';
-    if (/^\/news\/[^/]+$/.test(path)) return 'NewsArticle';
-    if (path === '/nav') return 'Navigation';
-    return path; // неизвестный роут отдаём как есть — в дашборде увидим и разберёмся
+    // могла считать открытия по экранам.
+    try { analyticsEvent('screen_view', match.name); } catch {}
 }
 
 function updateBackButton() {

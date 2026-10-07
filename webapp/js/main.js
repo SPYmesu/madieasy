@@ -119,25 +119,27 @@ async function applySettingsToUi() {
 }
 
 function registerScreens() {
-    registerScreen('/',                     async () => decideRoot());
-    registerScreen('/groups',               renderGroupSelection);
-    registerScreen('/schedule',             renderSchedule);
-    registerScreen('/settings',             renderSettings);
-    registerScreen('/settings/appearance',  renderAppearance);
-    registerScreen('/settings/appearance/editor', renderThemeEditor);
-    registerScreen('/settings/exams',       renderExamSchedule);
-    registerScreen('/settings/teacher-search', renderTeacherSearch);
-    registerScreen('/settings/teacher/{id}', renderTeacherSchedule);
-    registerScreen('/settings/calendar',    renderCalendar);
-    registerScreen('/settings/calendar/setup', renderCalendarSetup);
-    registerScreen('/settings/curriculum',  renderCurriculum);
-    registerScreen('/settings/curriculum/setup', renderCurriculumSetup);
-    registerScreen('/settings/compare',     renderCompare);
-    registerScreen('/settings/room',        renderRoomSearch);
-    registerScreen('/settings/privacy',     renderPrivacy);
-    registerScreen('/news',                  renderNewsList);
-    registerScreen('/news/{slug}',           renderNewsArticle);
-    registerScreen('/nav',                  renderNavigation);
+    // Третий аргумент — имя экрана для аналитики; держать в синхроне
+    // с composeApp/.../ui/**/TrackScreenView("X").
+    registerScreen('/',                     async () => decideRoot(), 'Schedule');
+    registerScreen('/groups',               renderGroupSelection,    'GroupSelection');
+    registerScreen('/schedule',             renderSchedule,          'Schedule');
+    registerScreen('/settings',             renderSettings,          'Settings');
+    registerScreen('/settings/appearance',  renderAppearance,        'Appearance');
+    registerScreen('/settings/appearance/editor', renderThemeEditor, 'AppearanceEditor');
+    registerScreen('/settings/exams',       renderExamSchedule,      'ExamSchedule');
+    registerScreen('/settings/teacher-search', renderTeacherSearch,  'TeacherSearch');
+    registerScreen('/settings/teacher/{id}', renderTeacherSchedule,  'TeacherSchedule');
+    registerScreen('/settings/calendar',    renderCalendar,          'Calendar');
+    registerScreen('/settings/calendar/setup', renderCalendarSetup,  'CalendarSetup');
+    registerScreen('/settings/curriculum',  renderCurriculum,        'Curriculum');
+    registerScreen('/settings/curriculum/setup', renderCurriculumSetup, 'CurriculumSetup');
+    registerScreen('/settings/compare',     renderCompare,           'Compare');
+    registerScreen('/settings/room',        renderRoomSearch,        'RoomSearch');
+    registerScreen('/settings/privacy',     renderPrivacy,           'PrivacyPolicy');
+    registerScreen('/news',                 renderNewsList,          'News');
+    registerScreen('/news/{slug}',          renderNewsArticle,       'NewsArticle');
+    registerScreen('/nav',                  renderNavigation,        'Navigation');
 }
 
 async function decideRoot() {
