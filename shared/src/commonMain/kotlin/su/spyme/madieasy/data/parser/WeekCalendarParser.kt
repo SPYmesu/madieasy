@@ -25,58 +25,39 @@ object WeekCalendarParser {
                 val typeText = typesCells[j].text().trim()
                 if (dateText.isEmpty() || typeText.isEmpty()) continue
 
-                val isCurrent = datesCells[j].hasAttr("bgcolor") || typesCells[j].hasAttr("bgcolor")
                 val type = when {
                     typeText.contains("Числитель", ignoreCase = true) -> WeekType.NUMERATOR
                     typeText.contains("Знаменатель", ignoreCase = true) -> WeekType.DENOMINATOR
                     else -> continue
                 }
 
-                val parsed = parseDateRange(dateText) ?: continue
-                entries.add(
-                    WeekCalendarEntry(
-                        startDay = parsed.startDay,
-                        startMonth = parsed.startMonth,
-                        endDay = parsed.endDay,
-                        endMonth = parsed.endMonth,
-                        type = type,
-                        isCurrent = isCurrent
-                    )
-                )
+                entries += parseDateRange(dateText, type) ?: continue
             }
             i += 2
         }
         return entries
     }
 
-    private data class DateRangeParsed(val startDay: Int, val startMonth: Int, val endDay: Int, val endMonth: Int)
-
     // Возможные варианты: «01 - 06.09», «29.09 - 04.10», «29.12 - 03.01».
-    private fun parseDateRange(text: String): DateRangeParsed? {
+    private fun parseDateRange(text: String, type: WeekType): WeekCalendarEntry? {
         val parts = text.split("-", "–", "—").map { it.trim() }
         if (parts.size != 2) return null
 
-        val end = parseDayMonth(parts[1]) ?: return null
-        val start = parseDayMonth(parts[0])
+        val (endDay, endMonth) = parseDayMonth(parts[1]) ?: return null
+        val (startDay, startMonth) = parseDayMonth(parts[0])
             ?: // Если слева просто «01» без месяца — берём месяц справа.
-            parts[0].toIntOrNull()?.let { DayMonth(it, end.month) }
+            parts[0].toIntOrNull()?.let { it to endMonth }
             ?: return null
 
-        return DateRangeParsed(start.day, start.month, end.day, end.month)
+        return WeekCalendarEntry(startDay, startMonth, endDay, endMonth, type)
     }
 
-    private data class DayMonth(val day: Int, val month: Int)
-
-    // Формат «06.09» либо просто «06».
-    private fun parseDayMonth(s: String): DayMonth? {
+    // Формат «06.09» → день и месяц.
+    private fun parseDayMonth(s: String): Pair<Int, Int>? {
         val dotParts = s.split(".")
-        return when (dotParts.size) {
-            2 -> {
-                val day = dotParts[0].toIntOrNull() ?: return null
-                val month = dotParts[1].toIntOrNull() ?: return null
-                DayMonth(day, month)
-            }
-            else -> null
-        }
+        if (dotParts.size != 2) return null
+        val day = dotParts[0].toIntOrNull() ?: return null
+        val month = dotParts[1].toIntOrNull() ?: return null
+        return day to month
     }
 }

@@ -12,8 +12,7 @@ data class WeekCalendarEntry(
     val startMonth: Int,
     val endDay: Int,
     val endMonth: Int,
-    val type: WeekType,
-    val isCurrent: Boolean
+    val type: WeekType
 )
 
 /**
