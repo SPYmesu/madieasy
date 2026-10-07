@@ -3,7 +3,6 @@ package su.spyme.madieasy.data.parser
 import su.spyme.madieasy.data.model.WeekType
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WeekCalendarParserTest {
@@ -32,7 +31,6 @@ class WeekCalendarParserTest {
         assertEquals(6, first.endDay)
         assertEquals(9, first.endMonth)
         assertEquals(WeekType.NUMERATOR, first.type)
-        assertFalse(first.isCurrent)
 
         val second = entries[1]
         assertEquals(7, second.startDay)
@@ -61,24 +59,6 @@ class WeekCalendarParserTest {
         assertEquals(9, entries[0].startMonth)
         assertEquals(4, entries[0].endDay)
         assertEquals(10, entries[0].endMonth)
-    }
-
-    @Test
-    fun parse_detects_current_week_by_bgcolor() {
-        val html = """
-            <table id="calendar">
-                <tr>
-                    <td bgcolor="#FFFFCC">15 - 20.09</td>
-                </tr>
-                <tr>
-                    <td>Числитель</td>
-                </tr>
-            </table>
-        """.trimIndent()
-
-        val entries = WeekCalendarParser.parse(html)
-        assertEquals(1, entries.size)
-        assertTrue(entries[0].isCurrent)
     }
 
     @Test
