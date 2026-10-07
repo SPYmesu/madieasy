@@ -40,7 +40,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.data.model.AppLanguage
+import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.di.AppDependencies
 import su.spyme.madieasy.ui.appearance.AppearanceScreen
 import su.spyme.madieasy.ui.appearance.AppearanceViewModel
@@ -118,44 +120,42 @@ fun App() {
             .first()
         AppDependencies.analytics.event(
             name = "app_started",
-            extra = buildMap {
-                put("theme", kotlinx.serialization.json.JsonPrimitive(settings.themeMode.name))
-                put("lang", kotlinx.serialization.json.JsonPrimitive(settings.language.code))
-                put("network", kotlinx.serialization.json.JsonPrimitive(networkType()))
-                put("count", kotlinx.serialization.json.JsonPrimitive(millisSinceStart()))
+            extra = extraOf(
+                "theme" to settings.themeMode.name,
+                "lang" to settings.language.code,
+                "network" to networkType(),
+                "count" to millisSinceStart(),
                 // Отделяет нативную установку от webapp-источников
                 // (tg-/direct) на пай-чарте «Откуда приходят пользователи»
                 // дашборда «Продукт». У мобильного клиента нет ни
                 // браузера, ни Telegram-поверхности, так что одного
                 // бакета "native" достаточно.
-                put("source", kotlinx.serialization.json.JsonPrimitive("native"))
+                "source" to "native",
                 // Снимок текущих продуктовых настроек — питает дашборд
                 // «Продукт»: общий тогл уведомлений, текущая группа
                 // (для «Топ групп по пользователям»), смещение
                 // уведомлений в минутах. notifEnabled = true, если
                 // включён хоть один тип уведомлений — этого хватает
                 // плитке «Пользователи с уведомлениями».
-                put("notifEnabled", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonEnabled || notifs.afterGapEnabled))
-                put("notifFirstLesson", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonEnabled))
-                put("notifAfterGap", kotlinx.serialization.json.JsonPrimitive(notifs.afterGapEnabled))
-                put("notifBefore", kotlinx.serialization.json.JsonPrimitive(notifs.firstLessonMinutes))
-                group?.id?.let { put("groupId", kotlinx.serialization.json.JsonPrimitive(it)) }
+                "notifEnabled" to (notifs.firstLessonEnabled || notifs.afterGapEnabled),
+                "notifFirstLesson" to notifs.firstLessonEnabled,
+                "notifAfterGap" to notifs.afterGapEnabled,
+                "notifBefore" to notifs.firstLessonMinutes,
+                "groupId" to group?.id,
                 // Субъект расписания: очная/заочная группа или преподаватель —
                 // для продуктовых панелей (заочка, режим преподавателя).
-                when (val subj = subject) {
-                    is su.spyme.madieasy.data.model.ScheduleSubject.FullTimeGroup -> {
-                        put("groupName", kotlinx.serialization.json.JsonPrimitive(subj.name))
-                        put("extramural", kotlinx.serialization.json.JsonPrimitive(false))
-                    }
-                    is su.spyme.madieasy.data.model.ScheduleSubject.ExtramuralGroup -> {
-                        put("groupName", kotlinx.serialization.json.JsonPrimitive(subj.name))
-                        put("extramural", kotlinx.serialization.json.JsonPrimitive(true))
-                    }
-                    is su.spyme.madieasy.data.model.ScheduleSubject.Teacher ->
-                        put("teacher", kotlinx.serialization.json.JsonPrimitive(subj.displayName))
-                    null -> {}
-                }
-            },
+                "groupName" to when (subject) {
+                    is ScheduleSubject.FullTimeGroup -> subject.name
+                    is ScheduleSubject.ExtramuralGroup -> subject.name
+                    else -> null
+                },
+                "extramural" to when (subject) {
+                    is ScheduleSubject.FullTimeGroup -> false
+                    is ScheduleSubject.ExtramuralGroup -> true
+                    else -> null
+                },
+                "teacher" to (subject as? ScheduleSubject.Teacher)?.displayName,
+            ),
         )
     }
 

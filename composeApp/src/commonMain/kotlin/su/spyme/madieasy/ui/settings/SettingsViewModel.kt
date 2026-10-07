@@ -6,8 +6,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
+import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.di.AppDependencies
 import su.spyme.madieasy.data.model.AppSettings
 import su.spyme.madieasy.data.model.CachedCalendar
@@ -159,7 +158,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.setShareAnalytics(enabled)
             val analytics = AppDependencies.analytics
-            val extra = mapOf<String, JsonElement>("enabled" to JsonPrimitive(enabled))
+            val extra = extraOf("enabled" to enabled)
             if (enabled) {
                 analytics.enable()
                 analytics.event(name = "share_analytics_changed", screen = "Settings", extra = extra)

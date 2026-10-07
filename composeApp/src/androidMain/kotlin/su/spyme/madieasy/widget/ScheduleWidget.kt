@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import su.spyme.madieasy.MainActivity
 import su.spyme.madieasy.R
+import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.di.AppDependencies
 import su.spyme.madieasy.data.model.AcademicCalendar
 import su.spyme.madieasy.data.model.DayStatus
@@ -83,11 +84,7 @@ class ScheduleWidget : AppWidgetProvider() {
         runCatching {
             AppDependencies.analytics.event(
                 name = "widget_updated",
-                extra = mapOf(
-                    "trigger" to kotlinx.serialization.json.JsonPrimitive(trigger),
-                    "outcome" to kotlinx.serialization.json.JsonPrimitive(outcome),
-                    "count" to kotlinx.serialization.json.JsonPrimitive(count),
-                ),
+                extra = extraOf("trigger" to trigger, "outcome" to outcome, "count" to count),
             )
         }
     }

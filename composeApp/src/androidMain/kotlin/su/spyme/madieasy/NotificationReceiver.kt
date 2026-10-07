@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import su.spyme.madieasy.analytics.extraOf
 
 class NotificationReceiver : BroadcastReceiver() {
 
@@ -57,9 +58,7 @@ class NotificationReceiver : BroadcastReceiver() {
         runCatching {
             su.spyme.madieasy.di.AppDependencies.analytics.event(
                 name = "alarm_fired",
-                extra = mapOf(
-                    "source" to kotlinx.serialization.json.JsonPrimitive("notification"),
-                ),
+                extra = extraOf("source" to "notification"),
             )
         }
     }

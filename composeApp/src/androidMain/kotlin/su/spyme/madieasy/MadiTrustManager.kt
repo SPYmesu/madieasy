@@ -1,7 +1,7 @@
 package su.spyme.madieasy
 
 import android.content.Context
-import kotlinx.serialization.json.JsonPrimitive
+import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.di.AppDependencies
 import java.net.HttpURLConnection
 import java.net.Socket
@@ -186,10 +186,7 @@ private class AiaTrustManager(
         runCatching {
             AppDependencies.analytics.event(
                 name = "tls_chain_repaired",
-                extra = mapOf(
-                    "outcome" to JsonPrimitive(outcome),
-                    "count" to JsonPrimitive(missingLinks),
-                ),
+                extra = extraOf("outcome" to outcome, "count" to missingLinks),
             )
         }
     }

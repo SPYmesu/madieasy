@@ -17,6 +17,7 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
+import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.notification.NotificationPlanner
 import su.spyme.madieasy.refreshWidget
@@ -405,10 +406,7 @@ class ScheduleViewModel(
         runCatching {
             su.spyme.madieasy.di.AppDependencies.analytics.event(
                 name = "auto_setup",
-                extra = mapOf(
-                    "source" to kotlinx.serialization.json.JsonPrimitive(target),
-                    "outcome" to kotlinx.serialization.json.JsonPrimitive(if (ok) "ok" else "failed"),
-                ),
+                extra = extraOf("source" to target, "outcome" to if (ok) "ok" else "failed"),
             )
         }
     }
