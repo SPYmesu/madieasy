@@ -309,12 +309,9 @@ async function main() {
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
     initRouter();
-    // Standalone-сценарий: гость попал на /nav по QR — у него нет
-    // выбранной группы, лезть за списком групп бессмысленно. CSS-класс
-    // standalone-nav прячет нижнюю панель и BackButton Telegram.
-    if (location.hash.startsWith('#/nav') && appState.navAvailable.get()) {
-        document.body.classList.add('standalone-nav');
-    } else {
+    // Гость, попавший на /nav по QR, группы не выбирал — лезть за
+    // списком групп ему бессмысленно.
+    if (!(location.hash.startsWith('#/nav') && appState.navAvailable.get())) {
         // Fire-and-forget самоисцеление: имя вида `#NNNN` означает, что
         // мы получили id из deep-link или из старого state, а настоящего
         // имени у нас нет. Подтягиваем имя из /api/groups; если id уже

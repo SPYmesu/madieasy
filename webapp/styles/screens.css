@@ -255,11 +255,6 @@
 
 /* ---------- Страница дня / пейджер ---------- */
 
-.day-page-host {
-    min-height: 60vh;
-    padding-bottom: 24px;
-}
-
 .day-pager {
     width: 100%;
     overflow: hidden;
@@ -297,7 +292,6 @@
 }
 .status-title.primary         { color: var(--md-primary); }
 .status-title.error           { color: var(--md-error); }
-.status-title.warning         { color: var(--md-tertiary); }
 .status-title.secondary-color { color: var(--md-secondary); }
 .status-title.tertiary-color  { color: var(--md-tertiary); }
 .status-title.muted           { color: var(--md-on-surface-variant); }
@@ -923,12 +917,4 @@ html.native-embed .nav-screen {
 }
 .lesson-room-nav:hover, .lesson-room-nav:active {
     background: color-mix(in srgb, var(--md-primary) 22%, var(--md-secondary-container));
-}
-
-/* Standalone-режим (гость по QR): ни нижней панели, ни Telegram BackButton
-   у нас тут быть не должно — экран должен выглядеть как самостоятельная
-   страница. */
-body.standalone-nav .bottom-bar,
-body.standalone-nav .tg-back-button {
-    display: none !important;
 }
