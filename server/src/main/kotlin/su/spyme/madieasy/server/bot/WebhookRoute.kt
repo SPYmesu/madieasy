@@ -49,6 +49,9 @@ private const val PROMO_RESULT_ID = "promo-v3"
 private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.madieasy"
 private const val LANDING_URL = "https://spyme.su/jobs/madieasy/"
 
+// Те же типы, что бот запрашивает в allowed_updates при setWebhook.
+private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result")
+
 // Бот пишет только по-русски.
 private val RU = stringsRu()
 
@@ -79,26 +82,16 @@ private suspend fun handleUpdate(
     service: MadiService,
     registry: MeterRegistry?,
 ) {
-    val type = when {
-        update["message"] != null -> "message"
-        update["inline_query"] != null -> "inline_query"
-        update["chosen_inline_result"] != null -> "chosen_inline_result"
-        update["callback_query"] != null -> "callback_query"
-        else -> "unknown"
-    }
+    val type = UPDATE_TYPES.firstOrNull { update[it] != null } ?: "unknown"
     registry?.counter("bot_updates_total", "type", type)?.increment()
 
-    update["message"]?.jsonObject?.let {
-        timed(registry, "message") { handleMessage(it, bot) }
-        return
-    }
-    update["inline_query"]?.jsonObject?.let {
-        timed(registry, "inline_query") { handleInlineQuery(it, bot, service, registry) }
-        return
-    }
-    update["chosen_inline_result"]?.jsonObject?.let {
-        timed(registry, "chosen_inline_result") { handleChosenInlineResult(it, service) }
-        return
+    val payload = update[type]?.jsonObject ?: return
+    timed(registry, type) {
+        when (type) {
+            "message" -> handleMessage(payload, bot)
+            "inline_query" -> handleInlineQuery(payload, bot, service, registry)
+            "chosen_inline_result" -> handleChosenInlineResult(payload, service)
+        }
     }
 }
 

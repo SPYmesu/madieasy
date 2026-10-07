@@ -68,8 +68,6 @@ class TelegramBot(
                 add(JsonPrimitive("message"))
                 add(JsonPrimitive("inline_query"))
                 add(JsonPrimitive("chosen_inline_result"))
-                add(JsonPrimitive("callback_query"))
-                add(JsonPrimitive("my_chat_member"))
             })
         }
         return postJson("setWebhook", body)?.let { resp ->
