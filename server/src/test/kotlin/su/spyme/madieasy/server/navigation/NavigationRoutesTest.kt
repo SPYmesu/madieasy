@@ -117,6 +117,30 @@ class NavigationRoutesTest {
     }
 
     @Test
+    fun `GET route показывает названия входов из buildings без aliases`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        val names = mapOf(
+            "main-entrance-glk" to "Главный вход (ГК)",
+            "main-entrance-nk" to "Вход (НК)",
+        )
+        for ((from, to) in listOf(
+            "main-entrance-glk" to "main-entrance-nk",
+            "main-entrance-nk" to "main-entrance-glk",
+        )) {
+            val response = client.get("/api/navigation/route?from=$from&to=$to&client=web")
+            assertEquals(HttpStatusCode.OK, response.status)
+            val body: JsonObject = response.body()
+            for ((endpoint, id) in listOf("from" to from, "to" to to)) {
+                val room = body[endpoint]!!.jsonObject
+                assertEquals(id, room["id"]!!.jsonPrimitive.content)
+                assertEquals(names[id], room["displayName"]!!.jsonPrimitive.content)
+                assertEquals(names[id], room["canonicalName"]!!.jsonPrimitive.content)
+            }
+        }
+    }
+
+    @Test
     fun `GET route без from возвращает 400`() = testApplication {
         configureWithRateLimit(service)
         val client = createClient { install(ClientContentNegotiation) { json() } }

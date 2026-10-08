@@ -92,10 +92,8 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         verifyEntranceConsistency(campus, rawNodes)
         verifyBridgeConsistency(campus, rawNodes)
 
-        // Декорируем узлы-кабинеты человеческими именами из aliases.json
-        // (для именных) и из канонического шаблона (для пронумерованных
-        // — это сделает AliasResolver, тут нам интересен только UI-вывод).
-        val withRoomNames = applyRoomNames(rawNodes, aliases)
+        // Названия кабинетов и входов нужны и в каталоге, и в ответе маршрута.
+        val withRoomNames = applyRoomNames(rawNodes, aliases, buildings.flatMap { it.entrances })
 
         val edgesByNode = buildAdjacency(withRoomNames.keys, rawEdges)
 
@@ -300,8 +298,10 @@ class DataLoader private constructor(private val read: (String) -> String?) {
     private fun applyRoomNames(
         nodes: Map<NodeId, Node>,
         aliases: List<AliasEntry>,
+        entrances: List<EntranceMeta>,
     ): Map<NodeId, Node> {
         val byId = aliases.associateBy { it.id }
+        val entrancesById = entrances.associateBy { it.id }
         return nodes.mapValues { (_, node) ->
             val entry = byId[node.id]
             // Имя из aliases.json ставим любому узлу: вход — не кабинет,
@@ -309,6 +309,10 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             // а не своим id.
             if (entry != null) {
                 return@mapValues node.copy(canonicalName = entry.canonicalName, displayName = entry.displayName)
+            }
+            val entrance = entrancesById[node.id]
+            if (entrance != null) {
+                return@mapValues node.copy(canonicalName = entrance.displayName, displayName = entrance.displayName)
             }
             if (node.kind != NodeKind.ROOM) return@mapValues node
             // Нет в aliases — выводим имя из id по каноничной схеме МАДИ:

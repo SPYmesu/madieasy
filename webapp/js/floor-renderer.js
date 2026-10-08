@@ -295,7 +295,7 @@ export function createFloorRenderer(container) {
             }
         };
         const rank = (n) => {
-            const id = n.getAttribute?.('id') || '';
+            const id = n.dataset?.nodeId || n.getAttribute?.('id') || '';
             if (/^(room|elev|stairs|main-entrance|corr)/.test(id)) return 0;
             if (id) return 1;
             return 2;
@@ -332,7 +332,7 @@ export function createFloorRenderer(container) {
         selectSegment(null);
         picker({
             kind: 'element',
-            id: el.getAttribute('id') || null,
+            id: el.dataset.nodeId || el.getAttribute('id') || null,
             tag: el.tagName.toLowerCase(),
             layer: el.closest('g[inkscape\\:label]')?.getAttribute('inkscape:label') || null,
             box,
