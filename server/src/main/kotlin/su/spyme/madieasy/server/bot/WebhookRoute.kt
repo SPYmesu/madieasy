@@ -45,9 +45,10 @@ private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 // На карточке кнопки на каждую поверхность (Telegram-приложение, RuStore),
 // чтобы любой мог быстро поделиться ботом, не вводя ссылки руками.
 private val PROMO_TRIGGERS = setOf("реклама", "promo", "share", "поделиться")
-private const val PROMO_RESULT_ID = "promo-v3"
+private const val PROMO_RESULT_ID = "promo-v4"
 private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.madieasy"
-private const val LANDING_URL = "https://spyme.su/jobs/madieasy/"
+// Короткий адрес лендинга: madieasy.ru/promo → 301 на spyme.su/jobs/madieasy/
+private const val LANDING_URL = "https://madieasy.ru/promo"
 
 // Те же типы, что бот запрашивает в allowed_updates при setWebhook.
 private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result")
@@ -287,17 +288,18 @@ private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
         🎓 <b>MadiEasy</b> — расписание МАДИ в кармане
 
         Что внутри:
-        • Расписание — числитель/знаменатель, окна, аудитории.
-        • Быстрый просмотр расписания экзаменов.
-        • Поиск преподавателей и просмотр их расписания.
-        • Может работать без интернета и даже если сломался сайт МАДИ.
-        • Тёмная/светлая или полностью своя тема оформления.
-        • Поддерживает Русский, английский, французский и арабский языки.
-        • Без аккаунтов, без рекламы, без трекеров. Приватно. Анонимно.
+        • Расписание — числитель/знаменатель, окна, аудитории, сессия прямо в ленте дней.
+        • Маршрут по корпусам: ГК, Лаб и НК — как дойти до нужной аудитории.
+        • Расписание преподавателей, занятость аудиторий, сравнение двух групп.
+        • Заметки к парам и выгрузка всего семестра в календарь.
+        • Работает без интернета и даже если сломался сайт МАДИ.
+        • 25 готовых тем и редактор цветов под себя.
+        • 5 языков: русский, английский, французский, португальский и арабский.
+        • Без аккаунтов, без рекламы, без сторонних трекеров. Анонимно.
 
         Подробнее: $LANDING_URL
 
-        Открывай в Telegram или ставь Android-приложение из RuStore — кнопки ниже.
+        Открывай в Telegram, в браузере на madieasy.ru (на iPhone — добавь на экран «Домой») или ставь Android-приложение из RuStore — кнопки ниже.
     """.trimIndent()
 
     add(buildJsonObject {
