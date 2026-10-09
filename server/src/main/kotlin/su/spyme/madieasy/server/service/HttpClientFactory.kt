@@ -13,6 +13,7 @@ import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.TrustManagerFactory
@@ -95,6 +96,10 @@ object HttpClientFactory {
             engine {
                 config {
                     sslSocketFactory(ctx.socketFactory, tm)
+                    // Выход к МАДИ, у которого пропала связь, не отказывает, а молчит:
+                    // без короткого таймаута каждый запрос ждал бы 10 с, прежде чем
+                    // OkHttp перейдёт к следующему адресу из MADI_EGRESS_IPS.
+                    connectTimeout(3, TimeUnit.SECONDS)
                     retryOnConnectionFailure(true)
                     dns(madiDns(egress))
                 }
