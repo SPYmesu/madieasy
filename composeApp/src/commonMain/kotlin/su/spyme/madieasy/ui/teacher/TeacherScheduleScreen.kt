@@ -69,6 +69,7 @@ fun TeacherScheduleScreen(
     val zaochLessons by viewModel.zaochLessons.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
+    val notPublished by viewModel.notPublished.collectAsState()
     val isFavorite by viewModel.isFavorite.collectAsState()
     val showExams by viewModel.showExams.collectAsState()
     val examState by viewModel.examState.collectAsState()
@@ -130,6 +131,18 @@ fun TeacherScheduleScreen(
                 isLoading && schedule == null -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
+                    }
+                }
+                notPublished -> {
+                    Box(
+                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = s.text("zaochNotPublishedTeacher"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
                 error != null && schedule == null -> {

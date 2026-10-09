@@ -418,9 +418,18 @@ fun ScheduleScreen(
                                     }
                                     result
                                 }
+                                // Ни одной пары вообще — значит, МАДИ ещё не выложил
+                                // расписание на этот учебный год.
+                                val notPublished = zaochLessons.isEmpty() &&
+                                    teacherWeek == null && teacherExams.isEmpty()
                                 StatusPage(
                                     title = null,
-                                    subtitle = s.noLessons,
+                                    subtitle = when {
+                                        !notPublished -> s.noLessons
+                                        selectedSubject is su.spyme.madieasy.data.model.ScheduleSubject.Teacher ->
+                                            s.text("zaochNotPublishedTeacher")
+                                        else -> s.text("zaochNotPublishedGroup")
+                                    },
                                     date = date,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     strings = s,

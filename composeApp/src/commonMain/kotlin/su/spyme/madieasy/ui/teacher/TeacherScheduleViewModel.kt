@@ -52,6 +52,10 @@ class TeacherScheduleViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    /** Только заочный преподаватель, и на этот учебный год МАДИ ещё ничего не выложил. */
+    private val _notPublished = MutableStateFlow(false)
+    val notPublished: StateFlow<Boolean> = _notPublished
+
     private val _examState = MutableStateFlow<ExamScheduleState?>(null)
     val examState: StateFlow<ExamScheduleState?> = _examState
 
@@ -127,7 +131,8 @@ class TeacherScheduleViewModel(
                     failure = e.message
                 }
             }
-            if (_schedule.value == null && _zaochLessons.value.isEmpty()) {
+            _notPublished.value = failure == null && !hasFullTime && _zaochLessons.value.isEmpty()
+            if (_schedule.value == null && _zaochLessons.value.isEmpty() && !_notPublished.value) {
                 // Пустая строка — сигнал экрану показать локализованный
                 // текст через resolveErrorText(); русский литерал здесь
                 // уезжал в UI как есть на всех четырёх языках.
