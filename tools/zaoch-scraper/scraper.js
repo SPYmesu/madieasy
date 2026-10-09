@@ -78,9 +78,12 @@ async function execUrl(ctx, taskId) {
     const frame = await findRunFrame(page);
 
     const years = norm(await callRetry(frame, page, 'getListGod', []));
+    // Новый учебный год скрипты публикуют порознь: занятия могут быть уже
+    // за новый, а сессии ещё за прошлый. Поэтому год пишется в каждую секцию,
+    // по нему клиенты отбрасывают устаревшие.
     const year = years[years.length - 1];
     index.year = year;
-    index.sections[taskId] = { kind: meta.kind, what: meta.what, periods: {} };
+    index.sections[taskId] = { kind: meta.kind, what: meta.what, year, periods: {} };
 
     for (const period of PERIODS) {
       const keys = norm(await callRetry(frame, page, 'getList', [year, period]));
