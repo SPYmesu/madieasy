@@ -123,13 +123,29 @@ export async function loadZaochTeacherKeys(api) {
     try { return zaochKeysOf(await api.zaochIndex(), ZAOCH_TEACHER_SECTIONS[0]); } catch { return []; }
 }
 
+// Год начала учебного года, в который попадает дата: новый идёт с 1 сентября.
+export function academicYearStart(date) {
+    return date.getMonth() >= 8 ? date.getFullYear() : date.getFullYear() - 1;
+}
+
+// Секция снята за прошлый учебный год — зеркало ZaochIndex.isStale.
+// Год берётся из секции, в старых индексах — общий; неизвестен — не прошлый.
+export function isZaochSectionStale(index, section, today = new Date()) {
+    const raw = index?.sections?.[section]?.year ?? index?.year;
+    const m = raw && /\d{4}/.exec(raw);
+    return !!m && Number(m[0]) < academicYearStart(today);
+}
+
 // Все заочные пары ключа по секциям и обоим периодам (через api.zaochTables).
+// Секции за прошлый учебный год пропускаются. Сбой сети пробрасывается:
+// пустой список означает «МАДИ ещё не выложил», а не «не загрузилось».
 export async function loadZaochLessons(api, sections, key) {
+    const index = await api.zaochIndex();
     const out = [];
     for (const section of sections) {
+        if (isZaochSectionStale(index, section)) continue;
         for (const period of ['1', '2']) {
-            let tables;
-            try { tables = await api.zaochTables(section, period); } catch { continue; }
+            const tables = await api.zaochTables(section, period);
             const t = tables && tables[key];
             if (t) out.push(...parseZaochLessons(t, EXAM_SECTIONS.has(section)));
         }

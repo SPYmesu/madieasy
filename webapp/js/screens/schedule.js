@@ -472,9 +472,14 @@ export async function renderSchedule() {
                 if (subjectLessonsForDate(d, wt, st.kind === 'Regular').length > 0) nextDate = d;
                 else d = addDays(d, 1);
             }
+            // Ни одной пары вообще — значит, МАДИ ещё не выложил
+            // расписание на этот учебный год.
+            const notPublished = state.zaochLessons.length === 0 &&
+                !state.teacherWeek && !(state.teacherExams?.length);
             const wrap = el('div.status-page');
             wrap.appendChild(el('div.status-date', null, dayMonth(date)));
-            wrap.appendChild(el('div.status-subtitle', null, s.noLessons));
+            wrap.appendChild(el('div.status-subtitle', null, !notPublished ? s.noLessons
+                : t(subject.kind === 'teacher' ? 'zaochNotPublishedTeacher' : 'zaochNotPublishedGroup')));
             if (nextDate) {
                 wrap.appendChild(el('div.next-exam-card.clickable', {
                     onClick: () => animateTo(nextDate),

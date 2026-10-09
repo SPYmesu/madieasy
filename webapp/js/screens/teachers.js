@@ -295,7 +295,8 @@ export async function renderTeacherSchedule(params) {
             return;
         }
         if (state.empty) {
-            body.appendChild(emptyState({ subtitle: t('noLessons') }));
+            // Только заочный преподаватель без пар — МАДИ ещё не выложил расписание.
+            body.appendChild(emptyState({ subtitle: t(hasFullTime ? 'noLessons' : 'zaochNotPublishedTeacher') }));
             return;
         }
 
