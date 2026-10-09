@@ -1124,11 +1124,12 @@ export async function renderSchedule() {
         if (scrollEl) detachPullRefresh = attachPullRefresh(scrollEl, () => loadAll(true));
     });
 
-    screen.addEventListener('DOMNodeRemoved', () => {
+    // Роутер зовёт dispose, когда снимает экран (router.js).
+    screen.dispose = () => {
         clearInterval(tick);
         unsubNotes(); unsubPins();
         detachPullRefresh?.();
-    });
+    };
 
     loadAll();
     renderDateTabs();

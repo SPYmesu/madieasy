@@ -125,6 +125,7 @@ async function renderCurrent() {
     }
     if (seq !== renderSeq) {
         window.__push?.('render stale, dropping: ' + route.path);
+        dispose(next);
         return;
     }
     window.__push?.('render ok, mounting');
@@ -134,7 +135,7 @@ async function renderCurrent() {
         root.appendChild(next);
         requestAnimationFrame(() => next.classList.remove('screen-enter'));
         const prev = currentEl;
-        setTimeout(() => { try { prev.remove(); } catch {} }, 320);
+        setTimeout(() => { dispose(prev); try { prev.remove(); } catch {} }, 320);
     } else {
         root.replaceChildren(next);
     }
@@ -144,6 +145,12 @@ async function renderCurrent() {
     // навигацию, чтобы панель «Использование разделов» в Grafana
     // могла считать открытия по экранам.
     try { analyticsEvent('screen_view', match.name); } catch {}
+}
+
+// Экран с таймерами и подписками кладёт их уборку в `el.dispose` —
+// роутер зовёт её, когда снимает экран.
+function dispose(el) {
+    try { el?.dispose?.(); } catch (e) { console.error('screen dispose failed', e); }
 }
 
 function updateBackButton() {
