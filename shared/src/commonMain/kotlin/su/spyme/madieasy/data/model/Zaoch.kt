@@ -16,14 +16,32 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class ZaochIndex(
+    /** Учебный год вида «2025 - 2026»; в старых индексах — единственный на все секции. */
+    val year: String? = null,
     val sections: Map<String, ZaochSectionInfo> = emptyMap()
-)
+) {
+    /**
+     * Секция снята за прошлый учебный год: МАДИ ещё не выложил новый, и
+     * показывать её пары как актуальные нельзя. Год неизвестен — не прошлый.
+     */
+    fun isStale(section: String, today: LocalDate): Boolean {
+        val raw = sections[section]?.year ?: year ?: return false
+        val start = Regex("""\d{4}""").find(raw)?.value?.toInt() ?: return false
+        return start < academicYearStart(today)
+    }
+}
 
 @Serializable
 data class ZaochSectionInfo(
+    /** Учебный год, за который снята секция. */
+    val year: String? = null,
     /** period → список ключей (групп или преподавателей). */
     val periods: Map<String, List<String>> = emptyMap()
 )
+
+/** Год начала учебного года, в который попадает дата: новый идёт с 1 сентября. */
+fun academicYearStart(date: LocalDate): Int =
+    if (date.monthNumber >= 9) date.year else date.year - 1
 
 /**
  * Таблица расписания: первая строка — заголовки колонок

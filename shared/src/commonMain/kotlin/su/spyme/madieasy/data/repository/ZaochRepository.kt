@@ -5,6 +5,9 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.Clock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
 import su.spyme.madieasy.data.model.ZaochIndex
 import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.model.ZaochTable
@@ -57,10 +60,16 @@ class ZaochRepository(
     /** Заочные преподаватели (секция 15). */
     suspend fun getTeacherKeys(): List<String> = keysOf(ZAOCH_TEACHER_SECTIONS.first())
 
-    /** Все заочные пары ключа по указанным секциям и обоим периодам. */
+    /**
+     * Все заочные пары ключа по указанным секциям и обоим периодам.
+     * Секции за прошлый учебный год пропускаются целиком.
+     */
     suspend fun getLessons(sections: List<String>, key: String): List<ZaochLesson> {
+        val index = getIndex()
+        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
         val out = mutableListOf<ZaochLesson>()
         for (section in sections) for (period in listOf("1", "2")) {
+            if (index.isStale(section, today)) continue
             val table = getTables(section, period)[key] ?: continue
             out += parseZaochLessons(table, isExam = section in EXAM_SECTIONS)
         }
