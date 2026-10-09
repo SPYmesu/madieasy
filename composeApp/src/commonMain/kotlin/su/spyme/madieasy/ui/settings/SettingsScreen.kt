@@ -56,7 +56,7 @@ fun SettingsScreen(
 ) {
     val s = LocalStrings.current
     val settings by viewModel.settings.collectAsState()
-    val selectedGroup by viewModel.selectedGroup.collectAsState()
+    val selectedSubject by viewModel.selectedSubject.collectAsState()
     val cachedCalendar by viewModel.cachedCalendar.collectAsState()
     val cachedCurriculum by viewModel.cachedCurriculum.collectAsState()
     val today = remember {
@@ -166,7 +166,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = selectedGroup?.name ?: "—",
+                                text = selectedSubject?.displayName ?: "—",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface

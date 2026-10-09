@@ -13,7 +13,7 @@ import su.spyme.madieasy.data.model.CachedCalendar
 import su.spyme.madieasy.data.model.CachedCurriculum
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.NotificationSettings
-import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
 import su.spyme.madieasy.data.repository.ScheduleRepository
@@ -32,7 +32,7 @@ class SettingsViewModel(
         initialValue = AppSettings()
     )
 
-    val selectedGroup: StateFlow<Group?> = scheduleRepository.selectedGroupFlow().stateIn(
+    val selectedSubject: StateFlow<ScheduleSubject?> = scheduleRepository.selectedSubjectFlow().stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = null
