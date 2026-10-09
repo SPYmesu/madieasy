@@ -9,14 +9,13 @@ import {
 } from '../analytics.js';
 import { openLink } from '../platform.js';
 import { openBugReportDialog } from '../bug-report.js';
+import { subjectDisplayName } from '../subject.js';
 import { store, CACHE_KEYS } from '../cache.js';
 import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
 export async function renderSettings() {
-    const selectedGroup = appState.selectedGroup.get();
-
     // Вид — как в мобильном меню: синие заголовки секций, пункты с иконкой
     // полужирные, в «О приложении» без шевронов.
     const sectionTitle = (text) => el('div.section-title.settings-section-title', null, text);
@@ -100,7 +99,7 @@ export async function renderSettings() {
             el('div.card.clickable.settings-row', { onClick: () => navigate('#/groups') },
                 el('div.settings-row-text', null,
                     el('div.settings-row-sub', null, t('currentGroup')),
-                    el('div.settings-group-name', null, selectedGroup ? selectedGroup.name : '—'),
+                    el('div.settings-group-name', null, subjectDisplayName(appState.selectedSubject.get()) || '—'),
                 ),
                 el('div.settings-row-icon', { 'aria-label': t('changeGroup') }, icons.swapHoriz()),
             ),
