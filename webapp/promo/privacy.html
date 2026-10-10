@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Политика конфиденциальности — MadiEasy</title>
+    <meta name="description" content="Политика конфиденциальности сервиса MadiEasy — мобильного приложения, веб-версии и Telegram Mini App.">
+    <link rel="canonical" href="https://madieasy.ru/promo/privacy.html">
+    <meta name="theme-color" content="#2D6BA8">
+    <link rel="icon" type="image/png" href="/promo/madi-logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=1">
+    <style>
+        .policy-page { padding: 120px 0 80px; }
+        .policy-header { text-align: center; margin-bottom: 48px; }
+        .policy-header h1 {
+            font-size: clamp(1.8rem, 4vw, 2.5rem); font-weight: 800; margin-bottom: 12px;
+        }
+        .policy-header p {
+            color: var(--text-secondary); font-size: 0.95rem;
+        }
+        .policy-content {
+            max-width: 720px; margin: 0 auto;
+        }
+        .policy-content h2 {
+            font-size: 1.2rem; font-weight: 700; margin: 36px 0 12px;
+        }
+        .policy-content h2:first-child { margin-top: 0; }
+        .policy-content p, .policy-content li {
+            font-size: 0.95rem; color: var(--text-secondary); line-height: 1.7;
+        }
+        .policy-content p { margin-bottom: 12px; }
+        .policy-content ul {
+            margin: 0 0 12px 20px;
+        }
+        .policy-content li { margin-bottom: 6px; }
+        .policy-disclaimer {
+            background: var(--surface-card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 24px; margin-top: 36px;
+        }
+        .policy-disclaimer h3 {
+            font-size: 1rem; font-weight: 700; margin-bottom: 8px;
+        }
+        .policy-disclaimer p {
+            font-size: 0.88rem; color: var(--text-secondary); line-height: 1.6;
+        }
+        .policy-cta {
+            text-align: center; margin-top: 56px; padding-top: 40px;
+            border-top: 1px solid var(--border);
+        }
+        .policy-cta p {
+            font-size: 1.05rem; font-weight: 600; margin-bottom: 20px;
+            color: var(--text);
+        }
+    </style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav class="nav" id="nav">
+    <a href="/promo/" class="nav-logo">
+        <img src="madi-logo.png" alt="МАДИ" class="madi-logo-img">
+        MadiEasy
+    </a>
+    <div class="nav-right">
+        <button class="theme-toggle" id="themeToggle" aria-label="Переключить тему">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <a href="/promo/" class="nav-cta">На главную</a>
+    </div>
+</nav>
+
+<!-- POLICY -->
+<section class="policy-page">
+    <div class="container">
+        <div class="policy-header">
+            <h1>Политика конфиденциальности</h1>
+            <p>Последнее обновление: 6 сентября 2026</p>
+        </div>
+        <div class="policy-content">
+            <h2>1. Общие положения</h2>
+            <p>Настоящая Политика конфиденциальности описывает, как сервис MadiEasy (далее — «Сервис») обрабатывает данные пользователей. Под Сервисом понимаются все его формы: мобильное приложение для Android, веб-версия на <strong>madieasy.spyme.su</strong> и мини-приложение в Telegram (<strong>@madieasy_bot</strong>). Используя любую из них, вы соглашаетесь с условиями данной Политики.</p>
+
+            <h2>2. Данные, которые хранятся на устройстве</h2>
+            <p>Перечисленные ниже данные создаются и хранятся <strong>локально</strong> — в памяти мобильного приложения, в локальном хранилище (localStorage) браузера или в хранилище Telegram Mini App. Они используются для работы Сервиса:</p>
+            <ul>
+                <li>Выбранная учебная группа</li>
+                <li>Заметки к занятиям</li>
+                <li>Закреплённые занятия</li>
+                <li>Настройки темы, языка и уведомлений</li>
+                <li>Кэшированное расписание для офлайн-доступа</li>
+                <li>Избранные преподаватели</li>
+            </ul>
+            <p>Часть этих данных в обезличенном виде (например, идентификатор выбранной группы, язык или тема оформления) может попадать в анонимную статистику — подробнее в разделе <strong>«Анонимная статистика и отчёты об ошибках»</strong>. Содержимое заметок при этом никогда не покидает ваше устройство.</p>
+
+            <h2>3. Сетевые запросы</h2>
+            <p>Сервис обращается к серверу <strong>raspisanie.madi.ru</strong> для получения актуального расписания занятий, экзаменов, учебных планов и информации о преподавателях. Сервис не передаёт персональные данные пользователя на данный сервер — отправляются только идентификаторы групп и преподавателей для получения соответствующего расписания.</p>
+
+            <h2>4. Анонимная статистика и отчёты об ошибках</h2>
+            <p>Чтобы находить и устранять сбои и делать Сервис удобнее, приложение отправляет разработчику <strong>анонимную</strong> техническую статистику об использовании и ошибках. Эти данные <strong>не позволяют идентифицировать вас лично</strong>.</p>
+            <p>Что отправляется:</p>
+            <ul>
+                <li><strong>Отчёты об ошибках</strong> — тип ошибки, текст сообщения и трассировка стека вызовов, а также экран, на котором произошёл сбой;</li>
+                <li><strong>События использования</strong> — какие экраны и функции открываются (например, открытие расписания, поиск преподавателя, выбор группы);</li>
+                <li><strong>Технический контекст</strong> — версия и номер сборки приложения, тип платформы (устройство/браузер), язык и тема оформления, идентификатор выбранной группы или преподавателя, параметры уведомлений;</li>
+                <li><strong>Анонимный идентификатор</strong> — случайная строка (или необратимый хэш, не позволяющий восстановить ваш профиль Telegram), нужная лишь для того, чтобы отличать сессии друг от друга.</li>
+            </ul>
+            <p><strong>Отдельно:</strong> если вы сами заполняете форму <strong>«Сообщить об ошибке»</strong>, разработчику уходит написанный вами текст и, если вы оставили галочку, обезличенный снимок состояния приложения — версия, устройство и размер экрана, язык и тема, выбранная группа, состояние кэшей и последние ошибки. Без вашего нажатия эта форма ничего не отправляет.</p>
+            <p>Что <strong>не</strong> отправляется: ваше имя, контактные данные, точное местоположение, содержимое заметок и любые другие персональные данные.</p>
+            <p>Данные обрабатываются и хранятся <strong>на собственной инфраструктуре разработчика</strong> (системы мониторинга Grafana, Prometheus и Loki на сервере Сервиса) и <strong>не передаются сторонним сервисам</strong>. Срок хранения — <strong>до 90 дней</strong>, после чего записи автоматически удаляются.</p>
+            <p>Сбор статистики можно <strong>отключить в любой момент</strong> в настройках приложения — пункт <strong>«Делиться статистикой и отчётами об ошибках»</strong>. После отключения новые данные не отправляются, а ещё не отправленные — удаляются.</p>
+
+            <h2>5. Передача данных третьим лицам</h2>
+            <p>Сервис не передаёт, не продаёт и не предоставляет ваши персональные данные третьим лицам. Сервис не содержит рекламы и не использует сторонние рекламные или аналитические SDK (такие как Google Analytics, Firebase, AppMetrica и т. п.). Анонимная статистика собирается и обрабатывается силами собственной инфраструктуры разработчика (см. раздел 4).</p>
+            <p>При запуске Сервиса в Telegram клиент Telegram может передавать базовую информацию о пользователе (идентификатор, имя, язык) в соответствии со стандартом Telegram Mini Apps. Эти данные обрабатываются только в момент запуска для отображения интерфейса, не сохраняются на серверах разработчика и не передаются третьим лицам.</p>
+
+            <h2>6. Разрешения</h2>
+            <p>В зависимости от формы использования Сервис может запрашивать следующие разрешения:</p>
+            <ul>
+                <li><strong>Доступ к интернету</strong> — для загрузки расписания с сервера МАДИ (все формы)</li>
+                <li><strong>Уведомления</strong> — для напоминаний о предстоящих занятиях (мобильное приложение)</li>
+                <li><strong>Локальное хранилище</strong> — для сохранения настроек и кэша расписания (веб-версия и Telegram Mini App)</li>
+            </ul>
+            <p>Все разрешения необходимы для корректной работы Сервиса.</p>
+
+            <h2>7. Удаление данных</h2>
+            <p>Вы можете удалить все локальные данные в любой момент:</p>
+            <ul>
+                <li><strong>Мобильное приложение</strong> — удалить приложение с устройства</li>
+                <li><strong>Веб-версия</strong> — очистить данные сайта <strong>madieasy.spyme.su</strong> в настройках браузера</li>
+                <li><strong>Telegram Mini App</strong> — очистить кэш мини-приложений в настройках Telegram или удалить чат с ботом <strong>@madieasy_bot</strong></li>
+            </ul>
+            <p>Поскольку локальные данные хранятся только на устройстве, после удаления они не подлежат восстановлению.</p>
+            <p>Прекратить сбор анонимной статистики можно в настройках приложения (см. раздел 4). Поскольку статистика обезличена и не привязана к вашей личности, удалить отдельные записи по запросу невозможно — все они в любом случае автоматически удаляются не позднее чем через 90 дней.</p>
+
+            <h2>8. Дети</h2>
+            <p>Сервис не предназначен для детей младше 12 лет и не собирает данные детей намеренно.</p>
+
+            <h2>9. Изменения политики</h2>
+            <p>Разработчик оставляет за собой право обновлять данную Политику. Актуальная версия всегда доступна на этой странице. При существенных изменениях пользователи будут уведомлены через Сервис.</p>
+
+            <h2>10. Контакты</h2>
+            <p>По вопросам, связанным с конфиденциальностью, вы можете связаться с разработчиком: через раздел «Сообщить об ошибке» в Сервисе, в боте <strong><a href="https://t.me/madieasy_bot" target="_blank" rel="noopener">@madieasy_bot</a></strong> или через <a href="https://github.com/SPYmesu/MadiEasy/issues" target="_blank" rel="noopener">GitHub Issues</a>.</p>
+
+            <div class="policy-disclaimer">
+                <h3>Отказ от гарантий (AS IS)</h3>
+                <p>Сервис предоставляется «как есть» (as is), без каких-либо гарантий, явных или подразумеваемых, включая, но не ограничиваясь, гарантии товарной пригодности, пригодности для определённой цели и ненарушения прав. Разработчик не несёт ответственности за любые убытки, прямые или косвенные, возникшие в связи с использованием или невозможностью использования Сервиса, включая потерю данных. Сервис не является официальным продуктом МАДИ и не связан с университетом.</p>
+            </div>
+
+            <div class="policy-cta">
+                <p>Попробуйте MadiEasy</p>
+                <a href="/promo/" class="btn-primary">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+                    Вернуться на главную
+                </a>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+    <div class="container">
+        <div class="footer-content">
+            <div class="footer-logo">
+                <img src="madi-logo.png" alt="МАДИ" class="madi-logo-img">
+                MadiEasy
+            </div>
+            <div class="footer-links">
+                <a href="/promo/privacy.html">Политика конфиденциальности</a>
+                <a href="https://github.com/SPYmesu/MadiEasy/issues" target="_blank">Сообщить об ошибке</a>
+                <a href="https://boosty.to/spy_me/donate" target="_blank">Поддержать автора</a>
+            </div>
+            <div class="footer-social">
+                <a href="https://t.me/madieasy_bot" target="_blank" rel="noopener" aria-label="Telegram">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9.78,18.65L10.06,14.42L17.74,7.5C18.08,7.19 17.67,7.04 17.22,7.31L7.74,13.3L3.64,12C2.76,11.75 2.75,11.14 3.84,10.7L19.81,4.54C20.54,4.21 21.24,4.72 20.96,5.84L18.24,18.65C18.05,19.56 17.5,19.78 16.74,19.36L12.6,16.3L10.61,18.23C10.38,18.46 10.19,18.65 9.78,18.65Z"/></svg>
+                </a>
+                <a href="#" aria-label="VK">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.07,2H8.93C3.33,2 2,3.33 2,8.93V15.07C2,20.67 3.33,22 8.93,22H15.07C20.67,22 22,20.67 22,15.07V8.93C22,3.33 20.67,2 15.07,2M18.15,16.27H16.69C16.14,16.27 15.97,15.82 14.86,14.71C13.89,13.78 13.47,13.65 13.24,13.65C12.93,13.65 12.84,13.74 12.84,14.17V15.62C12.84,15.97 12.73,16.18 11.82,16.18C10.25,16.18 8.5,15.23 7.23,13.43C5.33,10.84 4.8,8.91 4.8,8.52C4.8,8.29 4.89,8.07 5.32,8.07H6.78C7.17,8.07 7.32,8.25 7.47,8.68C8.22,10.94 9.53,12.91 10.04,12.91C10.23,12.91 10.32,12.82 10.32,12.33V10C10.27,9.07 9.79,8.97 9.79,8.6C9.79,8.42 9.94,8.24 10.18,8.24H12.42C12.74,8.24 12.86,8.42 12.86,8.65V11.83C12.86,12.15 13,12.27 13.08,12.27C13.27,12.27 13.42,12.15 13.78,11.79C14.91,10.5 15.69,8.58 15.69,8.58C15.81,8.34 16,8.12 16.39,8.12H17.85C18.32,8.12 18.42,8.37 18.32,8.65C18.12,9.43 16.32,12 16.32,12C16.16,12.27 16.1,12.39 16.32,12.68C16.47,12.89 16.97,13.32 17.31,13.71C17.94,14.42 18.43,15.03 18.56,15.41C18.69,15.79 18.5,16.01 18.11,16.01"/></svg>
+                </a>
+                <a href="mailto:admin@spyme.su" aria-label="Email">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                </a>
+            </div>
+        </div>
+        <div class="footer-bottom">&copy; 2026 MadiEasy. Все права защищены.</div>
+    </div>
+</footer>
+
+<script>
+    // Theme toggle
+    const themeToggle = document.getElementById('themeToggle');
+    const html = document.documentElement;
+
+    function setTheme(theme) {
+        html.setAttribute('data-theme', theme);
+        localStorage.setItem('me-theme', theme);
+        document.querySelector('meta[name="theme-color"]').content =
+            theme === 'dark' ? '#0F1114' : '#2D6BA8';
+    }
+
+    themeToggle.addEventListener('click', () => {
+        const current = html.getAttribute('data-theme');
+        setTheme(current === 'light' ? 'dark' : 'light');
+    });
+
+    const saved = localStorage.getItem('me-theme');
+    if (saved) {
+        setTheme(saved);
+    } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        setTheme('dark');
+    }
+
+    // Navbar shadow on scroll
+    const nav = document.getElementById('nav');
+    window.addEventListener('scroll', () => {
+        nav.classList.toggle('scrolled', window.scrollY > 20);
+    });
+</script>
+
+</body>
+</html>

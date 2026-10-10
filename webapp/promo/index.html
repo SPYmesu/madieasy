@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MadiEasy — Расписание МАДИ всегда под рукой</title>
+    <meta name="description" content="MadiEasy — расписание МАДИ на Android, iPhone, в браузере, Telegram и VK. Маршрут по корпусам, экзамены, преподаватели, аудитории, заметки, 25 тем оформления и виджет.">
+    <meta property="og:title" content="MadiEasy — Расписание МАДИ">
+    <meta property="og:description" content="Расписание МАДИ всегда под рукой: маршрут по корпусам, сессия, преподаватели, аудитории, заметки и 25 тем оформления.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://madieasy.ru/promo/">
+    <meta property="og:image" content="https://madieasy.ru/assets/og.png">
+    <link rel="canonical" href="https://madieasy.ru/promo/">
+    <meta name="theme-color" content="#2D6BA8">
+    <link rel="icon" type="image/png" href="/promo/madi-logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=2">
+</head>
+<body>
+
+<!-- Иконки: Material Icons (как в приложении) -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-cal" viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94 0 .31.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+    <symbol id="i-news" viewBox="0 0 24 24"><path d="M22 3l-1.67 1.67L18.67 3 17 4.67 15.33 3l-1.66 1.67L12 3l-1.67 1.67L8.67 3 7 4.67 5.33 3 3.67 4.67 2 3v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V3zM11 19H4v-6h7v6zm9 0h-7v-2h7v2zm0-4h-7v-2h7v2zm0-4H4V8h16v3z"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22C6.49 22 2 17.51 2 12S6.49 2 12 2s10 4.04 10 9c0 3.31-2.69 6-6 6h-1.77c-.28 0-.5.22-.5.5 0 .12.05.23.13.33.41.47.64 1.06.64 1.67A2.5 2.5 0 0 1 12 22zm0-18c-4.41 0-8 3.59-8 8s3.59 8 8 8c.28 0 .5-.22.5-.5 0-.16-.08-.28-.14-.35-.41-.46-.36-1.06-.36-1.15a2.5 2.5 0 0 1 2.5-2.5H16c2.21 0 4-1.79 4-4 0-3.84-3.59-7-8-7z"/><circle cx="6.5" cy="11.5" r="1.5"/><circle cx="9.5" cy="7.5" r="1.5"/><circle cx="14.5" cy="7.5" r="1.5"/><circle cx="17.5" cy="11.5" r="1.5"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/></symbol>
+    <symbol id="i-event" viewBox="0 0 24 24"><path d="M17 10H7v2h10v-2zm2-7h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zm-5-5H7v2h7v-2z"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></symbol>
+    <symbol id="i-place" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></symbol>
+    <symbol id="i-range" viewBox="0 0 24 24"><path d="M9 11H7v2h2v-2zm4 0h-2v2h2v-2zm4 0h-2v2h2v-2zm2-7h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><path d="M3 11h8V3H3v8zm2-6h4v4H5V5zM3 21h8v-8H3v8zm2-6h4v4H5v-4zM13 3v8h8V3h-8zm6 6h-4V5h4v4zM13 13h2v2h-2zM15 15h2v2h-2zM13 17h2v2h-2zM17 17h2v2h-2zM19 19h2v2h-2zM15 19h2v2h-2zM17 13h2v2h-2zM19 15h2v2h-2z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></symbol>
+    <symbol id="i-offline" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4c-1.48 0-2.85.43-4.01 1.17l1.46 1.46a5.497 5.497 0 0 1 8.05 4.87v.5H19a3 3 0 0 1 3 3c0 1.13-.64 2.11-1.56 2.62l1.45 1.45C23.16 18.16 24 16.68 24 15c0-2.64-2.05-4.78-4.65-4.96zM3 5.27l2.75 2.74C2.56 8.15 0 10.77 0 14c0 3.31 2.69 6 6 6h11.73l2 2L21 20.73 4.27 4 3 5.27zM7.73 10l8 8H6c-2.21 0-4-1.79-4-4s1.79-4 4-4h1.73z"/></symbol>
+    <symbol id="i-school" viewBox="0 0 24 24"><path d="M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+    <symbol id="i-walk" viewBox="0 0 24 24"><path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></symbol>
+    <symbol id="i-lang" viewBox="0 0 24 24"><path d="M12.87,15.07L10.33,12.56L10.36,12.53C12.1,10.59 13.34,8.36 14.07,6H17V4H10V2H8V4H1V6H12.17C11.5,7.92 10.44,9.75 9,11.35C8.07,10.32 7.3,9.19 6.69,8H4.69C5.42,9.63 6.42,11.17 7.67,12.56L2.58,17.58L4,19L9,14L12.11,17.11L12.87,15.07M18.5,10H16.5L12,22H14L15.12,19H19.87L21,22H23L18.5,10M15.88,17L17.5,12.67L19.12,17H15.88Z"/></symbol>
+    <symbol id="i-apple" viewBox="0 0 24 24"><path d="M14.94 5.19A4.38 4.38 0 0 0 16 2a4.44 4.44 0 0 0-3 1.52 4.17 4.17 0 0 0-1 3.09 3.69 3.69 0 0 0 2.94-1.42zm2.52 7.44a4.51 4.51 0 0 1 2.16-3.81 4.66 4.66 0 0 0-3.66-2c-1.56-.16-3.12 1-3.92 1s-2.09-.95-3.41-.92a5.07 5.07 0 0 0-4.27 2.57c-1.83 3.14-.47 7.82 1.29 10.38.87 1.25 1.9 2.67 3.26 2.62 1.31-.05 1.79-.84 3.39-.84s2 .84 3.41.81c1.41-.03 2.29-1.27 3.15-2.53a10.95 10.95 0 0 0 1.43-2.91 4.36 4.36 0 0 1-2.83-3.37z"/></symbol>
+    <symbol id="i-tg" viewBox="0 0 24 24"><path d="M9.78,18.65L10.06,14.42L17.74,7.5C18.08,7.19 17.67,7.04 17.22,7.31L7.74,13.3L3.64,12C2.76,11.75 2.75,11.14 3.84,10.7L19.81,4.54C20.54,4.21 21.24,4.72 20.96,5.84L18.24,18.65C18.05,19.56 17.5,19.78 16.74,19.36L12.6,16.3L10.61,18.23C10.38,18.46 10.19,18.65 9.78,18.65Z"/></symbol>
+    <symbol id="i-vk" viewBox="0 0 24 24"><path d="M15.07,2H8.93C3.33,2 2,3.33 2,8.93V15.07C2,20.67 3.33,22 8.93,22H15.07C20.67,22 22,20.67 22,15.07V8.93C22,3.33 20.67,2 15.07,2M18.15,16.27H16.69C16.14,16.27 15.97,15.82 14.86,14.71C13.89,13.78 13.47,13.65 13.24,13.65C12.93,13.65 12.84,13.74 12.84,14.17V15.62C12.84,15.97 12.73,16.18 11.82,16.18C10.25,16.18 8.5,15.23 7.23,13.43C5.33,10.84 4.8,8.91 4.8,8.52C4.8,8.29 4.89,8.07 5.32,8.07H6.78C7.17,8.07 7.32,8.25 7.47,8.68C8.22,10.94 9.53,12.91 10.04,12.91C10.23,12.91 10.32,12.82 10.32,12.33V10C10.27,9.07 9.79,8.97 9.79,8.6C9.79,8.42 9.94,8.24 10.18,8.24H12.42C12.74,8.24 12.86,8.42 12.86,8.65V11.83C12.86,12.15 13,12.27 13.08,12.27C13.27,12.27 13.42,12.15 13.78,11.79C14.91,10.5 15.69,8.58 15.69,8.58C15.81,8.34 16,8.12 16.39,8.12H17.85C18.32,8.12 18.42,8.37 18.32,8.65C18.12,9.43 16.32,12 16.32,12C16.16,12.27 16.1,12.39 16.32,12.68C16.47,12.89 16.97,13.32 17.31,13.71C17.94,14.42 18.43,15.03 18.56,15.41C18.69,15.79 18.5,16.01 18.11,16.01"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.08 16zm2.95-8H5.08a7.99 7.99 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/></symbol>
+    <symbol id="i-widget" viewBox="0 0 24 24"><path d="M13 13v8h8v-8h-8zM3 21h8v-8H3v8zM3 3v8h8V3H3zm13.66-1.31L11 7.34 16.66 13l5.66-5.66-5.66-5.65z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></symbol>
+    <symbol id="i-rustore" viewBox="0 0 36 36"><path fill-rule="evenodd" clip-rule="evenodd" d="M17.28 36C9.13414 36 5.0612 36 2.5306 33.4694C0 30.9388 0 26.8658 0 18.7199L0 17.2799C0 9.134 0 5.06105 2.5306 2.53046C5.0612 0 9.13413 0 17.28 0L18.72 0C26.8659 0 30.9388 0 33.4694 2.53046C36 5.06105 36 9.134 36 17.2799L36 18.7199C36 26.8658 36 30.9388 33.4694 33.4694C30.9388 36 26.8659 36 18.72 36L17.28 36Z" fill="#0077FF"/><path d="M20.818 22.1855C19.8481 21.9432 19.168 21.0756 19.168 20.0805L19.168 8.35681C19.168 7.22652 20.236 6.39756 21.3377 6.67277L28.3144 8.41557C29.2843 8.65786 29.9644 9.5255 29.9644 10.5206L29.9644 22.2443C29.9644 23.3746 28.8963 24.2035 27.7947 23.9283L20.818 22.1855Z" fill="#fff"/><path d="M7.68519 27.5844C6.71525 27.3421 6.03516 26.4745 6.03516 25.4794L6.03516 13.7557C6.03516 12.6254 7.1032 11.7965 8.20488 12.0717L15.1815 13.8145C16.1515 14.0568 16.8316 14.9244 16.8316 15.9195L16.8316 27.6432C16.8316 28.7735 15.7635 29.6024 14.6618 29.3272L7.68519 27.5844Z" fill="#fff"/><path d="M14.2516 24.8852C13.2817 24.6429 12.6016 23.7753 12.6016 22.7802L12.6016 11.0565C12.6016 9.92621 13.6696 9.09724 14.7713 9.37245L21.7479 11.1153C22.7179 11.3575 23.398 12.2252 23.398 13.2203L23.398 24.944C23.398 26.0743 22.3299 26.9032 21.2283 26.628L14.2516 24.8852Z" fill="#fff"/><path d="M18.8164 26.0288C18.5109 25.951 18.2934 25.6808 18.2827 25.3657L17.9792 16.4124C17.8914 15.2275 17.0118 14.285 16.0926 14.0075C16.041 13.9919 15.9859 14.0129 15.9554 14.0573C15.9243 14.1024 15.9363 14.1649 15.9796 14.1984C16.2066 14.3741 16.8313 14.9475 16.8313 15.9366L16.8295 25.5253L18.8164 26.0288Z" fill="#0077FF"/><path d="M25.3828 23.3271C25.0776 23.2507 24.8599 22.9813 24.8492 22.6669L24.5456 13.7142C24.4579 12.5292 23.5782 11.5868 22.659 11.3092C22.6074 11.2937 22.5523 11.3147 22.5218 11.3591C22.4907 11.4042 22.5027 11.4666 22.546 11.5002C22.773 11.6759 23.3978 12.2493 23.3978 13.2383L23.3959 22.8303L25.3828 23.3271Z" fill="#0077FF"/></symbol>
+</svg>
+
+<!-- NAV -->
+<nav class="nav" id="nav">
+    <a href="#" class="nav-logo">
+        <img src="madi-logo.png" alt="МАДИ" class="madi-logo-img">
+        MadiEasy
+    </a>
+    <div class="nav-links">
+        <a href="#features">Возможности</a>
+        <a href="#route">Маршрут</a>
+        <a href="#themes">Темы</a>
+        <a href="#iphone">iPhone</a>
+        <a href="#compare">Сравнение</a>
+    </div>
+    <div class="nav-right">
+        <div class="theme-toggle-wrap" id="themeWrap">
+            <button class="theme-toggle" id="themeToggle" aria-label="Переключить тему">
+                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
+            <div class="theme-tooltip" id="themeTooltip">Сменить тему</div>
+        </div>
+        <a href="https://madieasy.ru" target="_blank" rel="noopener" class="nav-cta">Открыть</a>
+    </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero" id="hero">
+    <div class="container">
+        <div class="hero-content reveal">
+            <div class="hero-badge">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
+                Android · iPhone · Веб · Telegram · VK
+            </div>
+            <h1>Расписание <span>МАДИ</span> всегда под&nbsp;рукой</h1>
+            <p class="hero-desc">
+                Пары и сессия в одной ленте, маршрут до аудитории по корпусам, преподаватели, свободные кабинеты, заметки к парам и 25 тем оформления. Без регистрации и без рекламы.
+            </p>
+            <div class="store-buttons">
+                <a href="https://www.rustore.ru/catalog/app/su.spyme.madieasy" target="_blank" rel="noopener" class="btn-store">
+                    <svg><use href="#i-rustore"/></svg>
+                    <div class="btn-store-text"><small>Android в</small><strong>RuStore</strong></div>
+                </a>
+                <a href="https://t.me/madieasy_bot" target="_blank" rel="noopener" class="btn-store btn-store-tg">
+                    <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="18" fill="#2AABEE"/><use href="#i-tg" x="6" y="6" width="24" height="24" fill="#fff"/></svg>
+                    <div class="btn-store-text"><small>Мини-приложение</small><strong>Telegram</strong></div>
+                </a>
+                <a href="#iphone" class="btn-store btn-store-apple">
+                    <svg fill="currentColor"><use href="#i-apple"/></svg>
+                    <div class="btn-store-text"><small>Как установить на</small><strong>iPhone</strong></div>
+                </a>
+                <a href="https://madieasy.ru" target="_blank" rel="noopener" class="btn-store btn-store-web">
+                    <svg fill="currentColor"><use href="#i-globe"/></svg>
+                    <div class="btn-store-text"><small>В браузере</small><strong>madieasy.ru</strong></div>
+                </a>
+            </div>
+        </div>
+        <div class="hero-mockup reveal">
+            <div class="hero-float f1"><svg><use href="#i-walk"/></svg>До 534 — 3 минуты</div>
+            <div class="hero-float f2"><svg><use href="#i-palette"/></svg>25 готовых тем</div>
+            <div class="phone">
+                <div class="screen">
+                    <div class="ma">
+                        <div class="ma-top">
+                            <div class="ma-titles"><div class="ma-title">1бИТСн3</div><div class="ma-sub">Знаменатель</div></div>
+                            <div class="ma-ic"><svg><use href="#i-cal"/></svg></div>
+                            <div class="ma-ic"><svg><use href="#i-refresh"/></svg></div>
+                            <div class="ma-ic"><svg><use href="#i-settings"/></svg></div>
+                        </div>
+                        <div class="ma-dates">
+                            <div class="ma-date"><b class="ma-cnt">3</b><span>7 окт, СР</span></div>
+                            <div class="ma-date cur"><b class="ma-cnt">4</b><span>8 октября, четверг</span></div>
+                            <div class="ma-date"><b class="ma-cnt">2</b><span>9 окт, ПТ</span></div>
+                        </div>
+                        <div class="ma-list">
+                            <div class="ma-card cur">
+                                <div class="ma-trow"><span class="ma-time">09:55 - 11:25</span><span class="ma-hint">Осталось 25 минут</span><span class="ma-room go">534  →</span></div>
+                                <div class="ma-prog"><i style="width:72%"></i></div>
+                                <div class="ma-subj">Программирование</div>
+                                <div class="ma-meta"><span class="ma-chip ter">Лабораторная</span></div>
+                                <div class="ma-teacher">Баринов К.А.</div>
+                                <div class="ma-note">✎ сдать отчёт по ЛР 3</div>
+                            </div>
+                            <div class="ma-card">
+                                <div class="ma-trow"><span class="ma-time">11:35 - 13:05</span><span class="ma-hint">Через 35 минут</span><span class="ma-room go">214  →</span></div>
+                                <div class="ma-subj">Системы автоматизированного проектирования</div>
+                                <div class="ma-meta"><span class="ma-chip pri">Практика</span><span class="ma-freq">Знаменатель</span></div>
+                                <div class="ma-teacher">Зарипова И.И.</div>
+                            </div>
+                            <div class="ma-gap">Окно 50 минут</div>
+                            <div class="ma-card">
+                                <div class="ma-trow"><span class="ma-time">13:55 - 15:25</span><span class="ma-room">акт. з.</span></div>
+                                <div class="ma-subj">Функции нескольких переменных и кратные интегралы</div>
+                                <div class="ma-meta"><span class="ma-chip sec">Лекция</span><span class="ma-meta-r"><span class="ma-pin">Закреплено</span><span class="ma-freq">Знам. 1 р/мес</span></span></div>
+                                <div class="ma-teacher">Плетнева Л.А.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- FEATURES -->
+<section class="section features-section" id="features">
+    <div class="container">
+        <h2 class="section-title reveal">Всё для студента МАДИ</h2>
+        <p class="section-subtitle reveal">И для преподавателя тоже — выберите себя вместо группы</p>
+        <div class="features-grid">
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-cal"/></svg></div>
+                <h3>Расписание по дням</h3>
+                <p>Полоса дней со счётчиком пар, свайпы, «Перейти к дате» и «Сегодня». Числитель и знаменатель, отсчёт до конца пары, окна. Очные и заочные группы.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-school"/></svg></div>
+                <h3>Сессия в ленте</h3>
+                <p>Экзамены встают прямо в расписание, а в меню видно ближайший. Каникулы, практика и праздники тоже отмечены.</p>
+            </div>
+            <div class="feature-card reveal">
+                <span class="feature-new">Новое</span>
+                <div class="feature-icon"><svg><use href="#i-walk"/></svg></div>
+                <h3>Маршрут по корпусам</h3>
+                <p>Нажми на аудиторию в карточке пары — и увидишь путь по этажам ГК, Лабораторного корпуса и НК.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-person"/></svg></div>
+                <h3>Преподаватели</h3>
+                <p>Расписание любого преподавателя. Поиск понимает «ё», латинскую раскладку и инициалы, избранные — сверху.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-place"/></svg></div>
+                <h3>Поиск аудитории</h3>
+                <p>Кто занимается в кабинете и когда — по всему МАДИ. Отсюда же можно построить маршрут.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-swap"/></svg></div>
+                <h3>Сравнение расписаний</h3>
+                <p>Две группы в соседних колонках с переключателем недели — сразу видно общие окна.</p>
+            </div>
+            <div class="feature-card reveal">
+                <span class="feature-new">Новое</span>
+                <div class="feature-icon"><svg><use href="#i-edit"/></svg></div>
+                <h3>Заметки к парам</h3>
+                <p>Разовая или на каждую неделю — текст виден прямо на карточке пары.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-pin"/></svg></div>
+                <h3>Закрепление пар</h3>
+                <p>Когда в одном слоте висят пары «раз в месяц» — закрепи нужную на эту неделю.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-range"/></svg></div>
+                <h3>Добавить в календарь</h3>
+                <p>Весь семестр одним файлом .ics: числитель и знаменатель в свои недели, праздники и каникулы пропущены.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-bell"/></svg></div>
+                <h3>Напоминания</h3>
+                <p>О первой паре дня и о паре после окна — время настраивается. В Android-приложении.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-offline"/></svg></div>
+                <h3>Без интернета</h3>
+                <p>Нет сети или лёг сайт МАДИ — покажем сохранённое расписание и честно напишем, от какого оно числа.</p>
+            </div>
+            <div class="feature-card reveal">
+                <div class="feature-icon"><svg><use href="#i-book"/></svg></div>
+                <h3>График и учебный план</h3>
+                <p>График учебного процесса и рабочий учебный план подтягиваются по группе сами. А в «Новостях» — что нового в приложении.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ROUTE -->
+<section class="section route-section" id="route">
+    <div class="container">
+        <div class="split">
+            <div class="reveal">
+                <div class="kicker"><svg><use href="#i-walk"/></svg>Навигация по корпусам</div>
+                <h2>Не ищи аудиторию — иди по&nbsp;маршруту</h2>
+                <p class="lead">В МАДИ легко заблудиться: переходы между корпусами, лестницы, этажи с подвала до пятого. MadiEasy знает схемы этажей и ведёт от двери до двери.</p>
+                <ol class="steps-list">
+                    <li><div><h4>Нажми на аудиторию в карточке пары</h4><p>Стрелка «→» на бейдже значит, что кабинет есть на схемах. Работает и для экзаменов, и в расписании преподавателя, и в поиске аудитории — кнопка «Построить».</p></div></li>
+                    <li><div><h4>Начало маршрута MadiEasy подставит сам</h4><p>Если перерыв короткий — от аудитории предыдущей пары, иначе от главного входа ГК. Поля «Откуда» и «Куда» можно поменять, а кнопка ⇅ развернёт маршрут.</p></div></li>
+                    <li><div><h4>Листай этажи по порядку</h4><p>Маршрут разбит на этажи и двор в том порядке, в каком ты их проходишь: «ГК, 2 этаж · 1 из 2». Внизу — длина пути и сколько минут идти.</p></div></li>
+                    <li><div><h4>Поделись с одногруппниками</h4><p>Ссылка или QR-код откроют тот же маршрут у друга — удобно, чтобы встретиться у нужного кабинета.</p></div></li>
+                </ol>
+                <div class="facts">
+                    <div class="fact"><b>3 корпуса</b>ГК, Лаб, НК</div>
+                    <div class="fact"><b>+ двор</b>переходы между зданиями</div>
+                    <div class="fact"><b>6 уровней ГК</b>от подвала до 5-го</div>
+                    <div class="fact"><b>QR и ссылка</b>на любой маршрут</div>
+                </div>
+            </div>
+            <div class="split-mock reveal">
+                <div class="phone">
+                    <div class="screen">
+                        <div class="ma">
+                            <div class="ma-top has-back">
+                                <div class="ma-ic"><svg><use href="#i-back"/></svg></div>
+                                <div class="ma-titles"><div class="ma-title">Маршрут</div></div>
+                                <div class="ma-ic"><svg><use href="#i-qr"/></svg></div>
+                                <div class="ma-ic"><svg><use href="#i-share"/></svg></div>
+                            </div>
+                            <div class="ma-nav-search">
+                                <div class="ma-nav-fields">
+                                    <div class="ma-nav-f"><i></i>214</div>
+                                    <div class="ma-nav-f to"><i></i>534</div>
+                                </div>
+                                <div class="ma-nav-swap">⇅</div>
+                            </div>
+                            <div class="ma-map" id="routeMap">
+                                <div class="floor" data-layer="glk:2" data-src="floors/glk-2.svg" data-from="room-214-glk"></div>
+                                <div class="floor off" data-layer="glk:5" data-src="floors/glk-5.svg" data-to="room-534-glk"></div>
+                            </div>
+                            <div class="ma-sum">214 → 534 · 199 м · ~3 мин</div>
+                            <div class="ma-pager"><b class="dis" id="routePrev">◀</b><span id="routeLabel">ГК, 2 этаж · 1 из 2</span><b id="routeNext">▶</b></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- THEMES -->
+<section class="section themes-section" id="themes">
+    <div class="container">
+        <div class="split rev">
+            <div class="split-mock reveal">
+                <div class="phone">
+                    <div class="screen" id="themeScreen">
+                        <div class="ma">
+                            <div class="ma-top">
+                                <div class="ma-titles"><div class="ma-title">1бИТСн3</div><div class="ma-sub">Знаменатель</div></div>
+                                <div class="ma-ic"><svg><use href="#i-cal"/></svg></div>
+                                <div class="ma-ic"><svg><use href="#i-refresh"/></svg></div>
+                                <div class="ma-ic"><svg><use href="#i-settings"/></svg></div>
+                            </div>
+                            <div class="ma-dates">
+                                <div class="ma-date"><b class="ma-cnt">3</b><span>7 окт, СР</span></div>
+                                <div class="ma-date cur"><b class="ma-cnt">4</b><span>8 октября, четверг</span></div>
+                                <div class="ma-date"><b class="ma-cnt">2</b><span>9 окт, ПТ</span></div>
+                            </div>
+                            <div class="ma-list">
+                                <div class="ma-card past">
+                                    <div class="ma-trow"><span class="ma-time">08:15 - 09:45</span><span class="ma-room">акт. з.</span></div>
+                                    <div class="ma-subj">Функции нескольких переменных и кратные интегралы</div>
+                                    <div class="ma-meta"><span class="ma-chip sec">Лекция</span></div>
+                                </div>
+                                <div class="ma-card cur">
+                                    <div class="ma-trow"><span class="ma-time">09:55 - 11:25</span><span class="ma-hint">Осталось 25 минут</span><span class="ma-room go">534  →</span></div>
+                                    <div class="ma-prog"><i style="width:72%"></i></div>
+                                    <div class="ma-subj">Программирование</div>
+                                    <div class="ma-meta"><span class="ma-chip ter">Лабораторная</span></div>
+                                    <div class="ma-teacher">Баринов К.А.</div>
+                                </div>
+                                <div class="ma-card">
+                                    <div class="ma-trow"><span class="ma-time">11:35 - 13:05</span><span class="ma-hint">Через 35 минут</span><span class="ma-room go">214  →</span></div>
+                                    <div class="ma-subj">Системы автоматизированного проектирования</div>
+                                    <div class="ma-meta"><span class="ma-chip pri">Практика</span><span class="ma-freq">Знаменатель</span></div>
+                                    <div class="ma-teacher">Зарипова И.И.</div>
+                                </div>
+                                <div class="ma-gap">Окно 50 минут</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="reveal">
+                <div class="kicker"><svg><use href="#i-palette"/></svg>Персонализация</div>
+                <h2>25 готовых тем и&nbsp;редактор каждого цвета</h2>
+                <p class="lead">Выбери готовую тему в один тап или собери свою. Попробуй прямо здесь — телефон-образец перекрасится в настоящие цвета приложения.</p>
+                <div class="modes" id="modes">
+                    <button class="mode" data-mode="system">Системная</button>
+                    <button class="mode" data-mode="light">Светлая</button>
+                    <button class="mode" data-mode="dark">Тёмная</button>
+                    <button class="mode" data-mode="custom">Своя</button>
+                </div>
+                <div class="presets-label">Готовые темы</div>
+                <div class="preset-grid" id="presetGrid"></div>
+                <div class="variants" id="variants"></div>
+                <div class="editor-card" id="editorCard">
+                    <div class="hsv"></div>
+                    <div>
+                        <h4>Редактор темы: 22 цвета</h4>
+                        <p>«Нажми на часть образца, чтобы поменять её цвет» — и выбирай на круге оттенков, ползунком яркости, кодом HEX или по каналам R, G, B. У каждого цвета понятное название: «Текущая пара», «Лекции и аудитории», а не primaryContainer.</p>
+                        <div class="editor-groups">
+                            <span>Акцент и текущая пара</span><span>Лекции и аудитории</span><span>Лабораторные и избранное</span><span>Ошибки и экзамены</span><span>Фон, карточки и текст</span><span>Линии</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="langs">
+                    <span>Русский</span><span>English</span><span>Français</span><span>Português</span><span>العربية · RTL</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- WIDGET -->
+<section class="section widget-section" id="widget">
+    <div class="container">
+        <h2 class="section-title reveal">Виджет на рабочий стол</h2>
+        <p class="section-subtitle reveal">Текущая и следующая пара на главном экране Android — даже открывать приложение не нужно</p>
+        <div class="widget-stage reveal">
+            <div>
+                <div class="aw">
+                    <div class="aw-h"><b>1бИТСн3</b><span>Знам.</span></div>
+                    <div class="aw-l">
+                        <div class="aw-t">09:55 - 11:25<span>осталось 25м</span></div>
+                        <div class="aw-s">Программирование</div>
+                        <div class="aw-r"><b>534</b>Баринов К.А.</div>
+                    </div>
+                    <div class="aw-l">
+                        <div class="aw-t">11:35 - 13:05<span>через 35м</span></div>
+                        <div class="aw-s">Системы автоматизированного проектирования</div>
+                        <div class="aw-r"><b>214</b>Зарипова И.И.</div>
+                    </div>
+                </div>
+                <div class="aw-cap">Высота в 2 клетки — две пары</div>
+            </div>
+            <div>
+                <div class="aw">
+                    <div class="aw-h"><b>1бИТСн3</b><span>Завтра · Числ.</span></div>
+                    <div class="aw-l">
+                        <div class="aw-t">08:15 - 09:45</div>
+                        <div class="aw-s">Физика</div>
+                        <div class="aw-r"><b>301</b>Плетнева Л.А.</div>
+                    </div>
+                </div>
+                <div class="aw-cap">Высота в 1 клетку — одна пара</div>
+            </div>
+        </div>
+        <div class="widget-notes">
+            <div class="reveal"><b>Сейчас и дальше</b>Идёт пара — покажет её и следующую, нет — две ближайшие.</div>
+            <div class="reveal"><b>Отсчёт времени</b>«осталось 25м» и «через 35м» обновляются сами.</div>
+            <div class="reveal"><b>Знает календарь МАДИ</b>Сессия, каникулы и праздники. Пары кончились — покажет завтрашний день.</div>
+            <div class="reveal"><b>Любой размер</b>Растягивается по ширине и высоте, шрифт подстраивается.</div>
+        </div>
+    </div>
+</section>
+
+<!-- PLATFORMS -->
+<section class="section platforms-section" id="platforms">
+    <div class="container">
+        <h2 class="section-title reveal">Открывай где удобно</h2>
+        <p class="section-subtitle reveal">Одно и то же приложение — на телефоне, в браузере, в Telegram и во ВКонтакте</p>
+        <div class="platforms-grid">
+            <div class="platform-item reveal">
+                <div class="platform-device">
+                    <div class="ma">
+                        <div class="ma-top"><div class="ma-titles"><div class="ma-title">1бИТСн3</div><div class="ma-sub">Знаменатель</div></div><div class="ma-ic"><svg><use href="#i-cal"/></svg></div><div class="ma-ic"><svg><use href="#i-settings"/></svg></div></div>
+                        <div class="ma-list">
+                            <div class="ma-card cur">
+                                <div class="ma-trow"><span class="ma-time">09:55 - 11:25</span><span class="ma-hint">Осталось 25 минут</span><span class="ma-room go">534  →</span></div>
+                                <div class="ma-prog"><i style="width:72%"></i></div>
+                                <div class="ma-subj">Программирование</div>
+                                <div class="ma-meta"><span class="ma-chip ter">Лабораторная</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <h3>Android</h3>
+                <p>Полная версия: виджет, напоминания о парах, работа без интернета — расписание грузится прямо с сайта МАДИ.</p>
+                <a href="https://www.rustore.ru/catalog/app/su.spyme.madieasy" target="_blank" rel="noopener" class="platform-link">Скачать в RuStore <svg fill="currentColor"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="platform-item reveal">
+                <div class="platform-device device-browser">
+                    <div class="dev-browser-bar">
+                        <div class="dev-browser-dots"><span></span><span></span><span></span></div>
+                        <div class="dev-browser-url"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>madieasy.ru</div>
+                    </div>
+                    <div class="dev-browser-content">
+                        <div class="ma">
+                            <div class="ma-top"><div class="ma-titles"><div class="ma-title">1бИТСн3</div><div class="ma-sub">Знаменатель</div></div><div class="ma-ic"><svg><use href="#i-cal"/></svg></div><div class="ma-ic"><svg><use href="#i-settings"/></svg></div></div>
+                            <div class="ma-list">
+                                <div class="ma-card cur">
+                                    <div class="ma-trow"><span class="ma-time">09:55 - 11:25</span><span class="ma-hint">Осталось 25 минут</span><span class="ma-room go">534  →</span></div>
+                                    <div class="ma-prog"><i style="width:72%"></i></div>
+                                    <div class="ma-subj">Программирование</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <h3>Браузер и iPhone</h3>
+                <p>Любой современный браузер без установки. На iPhone — добавь на экран «Домой», и откроется как приложение.</p>
+                <a href="https://madieasy.ru" target="_blank" rel="noopener" class="platform-link">madieasy.ru <svg fill="currentColor"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="platform-item reveal">
+                <div class="platform-device device-telegram">
+                    <div class="dev-tg-header">
+                        <div class="dev-tg-avatar"><img src="app-icon.png" alt=""></div>
+                        <div class="dev-tg-info"><strong>MadiEasy</strong><span>@madieasy_bot · мини-приложение</span></div>
+                    </div>
+                    <div class="dev-tg-content">
+                        <div class="ma">
+                            <div class="ma-list">
+                                <div class="ma-card cur">
+                                    <div class="ma-trow"><span class="ma-time">09:55 - 11:25</span><span class="ma-hint">Осталось 25 минут</span><span class="ma-room go">534  →</span></div>
+                                    <div class="ma-prog"><i style="width:72%"></i></div>
+                                    <div class="ma-subj">Программирование</div>
+                                    <div class="ma-meta"><span class="ma-chip ter">Лабораторная</span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <h3>Telegram</h3>
+                <p>Mini App в один тап, а в любом чате напиши <b>@madieasy_bot&nbsp;группа</b> — бот пришлёт расписание на сегодня или завтра.</p>
+                <a href="https://t.me/madieasy_bot" target="_blank" rel="noopener" class="platform-link">@madieasy_bot <svg fill="currentColor"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="platform-item reveal">
+                <span class="platform-tag">Новинка</span>
+                <div class="platform-device">
+                    <div class="dev-vk-header">
+                        <img src="app-icon.png" alt="">
+                        <div><strong>MadiEasy</strong><span>Мини-приложение ВКонтакте</span></div>
+                        <div class="dev-vk-pill"><i></i><i></i><i></i></div>
+                    </div>
+                    <div class="dev-tg-content">
+                        <div class="ma">
+                            <div class="ma-list">
+                                <div class="ma-card cur">
+                                    <div class="ma-trow"><span class="ma-time">09:55 - 11:25</span><span class="ma-hint">Осталось 25 минут</span><span class="ma-room go">534  →</span></div>
+                                    <div class="ma-prog"><i style="width:72%"></i></div>
+                                    <div class="ma-subj">Программирование</div>
+                                    <div class="ma-meta"><span class="ma-chip ter">Лабораторная</span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <h3>ВКонтакте</h3>
+                <p>То же расписание внутри VK. Группа и настройки сохраняются в твоём аккаунте и открываются на любом устройстве.</p>
+                <a href="https://vk.com/app54660936" target="_blank" rel="noopener" class="platform-link">Открыть в VK <svg fill="currentColor"><use href="#i-arrow"/></svg></a>
+            </div>
+        </div>
+        <p class="swipe-hint">Листайте →</p>
+    </div>
+</section>
+
+<!-- IPHONE -->
+<section class="section iphone-section" id="iphone">
+    <div class="container">
+        <h2 class="section-title reveal">MadiEasy на iPhone за минуту</h2>
+        <p class="section-subtitle reveal">В App Store приложения нет — но веб-версия ставится на экран «Домой» и открывается во весь экран, как обычное приложение</p>
+        <div class="ios-steps">
+            <div class="ios-step reveal">
+                <div class="ios-shot"><div class="ios-screen">
+                    <div class="ios-page"><i class="b"></i><i></i><i class="s"></i><i></i><i class="s"></i></div>
+                    <div class="ios-bar"><div class="ios-url">madieasy.ru</div><div class="ios-tools"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5l-1.42 1.42-1.59-1.59V16h-1.98V4.83L9.42 6.42 8 5l4-4 4 4zm4 5v11c0 1.1-.9 2-2 2H6a2 2 0 0 1-2-2V10c0-1.11.89-2 2-2h3v2H6v11h12V10h-3V8h3a2 2 0 0 1 2 2z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 2H6c-1.1 0-2 .9-2 2v16l8-3.5 8 3.5V4c0-1.1-.9-2-2-2z"/></svg></div></div>
+                </div></div>
+                <h4>Открой madieasy.ru</h4>
+                <p>Именно в Safari — в других браузерах на iPhone пункт может называться иначе.</p>
+            </div>
+            <div class="ios-step reveal">
+                <div class="ios-shot"><div class="ios-screen">
+                    <div class="ios-page"><i class="b"></i><i></i><i class="s"></i><i></i><i class="s"></i></div>
+                    <div class="ios-bar"><div class="ios-url">madieasy.ru</div><div class="ios-tools"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg><span class="hl"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5l-1.42 1.42-1.59-1.59V16h-1.98V4.83L9.42 6.42 8 5l4-4 4 4zm4 5v11c0 1.1-.9 2-2 2H6a2 2 0 0 1-2-2V10c0-1.11.89-2 2-2h3v2H6v11h12V10h-3V8h3a2 2 0 0 1 2 2z"/></svg></span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 2H6c-1.1 0-2 .9-2 2v16l8-3.5 8 3.5V4c0-1.1-.9-2-2-2z"/></svg></div></div>
+                </div></div>
+                <h4>Нажми «Поделиться»</h4>
+                <p>Квадрат со стрелкой вверх. В iOS&nbsp;26 он спрятан в меню «⋯» справа от адреса.</p>
+            </div>
+            <div class="ios-step reveal">
+                <div class="ios-shot"><div class="ios-screen">
+                    <div class="ios-page" style="opacity:.4"><i class="b"></i><i></i><i class="s"></i></div>
+                    <div class="ios-sheet">
+                        <div class="ios-sheet-row">Скопировать<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg></div>
+                        <div class="ios-sheet-row">В избранное<svg><use href="#i-star"/></svg></div>
+                        <div class="ios-sheet-row hl">На экран «Домой»<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V5a2 2 0 0 0-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg></div>
+                    </div>
+                </div></div>
+                <h4>«На экран „Домой“»</h4>
+                <p>Пролистай список действий вниз, выбери пункт и нажми «Добавить» в правом верхнем углу.</p>
+            </div>
+            <div class="ios-step reveal">
+                <div class="ios-shot"><div class="ios-screen">
+                    <div class="ios-home">
+                        <div class="ios-app"><i></i>Фото</div><div class="ios-app"><i></i>Камера</div><div class="ios-app"><i></i>Почта</div>
+                        <div class="ios-app"><i></i>Safari</div><div class="ios-app me"><img src="app-icon.png" alt="">MadiEasy</div><div class="ios-app"><i></i>Заметки</div>
+                    </div>
+                </div></div>
+                <h4>Открой MadiEasy с экрана «Домой»</h4>
+                <p>Значок появится рядом с остальными приложениями. Дальше заходи только через него.</p>
+            </div>
+            <div class="ios-step reveal">
+                <div class="ios-shot"><div class="ios-screen">
+                    <div class="ma">
+                        <div class="ma-top"><div class="ma-titles"><div class="ma-title">Выбор группы</div></div></div>
+                        <div class="ma-seg"><span class="on">Студент</span><span>Преподаватель</span></div>
+                        <div class="ma-search"><svg><use href="#i-search"/></svg>1бИТ</div>
+                        <div class="ma-gl"><div class="ma-g">1бИТСн1</div><div class="ma-g">1бИТСн2</div><div class="ma-g " style="outline:2px solid var(--md-primary)">1бИТСн3</div><div class="ma-g">1ЗбАСУп<small>Заочное</small></div></div>
+                    </div>
+                </div></div>
+                <h4>Выбери группу</h4>
+                <p>Один раз — и при каждом запуске сразу откроется твоё расписание.</p>
+            </div>
+        </div>
+        <p class="swipe-hint">Листайте →</p>
+        <div class="ios-note reveal">
+            <b>Почему группу нужно выбрать ещё раз?</b> У приложения на экране «Домой» своё хранилище, отдельное от Safari, поэтому выбор из браузера туда не переносится. В App Store MadiEasy нет: публиковать приложения разработчикам из России там сейчас нельзя. Виджет и напоминания о парах пока есть только в Android-приложении.
+        </div>
+        <div class="ios-cta reveal">
+            <a href="https://madieasy.ru" target="_blank" rel="noopener" class="btn-primary"><svg fill="currentColor"><use href="#i-apple"/></svg>Открыть madieasy.ru</a>
+        </div>
+    </div>
+</section>
+
+<!-- SCREENS -->
+<section class="section screens-section" id="screens">
+    <div class="container">
+        <h2 class="section-title reveal">Как это выглядит</h2>
+        <p class="section-subtitle reveal">Экраны MadiEasy — одинаковые на Android, в браузере, Telegram и VK</p>
+        <div class="screens-row">
+            <figure class="reveal">
+                <div class="phone phone-sm"><div class="screen"><div class="ma">
+                    <div class="ma-top"><div class="ma-titles"><div class="ma-title">Выбор группы</div></div></div>
+                    <div class="ma-seg"><span class="on">Студент</span><span>Преподаватель</span></div>
+                    <div class="ma-search"><svg><use href="#i-search"/></svg>Поиск группы...</div>
+                    <div class="ma-gl">
+                        <div class="ma-g">1бАТП1</div><div class="ma-g">1бИТСн1</div><div class="ma-g">1бИТСн2</div><div class="ma-g">1бИТСн3</div><div class="ma-g">1ЗбАСУп<small>Заочное</small></div><div class="ma-g">1бСАП1</div><div class="ma-g">2бИТСн1</div>
+                    </div>
+                </div></div></div>
+                <figcaption>Студент или преподаватель</figcaption>
+            </figure>
+            <figure class="reveal">
+                <div class="phone phone-sm"><div class="screen"><div class="ma">
+                    <div class="ma-top has-back"><div class="ma-ic"><svg><use href="#i-back"/></svg></div><div class="ma-titles"><div class="ma-title">Меню</div></div></div>
+                    <div class="ma-body">
+                        <div class="ma-row"><svg><use href="#i-news"/></svg><div class="ma-row-t"><b>Новости</b></div></div>
+                        <div class="ma-row"><svg><use href="#i-palette"/></svg><div class="ma-row-t"><b>Оформление</b></div></div>
+                        <div class="ma-sect">Уведомления</div>
+                        <div class="ma-row"><svg><use href="#i-bell"/></svg><div class="ma-row-t"><b>Первая пара дня</b></div><span class="ma-switch"></span></div>
+                        <div class="ma-row"><svg><use href="#i-bell"/></svg><div class="ma-row-t"><b>Пара после окна</b></div><span class="ma-switch off"></span></div>
+                        <div class="ma-sect">Группа</div>
+                        <div class="ma-row"><div class="ma-row-t big"><small>Текущая группа</small><b>1бИТСн3</b></div><svg><use href="#i-swap"/></svg></div>
+                        <div class="ma-sect">Дополнительно</div>
+                        <div class="ma-row"><svg><use href="#i-event"/></svg><div class="ma-row-t"><b>Расписание экзаменов</b><small>МАДИ ещё не опубликовал</small></div></div>
+                        <div class="ma-row"><svg><use href="#i-person"/></svg><div class="ma-row-t"><b>Расписание преподавателей</b></div></div>
+                        <div class="ma-row"><svg><use href="#i-place"/></svg><div class="ma-row-t"><b>Поиск аудитории</b></div></div>
+                        <div class="ma-row"><svg><use href="#i-swap"/></svg><div class="ma-row-t"><b>Сравнить расписания</b></div></div>
+                        <div class="ma-row"><svg><use href="#i-range"/></svg><div class="ma-row-t"><b>Добавить в календарь</b></div></div>
+                    </div>
+                </div></div></div>
+                <figcaption>Меню</figcaption>
+            </figure>
+            <figure class="reveal">
+                <div class="phone phone-sm"><div class="screen"><div class="ma">
+                    <div class="ma-top has-back"><div class="ma-ic"><svg><use href="#i-back"/></svg></div><div class="ma-titles"><div class="ma-title">Расписание экзаменов</div><div class="ma-sub">1бИТСн3</div></div></div>
+                    <div class="ma-list">
+                        <div class="ma-card">
+                            <div class="ma-trow"><span class="ma-time">11 января, 09:00</span><span class="ma-room go">405  →</span></div>
+                            <div class="ma-subj">Функции нескольких переменных и кратные интегралы</div>
+                            <div class="ma-meta"><span class="ma-chip err">Экзамен</span></div>
+                            <div class="ma-teacher">Плетнева Л.А.</div>
+                        </div>
+                        <div class="ma-card">
+                            <div class="ma-trow"><span class="ma-time">15 января, 09:00</span><span class="ma-room go">534  →</span></div>
+                            <div class="ma-subj">Программирование</div>
+                            <div class="ma-meta"><span class="ma-chip err">Экзамен</span></div>
+                            <div class="ma-teacher">Баринов К.А.</div>
+                        </div>
+                        <div class="ma-card">
+                            <div class="ma-trow"><span class="ma-time">20 января, 13:00</span><span class="ma-room go">214  →</span></div>
+                            <div class="ma-subj">Системы автоматизированного проектирования</div>
+                            <div class="ma-meta"><span class="ma-chip err">Экзамен</span></div>
+                            <div class="ma-teacher">Зарипова И.И.</div>
+                        </div>
+                    </div>
+                </div></div></div>
+                <figcaption>Сессия</figcaption>
+            </figure>
+            <figure class="reveal">
+                <div class="phone phone-sm"><div class="screen"><div class="ma">
+                    <div class="ma-top has-back"><div class="ma-ic"><svg><use href="#i-back"/></svg></div><div class="ma-titles"><div class="ma-title">Сравнение расписаний</div></div></div>
+                    <div class="ma-seg"><span>Числитель</span><span class="on">Знаменатель</span></div>
+                    <div class="ma-cmp">
+                        <h5>1бИТСн3</h5><h5>1бИТСн1</h5>
+                        <div class="ma-card"><span class="ma-time">09:55</span><div class="ma-subj">Программирование</div></div>
+                        <div class="ma-card"><span class="ma-time">09:55</span><div class="ma-subj">Физика</div></div>
+                        <div class="ma-card"><span class="ma-time">11:35</span><div class="ma-subj">САПР</div></div>
+                        <div class="free">Окно</div>
+                        <div class="free">Окно</div>
+                        <div class="free">Окно</div>
+                        <div class="ma-card"><span class="ma-time">13:55</span><div class="ma-subj">ФНП и кратные интегралы</div></div>
+                        <div class="ma-card"><span class="ma-time">13:55</span><div class="ma-subj">История России</div></div>
+                    </div>
+                </div></div></div>
+                <figcaption>Сравнение двух групп</figcaption>
+            </figure>
+        </div>
+        <p class="swipe-hint">Листайте →</p>
+    </div>
+</section>
+
+<!-- COMPARISON -->
+<section class="section comparison-section" id="compare">
+    <div class="container">
+        <h2 class="section-title reveal">Чем MadiEasy отличается</h2>
+        <p class="section-subtitle reveal">Сравнили честно с другими решениями для расписания МАДИ</p>
+        <div class="comparison-table-wrap reveal">
+            <table class="comparison-table">
+                <thead>
+                    <tr>
+                        <th class="cmp-corner">
+                            <img src="madi-logo.png" alt="МАДИ" class="madi-logo-img cmp-corner-logo">
+                            <span class="cmp-corner-slogan">Учёба под рукой</span>
+                        </th>
+                        <th class="cmp-col-mine"><div class="cmp-product-name">MadiEasy</div><span class="cmp-product-tag">Это мы</span></th>
+                        <th><div class="cmp-product-name">Сайт МАДИ</div><div class="cmp-product-platform">raspisanie.madi.ru</div></th>
+                        <th><div class="cmp-product-name">ScheduleMADI</div><div class="cmp-product-platform">Android</div></th>
+                        <th><div class="cmp-product-name">Дневач</div><div class="cmp-product-platform">dnevuch.ru</div></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td class="cmp-feature">Расписание занятий</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td></tr>
+                    <tr><td class="cmp-feature">Расписание экзаменов</td><td class="cmp-cell cmp-mine cmp-yes-text">Прямо в ленте дней</td><td class="cmp-cell cmp-partial">Отдельный раздел</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-no">—</td></tr>
+                    <tr><td class="cmp-feature">Расписание преподавателей</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-no">—</td></tr>
+                    <tr><td class="cmp-feature">Маршрут по корпусам</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">—</td></tr>
+                    <tr><td class="cmp-feature">Занятость аудиторий</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">—</td></tr>
+                    <tr><td class="cmp-feature">Заметки к парам</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-yes">✓</td></tr>
+                    <tr><td class="cmp-feature">Выгрузка в календарь (.ics)</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">—</td></tr>
+                    <tr><td class="cmp-feature">Закрепить пары «раз в месяц»</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-no">✗</td></tr>
+                    <tr><td class="cmp-feature">Работает без интернета</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td></tr>
+                    <tr><td class="cmp-feature">Без регистрации</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-no">✗</td></tr>
+                    <tr><td class="cmp-feature">Без рекламы</td><td class="cmp-cell cmp-mine cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-yes">✓</td><td class="cmp-cell cmp-no">✗</td></tr>
+                    <tr><td class="cmp-feature">Оформление</td><td class="cmp-cell cmp-mine cmp-yes-text">25 тем + редактор цветов</td><td class="cmp-cell cmp-no">✗</td><td class="cmp-cell cmp-partial">Как в системе</td><td class="cmp-cell cmp-partial">Темы и фоны</td></tr>
+                    <tr><td class="cmp-feature">Платформы</td><td class="cmp-cell cmp-mine cmp-yes-text">Android · iPhone · Web · Telegram · VK</td><td class="cmp-cell cmp-partial">Web</td><td class="cmp-cell cmp-partial">Android</td><td class="cmp-cell cmp-partial">Web · Android · iOS</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="cmp-note reveal">✗ — функции нет, — — не заявлено и проверить не удалось. Данные на октябрь 2026.</p>
+        <div class="comparison-summary reveal">
+            <p><strong>Сайт МАДИ</strong> — первоисточник данных, но <span class="cmp-emph">не запоминает группу</span>, неудобен на телефоне, <span class="cmp-emph">не работает без сети</span> и иногда просто недоступен.</p>
+            <p><strong>ScheduleMADI</strong> — аккуратное приложение, но <span class="cmp-emph">только для Android</span>, а последние обновления в основном чинят доступ к сайту МАДИ — <span class="cmp-emph">новых функций почти нет</span>.</p>
+            <p><strong>Дневач</strong> — универсальное приложение «для всех вузов», МАДИ там лишь один из десятков. Отсюда <span class="cmp-emph">реклама</span>, <span class="cmp-emph">обязательный аккаунт</span> и ничего специально под МАДИ.</p>
+            <p class="cmp-summary-mine"><strong>MadiEasy</strong> делается <span class="cmp-emph-mine">специально под МАДИ</span>: знает корпуса, числитель и знаменатель, пары «раз в месяц» и график учебного процесса. <span class="cmp-emph-mine">Без рекламы и регистрации</span>, с <span class="cmp-emph-mine">регулярными обновлениями</span> и на любом устройстве.</p>
+        </div>
+    </div>
+</section>
+
+<!-- CTA -->
+<section class="section cta-section">
+    <div class="container reveal">
+        <h2 class="section-title">Начни пользоваться MadiEasy</h2>
+        <div class="cta-stat">Расписание для <strong>380+</strong> групп МАДИ — бесплатно и без регистрации</div>
+        <div class="cta-buttons">
+            <a href="https://www.rustore.ru/catalog/app/su.spyme.madieasy" target="_blank" rel="noopener" class="btn-white"><svg><use href="#i-rustore"/></svg>RuStore</a>
+            <a href="https://t.me/madieasy_bot" target="_blank" rel="noopener" class="btn-white"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="18" fill="#2AABEE"/><use href="#i-tg" x="6" y="6" width="24" height="24" fill="#fff"/></svg>Telegram</a>
+            <a href="https://vk.com/app54660936" target="_blank" rel="noopener" class="btn-white"><svg fill="#0077FF"><use href="#i-vk"/></svg>VK</a>
+            <a href="#iphone" class="btn-white-outline"><svg fill="currentColor"><use href="#i-apple"/></svg>iPhone</a>
+            <a href="https://madieasy.ru" target="_blank" rel="noopener" class="btn-white-outline"><svg fill="currentColor"><use href="#i-globe"/></svg>Браузер</a>
+        </div>
+    </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+    <div class="container">
+        <div class="footer-content">
+            <div class="footer-logo">
+                <img src="madi-logo.png" alt="МАДИ" class="madi-logo-img">
+                MadiEasy
+            </div>
+            <div class="footer-links">
+                <a href="/promo/privacy.html">Политика конфиденциальности</a>
+                <a href="https://t.me/madieasy_chat" target="_blank" rel="noopener">Чат: вопросы и ошибки</a>
+                <a href="https://boosty.to/spy_me/donate" target="_blank" rel="noopener">Поддержать автора</a>
+            </div>
+            <div class="footer-social">
+                <a href="https://t.me/madieasy_bot" target="_blank" rel="noopener" aria-label="Telegram"><svg fill="currentColor"><use href="#i-tg"/></svg></a>
+                <a href="https://vk.com/app54660936" target="_blank" rel="noopener" aria-label="VK"><svg fill="currentColor"><use href="#i-vk"/></svg></a>
+                <a href="mailto:admin@spyme.su" aria-label="Email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></a>
+            </div>
+        </div>
+        <div class="footer-bottom">Нашли ошибку? Напишите в чат или прямо из приложения: Меню → «Сообщить об ошибке».<br>&copy; 2026 MadiEasy. Неофициальное приложение, не связано с администрацией МАДИ.</div>
+    </div>
+</footer>
+
+<script>
+    // Theme toggle
+    const themeToggle = document.getElementById('themeToggle');
+    const html = document.documentElement;
+
+    function setTheme(theme) {
+        html.setAttribute('data-theme', theme);
+        localStorage.setItem('me-theme', theme);
+        document.querySelector('meta[name="theme-color"]').content =
+            theme === 'dark' ? '#0F1114' : '#2D6BA8';
+    }
+
+    themeToggle.addEventListener('click', () => {
+        setTheme(html.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+    });
+
+    const saved = localStorage.getItem('me-theme');
+    if (saved) {
+        setTheme(saved);
+    } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        setTheme('dark');
+    }
+
+    // Theme tooltip
+    const tooltip = document.getElementById('themeTooltip');
+    if (tooltip && !sessionStorage.getItem('me-tooltip-shown')) {
+        setTimeout(() => tooltip.classList.add('visible'), 800);
+        setTimeout(() => {
+            tooltip.classList.remove('visible');
+            sessionStorage.setItem('me-tooltip-shown', '1');
+        }, 15000);
+        themeToggle.addEventListener('click', () => {
+            tooltip.classList.remove('visible');
+            sessionStorage.setItem('me-tooltip-shown', '1');
+        }, { once: true });
+    }
+
+    // Navbar shadow on scroll
+    const nav = document.getElementById('nav');
+    window.addEventListener('scroll', () => {
+        nav.classList.toggle('scrolled', window.scrollY > 20);
+    });
+
+    // Reveal on scroll
+    const revealObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                entry.target.classList.add('visible');
+                revealObserver.unobserve(entry.target);
+            }
+        });
+    }, { threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+
+    // Маршрут: настоящие планы ГК и маршрут 214 → 534 из /api/navigation/route
+    // (MadiEasy, webapp/assets/floors/glk/*.svg). Как floor-renderer.js приложения:
+    // план вставляется в страницу, поверх — полилиния из polylineByFloor.
+    const ROUTE={"glk:2":[[2062,1111],[2062,1104],[2043,1104],[2008,1104],[2000,1104],[1995,1113],[1976,1113],[1955,1113],[1941,1113],[1924,1113],[1917,1113],[1908,1113],[1892,1113],[1876,1113],[1851,1113],[1823,1113],[1823,1113],[1802,1113],[1772,1113],[1766,1113],[1753,1113],[1718,1113],[1716,1113],[1652,1113],[1651,1113],[1606,1113],[1542,1113],[1520,1113],[1520,1101],[1520,1092],[1520,1083],[1520,1016],[1520,892],[1520,785],[1520,703],[1520,666],[1481,666],[1456,666],[1378,666],[1344,666],[1296,666],[1289,666],[1190,666],[1174,666],[1153,666],[1137,666],[1094,627],[1073,627],[1023,627],[1029,626]],"glk:5":[[1029,626],[1031,632],[1042,632],[1058,632],[1058,648],[1058,667],[1058,674],[1032,674],[980,674],[918,674],[884,674],[818,674],[789,674],[789,657]]};
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const floors = [...document.querySelectorAll('#routeMap .floor')];
+    floors.forEach(async (box) => {
+        const text = await fetch(box.dataset.src).then(r => r.ok ? r.text() : '').catch(() => '');
+        if (!text) return;
+        box.innerHTML = text;
+        const svg = box.querySelector('svg');
+        const pts = ROUTE[box.dataset.layer];
+        ['from', 'to'].forEach(k => box.dataset[k] && svg.querySelector('#' + box.dataset[k])?.classList.add('hl'));
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('class', 'route');
+        path.setAttribute('vector-effect', 'non-scaling-stroke');
+        path.setAttribute('d', 'M' + pts.map(p => p.join(',')).join('L'));
+        svg.appendChild(path);
+        // Кадр — как если бы пользователь приблизил план к маршруту
+        const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+        const pad = 110, x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+        const w = Math.max(...xs) + pad - x0, h = Math.max(...ys) + pad - y0;
+        const r = Math.max(w, h) / 45;
+        const dot = (pt, cls) => {
+            const c = document.createElementNS(SVG_NS, 'circle');
+            c.setAttribute('class', cls); c.setAttribute('cx', pt[0]); c.setAttribute('cy', pt[1]); c.setAttribute('r', r);
+            svg.appendChild(c);
+        };
+        if (box.dataset.from) dot(pts[0], 'pt-from');
+        if (box.dataset.to) dot(pts[pts.length - 1], 'pt-to');
+        svg.setAttribute('viewBox', `${x0} ${y0} ${w} ${h}`);
+        svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        svg.removeAttribute('width'); svg.removeAttribute('height');
+    });
+    const routeLabels = ['ГК, 2 этаж · 1 из 2', 'ГК, 5 этаж · 2 из 2'];
+    let routeIdx = 0;
+    setInterval(() => {
+        routeIdx = 1 - routeIdx;
+        floors.forEach((f, i) => f.classList.toggle('off', i !== routeIdx));
+        document.getElementById('routeLabel').textContent = routeLabels[routeIdx];
+        document.getElementById('routePrev').classList.toggle('dis', routeIdx === 0);
+        document.getElementById('routeNext').classList.toggle('dis', routeIdx === 1);
+    }, 3200);
+
+    // Темы: цвета из MadiEasy/webapp/assets/generated/theme.json (ThemePresets.kt)
+    const THEME_KEYS=["primary", "onPrimary", "primaryContainer", "onPrimaryContainer", "secondary", "secondaryContainer", "onSecondaryContainer", "tertiary", "error", "background", "surface", "onSurface", "surfaceVariant", "onSurfaceVariant", "outlineVariant"];
+    const THEMES={"light":["#2d6ba8","#ffffff","#cde3f8","#0e2b47","#388e3c","#c8e6c9","#1b3a1b","#e65100","#d32f2f","#f7f8fa","#ffffff","#1a1a1a","#edeff2","#50545c","#d9dce0"],"dark":["#5b9bd5","#ffffff","#274c75","#cde3f8","#4caf50","#1b3a1b","#a5d6a7","#ff9800","#e57373","#0f0f0f","#1a1a1a","#e8e8e8","#252525","#b0b0b0","#303030"],"amoled":["#5B9BD5","#1A1A1A","#223A50","#DAE9F5","#4CAF50","#1C421E","#D7EDD8","#FF9800","#E57373","#000000","#121212","#F8FBFD","#2B2B2B","#CACCCE","#404041"],"fire-soft-dark":["#DAA49E","#1A1A1A","#654B48","#F6EAE9","#DABC9E","#655448","#F6F0E9","#DACE9E","#E57373","#1E1514","#2B1F1E","#FDFBFB","#423736","#D3CFCE","#554B4A"],"fire-soft-light":["#934A42","#FFFFFF","#E2CFCD","#2C1613","#936B42","#E2D8CD","#2C2013","#938342","#D32F2F","#F7EEED","#FDF9F9","#0B0505","#E9E5E5","#3B3535","#CCC8C8"],"fire-neon-dark":["#FF3E28","#1A1A1A","#6B1B12","#FFD4CF","#FF9328","#6B3B12","#FFE7CF","#FFD428","#E57373","#110605","#200F0D","#FFF7F6","#382826","#D2C8C7","#4C3D3B"],"fire-neon-light":["#B71200","#FFFFFF","#ECC1BC","#360500","#B75B00","#ECD4BC","#361B00","#8D7100","#D32F2F","#F8E8E7","#FFFFFF","#0E0100","#EBEAEA","#3E3333","#CECCCC"],"ocean-soft-dark":["#9ECEDA","#1A1A1A","#485F65","#E9F4F6","#9EDACB","#48645F","#E9F6F3","#DAC19E","#E57373","#141C1E","#1E282B","#FBFDFD","#363F42","#CED2D3","#4A5255"],"ocean-soft-light":["#428393","#FFFFFF","#CDDEE2","#13272C","#42937F","#CDE2DD","#132C26","#937142","#D32F2F","#EDF5F7","#F9FCFD","#050A0B","#E5E8E9","#353A3B","#C8CBCC"],"ocean-neon-dark":["#28D4FF","#1A1A1A","#12596B","#CFF5FF","#28FFC9","#126956","#CFFFF3","#FFA528","#E57373","#050E11","#0D1C20","#F6FDFF","#263438","#C7D0D2","#3B494C"],"ocean-neon-light":["#007B9A","#FFFFFF","#BCDCE4","#00242E","#008160","#BCDED5","#00261C","#A86200","#D32F2F","#E7F4F8","#FFFFFF","#00090C","#EAEBEB","#333A3C","#CCCDCE"],"forest-soft-dark":["#9EDAA3","#1A1A1A","#48654A","#E9F6EA","#C1DA9E","#556549","#F1F6E9","#DACB9E","#E57373","#141E15","#1E2B1F","#FBFDFB","#364237","#CED3CF","#4A554B"],"forest-soft-light":["#429349","#1A1A1A","#CDE2CF","#132C15","#719342","#DAE2CD","#212C13","#937F42","#D32F2F","#EDF7ED","#F9FDF9","#050B05","#E5E9E5","#353B35","#C8CCC8"],"forest-neon-dark":["#28FF3A","#1A1A1A","#126B19","#CFFFD3","#A5FF28","#416B12","#EBFFCF","#FFC928","#E57373","#051106","#0D200F","#F6FFF7","#263828","#C7D2C8","#3B4C3D"],"forest-neon-light":["#008109","#FFFFFF","#BCDEBF","#002602","#4B8100","#D0DEBC","#162600","#8D6900","#D32F2F","#E7F8E8","#FFFFFF","#000A00","#EAEBEA","#333B33","#CCCECC"],"sunset-soft-dark":["#DAB49E","#1A1A1A","#655348","#F6EEE9","#DA9EAD","#654A4E","#F6E9EC","#DACB9E","#E57373","#1E1814","#2B231E","#FDFCFB","#423A36","#D3D0CE","#554E4A"],"sunset-soft-light":["#936042","#FFFFFF","#E2D5CD","#2C1C13","#934256","#E2CDD3","#2C1319","#937F42","#D32F2F","#F7F0ED","#FDFAF9","#0B0705","#E9E6E5","#3B3735","#CCC9C8"],"sunset-neon-dark":["#FF7728","#1A1A1A","#6B3212","#FFE1CF","#FF285E","#6B1426","#FFCFDB","#FFC928","#E57373","#110905","#20140D","#FFF9F6","#382D26","#D2CBC7","#4C413B"],"sunset-neon-light":["#B74300","#FFFFFF","#ECCEBC","#361400","#B7002D","#ECBCC8","#36000D","#8D6900","#D32F2F","#F8EDE7","#FFFFFF","#0E0500","#EBEBEA","#3E3733","#CECDCC"],"lavender-soft-dark":["#AD9EDA","#1A1A1A","#4F4865","#ECE9F6","#9EADDA","#494E65","#E9ECF6","#DA9EC6","#E57373","#16141E","#211E2B","#FBFBFD","#383642","#CFCED3","#4C4A55"],"lavender-soft-light":["#564293","#FFFFFF","#D3CDE2","#19132C","#425693","#CDD3E2","#13192C","#934278","#D32F2F","#EFEDF7","#FAF9FD","#06050B","#E6E5E9","#36353B","#C9C8CC"],"lavender-neon-dark":["#6A39FF","#FFFFFF","#2D186B","#DED3FF","#285EFF","#14266B","#CFDBFF","#FF28B7","#E57373","#080511","#120D20","#F9F7FF","#2B2638","#CAC8D2","#403B4C"],"lavender-neon-light":["#2D00B7","#FFFFFF","#C8BCEC","#0D0036","#002DB7","#BCC8EC","#000D36","#B7007A","#D32F2F","#EBE7F8","#FFFFFF","#03000E","#EAEAEB","#35333E","#CCCCCE"],"lilac-soft-dark":["#D09EDA","#1A1A1A","#604865","#F4E9F6","#DA9EC6","#64485D","#F6E9F2","#9EC6DA","#E57373","#1C141E","#291E2B","#FDFBFD","#403642","#D2CED3","#534A55"],"lilac-soft-light":["#864293","#FFFFFF","#DFCDE2","#28132C","#934278","#E2CDDB","#2C1324","#427893","#D32F2F","#F5EDF7","#FCF9FD","#0A050B","#E8E5E9","#3A353B","#CBC8CC"],"lilac-neon-dark":["#DB28FF","#1A1A1A","#5C126B","#F7CFFF","#FF28B7","#6A1250","#FFCFEF","#28B7FF","#E57373","#0F0511","#1D0D20","#FDF6FF","#352638","#D0C7D2","#493B4C"],"lilac-neon-light":["#9800B7","#FFFFFF","#E4BCEC","#2D0036","#B7007A","#ECBCDC","#360024","#007AB7","#D32F2F","#F5E7F8","#FFFFFF","#0C000E","#EBEAEB","#3C333E","#CECCCE"]};
+    const FAMILIES = [['fire', 'Огонь'], ['ocean', 'Океан'], ['forest', 'Лес'], ['sunset', 'Закат'], ['lavender', 'Лаванда'], ['lilac', 'Сирень']];
+    const VARIANTS = [['soft-dark', 'Нежная тёмная'], ['soft-light', 'Нежная светлая'], ['neon-dark', 'Неоновая тёмная'], ['neon-light', 'Неоновая светлая']];
+    const themeScreen = document.getElementById('themeScreen');
+    const presetGrid = document.getElementById('presetGrid');
+    const variantsBox = document.getElementById('variants');
+    const c = (id, key) => THEMES[id][THEME_KEYS.indexOf(key)];
+    const kebab = k => k.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+
+    function applyTheme(id) {
+        THEME_KEYS.forEach((k, i) => themeScreen.style.setProperty('--md-' + kebab(k), THEMES[id][i]));
+        themeScreen.style.setProperty('--md-outline', c(id, 'onSurfaceVariant'));
+        document.querySelectorAll('.preset, .variant, .mode').forEach(b =>
+            b.classList.toggle('on', b.dataset.id === id || id.startsWith(b.dataset.family + '-') || b.dataset.mode === id));
+        const fam = FAMILIES.find(([f]) => id.startsWith(f + '-'));
+        variantsBox.innerHTML = '';
+        if (fam) VARIANTS.forEach(([v, name]) => variantsBox.appendChild(swatch('variant', fam[0] + '-' + v, name)));
+    }
+    function swatch(cls, id, name, family) {
+        const b = document.createElement('button');
+        b.className = cls;
+        b.dataset.id = id;
+        if (family) b.dataset.family = family;
+        b.style.background = c(id, 'background');
+        b.style.color = c(id, 'onSurface');
+        b.innerHTML = `<span class="dots"><i style="background:${c(id, 'primary')}"></i><i style="background:${c(id, 'secondary')}"></i><i style="background:${c(id, 'tertiary')}"></i></span>${name}`;
+        b.addEventListener('click', () => { stopDemo(); applyTheme(id); });
+        return b;
+    }
+    presetGrid.appendChild(swatch('preset wide', 'amoled', 'AMOLED'));
+    FAMILIES.forEach(([f, name]) => presetGrid.appendChild(swatch('preset', f + '-neon-dark', name, f)));
+    document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => {
+        stopDemo();
+        const m = b.dataset.mode;
+        if (m === 'custom') {
+            applyTheme('lavender-neon-dark');
+            document.getElementById('editorCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+            applyTheme(m === 'system' ? html.getAttribute('data-theme') : m);
+        }
+        document.querySelectorAll('.mode').forEach(x => x.classList.toggle('on', x === b));
+    }));
+
+    // Пока посетитель ничего не нажал — темы перебираются сами
+    const DEMO = ['dark', 'ocean-neon-dark', 'fire-soft-light', 'amoled', 'forest-neon-light', 'lilac-soft-dark', 'sunset-neon-dark', 'lavender-soft-light'];
+    let demoIdx = 0;
+    let demoTimer = setInterval(() => applyTheme(DEMO[++demoIdx % DEMO.length]), 2600);
+    function stopDemo() { clearInterval(demoTimer); }
+    applyTheme('dark');
+
+    // Smooth scroll
+    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+        anchor.addEventListener('click', function (e) {
+            const href = this.getAttribute('href');
+            if (href === '#') return;
+            e.preventDefault();
+            const target = document.querySelector(href);
+            if (target) target.scrollIntoView({ behavior: 'smooth' });
+        });
+    });
+</script>
+
+</body>
+</html>

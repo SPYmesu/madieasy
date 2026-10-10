@@ -47,8 +47,8 @@ private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 private val PROMO_TRIGGERS = setOf("реклама", "promo", "share", "поделиться")
 private const val PROMO_RESULT_ID = "promo-v4"
 private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.madieasy"
-// Короткий адрес лендинга: madieasy.ru/promo → 301 на spyme.su/jobs/madieasy/
-private const val LANDING_URL = "https://madieasy.ru/promo"
+// Лендинг лежит в webapp/promo и отдаётся той же статикой, что и приложение.
+private const val LANDING_URL = "https://madieasy.ru/promo/"
 
 // Те же типы, что бот запрашивает в allowed_updates при setWebhook.
 private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result")
