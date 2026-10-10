@@ -91,7 +91,9 @@ fun Application.module(
     configureSerialization()
     configureCors()
     configureStatusPages()
+    // Занятость аудиторий собирает каждый экземпляр: индекс живёт в памяти,
+    // а студентов из России вход в Тольятти приводит и на экземпляр с ботом.
     val rooms = RoomIndex(service)
-    if (bot == null) rooms.start(this)
+    rooms.start(this)
     configureRouting(config, service, navigation, news, bot, registry, rooms)
 }
