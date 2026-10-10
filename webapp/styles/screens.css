@@ -17,6 +17,12 @@
     letter-spacing: 0.5px;
     color: var(--md-primary);
 }
+.splash-tagline {
+    max-width: 280px;
+    font-size: 14px;
+    text-align: center;
+    color: var(--md-on-surface-variant);
+}
 .splash-spinner {
     width: 32px;
     height: 32px;
