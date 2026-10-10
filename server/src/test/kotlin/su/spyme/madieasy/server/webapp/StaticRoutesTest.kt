@@ -1,6 +1,8 @@
 package su.spyme.madieasy.server.webapp
 
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -48,5 +50,30 @@ class StaticRoutesTest {
         // Любое изменение файла меняет версию.
         dir.resolve("js/screens/s.js").writeText("export const x = 1")
         assertTrue(prefix !in client.get("/").bodyAsText())
+    }
+
+    @Test
+    fun `поисковику видно одно имя, robots, sitemap и честный 404`() = testApplication {
+        application {
+            configureCommon()
+            routing { webappRoutes(dir) }
+        }
+        val noRedirects = createClient { followRedirects = false }
+        fun HttpRequestBuilder.host(h: String) = header(HttpHeaders.Host, h)
+
+        val www = noRedirects.get("/promo/?a=1") { host("www.madieasy.ru") }
+        assertEquals(HttpStatusCode.MovedPermanently, www.status)
+        assertEquals("https://madieasy.ru/promo/?a=1", www.headers[HttpHeaders.Location])
+
+        assertEquals(null, client.get("/") { host("madieasy.ru") }.headers["X-Robots-Tag"])
+        assertEquals("noindex", client.get("/") { host("madieasy.spyme.su") }.headers["X-Robots-Tag"])
+
+        val robots = client.get("/robots.txt") { host("madieasy.ru") }
+        assertEquals(HttpStatusCode.OK, robots.status)
+        assertTrue("Sitemap: https://madieasy.ru/sitemap.xml" in robots.bodyAsText())
+        assertTrue("<loc>https://madieasy.ru/promo/</loc>" in client.get("/sitemap.xml").bodyAsText())
+
+        assertEquals("/promo/", noRedirects.get("/promo").headers[HttpHeaders.Location])
+        assertEquals(HttpStatusCode.NotFound, client.get("/no-such-page").status)
     }
 }

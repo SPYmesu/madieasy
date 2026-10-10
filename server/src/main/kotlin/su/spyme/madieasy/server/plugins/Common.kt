@@ -15,6 +15,7 @@ import io.ktor.server.request.path
 import io.ktor.http.CacheControl
 import io.ktor.http.content.CachingOptions
 import org.slf4j.event.Level
+import su.spyme.madieasy.server.webapp.SiteHost
 import su.spyme.madieasy.server.webapp.VERSIONED_PREFIX
 import kotlin.time.Duration.Companion.minutes
 
@@ -40,6 +41,7 @@ fun Application.configureCommon() {
     install(DefaultHeaders) {
         header("X-Engine", "MadiEasy")
     }
+    install(SiteHost)
     install(CallLogging) {
         level = Level.INFO
     }

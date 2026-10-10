@@ -23,18 +23,16 @@ fun Route.webappRoutes(dir: File) {
 
     get("/") { call.respondIndex(dir) }
     get("/index.html") { call.respondIndex(dir) }
+    seoRoutes()
 
     // Те же файлы под /v/<версия>/… — версия нужна только для ключа кеша.
     // Модули импортируют друг друга относительными путями, поэтому вся
     // цепочка main.js сама остаётся под тем же префиксом.
     staticFiles("${VERSIONED_PREFIX}{version}", dir)
 
-    // SPA-фоллбэк: любой неизвестный путь отдаёт index.html — дальше уже
-    // клиентский роутер сам разбирается, куда идти. Отдаётся как есть, без
-    // версий: работает так же, только без долгого кеша.
-    staticFiles("/", dir) {
-        default("index.html")
-    }
+    // Без SPA-фоллбэка: экраны живут в `#`, путь у приложения всегда `/`,
+    // а неизвестный адрес — честный 404, иначе поисковик видит дубли главной.
+    staticFiles("/", dir)
 }
 
 private suspend fun RoutingCall.respondIndex(dir: File) {
