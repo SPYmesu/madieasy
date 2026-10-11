@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import io.ktor.client.*
 import io.ktor.client.engine.okhttp.*
 import okio.Path.Companion.toPath
+import su.spyme.madieasy.data.notification.NotificationPlanner
 
 private lateinit var appContext: Context
 
@@ -67,6 +68,19 @@ actual fun scheduleNotification(id: Int, title: String, body: String, triggerAtM
 actual fun cancelAllNotifications() {
     val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
     manager.cancelAll()
+    // cancelAll() убирает только показанные; поставленные будильники
+    // снимаются отдельно, иначе выключенные напоминания всё равно придут.
+    val alarm = appContext.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+    val intent = android.content.Intent(appContext, NotificationReceiver::class.java)
+    val base = NotificationPlanner.ID_BASE
+    for (id in base until base + NotificationPlanner.MAX_PLANNED) {
+        val pending = android.app.PendingIntent.getBroadcast(
+            appContext, id, intent,
+            android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE
+        ) ?: continue
+        alarm.cancel(pending)
+        pending.cancel()
+    }
 }
 
 actual fun openUrl(url: String) {
