@@ -26,8 +26,12 @@ class AliasResolver(
     private val graph: NavGraph,
 ) {
 
-    /** Этаж, номер, буква подкабинета, буква корпуса: `302`, `141к`, `302н`, `501ан`. */
-    private val pattern = Regex("""^(\d{1,2})(\d{2})([абвгк])?([нл])?$""", RegexOption.IGNORE_CASE)
+    /**
+     * Этаж, номер, буква подкабинета, буква корпуса: `302`, `141к`, `302н`, `501ан`.
+     * МАДИ пишет подкабинет и после корпуса (`315нв`) — принимаем оба порядка,
+     * но букву подкабинета только одну.
+     */
+    private val pattern = Regex("""^(\d{1,2})(\d{2})(?:([абвгк])?([нл])?|([нл])([абвгк]))$""", RegexOption.IGNORE_CASE)
 
     fun resolve(raw: String): Outcome {
         if (raw.isBlank()) return Outcome.Unresolved
@@ -64,7 +68,9 @@ class AliasResolver(
 
     private fun resolveByPattern(normalized: String): Outcome? {
         val m = pattern.matchEntire(normalized) ?: return null
-        val (floorRaw, numberRaw, letter, corpus) = m.destructured
+        val (floorRaw, numberRaw, letterBefore, corpusAfter, corpusFirst, letterAfter) = m.destructured
+        val letter = letterBefore + letterAfter
+        val corpus = corpusAfter + corpusFirst
         val floor = floorRaw.toInt()
 
         val building = when (corpus.lowercase()) {
