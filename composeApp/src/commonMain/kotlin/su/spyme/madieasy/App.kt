@@ -43,6 +43,9 @@ import androidx.navigation.toRoute
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.ScheduleSubject
+import su.spyme.madieasy.data.model.findTeacher
+import su.spyme.madieasy.data.model.mergeTeachers
+import su.spyme.madieasy.data.model.stripKafedra
 import su.spyme.madieasy.di.AppDependencies
 import su.spyme.madieasy.ui.appearance.AppearanceScreen
 import su.spyme.madieasy.ui.appearance.AppearanceViewModel
@@ -262,19 +265,22 @@ fun App() {
                             },
                             onFindTeacher = { teacherName ->
                                 appScope.launch {
-                                    val teachers = AppDependencies.teacherRepository.getTeachers()
-                                    val clean = teacherName.trim().replace(Regex("\\s+"), " ")
-                                    val teacher = teachers.firstOrNull { it.name == clean }
+                                    // Тот же объединённый список, что в поиске: у заочной
+                                    // пары имя полное и с кафедрой, в очном списке его нет.
+                                    val fullTime = runCatching { AppDependencies.teacherRepository.getTeachers() }.getOrDefault(emptyList())
+                                    val extramural = runCatching { AppDependencies.zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
+                                    val teacher = findTeacher(mergeTeachers(fullTime, extramural), teacherName)
                                     if (teacher != null) {
                                         navController.navigate(
                                             TeacherScheduleRoute(
-                                                displayName = teacher.name,
-                                                fullTimeId = teacher.id,
-                                                fullTimeName = teacher.name
+                                                displayName = teacher.displayName,
+                                                fullTimeId = teacher.fullTimeId ?: -1,
+                                                fullTimeName = teacher.fullTimeName ?: "",
+                                                extramuralKey = teacher.extramuralKey ?: ""
                                             )
                                         )
                                     } else {
-                                        navController.navigate(TeacherSearchRoute(query = teacherName))
+                                        navController.navigate(TeacherSearchRoute(query = stripKafedra(teacherName)))
                                     }
                                 }
                             },

@@ -108,3 +108,13 @@ fun mergeTeachers(fullTime: List<Teacher>, extramuralKeys: List<String>): List<S
     }
     return byKey.values.sortedBy { ruSortKey(it.displayName) }
 }
+
+/**
+ * Преподаватель из [merged] по имени с карточки пары: у очной пары оно
+ * короткое («Колчин А.В.»), у заочной — полное и с кафедрой. Сверяем по
+ * [normalizeTeacherKey], как и при объединении списков.
+ */
+fun findTeacher(merged: List<ScheduleSubject.Teacher>, name: String): ScheduleSubject.Teacher? {
+    val key = normalizeTeacherKey(name)
+    return merged.firstOrNull { normalizeTeacherKey(it.displayName) == key }
+}

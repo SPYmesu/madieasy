@@ -59,6 +59,13 @@ export function mergeTeachers(fullTime, extramuralKeys) {
     return [...byKey.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, 'ru'));
 }
 
+// Преподаватель из объединённого списка по имени с карточки пары: у очной
+// пары оно короткое, у заочной — полное и с кафедрой. Зеркало findTeacher в shared.
+export function findTeacher(merged, name) {
+    const key = normalizeTeacherKey(name);
+    return merged.find(t => normalizeTeacherKey(t.displayName) === key) || null;
+}
+
 /**
  * Роут расписания преподавателя: id (или «_», если очного нет), а полное
  * имя, очное имя и заочный ключ — в query. Живёт здесь, а не в экране

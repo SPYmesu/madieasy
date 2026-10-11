@@ -12,7 +12,7 @@ import { epochDays, startOfWeek, isoDayNumber, isoDate, dayMonth } from './dateu
 import { appState } from './main.js';
 import { navigate } from './router.js';
 import { api } from './api.js';
-import { teacherHref } from './subject.js';
+import { findTeacher, loadZaochTeacherKeys, mergeTeachers, stripKafedra, teacherHref } from './subject.js';
 
 /**
  * Открывает нижний шит для пары `lesson` на дате `date`. В `conflicts`
@@ -50,15 +50,17 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
         sheet.appendChild(el('button.lesson-sheet-action', {
             onClick: async () => {
                 close();
-                // Точное совпадение ФИО открываем сразу, как в мобилке;
+                // Тот же объединённый список, что в поиске: у заочной пары
+                // имя полное и с кафедрой, в очном списке его нет. Не нашли —
                 // поиск остаётся запасным путём.
-                const clean = lesson.teacher.trim().replace(/\s+/g, ' ');
-                const found = await api.teachers()
-                    .then(list => (list || []).find(x => x.name === clean))
-                    .catch(() => null);
+                const [fullTime, extramural] = await Promise.all([
+                    api.teachers().catch(() => []),
+                    loadZaochTeacherKeys(api).catch(() => []),
+                ]);
+                const found = findTeacher(mergeTeachers(fullTime || [], extramural), lesson.teacher);
                 navigate(found
-                    ? teacherHref({ displayName: found.name, fullTimeId: found.id, fullTimeName: found.name })
-                    : `#/settings/teacher-search?query=${encodeURIComponent(lesson.teacher)}`);
+                    ? teacherHref(found)
+                    : `#/settings/teacher-search?query=${encodeURIComponent(stripKafedra(lesson.teacher))}`);
             },
         }, t('findTeacher')));
     }
