@@ -43,9 +43,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.datetime.*
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.icons.LocalIcons
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
 import su.spyme.madieasy.ui.navigation.pickNavFromForLesson
@@ -163,6 +165,23 @@ fun ScheduleScreen(
         weekTypeForDate(today, currentPageDate, weekType, weekCalendarEntries)
     }
 
+    // Телеметрия смены дня — как day_swipe в webapp: `source` — чем сменили
+    // (home, calendar, strip), без него — next/prev по направлению. Ловим
+    // остановку пейджера, а не каждый кадр: одно событие на действие, и
+    // начальная страница (открытие, поворот) события не даёт.
+    var swipeSource by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pagerState) {
+        var previous = pagerState.settledPage
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page != previous) {
+                val source = swipeSource ?: if (page > previous) "next" else "prev"
+                track("day_swipe", "Schedule", mapOf("source" to JsonPrimitive(source)))
+            }
+            swipeSource = null
+            previous = page
+        }
+    }
+
     val scrollToDate: (LocalDate) -> Unit = { target ->
         val offset = target.toEpochDays() - today.toEpochDays()
         coroutineScope.launch {
@@ -209,6 +228,7 @@ fun ScheduleScreen(
                         val target = LocalDate.fromEpochDays((millis / MILLIS_PER_DAY).toInt())
                         val page = (CENTER_PAGE + (target.toEpochDays() - today.toEpochDays()))
                             .coerceIn(0, TOTAL_PAGES - 1)
+                        swipeSource = "calendar"
                         coroutineScope.launch { pagerState.animateScrollToPage(page) }
                     }
                     showDatePicker = false
@@ -262,6 +282,7 @@ fun ScheduleScreen(
                     }
                     if (pagerState.currentPage != CENTER_PAGE) {
                         IconButton(onClick = {
+                            swipeSource = "home"
                             coroutineScope.launch { pagerState.animateScrollToPage(CENTER_PAGE) }
                         }) {
                             Icon(
@@ -313,7 +334,8 @@ fun ScheduleScreen(
                 },
                 onPageSelected = { page ->
                     coroutineScope.launch { pagerState.animateScrollToPage(page) }
-                }
+                },
+                onStripDragged = { swipeSource = "strip" }
             )
 
             yearPrompt?.let { prompt ->
@@ -556,7 +578,8 @@ private fun DateTabsRow(
     today: LocalDate,
     pagerState: PagerState,
     lessonCount: (LocalDate) -> Int,
-    onPageSelected: (Int) -> Unit
+    onPageSelected: (Int) -> Unit,
+    onStripDragged: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -600,8 +623,11 @@ private fun DateTabsRow(
                         scope.launch {
                             animate(dragPx, 0f, animationSpec = tween(STRIP_ANIM_MS)) { v, _ -> dragPx = v }
                         }
-                        if (target != anchor) scope.launch {
-                            pagerState.animateScrollToPage(target, animationSpec = tween(STRIP_ANIM_MS))
+                        if (target != anchor) {
+                            onStripDragged()
+                            scope.launch {
+                                pagerState.animateScrollToPage(target, animationSpec = tween(STRIP_ANIM_MS))
+                            }
                         }
                     }
                 )
