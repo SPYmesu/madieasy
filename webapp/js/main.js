@@ -10,6 +10,7 @@ import { atom } from './state.js';
 import { initRouter, navigate, onBeforeRoute, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
+import { loadZaochTeacherKeys, mergeTeachers } from './subject.js';
 import {
     platformName, isVkMobile, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
 } from './platform.js';
@@ -294,6 +295,10 @@ async function main() {
             appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
         }
     }
+    if (deepLink && deepLink.startsWith('teacher-')) {
+        const id = parseInt(deepLink.slice('teacher-'.length), 10);
+        if (Number.isFinite(id) && !appState.selectedSubject.get()) selectTeacherById(id);
+    }
 
     dbg.step(`${envInfo} — routing…`);
     // Иконка на главном экране, добавленная со страницы выбора группы,
@@ -330,6 +335,17 @@ function healPlaceholderGroup() {
             appState.selectedSubject.set(null);
             navigate('#/groups');
         }
+    }).catch(() => {});
+}
+
+// Расписанию преподавателя нужно имя, а в ссылке только id — заглушкой,
+// как у группы, не обойтись. Выбор ставим, когда придёт список.
+function selectTeacherById(id) {
+    Promise.all([api.teachers(), loadZaochTeacherKeys(api).catch(() => [])]).then(([fullTime, extramural]) => {
+        const found = mergeTeachers(fullTime, extramural).find(t => t.fullTimeId === id);
+        if (!found || appState.selectedSubject.get()) return;
+        appState.selectedSubject.set(found);
+        navigate('#/schedule', { replace: true });
     }).catch(() => {});
 }
 

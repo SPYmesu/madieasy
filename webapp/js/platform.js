@@ -243,9 +243,12 @@ export function startupRef() {
     return null;
 }
 
-/** Deep-link payload вида "group-NNNN" (или null). */
+/** Deep-link payload вида "group-NNNN" / "teacher-NNNN" (или null). */
 export function startParam() {
     if (isTelegram) return TG()?.initDataUnsafe?.start_param ?? null;
+    // В браузере — `?startapp=…`, как у ссылок Telegram: так открывают
+    // приложение кнопки на страницах /raspisanie и /prepodavateli.
+    if (isWeb) return new URLSearchParams(location.search).get('startapp');
     if (isVk) {
         // VK не несёт кастомный start_param, но payload можно передать во
         // фрагменте ссылки (vk.com/app<id>#group-NNNN).
