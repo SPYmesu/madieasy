@@ -20,8 +20,10 @@ import su.spyme.madieasy.data.model.ThemeMode
  * `webapp/README.md`.
  */
 fun CustomThemeColors.toColorScheme(dark: Boolean = true): ColorScheme =
-    // Роли, которых нет в палитре (inversePrimary, errorContainer,
-    // surfaceContainer* и т.п.), остаются базовыми цветами Material 3.
+    // Роли, которых нет в палитре (inversePrimary, errorContainer и т.п.),
+    // остаются базовыми цветами Material 3. surfaceContainer* выводим из
+    // палитры, как в webapp: шторка, диалоги и выбор даты — surface,
+    // карточки — surfaceVariant. Иначе эти места не красятся темой.
     (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = Color(primary),
         onPrimary = Color(onPrimary),
@@ -43,6 +45,13 @@ fun CustomThemeColors.toColorScheme(dark: Boolean = true): ColorScheme =
         onSurface = Color(onSurface),
         surfaceVariant = Color(surfaceVariant),
         onSurfaceVariant = Color(onSurfaceVariant),
+        surfaceDim = Color(background),
+        surfaceBright = Color(surfaceVariant),
+        surfaceContainerLowest = Color(background),
+        surfaceContainerLow = Color(surface),
+        surfaceContainer = Color(surface),
+        surfaceContainerHigh = Color(surface),
+        surfaceContainerHighest = Color(surfaceVariant),
         surfaceTint = Color(primary),
         outline = Color(outline),
         outlineVariant = Color(outlineVariant),
