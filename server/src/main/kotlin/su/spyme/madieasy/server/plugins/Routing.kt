@@ -26,6 +26,8 @@ import su.spyme.madieasy.server.navigation.navigationRoutes
 import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.news.newsRoutes
 import su.spyme.madieasy.server.service.MadiService
+import su.spyme.madieasy.server.webapp.schedulePagePaths
+import su.spyme.madieasy.server.webapp.schedulePages
 import su.spyme.madieasy.server.webapp.webappRoutes
 
 fun Application.configureRouting(
@@ -89,13 +91,16 @@ fun Application.configureRouting(
         navigation?.let { navigationRoutes(it, config.webappUrl) }
         newsRoutes(news)
 
+        // Публичные страницы групп и преподавателей — из ночного снимка расписаний.
+        val snapshot = { rooms.snapshot }
+        schedulePages(snapshot, service::getTeachers)
+
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
         if (bot != null) {
             botRoutes(config, bot, service, registry)
         }
 
-        // Статика WebApp. ОБЯЗАТЕЛЬНО последней — иначе её SPA-фоллбэк
-        // перехватит /api/* раньше, чем сработают REST-роуты выше.
-        webappRoutes(config.webappDir)
+        // Статика WebApp, robots.txt и sitemap.xml со страницами выше.
+        webappRoutes(config.webappDir) { schedulePagePaths(snapshot, service::getTeachers) }
     }
 }

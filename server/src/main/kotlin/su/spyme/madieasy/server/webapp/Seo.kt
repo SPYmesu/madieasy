@@ -16,7 +16,7 @@ import io.ktor.server.routing.get
  * отвечают как обычно, но с `noindex`, чтобы не плодить дубли.
  */
 const val SITE_HOST = "madieasy.ru"
-private const val SITE_URL = "https://$SITE_HOST"
+internal const val SITE_URL = "https://$SITE_HOST"
 
 /** Страницы для sitemap.xml, пути от корня сайта. */
 private val SITEMAP_PATHS = listOf("/", "/promo/")
@@ -31,14 +31,15 @@ val SiteHost = createApplicationPlugin("SiteHost") {
     }
 }
 
-fun Route.seoRoutes() {
+/** [pages] — адреса страниц, которые появляются и исчезают вместе с данными. */
+fun Route.seoRoutes(pages: suspend () -> List<String>) {
     // Одинаковый для всех имён: дубли закрывает X-Robots-Tag, а Disallow
     // спрятал бы его от робота, и уже попавшие в поиск адреса там бы застряли.
     get("/robots.txt") {
         call.respondText("User-agent: *\nAllow: /\n\nSitemap: $SITE_URL/sitemap.xml\n", ContentType.Text.Plain)
     }
     get("/sitemap.xml") {
-        call.respondText(sitemap(SITEMAP_PATHS), ContentType.Application.Xml)
+        call.respondText(sitemap(SITEMAP_PATHS + pages()), ContentType.Application.Xml)
     }
     // Лендинг ссылается на картинки относительными путями — без слэша они
     // ушли бы в корень. Короткий адрес /promo раздаёт бот.

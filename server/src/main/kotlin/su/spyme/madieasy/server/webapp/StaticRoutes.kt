@@ -15,7 +15,7 @@ private val log = LoggerFactory.getLogger("StaticRoutes")
 /** Префикс версионированной статики, см. [renderIndex]. Кеш-заголовки — в `configureCommon`. */
 const val VERSIONED_PREFIX = "/v/"
 
-fun Route.webappRoutes(dir: File) {
+fun Route.webappRoutes(dir: File, sitemapPages: suspend () -> List<String> = { emptyList() }) {
     if (!dir.isDirectory) {
         log.warn("Папка webapp не найдена: ${dir.absolutePath} — статика отдаваться не будет")
         return
@@ -23,7 +23,7 @@ fun Route.webappRoutes(dir: File) {
 
     get("/") { call.respondIndex(dir) }
     get("/index.html") { call.respondIndex(dir) }
-    seoRoutes()
+    seoRoutes(sitemapPages)
 
     // Те же файлы под /v/<версия>/… — версия нужна только для ключа кеша.
     // Модули импортируют друг друга относительными путями, поэтому вся
