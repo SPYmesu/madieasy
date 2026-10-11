@@ -66,6 +66,7 @@ class SchedulePagesTest {
         assertEquals(HttpStatusCode.MovedPermanently, lower.status)
         assertEquals(path, lower.headers[HttpHeaders.Location])
         assertEquals(HttpStatusCode.NotFound, client.get("/raspisanie/nope").status)
+        assertEquals("/raspisanie", noRedirects.get("/raspisanie/").headers[HttpHeaders.Location])
 
         val teacher = client.get("/prepodavateli/7").bodyAsText()
         assertTrue("Тестов Т.Т. — расписание преподавателя" in teacher, teacher)

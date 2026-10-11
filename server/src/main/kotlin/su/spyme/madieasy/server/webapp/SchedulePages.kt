@@ -33,6 +33,7 @@ private val S = stringsRu()
 private val MOSCOW = TimeZone.of("Europe/Moscow")
 
 fun Route.schedulePages(snapshot: () -> ScheduleSnapshot?, teachers: suspend () -> List<Teacher>) {
+    for (hub in listOf(GROUPS, TEACHERS)) get("$hub/") { call.respondRedirect(hub, permanent = true) }
     get(GROUPS) {
         val s = call.snapshotOrUnavailable(snapshot) ?: return@get
         call.respondHtml(groupsHub(s))
