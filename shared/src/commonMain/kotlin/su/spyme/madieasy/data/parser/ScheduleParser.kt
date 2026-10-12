@@ -35,50 +35,49 @@ object ScheduleParser {
 
     fun parseSchedule(html: String): WeekSchedule {
         val doc = Ksoup.parse(html)
-        val days = mutableListOf<DaySchedule>()
+        val lessons = linkedMapOf<String, MutableList<Lesson>>()
+        val allDay = linkedMapOf<String, MutableList<AllDayActivity>>()
         var currentDay = ""
-        var currentLessons = mutableListOf<Lesson>()
 
-        val rows = doc.select("tr")
-        for (row in rows) {
+        for (row in doc.select("tr")) {
             val dayHeader = row.select("th[colspan]")
             if (dayHeader.isNotEmpty()) {
                 val dayText = dayHeader.text().trim()
-                if (dayText.isNotEmpty() && isDayOfWeek(dayText)) {
-                    if (currentDay.isNotEmpty() && currentLessons.isNotEmpty()) {
-                        days.add(DaySchedule(currentDay, currentLessons.toList()))
-                    }
-                    currentDay = dayText
-                    currentLessons = mutableListOf()
-                }
+                if (dayText.isNotEmpty() && isDayOfWeek(dayText)) currentDay = dayText
                 continue
             }
 
             val cells = row.select("td")
-            // Пропускаем строки заголовка таблицы — в первой ячейке стоит
-            // <b>, например "Время занятий".
-            if (cells.size >= 6 && cells[0].select("b").isNotEmpty()) {
+            // Блок «Полнодневные занятия» в конце таблицы: день, название,
+            // периодичность — без времени, аудитории и преподавателя.
+            if (cells.size == 3 && isDayOfWeek(cells[0].text())) {
+                val title = cells[1].text().trim()
+                if (title.isNotEmpty()) {
+                    allDay.getOrPut(cells[0].text().trim()) { mutableListOf() }
+                        .add(AllDayActivity(title, parseFrequency(cells[2].text().trim())))
+                }
                 continue
             }
-            if (cells.size >= 6) {
-                val lesson = Lesson(
-                    time = cells[0].text().trim(),
-                    subject = cells[1].text().trim(),
-                    type = parseLessonType(cells[2].text().trim()),
-                    frequency = parseFrequency(cells[3].text().trim()),
-                    room = cells[4].text().trim(),
-                    teacher = cells[5].text().trim()
-                )
-                if (lesson.subject.isNotEmpty()) {
-                    currentLessons.add(lesson)
-                }
+            // Строки заголовка таблицы — в первой ячейке стоит <b>,
+            // например "Время занятий".
+            if (cells.size < 6 || cells[0].select("b").isNotEmpty()) continue
+            val lesson = Lesson(
+                time = cells[0].text().trim(),
+                subject = cells[1].text().trim(),
+                type = parseLessonType(cells[2].text().trim()),
+                frequency = parseFrequency(cells[3].text().trim()),
+                room = cells[4].text().trim(),
+                teacher = cells[5].text().trim()
+            )
+            if (currentDay.isNotEmpty() && lesson.subject.isNotEmpty()) {
+                lessons.getOrPut(currentDay) { mutableListOf() }.add(lesson)
             }
         }
 
-        if (currentDay.isNotEmpty() && currentLessons.isNotEmpty()) {
-            days.add(DaySchedule(currentDay, currentLessons.toList()))
-        }
-
+        // День только с полнодневным занятием тоже попадает в неделю — без пар.
+        val days = (lessons.keys + allDay.keys).distinct()
+            .sortedBy { day -> WEEKDAY_NAMES.indexOfFirst { day.lowercase().contains(it) }.let { if (it < 0) 7 else it } }
+            .map { DaySchedule(it, lessons[it].orEmpty(), allDay[it].orEmpty()) }
         return WeekSchedule(days)
     }
 

@@ -47,10 +47,18 @@ data class Lesson(
     val teacher: String
 )
 
+/** Занятие на весь день из блока МАДИ «Полнодневные занятия»: «День самостоятельной работы» и т. п. */
+@Serializable
+data class AllDayActivity(
+    val title: String,
+    val frequency: Frequency
+)
+
 @Serializable
 data class DaySchedule(
     val dayOfWeek: String,
-    val lessons: List<Lesson>
+    val lessons: List<Lesson>,
+    val allDay: List<AllDayActivity> = emptyList()
 )
 
 @Serializable
@@ -70,6 +78,10 @@ fun WeekSchedule.dayFor(date: LocalDate): DaySchedule? {
 /** Пары дня [date], которые идут в неделю [weekType]. */
 fun WeekSchedule.lessonsOn(date: LocalDate, weekType: WeekType): List<Lesson> =
     dayFor(date)?.lessons.orEmpty().filter { it.frequency.occursIn(weekType) }
+
+/** Занятия на весь день [date], которые идут в неделю [weekType]. */
+fun WeekSchedule.allDayOn(date: LocalDate, weekType: WeekType): List<AllDayActivity> =
+    dayFor(date)?.allDay.orEmpty().filter { it.frequency.occursIn(weekType) }
 
 /** Начало и конец пары в минутах от полуночи из «09:00 - 10:30»; разделитель — дефис или тире. */
 fun lessonMinutes(time: String): Pair<Int, Int>? {

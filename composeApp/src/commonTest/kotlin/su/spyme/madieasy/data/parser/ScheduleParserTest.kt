@@ -163,4 +163,42 @@ class ScheduleParserTest {
         assertEquals(Frequency.DENOMINATOR_MONTHLY, schedule.days[0].lessons[1].frequency)
         assertEquals(LessonType.PRACTICE, schedule.days[0].lessons[1].type)
     }
+
+    // Хвост расписания 3А1 у МАДИ: блок «Полнодневные занятия» после субботы.
+    @Test
+    fun parseSchedule_all_day_activities() {
+        val html = """
+            <table>
+            <tr><th colspan=6>Суббота</th></tr>
+            <tr>
+                <td>12:20 - 13:50</td>
+                <td style="white-space:pre-wrap">История транспортной инфраструктуры</td>
+                <td>Практические занятия /семинар/</td>
+                <td>Знаменатель</td>
+                <td>470, 473</td>
+                <td>Егорова Т.Н.</td>
+            </tr><tr>
+                <th colspan="6"><b>Полнодневные занятия</b></td>
+            </tr>
+            <tr>
+                <td colspan="2" rowspan="1">Среда</td>
+                <td colspan="2" rowspan="1">День самостоятельной работы</td>
+                <td colspan="2" rowspan="1">Еженедельно</td>
+            </tr><tr>
+                <td colspan="2" rowspan="1">Суббота</td>
+                <td colspan="2" rowspan="1">День курсового проектирования и занятий под руков. препод.</td>
+                <td colspan="2" rowspan="1">Числитель</td>
+            </tr></table>
+        """.trimIndent()
+        val schedule = ScheduleParser.parseSchedule(html)
+        assertEquals(listOf("Среда", "Суббота"), schedule.days.map { it.dayOfWeek })
+
+        val wednesday = schedule.days[0]
+        assertTrue(wednesday.lessons.isEmpty())
+        assertEquals(listOf(AllDayActivity("День самостоятельной работы", Frequency.WEEKLY)), wednesday.allDay)
+
+        val saturday = schedule.days[1]
+        assertEquals(1, saturday.lessons.size)
+        assertEquals(Frequency.NUMERATOR, saturday.allDay.single().frequency)
+    }
 }
