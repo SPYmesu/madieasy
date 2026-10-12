@@ -767,6 +767,32 @@ html.native-embed .nav-screen {
 .nav-summary-chip:empty {
     display: none;
 }
+/* Две плитки маршрута: выбранная и тот же путь лифтом/лестницей. */
+.nav-summary-chip.has-variants {
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+}
+.nav-variant {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 10px;
+    border: 1px solid var(--md-surface-variant);
+    border-radius: 12px;
+    background: var(--md-surface);
+    color: var(--md-on-surface-variant);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+}
+.nav-variant.is-active {
+    border-color: var(--md-primary);
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    cursor: default;
+}
 
 /* Pager под canvas: ◀ — «ГК, 1 этаж · 2 из 5» — ▶. Идёт строго в
    порядке прохождения маршрута; промежуточные «проходные» слои

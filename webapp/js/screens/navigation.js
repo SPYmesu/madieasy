@@ -56,6 +56,9 @@ export async function renderNavigation(params) {
         from: params.from || '',
         to: params.to || '',
         route: null,
+        // Самый быстрый маршрут и, если есть, он же другим способом
+        // (лифтом или лестницей). route — выбранный из них.
+        variants: [],
         layers: [],
         activeIdx: 0,
         // Сеть коридоров по слоям — тянется только в режиме разбора.
@@ -195,6 +198,7 @@ export async function renderNavigation(params) {
     }
 
     function showLoading() {
+        summary.classList.remove('has-variants');
         summary.textContent = '…';
         canvas.replaceChildren();
         pagerLabel.textContent = '…';
@@ -203,6 +207,7 @@ export async function renderNavigation(params) {
     }
 
     function showEmpty(message) {
+        summary.classList.remove('has-variants');
         summary.textContent = '';
         pagerLabel.textContent = '';
         prevBtn.disabled = true;
@@ -224,9 +229,8 @@ export async function renderNavigation(params) {
         analyticsEvent('nav_route_requested', null, { navFrom: state.from, navTo: state.to });
 
         api.navigation.route(state.from, state.to).then(route => {
-            state.route = route;
-            state.layers = orderLayers(Object.keys(route.polylineByFloor), route)
-                .filter(layer => hasMeaningfulPolyline(route.polylineByFloor[layer]));
+            state.variants = route.alternative ? [route, route.alternative] : [route];
+            applyRoute(route);
             state.activeIdx = 0;
 
             analyticsEvent('nav_route_built', null, {
@@ -237,7 +241,6 @@ export async function renderNavigation(params) {
                     : `${route.from.building}→${route.to.building}`,
             });
 
-            summary.textContent = `${route.from.displayName} → ${route.to.displayName} · ${route.totalMeters} ${t('navMeters')} · ~${route.etaMinutes} ${t('navMinutes')}`;
             // В поле показываем человеческое имя (101, 101н, Актовый зал),
             // а во внутреннем state.from/to держим стабильный id — он
             // и уходит в URL и в следующий вызов /route.
@@ -264,6 +267,46 @@ export async function renderNavigation(params) {
             showPointName(fromInput, state.from);
             showPointName(toInput, state.to);
         });
+    }
+
+    function applyRoute(route) {
+        state.route = route;
+        state.layers = orderLayers(Object.keys(route.polylineByFloor), route)
+            .filter(layer => hasMeaningfulPolyline(route.polylineByFloor[layer]));
+        renderSummary();
+    }
+
+    /**
+     * Без второго варианта — строка «откуда → куда · метры · минуты».
+     * С ним — две плитки, как в Яндекс.Картах: выбранная со временем и
+     * длиной, у другой — насколько она дольше или быстрее.
+     */
+    function renderSummary() {
+        const route = state.route;
+        summary.classList.toggle('has-variants', state.variants.length > 1);
+        if (state.variants.length < 2) {
+            summary.textContent = `${route.from.displayName} → ${route.to.displayName} · ${route.totalMeters} ${t('navMeters')} · ~${route.etaMinutes} ${t('navMinutes')}`;
+            return;
+        }
+        summary.replaceChildren(...state.variants.map(variant => {
+            const mode = el('b', null, t(variant.vertical === 'elevator' ? 'navByElevator' : 'navByStairs'));
+            if (variant === route) {
+                return el('div.nav-variant.is-active', null, mode,
+                    el('span', null, `~${variant.etaMinutes} ${t('navMinutes')} · ${variant.totalMeters} ${t('navMeters')}`));
+            }
+            const minutes = Math.max(1, Math.round(Math.abs(variant.etaSeconds - route.etaSeconds) / 60));
+            const delta = t(variant.etaSeconds >= route.etaSeconds ? 'navSlowerBy' : 'navFasterBy',
+                { time: `${minutes} ${t('navMinutes')}` });
+            return el('button.nav-variant', { type: 'button', onClick: () => selectVariant(variant) },
+                mode, el('span', null, delta));
+        }));
+    }
+
+    function selectVariant(variant) {
+        const layer = state.layers[state.activeIdx];
+        applyRoute(variant);
+        // Этаж, который сейчас открыт, остаётся, если новый маршрут через него идёт.
+        showLayer(Math.max(0, state.layers.indexOf(layer)));
     }
 
     function showPointName(input, id) {
