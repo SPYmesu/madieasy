@@ -7,7 +7,7 @@ import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
     currentMinutes, weekTypeForDate, findDaySchedule, shouldShowLesson,
     resolveDayStatus, epochDays, startOfWeek, isoDayNumber, fallbackWeekType,
-    formatDateDot, dateFromIso, isoDate, dayMonth, hhmm,
+    formatDateDot, dateFromIso, isoDate, dayMonth, hhmm, plusYear,
 } from '../dateutil.js';
 import { store, CACHE_KEYS } from '../cache.js';
 import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
@@ -1032,8 +1032,12 @@ export async function renderSchedule() {
         analyticsEvent('auto_setup', 'Schedule', { source, outcome: ok ? 'ok' : 'failed' });
     }
 
+    // Зеркало ScheduleViewModel.hasUsefulCalendar: график закончившегося
+    // учебного года тоже перезапрашиваем.
     function hasUsefulCalendar(c) {
-        return !!c && ((c.semesters && c.semesters.length > 0) || (c.meta?.standard?.length > 0));
+        if (!c || !((c.semesters && c.semesters.length > 0) || (c.meta?.standard?.length > 0))) return false;
+        const start = c.meta?.semester1Start;
+        return !start || isoDate(todayLocal()) < plusYear(start);
     }
     function hasUsefulCurriculum(c) {
         return !!c && ((c.disciplines && c.disciplines.length > 0) || (c.meta?.standard?.length > 0));

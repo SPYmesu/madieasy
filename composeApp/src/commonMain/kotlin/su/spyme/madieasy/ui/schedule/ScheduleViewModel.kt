@@ -17,6 +17,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.data.model.*
@@ -487,8 +488,16 @@ class ScheduleViewModel(
         }
     }
 
-    private fun hasUsefulCalendar(c: AcademicCalendar?): Boolean =
-        c != null && (c.semesters.isNotEmpty() || c.meta.standard.isNotEmpty())
+    /**
+     * График закончившегося учебного года тоже не годится: автонастройка
+     * откатывается на прошлый год, когда свежий у МАДИ ещё пуст, и без этой
+     * проверки так и держала бы старый, даже когда новый уже вышел.
+     */
+    private fun hasUsefulCalendar(c: AcademicCalendar?): Boolean {
+        if (c == null || (c.semesters.isEmpty() && c.meta.standard.isEmpty())) return false
+        val yearEnd = c.meta.semester1Start?.plus(1, DateTimeUnit.YEAR) ?: return true
+        return Clock.System.todayIn(TimeZone.currentSystemDefault()) < yearEnd
+    }
 
     private fun hasUsefulCurriculum(c: Curriculum?): Boolean =
         c != null && (c.disciplines.isNotEmpty() || c.meta.standard.isNotEmpty())

@@ -296,6 +296,6 @@ function inSemesterWithoutRanges(iso, calendar) {
 }
 
 /** Та же дата годом позже. 29 февраля прижимаем к 28-му, как kotlinx-datetime. */
-function plusYear(iso) {
+export function plusYear(iso) {
     return `${+iso.slice(0, 4) + 1}${iso.slice(4, 10)}`.replace(/-02-29$/, '-02-28');
 }
