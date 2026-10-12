@@ -1022,7 +1022,27 @@ html.native-embed .nav-screen {
     background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
     overflow: hidden;
 }
-.rating-bar span { display: block; height: 100%; background: var(--md-primary); opacity: .55; }
+.rating-fill { display: flex; height: 100%; border-radius: 2px; overflow: hidden; }
+.rating-fill span { display: block; opacity: .75; }
+/* Цвета устройств — общие для полосок групп, секции «Устройства» и легенды. */
+.dev-pc { background: var(--md-tertiary); }
+.dev-android { background: var(--md-secondary); }
+.dev-ios, .dev-none { background: var(--md-primary); }
+.rating-legend {
+    display: flex;
+    gap: 14px;
+    padding: 6px 12px 2px;
+    font-size: 12px;
+    color: var(--md-on-surface-variant);
+}
+.rating-legend i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-inline-end: 5px;
+    vertical-align: -1px;
+}
 .rating-row.mine { background: var(--md-primary-container); color: var(--md-on-primary-container); }
 .rating-row.mine .rating-place, .rating-row.mine .rating-users { color: inherit; }
 .rating-mine {
