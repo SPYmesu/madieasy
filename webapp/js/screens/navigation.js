@@ -176,12 +176,14 @@ export async function renderNavigation(params) {
         }
         const layer = state.layers[idx];
         const polyline = state.route.polylineByFloor[layer] || [];
+        const other = state.variants.find(v => v !== state.route);
         const highlight = {};
         if (layerOf(state.route.from) === layer) highlight.from = state.route.from.id;
         if (layerOf(state.route.to)   === layer) highlight.to   = state.route.to.id;
         renderer.show({
             svgUrl: layerSvgUrl(layer),
             polyline,
+            altPolyline: other?.polylineByFloor[layer],
             highlight,
             debug,
             onPick: inspector ? (pick) => inspector.show(pick) : null,

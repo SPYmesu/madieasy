@@ -35,7 +35,7 @@ export function createFloorRenderer(container) {
     let picker = null; // колбэк режима разбора: во что ткнули
     let segments = []; // отрезки маршрута, по одному на ребро
 
-    async function show({ svgUrl, polyline, highlight, debug = false, onPick = null }) {
+    async function show({ svgUrl, polyline, altPolyline = null, highlight, debug = false, onPick = null }) {
         const text = await fetch(svgUrl).then(r => {
             if (!r.ok) throw new Error(`SVG ${svgUrl}: ${r.status}`);
             return r.text();
@@ -63,11 +63,13 @@ export function createFloorRenderer(container) {
         // Полилиния маршрута. Рисуем поверх всего — в самом конце viewport-а.
         // Цвет, толщина, dasharray и анимация — всё в CSS-классе .nav-polyline
         // (см. webapp/styles/screens.css). vector-effect нужен, чтобы линия не
-        // утолщалась/утончалась при зуме.
-        if (polyline && polyline.length >= 2) {
+        // утолщалась/утончалась при зуме. Второй вариант маршрута (лифтом
+        // или лестницей) — серой линией под основной.
+        for (const [line, cls] of [[altPolyline, 'nav-polyline-alt'], [polyline, 'nav-polyline']]) {
+            if (!line || line.length < 2) continue;
             const path = document.createElementNS(SVG_NS, 'path');
-            path.setAttribute('class', 'nav-polyline');
-            path.setAttribute('d', toPathData(polyline));
+            path.setAttribute('class', cls);
+            path.setAttribute('d', toPathData(line));
             path.setAttribute('fill', 'none');
             path.setAttribute('vector-effect', 'non-scaling-stroke');
             viewport.appendChild(path);

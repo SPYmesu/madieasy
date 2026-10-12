@@ -841,6 +841,13 @@ html.native-embed .nav-screen {
     stroke-dasharray: 8 6;
     animation: nav-polyline-dash 1.2s linear infinite;
 }
+.nav-polyline-alt {
+    stroke: var(--md-on-surface-variant);
+    stroke-opacity: 0.4;
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
 @keyframes nav-polyline-dash {
     to { stroke-dashoffset: -28; }
 }
