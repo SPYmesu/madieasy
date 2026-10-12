@@ -570,7 +570,9 @@ export async function renderSchedule() {
         const { freqFiltered, lessons, allDay, pins, weekStart, dayIso } = regularDay(date);
 
         if (lessons.length === 0) {
-            const page = statusPage(date, { title: s.daysFull[di], subtitle: s.noLessons, colorClass: 'primary' });
+            // При полнодневном занятии «Нет занятий» спорило бы с его карточкой.
+            const subtitle = allDay.length ? null : s.noLessons;
+            const page = statusPage(date, { title: s.daysFull[di], subtitle, colorClass: 'primary' });
             allDay.forEach(a => page.appendChild(allDayCard(a)));
             return page;
         }

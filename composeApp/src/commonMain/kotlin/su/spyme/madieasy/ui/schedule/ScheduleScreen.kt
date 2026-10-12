@@ -1097,12 +1097,16 @@ private fun DayPage(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = strings.noLessons,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // День самостоятельной работы и т. п. — это и есть содержимое
+                // дня, «Нет занятий» рядом с ним спорило бы с карточкой.
+                if (allDay.isEmpty()) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = strings.noLessons,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 allDay.forEach {
                     Spacer(modifier = Modifier.height(16.dp))
                     AllDayCard(it, strings, Modifier.padding(horizontal = 16.dp))
