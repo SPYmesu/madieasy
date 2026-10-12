@@ -81,7 +81,9 @@ import su.spyme.madieasy.ui.navigation.GroupSelectionRoute
 import su.spyme.madieasy.ui.navigation.NavigationRoute
 import su.spyme.madieasy.ui.navigation.NavigationScreen
 import su.spyme.madieasy.ui.navigation.NewsRoute
+import su.spyme.madieasy.ui.navigation.RatingsRoute
 import su.spyme.madieasy.ui.news.NewsScreen
+import su.spyme.madieasy.ui.ratings.RatingsScreen
 import su.spyme.madieasy.ui.navigation.ScheduleRoute
 import su.spyme.madieasy.ui.navigation.SettingsRoute
 import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
@@ -336,6 +338,9 @@ fun App() {
                             onOpenNews = {
                                 navController.navigate(NewsRoute)
                             },
+                            onOpenRatings = {
+                                navController.navigate(RatingsRoute)
+                            },
                             onExportSchedule = {
                                 if (scheduleViewModel.schedule.value != null &&
                                     scheduleViewModel.selectedGroup.value != null
@@ -485,6 +490,15 @@ fun App() {
 
                     composable<NewsRoute> {
                         NewsScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<RatingsRoute> {
+                        // Заочные группы в рейтинге тоже есть, поэтому не selectedGroup.
+                        val subject by scheduleViewModel.selectedSubject.collectAsState()
+                        RatingsScreen(
+                            groupName = subject?.takeIf { it !is ScheduleSubject.Teacher }?.displayName,
                             onBack = { navController.popBackStack() }
                         )
                     }

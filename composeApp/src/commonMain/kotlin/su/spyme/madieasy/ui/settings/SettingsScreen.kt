@@ -52,6 +52,7 @@ fun SettingsScreen(
     onOpenRoomSearch: () -> Unit,
     onExportSchedule: () -> Unit,
     onOpenNews: () -> Unit,
+    onOpenRatings: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -98,6 +99,13 @@ fun SettingsScreen(
                 title = s.newsMenu,
                 subtitle = null,
                 onClick = onOpenNews
+            )
+
+            ExtraEntry(
+                icon = LocalIcons.Leaderboard,
+                title = s.text("ratingsMenu"),
+                subtitle = null,
+                onClick = onOpenRatings
             )
 
             // Внешний вид (тема и язык вынесены на отдельный экран).

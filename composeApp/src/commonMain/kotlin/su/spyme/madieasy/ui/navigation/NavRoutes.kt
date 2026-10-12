@@ -45,6 +45,9 @@ object PrivacyPolicyRoute
 object NewsRoute
 
 @Serializable
+object RatingsRoute
+
+@Serializable
 data class TeacherSearchRoute(val query: String = "")
 
 @Serializable
