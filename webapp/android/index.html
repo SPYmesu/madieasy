@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MadiEasy для Android — скачать APK</title>
+    <meta name="description" content="Свежая версия MadiEasy для Android файлом: ставится поверх версии из RuStore, расписание и настройки сохраняются.">
+    <meta name="theme-color" content="#2D6BA8">
+    <link rel="icon" type="image/png" href="/promo/madi-logo.png">
+    <style>
+        :root { color-scheme: light dark; --accent: #2D6BA8; --bg: #F7F8FA; --card: #fff; --text: #1A2332; --muted: #5A6A7A; }
+        @media (prefers-color-scheme: dark) {
+            :root { --accent: #7CB8E4; --bg: #11161D; --card: #1A212B; --text: #E6EDF4; --muted: #9AA8B6; }
+        }
+        * { box-sizing: border-box; margin: 0; }
+        body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 24px 16px; }
+        main { max-width: 440px; margin: 0 auto; background: var(--card); border-radius: 20px; padding: 28px 24px; text-align: center; }
+        img { width: 88px; height: 88px; border-radius: 22px; }
+        h1 { font-size: 24px; margin: 12px 0 4px; }
+        .version { color: var(--muted); min-height: 1.5em; }
+        .download { display: block; margin: 20px 0; padding: 14px; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 600; font-size: 18px; text-decoration: none; }
+        @media (prefers-color-scheme: dark) { .download { color: #0E2B47; } }
+        ol { text-align: left; padding-left: 20px; }
+        li { margin: 8px 0; }
+        .note { color: var(--muted); font-size: 14px; margin-top: 20px; }
+        a { color: var(--accent); }
+    </style>
+</head>
+<body>
+<main>
+    <img src="/promo/app-icon.png" alt="">
+    <h1>MadiEasy для Android</h1>
+    <p class="version" id="version"></p>
+    <a class="download" href="/android/madieasy.apk" download="madieasy.apk">Скачать</a>
+    <ol>
+        <li>Нажмите «Скачать» и откройте скачанный файл.</li>
+        <li>Если телефон спросит, разрешить ли браузеру установку приложений, — разрешите.</li>
+        <li>Нажмите «Установить» или «Обновить».</li>
+    </ol>
+    <p class="note">
+        Это та же версия, что выходит в <a href="https://www.rustore.ru/catalog/app/su.spyme.madieasy">RuStore</a>,
+        только раньше: магазин проверяет каждое обновление по несколько дней. Если MadiEasy уже стоит
+        из RuStore, файл обновит его — группа, заметки и настройки сохранятся.
+    </p>
+    <p class="note">Без установки — <a href="/">MadiEasy в браузере</a>.</p>
+</main>
+<script>
+    fetch('/assets/generated/version.json', { cache: 'no-store' })
+        .then(r => r.json())
+        .then(v => { document.getElementById('version').textContent = 'Версия ' + v.version; })
+        .catch(() => {});
+</script>
+</body>
+</html>

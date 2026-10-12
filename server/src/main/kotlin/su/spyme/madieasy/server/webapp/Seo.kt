@@ -44,6 +44,7 @@ fun Route.seoRoutes(pages: suspend () -> List<String>) {
     // Лендинг ссылается на картинки относительными путями — без слэша они
     // ушли бы в корень. Короткий адрес /promo раздаёт бот.
     get("/promo") { call.respondRedirect("/promo/", permanent = true) }
+    get("/android") { call.respondRedirect("/android/", permanent = true) }
 }
 
 internal fun sitemap(paths: List<String>): String = buildString {

@@ -74,6 +74,7 @@ class StaticRoutesTest {
         assertTrue("<loc>https://madieasy.ru/promo/</loc>" in client.get("/sitemap.xml").bodyAsText())
 
         assertEquals("/promo/", noRedirects.get("/promo").headers[HttpHeaders.Location])
+        assertEquals("/android/", noRedirects.get("/android").headers[HttpHeaders.Location])
         assertEquals(HttpStatusCode.NotFound, client.get("/no-such-page").status)
     }
 }
