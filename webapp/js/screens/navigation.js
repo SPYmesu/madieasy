@@ -307,6 +307,11 @@ export async function renderNavigation(params) {
     function selectVariant(variant) {
         const layer = state.layers[state.activeIdx];
         applyRoute(variant);
+        analyticsEvent('nav_route_variant_selected', null, {
+            navFrom: variant.from.id,
+            navTo: variant.to.id,
+            navVertical: variant.vertical,
+        });
         // Этаж, который сейчас открыт, остаётся, если новый маршрут через него идёт.
         showLayer(Math.max(0, state.layers.indexOf(layer)));
     }

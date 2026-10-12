@@ -41,8 +41,9 @@ private val EXTRA_WHITELIST = setOf(
     "section", "tab",
     // Субъект расписания: заочная форма (Boolean) и выбранный преподаватель.
     "extramural", "teacher",
-    // Indoor-навигация: id точек и пара корпусов маршрута.
-    "navFrom", "navTo", "navBuildings", "navAccessible",
+    // Indoor-навигация: id точек, пара корпусов маршрута и выбранный
+    // вариант смены этажа (stairs / elevator).
+    "navFrom", "navTo", "navBuildings", "navAccessible", "navVertical",
     // Новости: slug + заголовок новости и время чтения в миллисекундах.
     "newsSlug", "newsTitle", "readMs",
     // Webapp запущен с главного экрана как отдельное приложение.

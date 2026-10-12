@@ -177,7 +177,7 @@ const EXTRA_WHITELIST = new Set([
     // субъект расписания: заочная форма (Boolean) и выбранный преподаватель
     'extramural', 'teacher',
     // indoor-навигация
-    'navFrom', 'navTo', 'navBuildings', 'navAccessible',
+    'navFrom', 'navTo', 'navBuildings', 'navAccessible', 'navVertical',
     // новости: slug + заголовок новости и время чтения в мс
     'newsSlug', 'newsTitle', 'readMs',
     // запуск webapp с главного экрана
