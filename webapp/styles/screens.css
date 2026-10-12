@@ -175,6 +175,29 @@
     transform: translateX(20px);
 }
 
+/* Уведомления от бота в «Меню»: карточки как NotifCard в мобилке. */
+.notif-section > .settings-row-sub {
+    padding: 0 16px;
+}
+.notif-minutes-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+.notif-minutes {
+    width: 72px;
+    padding: 8px 10px;
+    background: transparent;
+    color: var(--md-on-surface);
+    border: 1px solid var(--md-outline);
+    border-radius: 4px;
+    font-size: 15px;
+}
+.notif-minutes:focus { outline: none; border-color: var(--md-primary); }
+.notif-status:empty { display: none; }
+.notif-status { padding: 0 16px; color: var(--md-error); }
+
 /* ---------- Ряд вкладок дат (Расписание) ---------- */
 
 /* Видны три вкладки с весами 1 / 1.6 / 1, за каждым краем ещё

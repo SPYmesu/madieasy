@@ -29,6 +29,7 @@ import { renderPrivacy }         from './screens/privacy.js';
 import { renderNavigation }      from './screens/navigation.js';
 import { renderNewsList, renderNewsArticle } from './screens/news.js';
 import { renderRatings } from './screens/ratings.js';
+import { startNotificationSync } from './notifications.js';
 
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
@@ -319,6 +320,8 @@ async function main() {
         history.replaceState(null, '', location.pathname + location.search + '#/');
     }
     registerScreens();
+    // Включённые уведомления бота переезжают вместе со сменой группы.
+    startNotificationSync();
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
     initRouter();

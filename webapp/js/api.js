@@ -22,7 +22,7 @@ export function errorText(e, key = 'networkErrorMessage') {
         : (e?.message || t('loadingError'));
 }
 
-async function request(path, { method = 'GET', body, query } = {}) {
+async function request(path, { method = 'GET', body, query, headers } = {}) {
     let url = path;
     if (query) {
         const params = new URLSearchParams();
@@ -32,7 +32,7 @@ async function request(path, { method = 'GET', body, query } = {}) {
         const qs = params.toString();
         if (qs) url += (url.includes('?') ? '&' : '?') + qs;
     }
-    const opts = { method, headers: {} };
+    const opts = { method, headers: { ...headers } };
     if (body !== undefined) {
         opts.headers['Content-Type'] = 'application/json';
         opts.body = JSON.stringify(body);
@@ -88,6 +88,12 @@ export const api = {
 
     // Рейтинги групп и платформ за 1, 7 или 30 дней и донатеры
     ratings:         (days)       => request('/api/ratings', { query: { days } }),
+
+    // Уведомления от бота (только в Telegram): чьи — сервер узнаёт по initData.
+    notifications: {
+        get:    (initData)        => request('/api/notifications/me', { headers: { 'X-Telegram-Init-Data': initData } }),
+        put:    (initData, state) => request('/api/notifications/me', { method: 'PUT', body: state, headers: { 'X-Telegram-Init-Data': initData } }),
+    },
 
     // Indoor-навигация. Эндпоинты доступны только если на сервере подключён
     // NAV_DATA_DIR; в dev без данных все три вернут 404. Метка client=web —

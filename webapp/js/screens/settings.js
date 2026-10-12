@@ -7,7 +7,8 @@ import { icons } from '../icons.js';
 import {
     isShareAnalyticsEnabled, setShareAnalytics, event as analyticsEvent, appVersionName,
 } from '../analytics.js';
-import { openLink } from '../platform.js';
+import { openLink, requestBotWriteAccess } from '../platform.js';
+import { notificationsAvailable, loadNotificationSettings, saveNotificationSettings } from '../notifications.js';
 import { openBugReportDialog } from '../bug-report.js';
 import { subjectDisplayName } from '../subject.js';
 import { store, CACHE_KEYS } from '../cache.js';
@@ -98,6 +99,10 @@ export async function renderSettings() {
                 onClick: () => navigate('#/settings/appearance'),
             }),
 
+            // Уведомления — как в мобилке, но присылает их бот: только в
+            // Telegram и для очной группы.
+            ...(notificationsAvailable() ? [sectionTitle(t('notificationsSection')), notificationsSection()] : []),
+
             // Раздел группы
             sectionTitle(t('groupSection')),
             // Группа: подпись сверху, имя крупно, значок смены справа.
@@ -169,6 +174,82 @@ export async function renderSettings() {
             el('div.settings-version', null, `${t('appVersion')} ${appVersionName()}`),
         ],
     });
+}
+
+/**
+ * Две карточки как в мобильных настройках: «Первая пара дня» (до 240 минут)
+ * и «Пара после окна» (до 90). Настройки грузятся с сервера, каждое
+ * изменение сразу сохраняется.
+ */
+function notificationsSection() {
+    const box = el('div.notif-section', null, el('div.settings-row-sub', null, t('notifBotHint')));
+    const status = el('div.settings-row-sub.notif-status');
+    let settings = null;
+
+    const save = async (next) => {
+        const prev = settings;
+        settings = next;
+        render();
+        try {
+            await saveNotificationSettings(settings);
+            status.textContent = '';
+        } catch {
+            settings = prev;
+            render();
+            status.textContent = t('notifSaveFailed');
+        }
+    };
+
+    const card = (label, enabledKey, minutesKey, max) => {
+        const toggle = el('input', {
+            type: 'checkbox',
+            class: 'analytics-toggle',
+            onChange: async (e) => {
+                const on = e.target.checked;
+                // Без разрешения бот не сможет написать тому, кто открыл
+                // мини-приложение по прямой ссылке.
+                if (on && !(await requestBotWriteAccess())) {
+                    e.target.checked = false;
+                    status.textContent = t('notifWriteDenied');
+                    return;
+                }
+                save({ ...settings, [enabledKey]: on });
+            },
+        });
+        toggle.checked = settings[enabledKey];
+        const minutes = el('input.notif-minutes', {
+            type: 'number', min: '1', max: String(max), inputmode: 'numeric', value: String(settings[minutesKey]),
+            onChange: (e) => {
+                const v = parseInt(e.target.value, 10);
+                if (Number.isFinite(v) && v >= 1 && v <= max) save({ ...settings, [minutesKey]: v });
+                else e.target.value = String(settings[minutesKey]);
+            },
+        });
+        return el('div.card.notif-card', null,
+            el('label.analytics-row.notif-row', null,
+                el('div.settings-row-text', null, el('div.settings-row-title', null, label)),
+                toggle,
+            ),
+            settings[enabledKey]
+                ? el('div.notif-minutes-row', null,
+                    el('span.settings-row-sub', null, t('notifMinutesBefore')),
+                    minutes,
+                    el('span.settings-row-sub', null, `(1–${max})`))
+                : null,
+        );
+    };
+
+    const cards = el('div.notif-cards');
+    const render = () => cards.replaceChildren(
+        card(t('notifFirstLesson'), 'firstLessonEnabled', 'firstLessonMinutes', 240),
+        card(t('notifAfterGap'), 'afterGapEnabled', 'afterGapMinutes', 90),
+    );
+    box.append(cards, status);
+
+    loadNotificationSettings()
+        .then(s => { settings = s; render(); })
+        .catch(() => { status.textContent = t('notifSaveFailed'); });
+    return box;
 }
 
 function examMenuSubtitle(examState) {

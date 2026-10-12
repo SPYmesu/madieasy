@@ -207,6 +207,27 @@ export function userId() {
     return null;
 }
 
+/**
+ * Подписанный Telegram initData: по нему сервер проверяет, чьи настройки
+ * уведомлений бота читает и меняет. Вне Telegram — null.
+ */
+export function telegramInitData() {
+    return isTelegram ? TG()?.initData || null : null;
+}
+
+/**
+ * Разрешение боту писать пользователю. Открывшим мини-приложение по прямой
+ * ссылке бот без него написать не может. Старые клиенты метода не знают —
+ * тогда считаем, что разрешено: чат с ботом у них и так есть.
+ */
+export function requestBotWriteAccess() {
+    const tg = TG();
+    if (!tg?.requestWriteAccess) return Promise.resolve(true);
+    return new Promise(resolve => {
+        try { tg.requestWriteAccess(ok => resolve(!!ok)); } catch { resolve(true); }
+    });
+}
+
 /** Короткий префикс для anonymousId: tg / vk / web. */
 export function anonIdPrefix() {
     return isTelegram ? 'tg' : isVk ? 'vk' : 'web';
