@@ -26,8 +26,10 @@ import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.allDayOn
 import su.spyme.madieasy.data.model.lessonMinutes
 import su.spyme.madieasy.data.model.lessonsOn
+import su.spyme.madieasy.ui.schedule.allDayLabel
 import su.spyme.madieasy.ui.strings.stringsRu
 import kotlinx.datetime.*
 import su.spyme.madieasy.ui.strings.dayMonth
@@ -393,7 +395,15 @@ class ScheduleWidget : AppWidgetProvider() {
             DayStatus.NotInSemester -> DayView.Status("Семестр ещё не начался или уже закончился", null)
             DayStatus.Regular -> {
                 val slots = slotsForDate(date, schedule, weekType)
-                if (slots.isEmpty()) DayView.Empty else DayView.Pairs(slots)
+                // День без пар, но с полнодневным занятием («День самостоятельной
+                // работы») — показываем его. В день с парами места хватает только
+                // на пары.
+                val allDay = schedule.allDayOn(date, weekType).firstOrNull()
+                when {
+                    slots.isNotEmpty() -> DayView.Pairs(slots)
+                    allDay != null -> DayView.Status(allDay.title, allDayLabel(allDay, stringsRu()))
+                    else -> DayView.Empty
+                }
             }
         }
 
