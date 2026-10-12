@@ -30,6 +30,7 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.allDayOn
 import su.spyme.madieasy.data.model.lessonsOn
 import su.spyme.madieasy.data.model.weekTypeForDate
 import su.spyme.madieasy.server.ServerConfig
@@ -370,13 +371,17 @@ internal fun formatScheduleMessage(
         return "$header<p>Выходной день.</p>"
     }
 
+    // Занятия на весь день из блока МАДИ «Полнодневные занятия»: «День самостоятельной работы» и т. п.
+    val allDay = schedule?.allDayOn(date, weekType).orEmpty()
+        .joinToString("") { "<p>🗓 Весь день: <b>${escape(it.title)}</b></p>" }
     val lessons = schedule?.lessonsOn(date, weekType).orEmpty()
     if (lessons.isEmpty()) {
-        return "$header<p>Нет занятий.</p>"
+        return if (allDay.isNotEmpty()) "$header$allDay" else "$header<p>Нет занятий.</p>"
     }
 
     return buildString {
         append(header)
+        append(allDay)
         append("<table bordered striped compact>")
         append("""<tr><th align="left">Время</th><th align="left">Пара</th><th align="center">Ауд.</th></tr>""")
         for (lesson in lessons) {

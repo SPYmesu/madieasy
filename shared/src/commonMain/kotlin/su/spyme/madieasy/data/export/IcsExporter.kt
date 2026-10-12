@@ -9,6 +9,7 @@ import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.WeekCalendarEntry
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.allDayOn
 import su.spyme.madieasy.data.model.lessonMinutes
 import su.spyme.madieasy.data.model.lessonsOn
 import su.spyme.madieasy.data.model.weekTypeForDate
@@ -69,6 +70,20 @@ object IcsExporter {
         while (date <= end) {
             if (DayStatusResolver.resolve(date, calendar) == DayStatus.Regular) {
                 val weekType = weekTypeForDate(today, date, currentWeekType, weekCalendar)
+                // «День самостоятельной работы» и т. п. — событие на весь день,
+                // прозрачное: оно не занимает время и не мешает парам.
+                schedule.allDayOn(date, weekType).forEachIndexed { index, activity ->
+                    val day = formatDateTime(LocalDateTime(date, LocalTime(0, 0))).substring(0, 8)
+                    val next = formatDateTime(LocalDateTime(date.plus(1, DateTimeUnit.DAY), LocalTime(0, 0))).substring(0, 8)
+                    lines += "BEGIN:VEVENT"
+                    lines += "UID:$day-allday-$index-$uidGroup@madieasy.spyme.su"
+                    lines += "DTSTAMP:$dtStamp"
+                    lines += "DTSTART;VALUE=DATE:$day"
+                    lines += "DTEND;VALUE=DATE:$next"
+                    lines += "SUMMARY:${escape(activity.title)}"
+                    lines += "TRANSP:TRANSPARENT"
+                    lines += "END:VEVENT"
+                }
                 schedule.lessonsOn(date, weekType).forEachIndexed { index, lesson ->
                     val (from, to) = lessonMinutes(lesson.time) ?: return@forEachIndexed
                     val start = LocalDateTime(date, LocalTime(from / 60, from % 60))

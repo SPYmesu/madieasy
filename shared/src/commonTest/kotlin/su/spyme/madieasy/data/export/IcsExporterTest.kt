@@ -68,4 +68,20 @@ class IcsExporterTest {
         assertEquals(uids.size, uids.toSet().size)
         assertEquals(6, uids.size)
     }
+
+    @Test
+    fun allDayActivityIsTransparentDateEvent() {
+        val withSelfStudy = WeekSchedule(listOf(
+            DaySchedule("Четверг", emptyList(), listOf(AllDayActivity("День самостоятельной работы", Frequency.WEEKLY))),
+        ))
+        val ics = IcsExporter.export(
+            withSelfStudy, "2бИВТ1", today = LocalDate(2026, 10, 7), currentWeekType = WeekType.DENOMINATOR,
+            weekCalendar = emptyList(), calendar = calendar, stamp = Instant.parse("2026-10-07T09:00:00Z"),
+        )
+        val events = ics.split("BEGIN:VEVENT").drop(1)
+        // Четверги до конца теории: 8, 15, 22 и 29 октября.
+        assertEquals(4, events.size)
+        assertTrue("DTSTART;VALUE=DATE:20261008\r\nDTEND;VALUE=DATE:20261009" in events[0], events[0])
+        assertTrue(events.all { "TRANSP:TRANSPARENT" in it })
+    }
 }

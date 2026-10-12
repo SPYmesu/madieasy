@@ -4,6 +4,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import su.spyme.madieasy.data.model.AllDayActivity
 import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
@@ -59,5 +60,20 @@ class ScheduleMessageTest {
         val html = formatScheduleMessage(group, LocalDate(2026, 9, 7), WeekType.NUMERATOR, denominator)
 
         assertTrue("Нет занятий." in html, html)
+    }
+
+    @Test
+    fun `полнодневное занятие показывается вместо «Нет занятий» и только в свою неделю`() {
+        val selfStudy = WeekSchedule(
+            days = listOf(DaySchedule("Понедельник", emptyList(), listOf(
+                AllDayActivity("День самостоятельной работы", Frequency.NUMERATOR)
+            )))
+        )
+        val numerator = formatScheduleMessage(group, LocalDate(2026, 9, 7), WeekType.NUMERATOR, selfStudy)
+        assertTrue("Весь день: <b>День самостоятельной работы</b>" in numerator, numerator)
+        assertTrue("Нет занятий." !in numerator, numerator)
+
+        val denominator = formatScheduleMessage(group, LocalDate(2026, 9, 7), WeekType.DENOMINATOR, selfStudy)
+        assertTrue("Нет занятий." in denominator, denominator)
     }
 }
