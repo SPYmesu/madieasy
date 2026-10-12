@@ -321,6 +321,9 @@ fun App() {
                                 { navController.popBackStack() }
                             } else null,
                             onSubjectSelected = {
+                                // Новая группа — стеки вкладок начинаются заново, как в webapp.
+                                listOf(NavigationRoute(), TeacherSearchRoute(), RoomSearchRoute, CurriculumRoute, SettingsRoute)
+                                    .forEach { navController.clearBackStack(it) }
                                 navController.navigate(ScheduleRoute) {
                                     popUpTo(GroupSelectionRoute) { inclusive = true }
                                     popUpTo(SettingsRoute) { inclusive = true }
