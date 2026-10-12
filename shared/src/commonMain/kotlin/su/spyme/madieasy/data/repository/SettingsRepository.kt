@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.AppSettings
+import su.spyme.madieasy.data.model.CenterAction
 import su.spyme.madieasy.data.model.CustomThemeColors
 import su.spyme.madieasy.data.model.NotificationSettings
 import su.spyme.madieasy.data.model.ThemeMode
@@ -23,6 +24,7 @@ class SettingsRepository(
     companion object {
         private val THEME_MODE = stringPreferencesKey("theme_mode")
         private val LANGUAGE = stringPreferencesKey("language")
+        private val CENTER_ACTION = stringPreferencesKey("center_action")
         private val YEAR_TRANSITION_SEEN = stringPreferencesKey("year_transition_seen")
         private val CUSTOM_THEME_COLORS = stringPreferencesKey("custom_theme_colors")
         private val NOTIFICATION_SETTINGS = stringPreferencesKey("notification_settings")
@@ -36,7 +38,10 @@ class SettingsRepository(
             runCatching { ThemeMode.valueOf(it) }.getOrNull()
         } ?: ThemeMode.DARK
         val language = AppLanguage.fromCode(prefs[LANGUAGE])
-        AppSettings(themeMode = themeMode, language = language)
+        val centerAction = prefs[CENTER_ACTION]?.let {
+            runCatching { CenterAction.valueOf(it) }.getOrNull()
+        } ?: CenterAction.TEACHER
+        AppSettings(themeMode = themeMode, language = language, centerAction = centerAction)
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -45,6 +50,10 @@ class SettingsRepository(
 
     suspend fun setLanguage(lang: AppLanguage) {
         dataStore.edit { it[LANGUAGE] = lang.code }
+    }
+
+    suspend fun setCenterAction(action: CenterAction) {
+        dataStore.edit { it[CENTER_ACTION] = action.name }
     }
 
     val yearTransitionSeenFlow: Flow<String?> = dataStore.data.map { it[YEAR_TRANSITION_SEEN] }

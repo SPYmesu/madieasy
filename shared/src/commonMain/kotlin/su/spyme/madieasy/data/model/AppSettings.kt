@@ -24,10 +24,19 @@ enum class AppLanguage(val code: String) {
     }
 }
 
+/** Что открывает кнопка в центре нижней панели — выбирает пользователь. */
+@Serializable
+enum class CenterAction {
+    TEACHER,
+    ROOM,
+    CURRICULUM
+}
+
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val language: AppLanguage = AppLanguage.RU
+    val language: AppLanguage = AppLanguage.RU,
+    val centerAction: CenterAction = CenterAction.TEACHER
 )
 
 @Serializable
