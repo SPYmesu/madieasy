@@ -41,30 +41,31 @@ export async function tryAutoSetupCalendar(groupName) {
 
     const common = resolveCommonFields(selectors, info);
     if (!common) { D('no spec match (code=' + info.specialtyCode + ')'); return false; }
-    D(`form=${common.formId} spec=${common.specialtyId} course=${common.courseNo}`);
+    D(`form=${common.formId} spec=${common.specialtyIds} course=${common.courseNo}`);
 
-    for (const year of (selectors.years || []).slice(0, 2)) {
-        D(`try year=${year.id} (${year.displayName})…`);
+    for (const year of (selectors.years || []).slice(0, 2)) for (const specialtyId of common.specialtyIds) {
+        D(`try year=${year.id} (${year.displayName}) spec=${specialtyId}…`);
         try {
             const calendar = await api.calendar({
                 levelId,
                 yearId: year.id,
                 formId: common.formId,
-                specialtyId: common.specialtyId,
+                specialtyId,
                 courseNo: common.courseNo,
             });
             await store.setJson(CACHE_KEYS.calendar, {
-                selection: { levelId, yearId: year.id, formId: common.formId, specialtyId: common.specialtyId, courseNo: common.courseNo },
+                selection: { levelId, yearId: year.id, formId: common.formId, specialtyId, courseNo: common.courseNo },
                 calendar,
                 cachedAt: Date.now(),
             });
             D('OK year=' + year.id);
             return true;
         } catch (e) {
-            // Любая ошибка, не только 404, — повод попробовать предыдущий
-            // год: мобильные tryAutoSetup поступают так же (runCatching
-            // без разбора причины), а МАДИ на пустой год отвечает по-разному.
-            D(`  year=${year.id} ${e?.status || e?.message || e}, next…`);
+            // Любая ошибка, не только 404, — повод попробовать следующую
+            // программу или предыдущий год: мобильные tryAutoSetup поступают
+            // так же (runCatching без разбора причины), а МАДИ на пустой год
+            // отвечает по-разному.
+            D(`  year=${year.id} spec=${specialtyId} ${e?.status || e?.message || e}, next…`);
             continue;
         }
     }
@@ -91,9 +92,8 @@ export async function tryAutoSetupCurriculum(groupName) {
     const formId = pickFormId(selectors.forms, info);
     if (formId == null) return false;
 
-    const specialty = (selectors.specialties || []).find(sp =>
-        extractSpecialtyCode(sp.displayName) === info.specialtyCode);
-    if (!specialty) return false;
+    const specialties = pickSpecialties(selectors, info);
+    if (specialties.length === 0) return false;
 
     const month = new Date().getMonth() + 1;
     const isAutumn = (month >= 8 && month <= 12) || month === 1;
@@ -102,7 +102,7 @@ export async function tryAutoSetupCurriculum(groupName) {
         || selectors.courses?.[0];
     if (!course) return false;
 
-    for (const year of (selectors.years || []).slice(0, 2)) {
+    for (const year of (selectors.years || []).slice(0, 2)) for (const specialty of specialties) {
         try {
             const curriculum = await api.curriculum({
                 levelId, yearId: year.id, formId,
@@ -135,17 +135,22 @@ function pickFormId(forms, info) {
     return match?.id ?? FORM_ID[match] ?? null;
 }
 
+/** Зеркало `GroupNameInfo.pickSpecialties()`: все программы с кодом из имени группы. */
+function pickSpecialties(selectors, info) {
+    return (selectors.specialties || []).filter(sp =>
+        extractSpecialtyCode(sp.displayName) === info.specialtyCode);
+}
+
 function resolveCommonFields(selectors, info) {
     const formId = pickFormId(selectors.forms, info);
     if (formId == null) return null;
 
-    const specialty = (selectors.specialties || []).find(sp =>
-        extractSpecialtyCode(sp.displayName) === info.specialtyCode);
-    if (!specialty) return null;
+    const specialtyIds = pickSpecialties(selectors, info).map(sp => sp.id);
+    if (specialtyIds.length === 0) return null;
 
     const courseNo = (selectors.courses || []).find(c => c === info.course)
         || selectors.courses?.[0];
     if (courseNo == null) return null;
 
-    return { formId, specialtyId: specialty.id, courseNo };
+    return { formId, specialtyIds, courseNo };
 }

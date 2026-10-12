@@ -14,9 +14,13 @@ data class GroupNameInfo(
     internal fun pickFormId(forms: List<StudyForm>): Int? =
         (forms.firstOrNull { it == form } ?: forms.firstOrNull())?.id
 
-    /** Специальность, чей код совпал с кодом из имени группы. */
-    internal fun pickSpecialty(specialties: List<SpecialtyOption>): SpecialtyOption? =
-        specialties.firstOrNull { GroupNameParser.extractSpecialtyCode(it.displayName) == specialtyCode }
+    /**
+     * Специальности, чей код совпал с кодом из имени группы. Под одним кодом
+     * у МАДИ бывает несколько программ («бУТП» — 2303015 и 2303016), и график
+     * на год издан только у одной, поэтому перебирать надо все.
+     */
+    internal fun pickSpecialties(specialties: List<SpecialtyOption>): List<SpecialtyOption> =
+        specialties.filter { GroupNameParser.extractSpecialtyCode(it.displayName) == specialtyCode }
 }
 
 object GroupNameParser {

@@ -75,7 +75,7 @@ class CalendarRepository(
         if (selectors.years.isEmpty()) return false
 
         val formId = info.pickFormId(selectors.forms) ?: return false
-        val specialty = info.pickSpecialty(selectors.specialties) ?: return false
+        val specialties = info.pickSpecialties(selectors.specialties).ifEmpty { return false }
 
         val courseNo = selectors.courses.firstOrNull { it == info.course }
             ?: selectors.courses.firstOrNull()
@@ -86,7 +86,7 @@ class CalendarRepository(
         // ещё нет), поэтому берём предыдущий. Глубже одного года не
         // отступаем — график позапрошлого года выглядит как настоящий,
         // и отличить его в интерфейсе нельзя.
-        for (year in selectors.years.take(2)) {
+        for (year in selectors.years.take(2)) for (specialty in specialties) {
             val selection = CalendarSelection(
                 levelId = info.level.id,
                 yearId = year.id,
