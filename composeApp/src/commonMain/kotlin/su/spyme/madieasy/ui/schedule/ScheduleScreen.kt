@@ -58,6 +58,23 @@ import androidx.compose.ui.graphics.Color
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.formatDate
 import su.spyme.madieasy.ui.formatTime
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import org.jetbrains.compose.resources.painterResource
+import su.spyme.madieasy.resources.Res
+import su.spyme.madieasy.resources.ms_sticky_note
+import su.spyme.madieasy.ui.navigation.RoomChip
 
 private const val TOTAL_PAGES = 10001 // large enough for "infinite" scroll
 private const val CENTER_PAGE = 5000
@@ -272,7 +289,7 @@ fun ScheduleScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.background
                 ),
                 actions = {
                     IconButton(onClick = { showDatePicker = true }) {
@@ -307,8 +324,8 @@ fun ScheduleScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Полоска с тремя датами сверху: вчера / сегодня / завтра.
-            DateTabsRow(
+            // Неделя, в которой стоит открытый день.
+            WeekStrip(
                 today = today,
                 pagerState = pagerState,
                 // Число пар над днём считается так же, как страница дня:
@@ -330,7 +347,12 @@ fun ScheduleScreen(
                 onPageSelected = { page ->
                     coroutineScope.launch { pagerState.animateScrollToPage(page) }
                 },
-                onStripDragged = { swipeSource = "strip" }
+                onWeekSwipe = { weeks ->
+                    swipeSource = "strip"
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage((pagerState.currentPage + weeks * 7).coerceIn(0, TOTAL_PAGES - 1))
+                    }
+                }
             )
 
             yearPrompt?.let { prompt ->
@@ -556,188 +578,105 @@ fun ScheduleScreen(
     }
 }
 
-/** Сколько дней полосы ждут за каждым краем экрана — их видно, пока полосу тянут. */
-private const val STRIP_SPARE = 3
-private const val STRIP_ANIM_MS = 280
-private val STRIP_GAP = 6.dp
-private val COUNT_SIZE = 22.dp
-
 /**
- * Полоса дней: видны вчера / выбранный / завтра с весами 1 / 1.6 / 1.
- * Её тянут пальцем — отпустили, и в центр встаёт ближайший день, быстрый
- * флик докидывает ещё пару дней. Пока листают сам пейджер, полоса едет
- * вместе с ним. Над днём — квадрат с числом пар, на 30% заходит на вкладку.
+ * Неделя ПН–ВС, в которой стоит открытый день. Под числом — точки по
+ * числу пар; сегодняшний день обведён. Тап — открыть день, свайп по
+ * полосе — соседняя неделя. Пока листают дни, полоса следует за ними.
  */
 @Composable
-private fun DateTabsRow(
+private fun WeekStrip(
     today: LocalDate,
     pagerState: PagerState,
     lessonCount: (LocalDate) -> Int,
     onPageSelected: (Int) -> Unit,
-    onStripDragged: () -> Unit,
+    onWeekSwipe: (Int) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    var dragPx by remember { mutableFloatStateOf(0f) }
-    // Полоса нарисована вокруг страницы, на которой пейджер стоит;
-    // пока он едет, сдвиг берётся из его позиции.
-    val anchor = pagerState.settledPage
-
-    BoxWithConstraints(
+    val selected = dateForPage(today, pagerState.currentPage)
+    val monday = selected.minus(dayOfWeekIndex(selected), DateTimeUnit.DAY)
+    var dragged by remember { mutableFloatStateOf(0f) }
+    val threshold = with(LocalDensity.current) { 48.dp.toPx() }
+    AnimatedContent(
+        targetState = monday,
+        transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (slideInHorizontally(tween(STRIP_ANIM_MS)) { it / 4 * dir } + fadeIn(tween(STRIP_ANIM_MS))) togetherWith
+                (slideOutHorizontally(tween(STRIP_ANIM_MS)) { -it / 4 * dir } + fadeOut(tween(STRIP_ANIM_MS / 2)))
+        },
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .clipToBounds()
-            // Сверху место под квадрат с числом пар.
-            .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp)
-    ) {
-        val gapPx = with(density) { STRIP_GAP.toPx() }
-        val unitPx = (constraints.maxWidth - gapPx * 2) / 3.6f
-        val stepPx = unitPx + gapPx
-        val flickPxPerSec = with(density) { 800.dp.toPx() }
-
-        fun shiftPx(): Float {
-            val pagerPos = pagerState.currentPage + pagerState.currentPageOffsetFraction
-            return dragPx - (pagerPos - pagerState.settledPage) * stepPx
-        }
-
-        val dragState = rememberDraggableState { delta -> dragPx += delta }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .draggable(
-                    state = dragState,
-                    orientation = Orientation.Horizontal,
-                    onDragStopped = { velocity ->
-                        var steps = (-dragPx / stepPx).roundToInt()
-                        if (abs(velocity) > flickPxPerSec) steps -= velocity.sign.toInt() * 2
-                        steps = steps.coerceIn(-STRIP_SPARE, STRIP_SPARE)
-                        val target = (anchor + steps).coerceIn(0, TOTAL_PAGES - 1)
-                        // Полоса доезжает за счёт пейджера, а остаток
-                        // перетаскивания гасится за то же время.
-                        scope.launch {
-                            animate(dragPx, 0f, animationSpec = tween(STRIP_ANIM_MS)) { v, _ -> dragPx = v }
-                        }
-                        if (target != anchor) {
-                            onStripDragged()
-                            scope.launch {
-                                pagerState.animateScrollToPage(target, animationSpec = tween(STRIP_ANIM_MS))
-                            }
-                        }
-                    }
-                )
-        ) {
-            for (off in -STRIP_SPARE - 1..STRIP_SPARE + 1) {
-                val page = anchor + off
-                val isCurrent = off == 0
-                val left = when {
-                    off <= 0 -> stepPx + off * stepPx
-                    else -> stepPx + unitPx * 1.6f + gapPx + (off - 1) * stepPx
-                }
-                val widthDp = with(density) { (if (isCurrent) unitPx * 1.6f else unitPx).toDp() }
-                val date = dateForPage(today, page)
-                DateTab(
+            .draggable(
+                state = rememberDraggableState { dragged += it },
+                orientation = Orientation.Horizontal,
+                onDragStarted = { dragged = 0f },
+                onDragStopped = { if (abs(dragged) > threshold) onWeekSwipe(if (dragged < 0) 1 else -1) },
+            )
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+    ) { weekStart ->
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (i in 0..6) {
+                val date = weekStart.plus(i, DateTimeUnit.DAY)
+                val page = CENTER_PAGE + (date.toEpochDays() - today.toEpochDays())
+                DayCell(
                     date = date,
-                    page = page,
-                    isCurrent = isCurrent,
+                    isSelected = date == selected,
+                    isToday = date == today,
                     lessonCount = lessonCount(date),
-                    onClick = onPageSelected,
-                    modifier = Modifier
-                        .offset { IntOffset((left + shiftPx()).roundToInt(), 0) }
-                        .width(widthDp)
+                    onClick = { onPageSelected(page) },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
     }
 }
 
+private const val STRIP_ANIM_MS = 280
+
 @Composable
-private fun DateTab(
+private fun DayCell(
     date: LocalDate,
-    page: Int,
-    isCurrent: Boolean,
+    isSelected: Boolean,
+    isToday: Boolean,
     lessonCount: Int,
-    onClick: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val s = LocalStrings.current
+    val colors = MaterialTheme.colorScheme
     val dayIndex = dayOfWeekIndex(date)
-    val isSunday = dayIndex == 6
-    val isToday = page == CENTER_PAGE
-
-    val label = if (isCurrent) {
-        "${s.dayMonth(date)}, ${s.daysFull[dayIndex].lowercase()}"
-    } else {
-        "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}, ${s.daysShort[dayIndex]}"
-    }
-
-    // При крупном системном шрифте длинная подпись выбранного дня не влезала
-    // и обрезалась многоточием — тогда показываем короткую.
-    var tooLong by remember(label) { mutableStateOf(false) }
-    val shown = if (tooLong) "${date.dayOfMonth} ${s.monthsShort[date.monthNumber - 1]}, ${s.daysShort[dayIndex]}" else label
-
-    Box(modifier = modifier) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().clickable { onClick(page) },
-            shape = RoundedCornerShape(10.dp),
-            color = when {
-                isCurrent -> MaterialTheme.colorScheme.primary
-                isToday -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surfaceVariant
-            }
-        ) {
-            Text(
-                text = shown,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                onTextLayout = { if (isCurrent && !tooLong && it.hasVisualOverflow) tooLong = true },
-                fontSize = if (isCurrent) 13.sp else 11.sp,
-                fontWeight = if (isCurrent || isToday) FontWeight.Bold else FontWeight.Normal,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = when {
-                    isCurrent -> MaterialTheme.colorScheme.onPrimary
-                    isSunday -> MaterialTheme.colorScheme.error
-                    isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
+    val background by animateColorAsState(if (isSelected) colors.primary else colors.surface)
+    val content by animateColorAsState(
+        when {
+            isSelected -> colors.onPrimary
+            dayIndex == 6 -> colors.error
+            else -> colors.onSurfaceVariant
         }
-        if (lessonCount > 0) LessonCountBadge(
-            count = lessonCount,
-            filled = isCurrent,
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
-    }
-}
-
-/** Квадрат с числом пар: на 30% своей высоты заходит на вкладку дня. */
-@Composable
-private fun LessonCountBadge(count: Int, filled: Boolean, modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
-    val surface = MaterialTheme.colorScheme.surface
-    val shape = RoundedCornerShape(6.dp)
-    // У выбранного дня квадрат того же цвета, что вкладка, — отделяем
-    // его кольцом цвета фона.
-    val ring = if (filled) 2.dp else 0.dp
-    Box(
+    )
+    val shape = RoundedCornerShape(14.dp)
+    Column(
         modifier = modifier
-            .offset(y = -(COUNT_SIZE * 0.7f) - ring)
-            .background(surface, RoundedCornerShape(6.dp + ring))
-            .padding(ring)
-            .size(COUNT_SIZE)
-            .then(
-                if (filled) Modifier.background(primary, shape)
-                else Modifier.background(surface, shape).border(1.5.dp, primary, shape)
-            ),
-        contentAlignment = Alignment.Center
+            .clip(shape)
+            .background(background)
+            .then(if (isToday && !isSelected) Modifier.border(1.5.dp, colors.primary, shape) else Modifier)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "${s.daysFull[dayIndex]}, ${s.dayMonth(date)}" }
+            .padding(top = 8.dp, bottom = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Text(s.daysShort[dayIndex], fontSize = 12.sp, fontWeight = FontWeight.Medium, color = content)
         Text(
-            text = count.toString(),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (filled) MaterialTheme.colorScheme.onPrimary else primary
+            text = date.dayOfMonth.toString(),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isSelected) colors.onPrimary else colors.onSurface,
         )
+        Row(
+            modifier = Modifier.padding(top = 2.dp).height(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            repeat(minOf(lessonCount, 5)) {
+                Box(Modifier.size(4.dp).clip(CircleShape).background(content.copy(alpha = 0.6f)))
+            }
+        }
     }
 }
 
@@ -1213,7 +1152,7 @@ private fun AllDayCard(activity: AllDayActivity, strings: Strings, modifier: Mod
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LessonCard(
     lesson: Lesson,
@@ -1226,20 +1165,15 @@ private fun LessonCard(
     onOpenDetails: (() -> Unit)? = null,
     onOpenRoute: (() -> Unit)? = null,
 ) {
-    val progress = if (showProgress) calculateLessonProgress(lesson.time, currentTime) else null
+    val colors = MaterialTheme.colorScheme
     val lessonState = if (showProgress) getLessonState(lesson.time, currentTime) else LessonState.UPCOMING
-
-    val cardColor = when (lessonState) {
-        LessonState.PAST -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-        LessonState.CURRENT -> MaterialTheme.colorScheme.primaryContainer
-        LessonState.UPCOMING -> MaterialTheme.colorScheme.surfaceVariant
-    }
-
-    val contentAlpha = if (lessonState == LessonState.PAST) 0.5f else 1f
+    val isCurrent = lessonState == LessonState.CURRENT
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            // Прошедшая пара приглушена целиком, а не цветом каждой строки.
+            .alpha(if (lessonState == LessonState.PAST) 0.62f else 1f)
             .then(
                 // Шторка с деталями открывается и обычным тапом: долгое нажатие
                 // никто не находил, а тап по карточке ничего не делал.
@@ -1248,132 +1182,101 @@ private fun LessonCard(
                     onLongClick = onOpenDetails
                 ) else Modifier
             ),
-        colors = CardDefaults.cardColors(containerColor = cardColor),
-        shape = RoundedCornerShape(12.dp)
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = RoundedCornerShape(18.dp),
+        border = if (isCurrent) BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.55f)) else null,
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            // Верхняя строка: время + подсказка + аудитория.
+        Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp)) {
+            // Верхняя строка: время, подсказка «через …» и кабинет.
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val timeColor = if (lessonState == LessonState.CURRENT) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.primary.copy(alpha = contentAlpha)
-                }
                 Text(
                     text = lesson.time,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = timeColor
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary
                 )
-                if (timeHint != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = timeHint,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (lessonState == LessonState.CURRENT) {
-                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center
-                    )
-                }
-                if (lesson.room.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = if (onOpenRoute != null) {
-                            Modifier.clickable(onClick = onOpenRoute)
-                        } else {
-                            Modifier
-                        }
-                    ) {
+                Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    if (timeHint != null && !isCurrent) {
                         Text(
-                            text = lesson.room + (if (onOpenRoute != null) "  →" else ""),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                            text = timeHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
                         )
                     }
                 }
+                if (lesson.room.isNotEmpty()) RoomChip(lesson.room, onOpenRoute)
             }
 
-            // Полоска прогресса пары — показываем только если день
-            // прямо сейчас идёт.
-            if (showProgress) {
-                Spacer(modifier = Modifier.height(6.dp))
-                val barProgress = when (lessonState) {
-                    LessonState.PAST -> 1f
-                    LessonState.CURRENT -> progress ?: 0f
-                    LessonState.UPCOMING -> 0f
-                }
-                LessonProgressBar(
-                    progress = barProgress,
-                    isCurrent = lessonState == LessonState.CURRENT
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = lesson.subject,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
+                color = colors.onSurface
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Внизу — тип пары (лек/практ/лаб) и периодичность (числ/знам).
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Тип пары, преподаватель, закрепление и неделя — одной строкой с переносом.
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                LessonTypeChip(type = lesson.type, strings = strings, alpha = contentAlpha)
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isPinned) {
-                        Pill(strings.pinnedBadge, MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    val freqLabel = frequencyLabel(lesson.frequency, strings)
-                    if (freqLabel.isNotEmpty()) {
-                        Text(
-                            text = freqLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
-                        )
-                    }
+                LessonTypeChip(type = lesson.type, strings = strings)
+                if (lesson.teacher.isNotEmpty()) {
+                    Text(lesson.teacher, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-            }
-
-            // Имя преподавателя.
-            if (lesson.teacher.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = lesson.teacher,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
-                )
+                if (isPinned) Pill(strings.pinnedBadge, colors.primary)
+                val freqLabel = frequencyLabel(lesson.frequency, strings)
+                if (freqLabel.isNotEmpty()) {
+                    Text(freqLabel, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
 
             // Сама заметка, а не точка-намёк: чтобы прочесть «сдать отчёт»,
             // не нужно открывать шторку.
             if (note != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "✎ $note",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = contentAlpha),
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.tertiary.copy(alpha = 0.14f))
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                ) {
+                    Icon(
+                        painterResource(Res.drawable.ms_sticky_note),
+                        contentDescription = null,
+                        tint = colors.tertiary,
+                        modifier = Modifier.size(16.dp).padding(top = 1.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onTertiaryContainer,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // Идущая пара: полоса прогресса и сколько осталось.
+            if (isCurrent) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LessonProgressBar(progress = calculateLessonProgress(lesson.time, currentTime) ?: 0f)
+                if (timeHint != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = timeHint,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.primary,
+                    )
+                }
             }
         }
     }
@@ -1467,37 +1370,28 @@ private fun LessonGap(minutes: Int, strings: Strings) {
 }
 
 @Composable
-private fun LessonProgressBar(progress: Float, isCurrent: Boolean) {
+private fun LessonProgressBar(progress: Float) {
+    // Полоса дорастает до места при появлении, дальше — плавно по минутам.
+    var shown by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(progress) { shown = progress }
     val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = tween(durationMillis = 500, easing = LinearEasing)
+        targetValue = shown,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
     )
-
-    val barColor = when {
-        isCurrent -> MaterialTheme.colorScheme.onPrimaryContainer
-        progress >= 1f -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-    }
-
-    val trackColor = if (isCurrent) {
-        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f)
-    } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-    }
-
+    val primary = MaterialTheme.colorScheme.primary
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(4.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(trackColor)
+            .background(primary.copy(alpha = 0.2f))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(fraction = animatedProgress.coerceIn(0f, 1f))
                 .clip(RoundedCornerShape(2.dp))
-                .background(barColor)
+                .background(primary)
         )
     }
 }

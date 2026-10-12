@@ -38,10 +38,8 @@ let autoSetupTriedFor = null;
 const LONG_PRESS_MS = 450;
 const SWIPE_THRESHOLD_PX = 60;
 const PAGE_ANIM_MS = 280;
-// Сколько дней полосы ждут за каждым краем экрана. Держать в согласии
-// с --strip-spare в screens.css.
-const STRIP_SPARE = 3;
-const STRIP_FLICK_PX_PER_MS = 0.8;
+// Свайп по полосе недели длиннее этого — соседняя неделя.
+const WEEK_SWIPE_PX = 48;
 
 
 export async function renderSchedule() {
@@ -117,8 +115,7 @@ export async function renderSchedule() {
         return out.sort((a, b) => startMin(a.time) - startMin(b.time));
     }
 
-    // Полоса дней: видны вчера / выбранный / завтра, ещё по STRIP_SPARE
-    // дней с каждой стороны ждут за краем — их видно, пока полосу тянут.
+    // Полоса недели ПН–ВС, в которой стоит открытый день.
     const tabsTrackEl = el('div.date-tabs-track');
     const tabsRowEl   = el('div.date-tabs-row', null, tabsTrackEl);
     // Полосу только что тянули — клик по вкладке после отпускания не считаем.
@@ -135,53 +132,39 @@ export async function renderSchedule() {
     pagerTrack.appendChild(slotNext);
     let weekTypeTextEl;
 
+    // Неделя, на которой стоит полоса: при смене — въезд с нужной стороны.
+    let shownMonday = null;
+
     function renderDateTabs() {
-        tabsTrackEl.replaceChildren();
         const s = currentStrings();
-        for (let off = -STRIP_SPARE - 1; off <= STRIP_SPARE + 1; off++) {
-            const d = addDays(pivot, off);
-            const isCenter = off === 0;
-            const isToday  = isSameDate(d, today);
-            const di = dayIndex(d);
-            const isSunday = di === 6;
-            const label = isCenter
-                ? `${dayMonth(d)}, ${s.daysFull[di].toLowerCase()}`
-                : `${d.getDate()} ${s.monthsShort[d.getMonth()]}, ${s.daysShort[di]}`;
-            const cls = ['date-tab'];
-            if (isCenter) cls.push('current');
-            else if (isToday) cls.push('today');
-            if (isSunday && !isCenter) cls.push('sunday');
-            const count = lessonCount(d);
-            const tab = el(`div.${cls.join('.')}`, {
+        const monday = startOfWeek(pivot);
+        const dir = shownMonday == null ? 0 : Math.sign(monday - shownMonday);
+        shownMonday = monday;
+        const cells = [];
+        for (let i = 0; i < 7; i++) {
+            const d = addDays(monday, i);
+            const selected = isSameDate(d, pivot);
+            const cls = ['week-day'];
+            if (selected) cls.push('selected');
+            if (isSameDate(d, today)) cls.push('today');
+            if (i === 6) cls.push('sunday');
+            cells.push(el(`button.${cls.join('.')}`, {
+                type: 'button',
+                'aria-label': `${s.daysFull[i]}, ${dayMonth(d)}`,
+                'aria-current': selected ? 'date' : null,
                 onClick: () => { if (!stripDragged) animateTo(d); },
             },
-                el('span.date-tab-label', null, label),
-                count > 0 ? el('span.date-tab-count', null, String(count)) : null,
-            );
-            tabsTrackEl.appendChild(tab);
-            // При крупном шрифте длинная подпись выбранного дня обрезалась
-            // многоточием — тогда показываем короткую, как у соседних.
-            if (isCenter) requestAnimationFrame(() => {
-                const span = tab.firstChild;
-                if (span.scrollWidth > span.clientWidth) {
-                    span.textContent = `${d.getDate()} ${s.monthsShort[d.getMonth()]}, ${s.daysShort[di]}`;
-                }
-            });
+                el('span.week-day-name', null, s.daysShort[i]),
+                el('span.week-day-num', null, String(d.getDate())),
+                el('span.week-day-dots', null, ...Array.from({ length: Math.min(lessonCount(d), 5) }, () => el('i'))),
+            ));
         }
-        setStripShift(0, false);
-    }
-
-    // Сдвиг полосы относительно положения «выбранный день по центру».
-    function setStripShift(px, animated) {
-        tabsTrackEl.style.transition = animated
-            ? `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)` : 'none';
-        tabsTrackEl.style.setProperty('--strip-dx', `${px}px`);
-    }
-
-    // Шаг полосы: ширина боковой вкладки плюс зазор.
-    function stripStep() {
-        const side = tabsTrackEl.firstChild;
-        return side ? side.getBoundingClientRect().width + 6 : 1;
+        tabsTrackEl.replaceChildren(...cells);
+        if (dir) {
+            tabsTrackEl.classList.remove('week-in-next', 'week-in-prev');
+            void tabsTrackEl.offsetWidth;
+            tabsTrackEl.classList.add(dir > 0 ? 'week-in-next' : 'week-in-prev');
+        }
     }
 
     // Пары обычного учебного дня — то же, что рисует страница дня.
@@ -419,31 +402,31 @@ export async function renderSchedule() {
             OTHER: '',
         })[lesson.frequency] || '';
 
+        const isCurrent = stateOfLesson === 'CURRENT';
         const card = el(`div.${cardClass}`, null,
             el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
-                timeHint ? el('span.lesson-time-hint', null, timeHint) : null,
+                el('span.lesson-time-hint', null, timeHint && !isCurrent ? timeHint : ''),
                 lesson.room ? roomBadge(lesson.room, pickNavFrom(previousLesson, lesson)) : null,
             ),
-            isLessonToday && stateOfLesson !== 'UPCOMING'
-                ? el('div.lesson-progress', null,
-                    el('div.lesson-progress-fill', {
-                        style: { width: `${Math.min(100, Math.max(0, progress * 100))}%` },
-                    }),
-                )
-                : null,
             el('div.lesson-subject', null, lesson.subject),
+            // Тип пары, преподаватель, закрепление и неделя — одной строкой с переносом.
             el('div.lesson-meta-row', null,
                 el(`span.lesson-chip lesson-chip-${typeChipColor}`, null, typeChipLabel),
-                el('div.lesson-meta-right', null,
-                    isPinned ? el('span.lesson-pin-badge', null, s.pinnedBadge) : null,
-                    freqLabel ? el('span.lesson-freq', null, freqLabel) : null,
-                ),
+                lesson.teacher ? el('span.lesson-teacher', null, lesson.teacher) : null,
+                isPinned ? el('span.lesson-pin-badge', null, s.pinnedBadge) : null,
+                freqLabel ? el('span.lesson-freq', null, freqLabel) : null,
             ),
-            lesson.teacher ? el('div.lesson-teacher', null, lesson.teacher) : null,
             // Сама заметка, а не точка-намёк: чтобы прочесть «сдать отчёт»,
             // не нужно открывать шторку.
-            note ? el('div.lesson-note', null, `✎ ${note}`) : null,
+            note ? el('div.lesson-note', null, icons.msStickyNote(), el('span', null, note)) : null,
+            // Идущая пара: полоса прогресса и сколько осталось.
+            isCurrent ? el('div.lesson-progress', null,
+                el('div.lesson-progress-fill', {
+                    style: { width: `${Math.min(100, Math.max(0, progress * 100))}%` },
+                }),
+            ) : null,
+            isCurrent && timeHint ? el('div.lesson-left', null, timeHint) : null,
         );
 
         const openSheet = () => openLessonSheet({
@@ -631,9 +614,6 @@ export async function renderSchedule() {
         if (isSameDate(newDate, pivot)) return;
         const direction = newDate > pivot ? 1 : -1;
         const delta = Math.round((newDate - pivot) / 86_400_000);
-        // Полоса едет вместе со страницей; прыжок дальше запасных дней
-        // полоса не догонит — её просто перерисует finalizeSwipe.
-        if (Math.abs(delta) <= STRIP_SPARE) setStripShift(-delta * stripStep(), true);
         // Телеметрия: помогает ответить "листают ли пользователи дни свайпом и
         // в какую сторону?". `source` несёт триггер, чтобы прыжки по кнопкам
         // (Home, календарь) не выглядели в дашборде как обычный свайп.
@@ -742,7 +722,6 @@ export async function renderSchedule() {
             }
             const pct = -33.3333 + (dx / dragWidth) * 33.3333;
             pagerTrack.style.transform = `translateX(${pct}%)`;
-            setStripShift((dx / dragWidth) * stripStep(), false);
             if (evt?.cancelable) evt.preventDefault();
         };
         const onEnd = (x) => {
@@ -756,56 +735,45 @@ export async function renderSchedule() {
             } else {
                 pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
                 pagerTrack.style.transform = 'translateX(-33.3333%)';
-                setStripShift(0, true);
             }
         };
 
         pagerHost.addEventListener('touchstart', (e) => { const t = e.touches[0]; onStart(t.clientX, t.clientY); }, { passive: true });
         pagerHost.addEventListener('touchmove',  (e) => { const t = e.touches[0]; onMove(t.clientX, t.clientY, e); }, { passive: false });
         pagerHost.addEventListener('touchend',   (e) => onEnd(e.changedTouches[0].clientX));
-        pagerHost.addEventListener('touchcancel', () => { startX = null; tracking = false; setStripShift(0, true); });
+        pagerHost.addEventListener('touchcancel', () => { startX = null; tracking = false; });
     }
 
-    // Полосу дней тянут пальцем или мышью. Отпустили — в центр встаёт
-    // ближайший день; быстрый флик докидывает ещё пару дней вперёд.
+    // Свайп по полосе — соседняя неделя, тот же день недели.
     function attachStripDrag() {
-        let startX = null, startY = null, startT = 0, step = 1;
+        let startX = null, startY = null;
         let tracking = false;
 
         tabsRowEl.addEventListener('pointerdown', (e) => {
             if (e.pointerType === 'mouse' && e.button !== 0) return;
-            startX = e.clientX; startY = e.clientY; startT = performance.now();
-            step = stripStep();
+            startX = e.clientX; startY = e.clientY;
             tracking = false;
             stripDragged = false;
         });
         tabsRowEl.addEventListener('pointermove', (e) => {
-            if (startX == null) return;
+            if (startX == null || tracking) return;
             const dx = e.clientX - startX;
-            if (!tracking) {
-                if (Math.abs(dx) < 8) return;
-                if (Math.abs(e.clientY - startY) > Math.abs(dx)) { startX = null; return; }
-                tracking = true;
-                stripDragged = true;
-                tabsRowEl.setPointerCapture(e.pointerId);
-            }
-            setStripShift(dx, false);
+            if (Math.abs(dx) < 8) return;
+            if (Math.abs(e.clientY - startY) > Math.abs(dx)) { startX = null; return; }
+            tracking = true;
+            stripDragged = true;
+            tabsRowEl.setPointerCapture(e.pointerId);
         });
         const end = (e) => {
             if (startX == null) return;
             const dx = e.clientX - startX;
-            const velocity = dx / Math.max(1, performance.now() - startT);
             startX = null;
             if (!tracking) return;
             tracking = false;
-            let steps = Math.round(-dx / step);
-            if (Math.abs(velocity) > STRIP_FLICK_PX_PER_MS) steps -= Math.sign(velocity) * 2;
-            steps = Math.max(-STRIP_SPARE, Math.min(STRIP_SPARE, steps));
-            if (steps === 0) setStripShift(0, true);
-            else animateTo(addDays(pivot, steps), 'strip');
+            if (Math.abs(dx) > WEEK_SWIPE_PX) animateTo(addDays(pivot, dx < 0 ? 7 : -7), 'strip');
         };
         tabsRowEl.addEventListener('pointerup', end);
-        tabsRowEl.addEventListener('pointercancel', (e) => { if (tracking) setStripShift(0, true); startX = null; tracking = false; });
+        tabsRowEl.addEventListener('pointercancel', () => { startX = null; tracking = false; });
     }
 
     function attachLongPress(node, onLongPress) {
@@ -1120,6 +1088,7 @@ export async function renderSchedule() {
         }),
         children: [tabsRowEl, bannerHostEl, pagerHost],
     });
+    screen.classList.add('schedule-screen');
 
     attachPagerDrag();
     attachStripDrag();

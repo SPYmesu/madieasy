@@ -9,6 +9,7 @@ import { t } from './i18n.js';
 import { navigate } from './router.js';
 import { appState } from './main.js';
 import { api } from './api.js';
+import { icons } from './icons.js';
 
 /** Главный вход ГК — дефолт `from`, когда предыдущей пары нет или она слишком давно. */
 export const DEFAULT_NAV_FROM = 'main-entrance-glk';
@@ -33,7 +34,7 @@ export function roomBadge(room, from = null) {
         badge.setAttribute('role', 'button');
         badge.setAttribute('aria-label', t('navHowToGet'));
         badge.title = t('navHowToGet');
-        badge.textContent = `${room}  →`;
+        badge.replaceChildren(icons.icFootprints(), room);
         badge.addEventListener('click', (e) => {
             e.stopPropagation();
             navigate(`#/nav?${query}`);
