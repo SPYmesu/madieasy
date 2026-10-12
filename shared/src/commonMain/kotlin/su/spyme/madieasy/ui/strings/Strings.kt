@@ -500,7 +500,7 @@ fun stringsRu() = Strings(
         "ratingsDays7" to "7 дней",
         "ratingsDays30" to "30 дней",
         "ratingsGroups" to "Группы",
-        "ratingsGroupsHint" to "Сколько разных устройств открывали расписание группы. Телефон и ноутбук одного студента — это два",
+        "ratingsGroupsHint" to "Сколько разных устройств открывали расписание группы. Телефон и ноутбук одного студента — это два устройства",
         "ratingsDevices" to "Устройства",
         "ratingsSources" to "Откуда заходят",
         "ratingsPc" to "ПК",
