@@ -8,7 +8,21 @@ import { event as analyticsEvent } from '../analytics.js';
 import { icons } from '../icons.js';
 import { openQrSheet } from '../qr-sheet.js';
 
-const BUILDING_SHORT_NAMES = { glk: 'ГК', nk: 'НК', lab: 'Лаб' };
+// Короткие имена корпусов приходят с сервера (shortName в nav-data/buildings.json);
+// зашитые — только пока каталог не загрузился.
+let buildingShortNames = { glk: 'ГК', nk: 'НК', lab: 'Лаб' };
+let shortNamesRequested = false;
+function loadBuildingShortNames() {
+    if (shortNamesRequested) return;
+    shortNamesRequested = true;
+    api.navigation.buildings()
+        .then(list => {
+            if (Array.isArray(list)) {
+                buildingShortNames = { ...buildingShortNames, ...Object.fromEntries(list.map(b => [b.id, b.shortName])) };
+            }
+        })
+        .catch(() => { shortNamesRequested = false; });
+}
 
 /** Ключ, которым режим разбора маршрута запоминается между экранами. */
 const INSPECT_KEY = 'navDebug';
@@ -51,6 +65,7 @@ export async function renderNavigation(params) {
         navigate('#/');
         return el('div');
     }
+    loadBuildingShortNames();
     const debug = inspectEnabled(params);
     const state = {
         from: params.from || '',
@@ -523,7 +538,7 @@ function createSearchInput({ kind, placeholder, value, onPick, onClear }) {
             return;
         }
         try {
-            const results = await api.navigation.search(q, 8);
+            const results = await api.navigation.search(q);
             suggestions.replaceChildren();
             for (const r of results) {
                 const item = el('button.nav-suggestion', {
@@ -538,7 +553,7 @@ function createSearchInput({ kind, placeholder, value, onPick, onClear }) {
                     },
                 },
                     el('span.nav-suggestion-name', null, r.displayName),
-                    el('span.nav-suggestion-meta', null, `${(BUILDING_SHORT_NAMES[r.building] || r.building).toUpperCase()}, ${r.floor} ${t('navFloor')}`),
+                    el('span.nav-suggestion-meta', null, `${buildingShortNames[r.building] || r.building.toUpperCase()}, ${r.floor} ${t('navFloor')}`),
                 );
                 suggestions.appendChild(item);
             }
@@ -678,7 +693,7 @@ function layerOf(point) {
 function layerLabel(layer) {
     if (layer === 'campus') return t('navCampus');
     const [b, f] = layer.split(':');
-    const short = BUILDING_SHORT_NAMES[b] || b.toUpperCase();
+    const short = buildingShortNames[b] || b.toUpperCase();
     return `${short}, ${f} ${t('navFloor')}`;
 }
 
