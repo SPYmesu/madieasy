@@ -84,6 +84,11 @@ export async function renderSettings() {
                 title: t('newsMenu'),
                 onClick: () => navigate('#/news'),
             }),
+            settingsRow({
+                icon: icons.leaderboard(),
+                title: t('ratingsMenu'),
+                onClick: () => navigate('#/ratings'),
+            }),
 
             // Раздел оформления. Заголовка секции нет — он дублировал бы
             // строку под собой, в мобильных настройках его тоже нет.

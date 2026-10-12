@@ -21,6 +21,7 @@
  *   #/settings/privacy
  *   #/news
  *   #/news/{slug}
+ *   #/ratings
  */
 
 import { event as analyticsEvent } from './analytics.js';

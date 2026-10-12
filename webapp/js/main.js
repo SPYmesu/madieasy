@@ -28,6 +28,7 @@ import { renderRoomSearch }      from './screens/room-search.js';
 import { renderPrivacy }         from './screens/privacy.js';
 import { renderNavigation }      from './screens/navigation.js';
 import { renderNewsList, renderNewsArticle } from './screens/news.js';
+import { renderRatings } from './screens/ratings.js';
 
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
@@ -142,6 +143,7 @@ function registerScreens() {
     registerScreen('/settings/privacy',     renderPrivacy,           'PrivacyPolicy');
     registerScreen('/news',                 renderNewsList,          'News');
     registerScreen('/news/{slug}',          renderNewsArticle,       'NewsArticle');
+    registerScreen('/ratings',              renderRatings,           'Ratings');
     registerScreen('/nav',                  renderNavigation,        'Navigation');
 }
 

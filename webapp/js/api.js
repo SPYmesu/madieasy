@@ -86,6 +86,9 @@ export const api = {
     news:            ()           => request('/api/news'),
     newsArticle:     (slug)       => request(`/api/news/${encodeURIComponent(slug)}`),
 
+    // Рейтинги групп и платформ за 1, 7 или 30 дней и донатеры
+    ratings:         (days)       => request('/api/ratings', { query: { days } }),
+
     // Indoor-навигация. Эндпоинты доступны только если на сервере подключён
     // NAV_DATA_DIR; в dev без данных все три вернут 404. Метка client=web —
     // демо-гейт: сервер отдаёт навигацию только webapp-клиенту (нативное
