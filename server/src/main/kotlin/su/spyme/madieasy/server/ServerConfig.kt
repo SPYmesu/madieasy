@@ -43,6 +43,8 @@ data class ServerConfig(
     val databasePassword: String,
     /** Экземпляр с ботом, которому копия пересылает настройки уведомлений (`NOTIFICATIONS_UPSTREAM`). */
     val notificationsUpstream: String?,
+    /** Каталог состояния, переживающего перезапуск (`STATE_DIR`): снимок занятости аудиторий. */
+    val stateDir: File? = null,
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -92,6 +94,7 @@ data class ServerConfig(
                 databaseUser = System.getenv("DATABASE_USER").orEmpty(),
                 databasePassword = System.getenv("DATABASE_PASSWORD").orEmpty(),
                 notificationsUpstream = System.getenv("NOTIFICATIONS_UPSTREAM")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
+                stateDir = System.getenv("STATE_DIR")?.takeIf { it.isNotBlank() }?.let(::File),
             )
         }
     }

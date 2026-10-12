@@ -14,12 +14,20 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.RoomOccupancy
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.buildRoomOccupancy
 import su.spyme.madieasy.data.model.searchRooms
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -27,14 +35,16 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Занятость всех кабинетов МАДИ. Своего задания «расписание аудитории» у
  * МАДИ нет, поэтому собираем его сами из расписаний всех очных групп: через
- * минуту после старта и дальше каждую ночь. Индекс живёт в памяти — после
- * перезапуска поиск минут десять отвечает «ещё собираем», и клиенты
- * показывают кабинеты своей группы.
+ * минуту после старта и дальше каждую ночь. Обход идёт минут десять, и
+ * прежний индекс отвечает, пока новый не собран целиком.
  *
  * Сами расписания тоже остаются в памяти — из них строятся публичные
  * страницы групп и преподавателей, не обращаясь к МАДИ на каждый заход.
+ *
+ * Последний снимок лежит в [stateFile]: после перезапуска сервер отвечает
+ * по нему сразу, а не «ещё собираем». Без файла — только память.
  */
-class RoomIndex(private val service: MadiService) {
+class RoomIndex(private val service: MadiService, private val stateFile: File? = null) {
 
     private val log = LoggerFactory.getLogger(RoomIndex::class.java)
 
@@ -50,6 +60,7 @@ class RoomIndex(private val service: MadiService) {
     fun search(query: String, limit: Int): List<RoomOccupancy>? = rooms?.searchRooms(query, limit)
 
     fun start(scope: CoroutineScope): Job = scope.launch {
+        load()
         delay(1.minutes)
         while (isActive) {
             runCatching { crawl() }.onFailure { log.warn("Не собрал занятость аудиторий: ${it.message}") }
@@ -70,12 +81,40 @@ class RoomIndex(private val service: MadiService) {
             log.warn("Занятость аудиторий: ответили ${schedules.size} из ${groups.size} групп, оставляю прежнюю")
             return
         }
-        rooms = buildRoomOccupancy(schedules.mapKeys { it.key.name })
-        snapshot = ScheduleSnapshot(schedules, Clock.System.now())
+        val s = ScheduleSnapshot(schedules, Clock.System.now())
+        publish(s)
         log.info("Занятость аудиторий: ${rooms?.size} кабинетов по ${schedules.size} из ${groups.size} групп")
+        save(s)
+    }
+
+    private fun publish(s: ScheduleSnapshot) {
+        rooms = buildRoomOccupancy(s.groups.mapKeys { it.key.name })
+        snapshot = s
+    }
+
+    /** Через временный файл: при падении посреди записи остаётся прежний снимок. */
+    internal fun save(s: ScheduleSnapshot) {
+        val file = stateFile ?: return
+        runCatching {
+            val tmp = File(file.path + ".tmp")
+            GZIPOutputStream(tmp.outputStream()).bufferedWriter().use { it.write(json.encodeToString(s)) }
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        }.onFailure { log.warn("Не сохранил снимок занятости в $file: ${it.message}") }
+    }
+
+    internal fun load() {
+        val file = stateFile?.takeIf { it.isFile } ?: return
+        // Не прочитался (например, сменились модели) — просто ждём обхода.
+        runCatching { json.decodeFromString<ScheduleSnapshot>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
+            .onSuccess {
+                publish(it)
+                log.info("Занятость аудиторий: снимок от ${it.builtAt}, ${rooms?.size} кабинетов по ${it.groups.size} групп")
+            }
+            .onFailure { log.warn("Не прочитал снимок занятости $file: ${it.message}") }
     }
 
     companion object {
+        private val json = Json { allowStructuredMapKeys = true; ignoreUnknownKeys = true }
         private val PAUSE: Duration = 1.seconds
         private val MOSCOW = TimeZone.of("Europe/Moscow")
         private val NIGHT = LocalTime(3, 30)
@@ -90,4 +129,5 @@ class RoomIndex(private val service: MadiService) {
     }
 }
 
+@Serializable
 class ScheduleSnapshot(val groups: Map<Group, WeekSchedule>, val builtAt: Instant)

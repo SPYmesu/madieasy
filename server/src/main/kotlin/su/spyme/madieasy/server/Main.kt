@@ -114,7 +114,7 @@ fun Application.module(
     configureStatusPages()
     // Занятость аудиторий собирает каждый экземпляр: индекс живёт в памяти,
     // а студентов из России вход в Тольятти приводит и на экземпляр с ботом.
-    val rooms = RoomIndex(service)
+    val rooms = RoomIndex(service, config.stateDir?.let { File(it, "rooms.json.gz") })
     rooms.start(this)
     configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient)
     if (notifications != null && bot != null) NotificationService(notifications, service, bot, registry).start(this)
