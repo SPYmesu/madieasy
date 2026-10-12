@@ -1,10 +1,11 @@
-import { el, topBar, scaffold, iconButton, openSheet } from '../components.js';
+import { el, topBar, scaffold, iconButton, openSheet, copyText } from '../components.js';
 import { t, setLanguage, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { icons } from '../icons.js';
 import { loadTheme } from '../theme.js';
 import { setVerticalSwipes } from '../platform.js';
+import { appVersionName } from '../analytics.js';
 
 const THEME_MODES = [
     { id: 'SYSTEM', labelKey: 'themeSystem' },
@@ -267,24 +268,111 @@ export async function renderThemeEditor() {
     }
     rerender();
 
-    const resetBtn = iconButton({
-        label: t('resetColors'),
-        glyph: icons.refresh(),
-        onClick: () => {
-            palette = { ...defaultDark };
-            appState.customColors.set(null);
-            rerender();
-        },
-    });
+    function reset() {
+        palette = { ...defaultDark };
+        appState.customColors.set(null);
+        rerender();
+    }
+
+    function copyTheme() {
+        copyText(themeToText({ ...defaultDark, ...palette }));
+        const dialog = el('div.note-dialog');
+        const close = openSheet(dialog);
+        dialog.append(
+            el('div.note-dialog-title', null, t('themeCopied')),
+            el('div.export-dialog-text', null, t('themeCopiedHint')),
+            el('div.note-dialog-actions', null, el('button.btn.btn-text', { onClick: () => close() }, t('gotIt'))),
+        );
+    }
+
+    /** Поле для текста темы, присланного сообщением. Зеркалит PasteThemeDialog в приложении. */
+    function openPasteDialog() {
+        const dialog = el('div.note-dialog');
+        const close = openSheet(dialog);
+        const textarea = el('textarea.note-textarea', { placeholder: t('themePasteHint'), rows: 5 });
+        const error = el('div.settings-row-sub.theme-paste-error');
+        const applyBtn = el('button.btn.btn-text', {
+            onClick: () => {
+                const colors = themeFromText(textarea.value, defaultDark);
+                if (!colors) { error.textContent = t('themePasteError'); return; }
+                palette = colors;
+                commit();
+                appState.settings.update(s => ({ ...s, themeMode: 'CUSTOM' }));
+                rerender();
+                close();
+            },
+        }, t('apply'));
+        applyBtn.disabled = true;
+        textarea.addEventListener('input', () => {
+            applyBtn.disabled = !textarea.value.trim();
+            error.textContent = '';
+        });
+        dialog.append(
+            el('div.note-dialog-title', null, t('themePaste')),
+            textarea,
+            error,
+            el('div.note-dialog-actions', null,
+                el('button.btn.btn-text', { onClick: () => close() }, t('colorCancel')),
+                applyBtn,
+            ),
+        );
+        queueMicrotask(() => textarea.focus());
+    }
+
+    function openMenu() {
+        const sheet = el('div.bottom-sheet.lesson-sheet');
+        const close = openSheet(sheet);
+        const item = (label, action) => el('button.lesson-sheet-action', {
+            onClick: () => { close(); action(); },
+        }, label);
+        sheet.append(
+            el('div.bottom-sheet-handle'),
+            item(t('themeCopy'), copyTheme),
+            item(t('themePaste'), openPasteDialog),
+            item(t('resetColors'), reset),
+        );
+    }
+
+    const menuBtn = iconButton({ label: t('moreActions'), glyph: icons.moreVert(), onClick: openMenu });
 
     return scaffold({
         topBar: topBar({
             title: t('themeEditorTitle'),
             onBack: back,
-            actions: [resetBtn],
+            actions: [menuBtn],
         }),
         children: [body],
     });
+}
+
+const COLOR_KEYS = COLOR_GROUPS.flatMap(g => g.keys);
+
+/** Тема текстом для пересылки — тот же формат, что ThemeShare.kt в приложении. */
+function themeToText(palette) {
+    return JSON.stringify({
+        app: 'MadiEasy',
+        appVersion: appVersionName(),
+        colors: Object.fromEntries(COLOR_KEYS.map(k => [k, palette[k].toLowerCase()])),
+    });
+}
+
+/**
+ * Палитра из текста темы или null — по тем же правилам, что ThemeShare.decode:
+ * JSON между первой `{` и последней `}`, недостающие цвета из `defaults`.
+ */
+function themeFromText(text, defaults) {
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    let colors;
+    try { colors = JSON.parse(text.slice(start, end + 1)).colors; } catch { return null; }
+    if (!colors || typeof colors !== 'object' || Array.isArray(colors)) return null;
+    const parsed = {};
+    for (const k of COLOR_KEYS) {
+        const v = typeof colors[k] === 'string' ? colors[k].trim() : '';
+        if (/^#?[\da-f]{6}$/i.test(v)) parsed[k] = '#' + v.replace('#', '').toLowerCase();
+    }
+    return Object.keys(parsed).length ? { ...defaults, ...parsed } : null;
 }
 
 function showColorPickerDialog(title, initial, onApply) {

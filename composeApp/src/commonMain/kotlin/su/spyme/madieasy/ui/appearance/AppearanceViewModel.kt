@@ -11,7 +11,10 @@ import su.spyme.madieasy.data.model.AppSettings
 import su.spyme.madieasy.data.model.CustomThemeColors
 import su.spyme.madieasy.data.model.ThemeMode
 import su.spyme.madieasy.data.repository.SettingsRepository
+import su.spyme.madieasy.BuildInfo
+import su.spyme.madieasy.copyText
 import su.spyme.madieasy.ui.theme.ThemePreset
+import su.spyme.madieasy.ui.theme.ThemeShare
 
 class AppearanceViewModel(
     private val settingsRepository: SettingsRepository
@@ -47,6 +50,18 @@ class AppearanceViewModel(
             settingsRepository.setCustomColors(preset.colors)
             settingsRepository.setThemeMode(ThemeMode.CUSTOM)
         }
+    }
+
+    fun copyTheme() = copyText(ThemeShare.encode(customColors.value, BuildInfo.VERSION_NAME))
+
+    /** Применяет тему из вставленного текста; false — текст не тема. */
+    fun pasteTheme(text: String): Boolean {
+        val colors = ThemeShare.decode(text) ?: return false
+        viewModelScope.launch {
+            settingsRepository.setCustomColors(colors)
+            settingsRepository.setThemeMode(ThemeMode.CUSTOM)
+        }
+        return true
     }
 
     fun resetCustomColors() {

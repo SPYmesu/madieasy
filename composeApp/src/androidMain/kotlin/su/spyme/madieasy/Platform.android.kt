@@ -113,6 +113,11 @@ actual fun shareText(text: String, fileName: String) {
     })
 }
 
+actual fun copyText(text: String) {
+    val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MadiEasy", text))
+}
+
 actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
     // Своя проверка сертификатов вместо платформенной: она достраивает
     // неполную цепочку МАДИ по caIssuers. Для остальных хостов ведёт себя

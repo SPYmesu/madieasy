@@ -9,7 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,6 +59,22 @@ fun CustomThemeEditorScreen(
         )
     }
 
+    var menuOpen by remember { mutableStateOf(false) }
+    var copiedShown by remember { mutableStateOf(false) }
+    var pasteShown by remember { mutableStateOf(false) }
+
+    if (copiedShown) {
+        AlertDialog(
+            onDismissRequest = { copiedShown = false },
+            title = { Text(s.text("themeCopied")) },
+            text = { Text(s.text("themeCopiedHint")) },
+            confirmButton = { TextButton(onClick = { copiedShown = false }) { Text(s.text("gotIt")) } }
+        )
+    }
+    if (pasteShown) {
+        PasteThemeDialog(s, onPaste = viewModel::pasteTheme, onDismiss = { pasteShown = false })
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -69,8 +85,24 @@ fun CustomThemeEditorScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = viewModel::resetCustomColors) {
-                        Icon(Icons.Default.Refresh, contentDescription = s.resetColors)
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = s.text("moreActions"))
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(s.text("themeCopy")) },
+                                onClick = { menuOpen = false; viewModel.copyTheme(); copiedShown = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(s.text("themePaste")) },
+                                onClick = { menuOpen = false; pasteShown = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(s.resetColors) },
+                                onClick = { menuOpen = false; viewModel.resetCustomColors() }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -122,6 +154,44 @@ fun CustomThemeEditorScreen(
 }
 
 private fun roleName(s: Strings, key: String): String = s.colorRoleNames[key] ?: key
+
+/** Поле для текста темы, присланного сообщением. Зеркалит webapp (screens/appearance.js). */
+@Composable
+private fun PasteThemeDialog(s: Strings, onPaste: (String) -> Boolean, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(s.text("themePaste")) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it; failed = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(s.text("themePasteHint")) },
+                    minLines = 3,
+                    maxLines = 6,
+                )
+                if (failed) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = s.text("themePasteError"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (onPaste(text)) onDismiss() else failed = true },
+                enabled = text.isNotBlank()
+            ) { Text(s.apply) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.colorCancel) } }
+    )
+}
 
 @Composable
 private fun ColorRow(label: String, hint: String?, color: Color, onClick: () -> Unit) {

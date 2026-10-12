@@ -99,6 +99,10 @@ actual fun shareText(text: String, fileName: String) {
     rootVc.presentViewController(activityVc, animated = true, completion = null)
 }
 
+actual fun copyText(text: String) {
+    platform.UIKit.UIPasteboard.generalPasteboard.string = text
+}
+
 actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient {
     return HttpClient(Darwin) {
         engine {

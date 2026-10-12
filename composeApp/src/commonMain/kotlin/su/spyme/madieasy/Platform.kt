@@ -10,6 +10,8 @@ expect fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient
 
 expect fun shareText(text: String, fileName: String)
 
+expect fun copyText(text: String)
+
 expect fun requestNotificationPermission()
 
 expect fun refreshWidget()

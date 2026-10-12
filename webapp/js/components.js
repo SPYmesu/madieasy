@@ -96,6 +96,29 @@ export function iconButton({ label, onClick, glyph, title }) {
     return el('button.icon-btn', { onClick, 'aria-label': label, title }, glyph);
 }
 
+/** Кладёт текст в буфер обмена; где Clipboard API нет или он запрещён — через execCommand. */
+export function copyText(text) {
+    if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+        return;
+    }
+    fallbackCopy(text);
+}
+
+function fallbackCopy(text) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try {
+        document.execCommand('copy');
+    } finally {
+        area.remove();
+    }
+}
+
 /**
  * Показывает `content` поверх экрана на затемнении. Закрывается тапом по
  * затемнению и клавишей Escape. Возвращает функцию закрытия; `onClose`

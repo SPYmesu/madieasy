@@ -1,4 +1,4 @@
-import { el, topBar, emptyState, iconButton } from '../components.js';
+import { el, topBar, emptyState, iconButton, copyText } from '../components.js';
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
@@ -380,7 +380,7 @@ function createInspector({ onPickStep }) {
     const steps = el('div.nav-inspect-steps');
     const copyBtn = el('button.nav-inspect-copy', {
         type: 'button',
-        onClick: () => copy(lines.join('\n')),
+        onClick: () => copyText(lines.join('\n')),
     }, 'Скопировать');
     // Панель занимает почти половину экрана, поэтому сворачивается
     // нажатием на заголовок — карту тоже надо видеть.
@@ -491,28 +491,6 @@ function describeElement(context, pick) {
         out.push(links.length ? `рёбра: ${links.join(', ')}` : 'рёбер нет — узел вне сети');
     }
     return out;
-}
-
-function copy(text) {
-    if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-        return;
-    }
-    fallbackCopy(text);
-}
-
-function fallbackCopy(text) {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    try {
-        document.execCommand('copy');
-    } finally {
-        area.remove();
-    }
 }
 
 // ---- Поле ввода с автоподсказками ----
