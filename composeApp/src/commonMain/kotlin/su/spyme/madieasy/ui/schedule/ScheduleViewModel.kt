@@ -112,18 +112,20 @@ class ScheduleViewModel(
         viewModelScope.launch { noteRepository.deleteNote(note) }
     }
 
-    val lessonPins: StateFlow<List<LessonPin>> = pinRepository.pinsFlow.stateIn(
+    val lessonPins: StateFlow<List<LessonPin>> = combine(pinRepository.pinsFlow, _selectedSubject) { pins, subject ->
+        pins.ownedBy(subject?.noteOwner.orEmpty())
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
 
     fun pinLesson(pin: LessonPin) {
-        viewModelScope.launch { pinRepository.pinLesson(pin) }
+        viewModelScope.launch { pinRepository.pinLesson(pin.copy(owner = noteOwner)) }
     }
 
     fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) {
-        viewModelScope.launch { pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot) }
+        viewModelScope.launch { pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, noteOwner) }
     }
 
     val academicCalendar: StateFlow<AcademicCalendar?> =
@@ -199,8 +201,11 @@ class ScheduleViewModel(
 
             repository.selectedSubjectFlow().collect { subject ->
                 _selectedSubject.value = subject
-                // Заметки до привязки к группе достаются той, что выбрана сейчас.
-                if (subject != null) noteRepository.claimLegacyNotes(subject.noteOwner)
+                // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
+                if (subject != null) {
+                    noteRepository.claimLegacyNotes(subject.noteOwner)
+                    pinRepository.claimLegacyPins(subject.noteOwner)
+                }
                 loadSubject(subject)
                 _isReady.value = true
             }

@@ -14,6 +14,7 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
 import su.spyme.madieasy.data.model.LessonPin
+import su.spyme.madieasy.data.model.claimedBy
 
 class PinRepository(
     private val dataStore: DataStore<Preferences>
@@ -25,15 +26,24 @@ class PinRepository(
     val pinsFlow: Flow<List<LessonPin>> = dataStore.data.map { cleanup(readPins(it)) }
 
     suspend fun pinLesson(pin: LessonPin) = update { pins ->
-        pins.filterNot { it.sameSlot(pin.weekStartEpochDays, pin.dayOfWeekIso, pin.timeSlot) } + pin
+        pins.filterNot { it.sameSlot(pin.weekStartEpochDays, pin.dayOfWeekIso, pin.timeSlot, pin.owner) } + pin
     }
 
-    suspend fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) = update { pins ->
-        pins.filterNot { it.sameSlot(weekStartEpochDays, dayOfWeekIso, timeSlot) }
+    suspend fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String, owner: String) = update { pins ->
+        pins.filterNot { it.sameSlot(weekStartEpochDays, dayOfWeekIso, timeSlot, owner) }
     }
 
-    private fun LessonPin.sameSlot(weekStart: Int, day: Int, slot: String) =
-        weekStartEpochDays == weekStart && dayOfWeekIso == day && timeSlot == slot
+    /** Пины без владельца — из версий до привязки к группе — отдаёт [owner], как claimLegacyNotes. */
+    suspend fun claimLegacyPins(owner: String) {
+        if (owner.isEmpty()) return
+        dataStore.edit { prefs ->
+            val pins = readPins(prefs)
+            if (pins.any { it.owner.isEmpty() }) prefs[LESSON_PINS] = repoJson.encodeToString(pins.claimedBy(owner))
+        }
+    }
+
+    private fun LessonPin.sameSlot(weekStart: Int, day: Int, slot: String, owner: String) =
+        weekStartEpochDays == weekStart && dayOfWeekIso == day && timeSlot == slot && this.owner == owner
 
     private suspend fun update(block: (List<LessonPin>) -> List<LessonPin>) {
         dataStore.edit { prefs ->

@@ -12,7 +12,7 @@ import {
 import { store, CACHE_KEYS } from '../cache.js';
 import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
-    bootNotesPins, notesAtom, pinsAtom, findNote, noteOwner, claimLegacyNotes,
+    bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, claimLegacyNotes, claimLegacyPins,
     applyPinRotation, isLessonPinned,
 } from '../notes-pins.js';
 import { openLessonSheet } from '../lesson-sheet.js';
@@ -191,7 +191,7 @@ export async function renderSchedule() {
         const freqFiltered = day?.lessons?.filter(l => shouldShowLesson(l, pageWeekType)) ?? [];
         const dayIso = isoDayNumber(date);
         const weekStart = epochDays(startOfWeek(date));
-        const pins = pinsAtom.get() || [];
+        const pins = pinsFor(noteOwner(appState.selectedSubject.get()));
         const lessons = applyPinRotation(freqFiltered, pins, weekStart, dayIso);
         const allDay = (day?.allDay || []).filter(a => shouldShowLesson(a, pageWeekType));
         return { freqFiltered, lessons, allDay, pins, weekStart, dayIso };
@@ -447,7 +447,7 @@ export async function renderSchedule() {
         );
 
         const openSheet = () => openLessonSheet({
-            lesson, date, conflicts, pins: pinsAtom.get() || [],
+            lesson, date, conflicts, pins: pinsFor(noteOwner(appState.selectedSubject.get())),
         });
         let longPressedAt = 0;
         attachLongPress(card, () => { longPressedAt = Date.now(); openSheet(); });
@@ -1132,9 +1132,10 @@ export async function renderSchedule() {
         }
     }, 30_000);
 
-    // Заметки до привязки к группе достаются той, что выбрана сейчас.
+    // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
     bootNotesPins()
         .then(() => claimLegacyNotes(noteOwner(appState.selectedSubject.get())))
+        .then(() => claimLegacyPins(noteOwner(appState.selectedSubject.get())))
         .then(() => refillPagerSlots());
     const unsubNotes = notesAtom.subscribe(() => refillPagerSlots());
     const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });

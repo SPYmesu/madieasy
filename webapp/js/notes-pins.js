@@ -70,25 +70,40 @@ export function findNote(owner, subject, date) {
     return matches.find(n => n.date) || matches[0] || null;
 }
 
-/** Закрепляет пару на конкретной (неделя, день, временной слот). */
-export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject }) {
-    const list = (pinsAtom.get() || []).filter(p =>
-        !(p.weekStartEpochDays === weekStartEpochDays
-          && p.dayOfWeekIso === dayOfWeekIso
-          && p.timeSlot === timeSlot));
-    list.push({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject });
+// Пин принадлежит расписанию, как заметка (`noteOwner`): иначе после смены
+// группы он закреплял чужие пары в том же дне и слоте. Пустой owner — пин
+// до привязки.
+const samePin = (p, weekStartEpochDays, dayOfWeekIso, timeSlot, owner) =>
+    p.weekStartEpochDays === weekStartEpochDays && p.dayOfWeekIso === dayOfWeekIso
+    && p.timeSlot === timeSlot && (p.owner || '') === owner;
+
+/** Пины расписания `owner` — зеркало фильтра в ScheduleViewModel.lessonPins. */
+export function pinsFor(owner) {
+    return (pinsAtom.get() || []).filter(p => (p.owner || '') === owner);
+}
+
+/** Закрепляет пару на конкретной (неделя, день, временной слот) в расписании `owner`. */
+export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner }) {
+    const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, owner));
+    list.push({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner });
     const pruned = await pruneOldPins(list);
     pinsAtom.set(pruned);
     await store.setJson(PINS_KEY, pruned);
 }
 
-export async function unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot) {
-    const list = (pinsAtom.get() || []).filter(p =>
-        !(p.weekStartEpochDays === weekStartEpochDays
-          && p.dayOfWeekIso === dayOfWeekIso
-          && p.timeSlot === timeSlot));
+export async function unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, owner) {
+    const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, owner));
     pinsAtom.set(list);
     await store.setJson(PINS_KEY, list);
+}
+
+/** Пины без владельца — из версий до привязки — отдаёт `owner`, как claimLegacyNotes. */
+export async function claimLegacyPins(owner) {
+    const list = pinsAtom.get() || [];
+    if (!owner || !list.some(p => !p.owner)) return;
+    const claimed = list.map(p => p.owner ? p : { ...p, owner });
+    pinsAtom.set(claimed);
+    await store.setJson(PINS_KEY, claimed);
 }
 
 async function pruneOldPins(pins) {

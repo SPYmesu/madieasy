@@ -80,7 +80,8 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
         if (existingPin && isPinnedHere) {
             sheet.appendChild(el('button.lesson-sheet-action.action-danger', {
                 onClick: async () => {
-                    await unpinLesson(existingPin.weekStartEpochDays, dayIso, lesson.time);
+                    await unpinLesson(existingPin.weekStartEpochDays, dayIso, lesson.time,
+                        noteOwner(appState.selectedSubject.get()));
                     close();
                 },
             }, t('unpinLesson')));
@@ -92,6 +93,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
                         dayOfWeekIso: dayIso,
                         timeSlot: lesson.time,
                         pinnedSubject: lesson.subject,
+                        owner: noteOwner(appState.selectedSubject.get()),
                     });
                     close();
                 },
