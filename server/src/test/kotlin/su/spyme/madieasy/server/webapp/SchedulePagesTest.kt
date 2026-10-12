@@ -9,7 +9,12 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import su.spyme.madieasy.data.model.AllDayActivity
 import su.spyme.madieasy.data.model.DaySchedule
+import su.spyme.madieasy.data.model.ZaochLesson
+import java.io.File
+import kotlin.io.path.createTempDirectory
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.Lesson
@@ -90,5 +95,71 @@ class SchedulePagesTest {
             paths,
         )
         assertFalse(paths.any { "8" in it.substringAfterLast('/') })
+    }
+
+    // Пустая группа (МАДИ «информация не найдена») и группа только с «Днём самостоятельной работы».
+    private val empty = Group(3, "Z9ПУСТО")
+    private val selfStudy = Group(4, "Z9САМО")
+    private val zaochName = "Z9ЗТЕСТ"
+    private val withExtras = ScheduleSnapshot(
+        snapshot.groups + mapOf(
+            empty to WeekSchedule(emptyList()),
+            selfStudy to WeekSchedule(listOf(DaySchedule("Среда", emptyList(),
+                listOf(AllDayActivity("День самостоятельной работы", Frequency.NUMERATOR))))),
+        ),
+        snapshot.builtAt,
+    )
+    private val zaoch = ZaochPages(
+        mapOf(zaochName to listOf(
+            ZaochLesson(LocalDate(2099, 1, 12), "09:55-11:25", "Сопромат (лекция)", "Тестов Т.Т.", "541"),
+            ZaochLesson(LocalDate(2000, 1, 12), "09:55-11:25", "Прошедшая пара", "", ""),
+        )),
+        Instant.parse("2026-10-09T13:45:00Z"),
+    )
+
+    @Test
+    fun `полнодневные занятия, пустые группы и заочка`() = testApplication {
+        application { routing { schedulePages({ withExtras }, { teachers }, { zaoch }) } }
+
+        val self = client.get("/raspisanie/" + selfStudy.name.encodeURLPathPart()).bodyAsText()
+        assertTrue("Весь день</span><div><b>День самостоятельной работы</b><span class=\"meta\">Числитель" in self, self)
+        assertTrue("noindex" !in self, self)
+
+        val none = client.get("/raspisanie/" + empty.name.encodeURLPathPart()).bodyAsText()
+        assertTrue("""<meta name="robots" content="noindex">""" in none, none)
+
+        val z = client.get("/raspisanie/" + zaochName.encodeURLPathPart()).bodyAsText()
+        assertTrue("Расписание группы Z9ЗТЕСТ (заочное отделение)" in z, z)
+        assertTrue("Сопромат (лекция)" in z && "ауд. 541 · Тестов Т.Т." in z, z)
+        assertTrue("Прошедшая пара" !in z, z)
+        assertTrue("/?startapp=${zaochStartParam(zaochName)}" in z, z)
+        assertTrue("обновлены 09.10.2026" in z, z)
+        assertTrue(zaochName in client.get("/raspisanie").bodyAsText())
+    }
+
+    @Test
+    fun `в sitemap нет пустых групп, но есть заочные`() = runBlocking {
+        val paths = schedulePagePaths({ withExtras }, { teachers }, { zaoch })
+        assertTrue("/raspisanie/" + selfStudy.name.encodeURLPathPart() in paths, paths.toString())
+        assertTrue("/raspisanie/" + zaochName.encodeURLPathPart() in paths, paths.toString())
+        assertFalse("/raspisanie/" + empty.name.encodeURLPathPart() in paths, paths.toString())
+    }
+
+    @Test
+    fun `заочка читается из статики, прошлогодние секции пропускаются`() {
+        val dir = createTempDirectory("zaoch").toFile()
+        try {
+            File(dir, "index.json").writeText("""{"year":"2025 - 2026","sections":{
+                "17":{"kind":"groups","year":"2026 - 2027","periods":{"1":["Z9А"]}},
+                "18":{"kind":"groups","year":"2025 - 2026","periods":{"1":["Z9Б"]}}}}""")
+            val row = """["Понедельник, 21.09.2026","09:55-11:25","Физика (лекция)","Тестов Т.Т.","541"]"""
+            File(dir, "17_1.json").writeText("""{"Z9А":[["Дата","Время","Дисциплина","Преподаватель","Аудитория"],$row]}""")
+            File(dir, "18_1.json").writeText("""{"Z9Б":[["Дата","Время","Дисциплина","Преподаватель","Аудитория"],$row]}""")
+            val pages = zaochPages(dir, LocalDate(2026, 10, 12))
+            assertEquals(setOf("Z9А"), pages.groups.keys)
+            assertEquals("Физика (лекция)", pages.groups.getValue("Z9А").single().subject)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

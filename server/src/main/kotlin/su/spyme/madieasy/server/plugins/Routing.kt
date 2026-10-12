@@ -10,7 +10,11 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.datetime.Clock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.slf4j.LoggerFactory
+import java.io.File
 import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.server.api.calendarRoutes
 import su.spyme.madieasy.server.api.curriculumRoutes
@@ -29,6 +33,7 @@ import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.schedulePagePaths
 import su.spyme.madieasy.server.webapp.schedulePages
 import su.spyme.madieasy.server.webapp.webappRoutes
+import su.spyme.madieasy.server.webapp.zaochPages
 
 fun Application.configureRouting(
     config: ServerConfig,
@@ -91,9 +96,12 @@ fun Application.configureRouting(
         navigation?.let { navigationRoutes(it, config.webappUrl) }
         newsRoutes(news)
 
-        // Публичные страницы групп и преподавателей — из ночного снимка расписаний.
+        // Публичные страницы групп и преподавателей — из ночного снимка расписаний,
+        // заочные группы — из статики скрапера.
         val snapshot = { rooms.snapshot }
-        schedulePages(snapshot, service::getTeachers)
+        val zaochDir = File(config.webappDir, "assets/generated/zaoch")
+        val zaoch = { zaochPages(zaochDir, Clock.System.now().toLocalDateTime(TimeZone.of("Europe/Moscow")).date) }
+        schedulePages(snapshot, service::getTeachers, zaoch)
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
         if (bot != null) {
@@ -101,6 +109,6 @@ fun Application.configureRouting(
         }
 
         // Статика WebApp, robots.txt и sitemap.xml со страницами выше.
-        webappRoutes(config.webappDir) { schedulePagePaths(snapshot, service::getTeachers) }
+        webappRoutes(config.webappDir) { schedulePagePaths(snapshot, service::getTeachers, zaoch) }
     }
 }

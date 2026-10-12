@@ -81,6 +81,6 @@ class ZaochRepository(
         val ZAOCH_GROUP_SECTIONS = listOf("17", "18")
         val ZAOCH_TEACHER_SECTIONS = listOf("15", "16")
         // Экзаменационные (сессионные) секции — помечаем пары как экзамены.
-        private val EXAM_SECTIONS = setOf("18", "16")
+        val EXAM_SECTIONS = setOf("18", "16")
     }
 }

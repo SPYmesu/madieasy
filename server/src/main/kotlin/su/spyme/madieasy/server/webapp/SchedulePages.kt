@@ -9,10 +9,25 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.get
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.json.Json
+import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.ZaochIndex
+import su.spyme.madieasy.data.model.ZaochLesson
+import su.spyme.madieasy.data.model.ZaochTable
+import su.spyme.madieasy.data.model.parseZaochLessons
+import su.spyme.madieasy.data.repository.ZaochRepository
+import su.spyme.madieasy.ui.strings.dayMonth
+import java.io.File
+import java.util.Base64
+import java.util.concurrent.atomic.AtomicReference
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Teacher
@@ -32,15 +47,56 @@ private const val BOT_URL = "https://t.me/madieasy_bot"
 private val S = stringsRu()
 private val MOSCOW = TimeZone.of("Europe/Moscow")
 
-fun Route.schedulePages(snapshot: () -> ScheduleSnapshot?, teachers: suspend () -> List<Teacher>) {
+/** Заочные группы → пары текущего учебного года и когда скрапер снял данные. */
+class ZaochPages(val groups: Map<String, List<ZaochLesson>>, val updatedAt: Instant)
+
+private val zaochJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * Заочка из статики скрапера (`assets/generated/zaoch`), разобранная так же,
+ * как в приложении: секции прошлого учебного года пропускаются.
+ */
+fun zaochPages(dir: File, today: LocalDate): ZaochPages {
+    val indexFile = File(dir, "index.json")
+    if (!indexFile.isFile) return ZaochPages(emptyMap(), Instant.DISTANT_PAST)
+    // Файлы — сотни КБ, а робот обходит страницы подряд: разбираем заново,
+    // только когда деплой подложил новую статику или сменился день.
+    val key = "${indexFile.lastModified()}:$today"
+    zaochCache.get()?.takeIf { it.first == key }?.let { return it.second }
+    return readZaoch(dir, indexFile, today).also { zaochCache.set(key to it) }
+}
+
+private val zaochCache = AtomicReference<Pair<String, ZaochPages>?>(null)
+
+private fun readZaoch(dir: File, indexFile: File, today: LocalDate): ZaochPages {
+    val index = zaochJson.decodeFromString<ZaochIndex>(indexFile.readText())
+    val groups = HashMap<String, MutableList<ZaochLesson>>()
+    for (section in ZaochRepository.ZAOCH_GROUP_SECTIONS) for (period in listOf("1", "2")) {
+        if (index.isStale(section, today)) continue
+        val file = File(dir, "${section}_$period.json").takeIf { it.isFile } ?: continue
+        val tables = zaochJson.decodeFromString<Map<String, ZaochTable>>(file.readText())
+        for ((name, table) in tables) {
+            groups.getOrPut(name) { mutableListOf() } += parseZaochLessons(table, section in ZaochRepository.EXAM_SECTIONS)
+        }
+    }
+    return ZaochPages(groups.filterValues { it.isNotEmpty() }, Instant.fromEpochMilliseconds(indexFile.lastModified()))
+}
+
+fun Route.schedulePages(
+    snapshot: () -> ScheduleSnapshot?,
+    teachers: suspend () -> List<Teacher>,
+    zaoch: () -> ZaochPages = { ZaochPages(emptyMap(), Instant.DISTANT_PAST) },
+) {
     for (hub in listOf(GROUPS, TEACHERS)) get("$hub/") { call.respondRedirect(hub, permanent = true) }
     get(GROUPS) {
         val s = call.snapshotOrUnavailable(snapshot) ?: return@get
-        call.respondHtml(groupsHub(s))
+        call.respondHtml(groupsHub(s, zaoch().groups.keys))
     }
     get("$GROUPS/{name}") {
-        val s = call.snapshotOrUnavailable(snapshot) ?: return@get
         val name = call.parameters["name"].orEmpty()
+        // Заочная группа: её данные — статика скрапера, снимок очных не нужен.
+        zaoch().let { z -> z.groups[name]?.let { return@get call.respondHtml(zaochGroupPage(name, it, z.updatedAt)) } }
+        val s = call.snapshotOrUnavailable(snapshot) ?: return@get
         val group = s.groups.keys.firstOrNull { it.name == name }
             ?: s.groups.keys.firstOrNull { it.name.equals(name, ignoreCase = true) }
                 ?.let { return@get call.respondRedirect(groupPath(it), permanent = true) }
@@ -60,12 +116,23 @@ fun Route.schedulePages(snapshot: () -> ScheduleSnapshot?, teachers: suspend () 
     }
 }
 
-/** Адреса всех страниц для sitemap.xml; пусто, пока снимка нет. */
-suspend fun schedulePagePaths(snapshot: () -> ScheduleSnapshot?, teachers: suspend () -> List<Teacher>): List<String> {
+/**
+ * Адреса всех страниц для sitemap.xml; пусто, пока снимка нет. Группы, у
+ * которых МАДИ не выложил пар, в карту не попадают — их страницы с noindex.
+ */
+suspend fun schedulePagePaths(
+    snapshot: () -> ScheduleSnapshot?,
+    teachers: suspend () -> List<Teacher>,
+    zaoch: () -> ZaochPages = { ZaochPages(emptyMap(), Instant.DISTANT_PAST) },
+): List<String> {
     val s = snapshot() ?: return emptyList()
-    return listOf(GROUPS) + s.groups.keys.map(::groupPath).sorted() +
+    val fullTime = s.groups.filterValues { it.days.any(::hasContent) }.keys.map(::groupPath)
+    val extramural = zaoch().groups.keys.map(::zaochPath)
+    return listOf(GROUPS) + (fullTime + extramural).sorted() +
         TEACHERS + teacherIndex(s, teachers()).keys.sorted().map { "$TEACHERS/$it" }
 }
+
+private fun hasContent(day: DaySchedule) = day.lessons.isNotEmpty() || day.allDay.isNotEmpty()
 
 private suspend fun RoutingCall.snapshotOrUnavailable(snapshot: () -> ScheduleSnapshot?): ScheduleSnapshot? {
     snapshot()?.let { return it }
@@ -78,6 +145,16 @@ private suspend fun RoutingCall.snapshotOrUnavailable(snapshot: () -> ScheduleSn
 private suspend fun RoutingCall.respondHtml(html: String) = respondText(html, ContentType.Text.Html)
 
 private fun groupPath(g: Group) = "$GROUPS/${g.name.encodeURLPathPart()}"
+
+private fun zaochPath(name: String) = "$GROUPS/${name.encodeURLPathPart()}"
+
+/**
+ * Параметр запуска приложения для заочной группы. Telegram пропускает в
+ * startapp только латиницу, цифры, `_` и `-`, а имена кириллические —
+ * поэтому имя в base64url. Разбирает `main.js`.
+ */
+internal fun zaochStartParam(name: String) =
+    "zgroup-" + Base64.getUrlEncoder().withoutPadding().encodeToString(name.toByteArray())
 
 // ---------- Преподаватели ----------
 
@@ -114,7 +191,7 @@ private fun teacherNames(l: Lesson) = l.teacher.split(',', ';').map { it.trim() 
 
 // ---------- Разметка ----------
 
-private fun groupsHub(s: ScheduleSnapshot): String {
+private fun groupsHub(s: ScheduleSnapshot, extramural: Set<String>): String {
     val byCourse = s.groups.keys.sortedBy { it.name }.groupBy { Regex("""^\d+""").find(it.name)?.value }
     val body = buildString {
         append("<h1>Расписание групп МАДИ</h1>")
@@ -124,25 +201,36 @@ private fun groupsHub(s: ScheduleSnapshot): String {
             for (g in groups) append("<li><a href=\"").append(groupPath(g)).append("\">").append(esc(g.name)).append("</a></li>")
             append("</ul>")
         }
+        if (extramural.isNotEmpty()) {
+            append("<h2>Заочное отделение</h2><ul class=\"grid\">")
+            for (name in extramural.sorted()) append("<li><a href=\"").append(zaochPath(name)).append("\">").append(esc(name)).append("</a></li>")
+            append("</ul>")
+        }
         append("<p><a href=\"$TEACHERS\">Расписание преподавателей →</a></p>")
     }
     return page(
         "Расписание групп МАДИ — MadiEasy",
-        "Расписание занятий всех очных групп МАДИ на неделю: пары, аудитории, преподаватели, числитель и знаменатель.",
-        GROUPS, body, s,
+        "Расписание занятий всех групп МАДИ — очных на неделю, заочных по датам: пары, аудитории, преподаватели.",
+        GROUPS, body, s.builtAt,
     )
 }
 
 private fun groupPage(g: Group, s: ScheduleSnapshot, teachers: Map<String, Teacher>): String {
     val name = esc(g.name)
+    val days = s.groups.getValue(g).days.filter(::hasContent)
     val body = buildString {
         crumbs(GROUPS to "Группы")
         append("<h1>Расписание группы $name</h1>")
         openButtons("group-${g.id}")
-        val days = s.groups.getValue(g).days.filter { it.lessons.isNotEmpty() }
         if (days.isEmpty()) append("<p>У МАДИ пока нет пар для этой группы.</p>")
         for (day in days) {
             append("<h2>").append(esc(day.dayOfWeek)).append("</h2><ul class=\"lessons\">")
+            // «День самостоятельной работы» и т. п. из блока МАДИ «Полнодневные занятия».
+            for (a in day.allDay) {
+                append("<li><span class=\"time\">Весь день</span><div><b>").append(esc(a.title)).append("</b>")
+                frequencyLabel(a.frequency).takeIf { it.isNotEmpty() }?.let { append("<span class=\"meta\">").append(esc(it)).append("</span>") }
+                append("</div></li>")
+            }
             for (l in day.lessons.sortedBy { it.time }) lesson(l, teacherLinks(l, teachers))
             append("</ul>")
         }
@@ -150,7 +238,39 @@ private fun groupPage(g: Group, s: ScheduleSnapshot, teachers: Map<String, Teach
     return page(
         "Расписание ${g.name} МАДИ — MadiEasy",
         "Расписание группы ${g.name} МАДИ на неделю: пары по дням, аудитории и преподаватели, числитель и знаменатель.",
-        groupPath(g), body, s,
+        groupPath(g), body, s.builtAt,
+        // Пустая страница без пар — поисковику показывать нечего.
+        noindex = days.isEmpty(),
+    )
+}
+
+private fun zaochGroupPage(name: String, lessons: List<ZaochLesson>, updatedAt: Instant): String {
+    val today = Clock.System.now().toLocalDateTime(MOSCOW).date
+    val body = buildString {
+        crumbs(GROUPS to "Группы")
+        append("<h1>Расписание группы ").append(esc(name)).append(" (заочное отделение)</h1>")
+        openButtons(zaochStartParam(name))
+        for ((isExam, part) in lessons.groupBy { it.isExam }.toSortedMap()) {
+            val upcoming = part.filter { it.date >= today }.sortedWith(compareBy({ it.date }, { it.time }))
+            append("<h2>").append(if (isExam) "Сессия" else "Занятия").append("</h2>")
+            if (upcoming.isEmpty()) append("<p>Все даты этого семестра уже прошли.</p>")
+            for ((date, day) in upcoming.groupBy { it.date }) {
+                append("<h3>").append(S.daysFull[date.dayOfWeek.isoDayNumber - 1]).append(", ").append(S.dayMonth(date)).append("</h3>")
+                append("<ul class=\"lessons\">")
+                for (l in day) {
+                    val meta = listOfNotNull(l.room.takeIf { it.isNotBlank() }?.let { "ауд. $it" }, l.who.takeIf { it.isNotBlank() })
+                        .joinToString(" · ") { esc(it) }
+                    append("<li><span class=\"time\">").append(esc(l.time)).append("</span><div><b>").append(esc(l.subject)).append("</b>")
+                    append("<span class=\"meta\">").append(meta).append("</span></div></li>")
+                }
+                append("</ul>")
+            }
+        }
+    }
+    return page(
+        "Расписание $name МАДИ (заочное) — MadiEasy",
+        "Расписание заочной группы $name МАДИ: занятия и сессия по датам, аудитории и преподаватели.",
+        zaochPath(name), body, updatedAt,
     )
 }
 
@@ -168,7 +288,7 @@ private fun teachersHub(index: Map<Int, TeacherEntry>, s: ScheduleSnapshot): Str
     return page(
         "Расписание преподавателей МАДИ — MadiEasy",
         "Расписание занятий преподавателей МАДИ на неделю: где и у каких групп идут пары.",
-        TEACHERS, body, s,
+        TEACHERS, body, s.builtAt,
     )
 }
 
@@ -188,7 +308,7 @@ private fun teacherPage(e: TeacherEntry, s: ScheduleSnapshot): String {
     return page(
         "${e.teacher.name} — расписание преподавателя МАДИ — MadiEasy",
         "Расписание преподавателя ${e.teacher.name} (МАДИ) на неделю: пары по дням, аудитории и группы.",
-        "$TEACHERS/${e.teacher.id}", body, s,
+        "$TEACHERS/${e.teacher.id}", body, s.builtAt,
     )
 }
 
@@ -217,16 +337,19 @@ private fun StringBuilder.openButtons(startParam: String) {
     append("<a class=\"btn alt\" href=\"$BOT_URL?startapp=$startParam\">Открыть в Telegram</a></p>")
 }
 
-private fun page(title: String, description: String, path: String, body: String, s: ScheduleSnapshot): String {
-    val updated = s.builtAt.toLocalDateTime(MOSCOW).let {
+private fun page(
+    title: String, description: String, path: String, body: String, updatedAt: Instant, noindex: Boolean = false,
+): String {
+    val updated = updatedAt.toLocalDateTime(MOSCOW).let {
         "%02d.%02d.%d".format(it.dayOfMonth, it.monthNumber, it.year)
     }
+    val robots = if (noindex) "\n<meta name=\"robots\" content=\"noindex\">" else ""
     return """<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${esc(title)}</title>
+<title>${esc(title)}</title>$robots
 <meta name="description" content="${esc(description)}">
 <link rel="canonical" href="$SITE_URL$path">
 <meta property="og:type" content="website">
@@ -259,6 +382,7 @@ footer{color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
 a{color:var(--accent)}
 h1{font-size:26px;line-height:1.25;margin:8px 0 12px}
 h2{font-size:18px;margin:24px 0 8px}
+h3{font-size:16px;margin:16px 0 4px}
 .crumbs{font-size:14px;color:var(--muted)}
 .open{display:flex;flex-wrap:wrap;gap:8px}
 .btn{display:inline-block;padding:10px 16px;border-radius:12px;background:var(--accent);color:var(--bg);text-decoration:none;font-weight:600}

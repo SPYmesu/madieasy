@@ -295,6 +295,15 @@ async function main() {
             appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
         }
     }
+    // Заочная группа со страницы /raspisanie: имя кириллическое, а Telegram
+    // пропускает в startapp только латиницу — поэтому оно в base64url.
+    if (deepLink && deepLink.startsWith('zgroup-') && !appState.selectedSubject.get()) {
+        try {
+            const b64 = deepLink.slice('zgroup-'.length).replace(/-/g, '+').replace(/_/g, '/');
+            const name = new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+            if (name) appState.selectedSubject.set({ kind: 'extramural', name });
+        } catch { /* битая ссылка — открываем как обычно */ }
+    }
     if (deepLink && deepLink.startsWith('teacher-')) {
         const id = parseInt(deepLink.slice('teacher-'.length), 10);
         if (Number.isFinite(id) && !appState.selectedSubject.get()) selectTeacherById(id);
