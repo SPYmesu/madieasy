@@ -93,28 +93,32 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Новости — перед кнопкой оформления.
-            ExtraEntry(
-                icon = LocalIcons.Newspaper,
-                title = s.newsMenu,
-                subtitle = null,
-                onClick = onOpenNews
-            )
+            // Верхние пункты меню — одной группой, с тем же шагом, что внутри
+            // разделов ниже, а не с шагом между разделами.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Новости — перед кнопкой оформления.
+                ExtraEntry(
+                    icon = LocalIcons.Newspaper,
+                    title = s.newsMenu,
+                    subtitle = null,
+                    onClick = onOpenNews
+                )
 
-            ExtraEntry(
-                icon = LocalIcons.Leaderboard,
-                title = s.text("ratingsMenu"),
-                subtitle = null,
-                onClick = onOpenRatings
-            )
+                ExtraEntry(
+                    icon = LocalIcons.Leaderboard,
+                    title = s.text("ratingsMenu"),
+                    subtitle = null,
+                    onClick = onOpenRatings
+                )
 
-            // Внешний вид (тема и язык вынесены на отдельный экран).
-            ExtraEntry(
-                icon = LocalIcons.Palette,
-                title = s.appearanceMenu,
-                subtitle = null,
-                onClick = onOpenAppearance
-            )
+                // Внешний вид (тема и язык вынесены на отдельный экран).
+                ExtraEntry(
+                    icon = LocalIcons.Palette,
+                    title = s.appearanceMenu,
+                    subtitle = null,
+                    onClick = onOpenAppearance
+                )
+            }
 
             // Уведомления.
             SettingsSection(title = s.notificationsSection) {
