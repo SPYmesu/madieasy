@@ -2,19 +2,18 @@ package su.spyme.madieasy.server.tools
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.encodeToString
 import su.spyme.madieasy.data.model.AppLanguage
-import su.spyme.madieasy.data.model.CustomThemeColors
 import su.spyme.madieasy.ui.about.PRIVACY_POLICY_EN
 import su.spyme.madieasy.ui.about.PRIVACY_POLICY_RU
 import su.spyme.madieasy.ui.strings.Strings
 import su.spyme.madieasy.ui.strings.stringsFor
 import su.spyme.madieasy.ui.theme.DefaultThemeColors
 import su.spyme.madieasy.ui.theme.ThemePresets
+import su.spyme.madieasy.ui.theme.toHexJson
 import java.io.File
 
 /**
@@ -77,34 +76,4 @@ fun main(args: Array<String>) {
 
     println("Собрал webapp-ассеты в ${outDir.absolutePath}:")
     outDir.listFiles()?.sortedBy { it.name }?.forEach { println("  • ${it.name} (${it.length()} байт)") }
-}
-
-private fun CustomThemeColors.toHexJson(): JsonElement = buildJsonObject {
-    put("primary", hex(primary))
-    put("onPrimary", hex(onPrimary))
-    put("primaryContainer", hex(primaryContainer))
-    put("onPrimaryContainer", hex(onPrimaryContainer))
-    put("secondary", hex(secondary))
-    put("onSecondary", hex(onSecondary))
-    put("secondaryContainer", hex(secondaryContainer))
-    put("onSecondaryContainer", hex(onSecondaryContainer))
-    put("tertiary", hex(tertiary))
-    put("onTertiary", hex(onTertiary))
-    put("tertiaryContainer", hex(tertiaryContainer))
-    put("onTertiaryContainer", hex(onTertiaryContainer))
-    put("error", hex(error))
-    put("onError", hex(onError))
-    put("background", hex(background))
-    put("onBackground", hex(onBackground))
-    put("surface", hex(surface))
-    put("onSurface", hex(onSurface))
-    put("surfaceVariant", hex(surfaceVariant))
-    put("onSurfaceVariant", hex(onSurfaceVariant))
-    put("outline", hex(outline))
-    put("outlineVariant", hex(outlineVariant))
-}
-
-private fun hex(colorLong: Long): JsonPrimitive {
-    val rgb = (colorLong and 0xFFFFFFL).toString(16).padStart(6, '0')
-    return JsonPrimitive("#$rgb")
 }
