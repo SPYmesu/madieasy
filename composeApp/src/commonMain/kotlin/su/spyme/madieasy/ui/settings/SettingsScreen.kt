@@ -36,12 +36,14 @@ import su.spyme.madieasy.ui.strings.Strings
 import kotlinx.datetime.todayIn
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.formatDate
+import org.jetbrains.compose.resources.vectorResource
+import su.spyme.madieasy.ui.navigation.centerInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onChangeGroup: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenExamSchedule: () -> Unit,
@@ -53,7 +55,8 @@ fun SettingsScreen(
     onExportSchedule: () -> Unit,
     onOpenNews: () -> Unit,
     onOpenRatings: () -> Unit,
-    onOpenPrivacyPolicy: () -> Unit
+    onOpenPrivacyPolicy: () -> Unit,
+    onOpenCenterAction: () -> Unit
 ) {
     val s = LocalStrings.current
     val settings by viewModel.settings.collectAsState()
@@ -72,7 +75,7 @@ fun SettingsScreen(
             TopAppBar(
                 title = { Text(s.settingsTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = null
@@ -117,6 +120,14 @@ fun SettingsScreen(
                     title = s.appearanceMenu,
                     subtitle = null,
                     onClick = onOpenAppearance
+                )
+
+                val center = centerInfo(settings.centerAction, s)
+                ExtraEntry(
+                    icon = vectorResource(center.icon),
+                    title = s.text("centerActionTitle"),
+                    subtitle = center.title,
+                    onClick = onOpenCenterAction
                 )
             }
 

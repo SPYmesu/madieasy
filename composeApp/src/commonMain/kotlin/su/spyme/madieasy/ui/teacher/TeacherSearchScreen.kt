@@ -29,7 +29,7 @@ import su.spyme.madieasy.ui.strings.resolveErrorText
 @Composable
 fun TeacherSearchScreen(
     viewModel: TeacherSearchViewModel,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onTeacherSelected: (ScheduleSubject.Teacher) -> Unit
 ) {
     val s = LocalStrings.current
@@ -45,7 +45,7 @@ fun TeacherSearchScreen(
             TopAppBar(
                 title = { Text(s.teacherSearchTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },

@@ -10,6 +10,7 @@ import {
 import { openLink, requestBotWriteAccess } from '../platform.js';
 import { notificationsAvailable, loadNotificationSettings, saveNotificationSettings } from '../notifications.js';
 import { openBugReportDialog } from '../bug-report.js';
+import { isTabRoot, centerInfo, openCenterActionSheet } from '../tab-bar.js';
 import { subjectDisplayName } from '../subject.js';
 import { store, CACHE_KEYS } from '../cache.js';
 import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth } from '../dateutil.js';
@@ -77,7 +78,7 @@ export async function renderSettings() {
         : t('curriculumNotConfigured');
 
     return scaffold({
-        topBar: topBar({ title: t('settingsTitle'), onBack: back }),
+        topBar: topBar({ title: t('settingsTitle'), onBack: isTabRoot() ? null : back }),
         children: [
             // Новости — перед разделом оформления
             settingsRow({
@@ -97,6 +98,12 @@ export async function renderSettings() {
                 icon: icons.palette(),
                 title: t('appearanceMenu'),
                 onClick: () => navigate('#/settings/appearance'),
+            }),
+            settingsRow({
+                icon: icons[centerInfo().icon](),
+                title: t('centerActionTitle'),
+                subtitle: t(centerInfo().title),
+                onClick: openCenterActionSheet,
             }),
 
             // Уведомления — как в мобилке, но присылает их бот: только в

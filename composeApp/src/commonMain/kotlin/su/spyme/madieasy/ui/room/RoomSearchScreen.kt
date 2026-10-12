@@ -25,7 +25,7 @@ fun RoomSearchScreen(
     viewModel: RoomSearchViewModel,
     schedule: WeekSchedule?,
     groupName: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpenRoute: (String) -> Unit = {},
     navAvailable: Boolean = false,
 ) {
@@ -44,7 +44,7 @@ fun RoomSearchScreen(
             TopAppBar(
                 title = { Text(s.roomSearchTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },

@@ -1,4 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, textField } from '../components.js';
+import { isTabRoot } from '../tab-bar.js';
 import { api } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
@@ -168,7 +169,7 @@ export async function renderRoomSearch() {
     load();
 
     return scaffold({
-        topBar: topBar({ title: t('roomSearchTitle'), onBack: back }),
+        topBar: topBar({ title: t('roomSearchTitle'), onBack: isTabRoot() ? null : back }),
         children: [body],
     });
 }

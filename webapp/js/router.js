@@ -25,6 +25,7 @@
  */
 
 import { event as analyticsEvent } from './analytics.js';
+import { isTabRoot } from './tab-bar.js';
 import { backButton } from './platform.js';
 
 const screens = new Map(); // pattern -> { render(params) -> Promise<HTMLElement>, name }
@@ -62,7 +63,7 @@ export function back() {
     history.back();
 }
 
-function parseHash() {
+export function parseHash() {
     let raw = location.hash.replace(/^#/, '');
     // Telegram WebApp кладёт свои SDK-параметры в фрагмент URL без
     // ведущего слэша (tgWebAppData=…&tgWebAppVersion=…&tgWebAppThemeParams=…).
@@ -159,7 +160,7 @@ function updateBackButton() {
     // показываем. В VK/браузере platform.backButton — no-op: там роль
     // «назад» играет стрелка в topBar экрана.
     const path = parseHash().path;
-    if (path === '/' || path === '/schedule' || path === '/groups') {
+    if (path === '/' || path === '/groups' || isTabRoot(path)) {
         backButton.hide();
     } else {
         backButton.show();

@@ -1,4 +1,5 @@
 import { el, topBar, emptyState, iconButton, copyText } from '../components.js';
+import { isTabRoot } from '../tab-bar.js';
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
@@ -162,8 +163,8 @@ export async function renderNavigation(params) {
 
     const screen = el('section.screen.nav-screen', debug ? { class: 'is-debug' } : null,
         topBar({
-            title: t('navigationTitle'),
-            onBack: back,
+            title: isTabRoot() ? t('tabNavigator') : t('navigationTitle'),
+            onBack: isTabRoot() ? null : back,
             actions: buildShareActions(() => state),
         }),
         searchOverlay,

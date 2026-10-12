@@ -1,4 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented, iconButton } from '../components.js';
+import { isTabRoot } from '../tab-bar.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
@@ -128,7 +129,7 @@ export async function renderTeacherSearch(params) {
     load();
 
     return scaffold({
-        topBar: topBar({ title: t('teacherSearchTitle'), onBack: back }),
+        topBar: topBar({ title: t('teacherSearchTitle'), onBack: isTabRoot() ? null : back }),
         children: [search, listEl],
     });
 }

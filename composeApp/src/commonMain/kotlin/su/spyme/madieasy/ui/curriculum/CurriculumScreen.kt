@@ -27,7 +27,7 @@ import su.spyme.madieasy.ui.strings.Strings
 @Composable
 fun CurriculumScreen(
     viewModel: CurriculumViewModel,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onEdit: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -39,7 +39,7 @@ fun CurriculumScreen(
             TopAppBar(
                 title = { Text(s.curriculumTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },

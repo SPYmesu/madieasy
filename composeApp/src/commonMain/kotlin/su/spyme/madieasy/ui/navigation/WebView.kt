@@ -77,7 +77,7 @@ fun WebScreen(
     title: String,
     url: String,
     errorTitle: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     backState: WebViewBackState? = null,
 ) {
     // Ошибку держим на конкретный адрес: без сброса одна неудачная
@@ -89,7 +89,7 @@ fun WebScreen(
             TopAppBar(
                 title = { Text(title) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },

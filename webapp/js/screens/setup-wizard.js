@@ -4,6 +4,7 @@
  * различаются только шагом курса, запросом к API и отрисовкой результата.
  */
 import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '../components.js';
+import { isTabRoot } from '../tab-bar.js';
 import { ApiError, errorText } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
@@ -79,7 +80,7 @@ export async function renderSelectionScreen({ cacheKey, field, setupHref, fetch,
     const editBtn = iconButton({ label: 'edit', glyph: icons.edit(), onClick: () => navigate(setupHref) });
 
     return scaffold({
-        topBar: topBar({ title: t(title), onBack: back, actions: [refreshBtn, editBtn] }),
+        topBar: topBar({ title: t(title), onBack: isTabRoot() ? null : back, actions: [refreshBtn, editBtn] }),
         children: [body],
     });
 }

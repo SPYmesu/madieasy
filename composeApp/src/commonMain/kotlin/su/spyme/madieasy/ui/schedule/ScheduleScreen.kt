@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedTextField
@@ -68,7 +67,6 @@ private const val MILLIS_PER_DAY = 86_400_000L
 @Composable
 fun ScheduleScreen(
     viewModel: ScheduleViewModel,
-    onOpenSettings: () -> Unit,
     onSetupCalendar: () -> Unit,
     onFindTeacher: (String) -> Unit = {},
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
@@ -294,9 +292,6 @@ fun ScheduleScreen(
                     }
                     IconButton(onClick = viewModel::refresh, enabled = !isLoading) {
                         Icon(Icons.Default.Refresh, contentDescription = s.refresh)
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = s.settings)
                     }
                 }
             )

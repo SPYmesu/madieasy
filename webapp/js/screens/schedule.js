@@ -1112,12 +1112,11 @@ export async function renderSchedule() {
         homeBtn.style.display = isSameDate(pivot, today) ? 'none' : '';
     }
     const refreshBtn = iconButton({ label: t('refresh'), glyph: icons.refresh(), onClick: () => loadAll(true) });
-    const settingsBtn = iconButton({ label: t('settings'), glyph: icons.settings(), onClick: () => navigate('#/settings') });
 
     const screen = scaffold({
         topBar: topBar({
             title: titleNode,
-            actions: [calendarBtn, homeBtn, refreshBtn, settingsBtn],
+            actions: [calendarBtn, homeBtn, refreshBtn],
         }),
         children: [tabsRowEl, bannerHostEl, pagerHost],
     });

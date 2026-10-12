@@ -30,6 +30,7 @@ import { renderNavigation }      from './screens/navigation.js';
 import { renderNewsList, renderNewsArticle } from './screens/news.js';
 import { renderRatings } from './screens/ratings.js';
 import { startNotificationSync } from './notifications.js';
+import { initTabBar } from './tab-bar.js';
 
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
@@ -324,6 +325,7 @@ async function main() {
     startNotificationSync();
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
+    initTabBar();
     initRouter();
     // Гость, попавший на /nav по QR, группы не выбирал — лезть за
     // списком групп ему бессмысленно.

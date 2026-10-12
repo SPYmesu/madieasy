@@ -8,6 +8,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.currentBackStackEntryAsState
+import su.spyme.madieasy.data.model.CenterAction
+import su.spyme.madieasy.ui.navigation.AppBottomBar
+import su.spyme.madieasy.ui.navigation.AppTab
+import su.spyme.madieasy.ui.navigation.BottomBarSpace
+import su.spyme.madieasy.ui.navigation.CenterActionSheet
 import org.jetbrains.compose.resources.painterResource
 import su.spyme.madieasy.resources.Res
 import su.spyme.madieasy.resources.ic_launcher_round
@@ -215,8 +236,60 @@ fun App() {
                 val startDestination: Any =
                     if (selectedSubject != null) ScheduleRoute else GroupSelectionRoute
 
+                // Вкладка — та, что выбрали последней в нижней панели. Экраны,
+                // открытые из неё, её не меняют; возврат к расписанию — меняет.
+                var currentTab by rememberSaveable { mutableStateOf(AppTab.SCHEDULE) }
+                var showCenterSheet by rememberSaveable { mutableStateOf(false) }
+                val backEntry by navController.currentBackStackEntryAsState()
+                LaunchedEffect(backEntry) {
+                    if (backEntry?.destination?.hasRoute<ScheduleRoute>() == true) currentTab = AppTab.SCHEDULE
+                }
+                val onGroupSelection = backEntry?.destination?.hasRoute<GroupSelectionRoute>() != false
+                val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                val barVisible = !onGroupSelection && !imeVisible
+
+                fun tabRoot(tab: AppTab, action: CenterAction = settings.centerAction): Any = when (tab) {
+                    AppTab.SCHEDULE -> ScheduleRoute
+                    AppTab.NAVIGATOR -> NavigationRoute()
+                    AppTab.CENTER -> when (action) {
+                        CenterAction.TEACHER -> TeacherSearchRoute()
+                        CenterAction.ROOM -> RoomSearchRoute
+                        CenterAction.CURRICULUM -> CurriculumRoute
+                    }
+                    AppTab.MENU -> SettingsRoute
+                }
+
+                // У каждой вкладки свой стек: уходя, сохраняем его, возвращаясь —
+                // восстанавливаем. Повторное нажатие на текущую вкладку ведёт к её корню.
+                fun openTab(tab: AppTab, action: CenterAction = settings.centerAction) {
+                    val root = tabRoot(tab, action)
+                    if (tab == currentTab && action == settings.centerAction) {
+                        navController.popBackStack(root, inclusive = false)
+                        return
+                    }
+                    currentTab = tab
+                    navController.navigate(root) {
+                        popUpTo(ScheduleRoute) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+
+                // Корень вкладки открывается без стрелки «назад».
+                fun backOrRoot(tab: AppTab): (() -> Unit)? =
+                    if (currentTab == tab && navController.previousBackStackEntry?.destination?.hasRoute<ScheduleRoute>() == true) null
+                    else { { navController.popBackStack() } }
+
+                Box(Modifier.fillMaxSize()) {
                 NavHost(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (barVisible) Modifier
+                                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                                .padding(bottom = BottomBarSpace)
+                            else Modifier
+                        ),
                     navController = navController,
                     startDestination = startDestination,
                     enterTransition = {
@@ -259,9 +332,6 @@ fun App() {
                     composable<ScheduleRoute> {
                         ScheduleScreen(
                             viewModel = scheduleViewModel,
-                            onOpenSettings = {
-                                navController.navigate(SettingsRoute)
-                            },
                             onSetupCalendar = {
                                 navController.navigate(CalendarSetupRoute)
                             },
@@ -307,7 +377,8 @@ fun App() {
                         }
                         SettingsScreen(
                             viewModel = settingsViewModel,
-                            onBack = { navController.popBackStack() },
+                            onBack = backOrRoot(AppTab.MENU),
+                            onOpenCenterAction = { showCenterSheet = true },
                             onChangeGroup = {
                                 navController.navigate(GroupSelectionRoute)
                             },
@@ -371,7 +442,7 @@ fun App() {
                             viewModel = roomVm,
                             schedule = sched,
                             groupName = roomGroup?.name.orEmpty(),
-                            onBack = { navController.popBackStack() },
+                            onBack = backOrRoot(AppTab.CENTER),
                             onOpenRoute = { room ->
                                 navController.navigate(NavigationRoute(to = room))
                             },
@@ -435,7 +506,7 @@ fun App() {
                         }
                         CurriculumScreen(
                             viewModel = curriculumViewModel,
-                            onBack = { navController.popBackStack() },
+                            onBack = backOrRoot(AppTab.CENTER),
                             onEdit = { navController.navigate(CurriculumSetupRoute) }
                         )
                     }
@@ -515,7 +586,7 @@ fun App() {
                         }
                         TeacherSearchScreen(
                             viewModel = searchVm,
-                            onBack = { navController.popBackStack() },
+                            onBack = backOrRoot(AppTab.CENTER),
                             onTeacherSelected = { teacher ->
                                 navController.navigate(
                                     TeacherScheduleRoute(
@@ -563,10 +634,41 @@ fun App() {
                             NavigationScreen(
                                 from = route.from,
                                 to = route.to,
-                                onBack = { navController.popBackStack() }
+                                onBack = backOrRoot(AppTab.NAVIGATOR)
                             )
                         }
                     }
+                }
+
+                AnimatedVisibility(
+                    visible = barVisible,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                ) {
+                    AppBottomBar(
+                        current = currentTab,
+                        centerAction = settings.centerAction,
+                        showNavigator = navAvailable,
+                        onSelect = { openTab(it) },
+                        onCenterLongPress = { showCenterSheet = true },
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    )
+                }
+                }
+
+                if (showCenterSheet) {
+                    CenterActionSheet(
+                        current = settings.centerAction,
+                        onPick = { action ->
+                            showCenterSheet = false
+                            appScope.launch { AppDependencies.settingsRepository.setCenterAction(action) }
+                            if (currentTab == AppTab.CENTER && action != settings.centerAction) openTab(AppTab.CENTER, action)
+                        },
+                        onDismiss = { showCenterSheet = false },
+                    )
                 }
             }
         }

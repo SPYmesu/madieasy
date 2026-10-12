@@ -15,14 +15,14 @@ import su.spyme.madieasy.ui.strings.LocalStrings
 fun NavigationScreen(
     from: String?,
     to: String?,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
 ) {
     val s = LocalStrings.current
     TrackScreenView("Navigation")
 
     val url = remember(from, to) { buildNavUrl(from, to) }
     WebScreen(
-        title = s.navigationTitle,
+        title = if (to.isNullOrBlank()) s.text("tabNavigator") else s.navigationTitle,
         url = url,
         errorTitle = s.navFloorLoadFailed,
         onBack = onBack,
