@@ -33,7 +33,10 @@ const STORE_OPT_OUT  = 'app.analytics.optOut';
 const STORE_ANON_ID  = 'app.analytics.anonId';
 
 let _enabled = true;
-let _anonymousId = 'webapp-bootstrap';
+// Заглушка до initAnalytics: события, поставленные раньше, ждут в очереди
+// и уходят уже с настоящим id.
+const BOOTSTRAP_ID = 'webapp-bootstrap';
+let _anonymousId = BOOTSTRAP_ID;
 let _appVersion = 'unknown';
 let _buildNumber = 'unknown';
 const _platform = platformLabel(navigator.userAgent.slice(0, 60));
@@ -100,8 +103,9 @@ function enqueue(record) {
 }
 
 export async function flush() {
-    if (_queue.length === 0) return;
+    if (_queue.length === 0 || _anonymousId === BOOTSTRAP_ID) return;
     const batch = _queue.splice(0, MAX_BATCH);
+    for (const r of batch) if (r.anonymousId === BOOTSTRAP_ID) r.anonymousId = _anonymousId;
     try {
         await fetch(ENDPOINT, {
             method: 'POST',
@@ -207,10 +211,12 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     if (appVersion)  _appVersion  = appVersion;
     if (buildNumber) _buildNumber = buildNumber;
 
-    const optOut = await store.getJson(STORE_OPT_OUT, false);
+    const optOut = await store.getJson(STORE_OPT_OUT, false).catch(() => false);
     _enabled = !optOut;
 
-    _anonymousId = await resolveAnonymousId();
+    // Хранилище или crypto.subtle недоступны — id на одну сессию, иначе
+    // очередь так и ждала бы настоящего id.
+    _anonymousId = await resolveAnonymousId().catch(() => anonIdPrefix() + '-' + uuid4());
 
     // Обработчики зовут error() и при выключенной аналитике: отправку
     // отсечёт enqueue(), а в память последних ошибок запись попадёт —
