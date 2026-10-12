@@ -59,26 +59,26 @@ object DayStatusResolver {
     }
 
     /**
-     * По части специальностей МАДИ выкладывает на семестр только маркер
-     * «Начало N-го семестра», без интервалов теории и сессии, — расписание
-     * при этом уже опубликовано. Такой семестр считается идущим от своего
-     * начала до начала следующего: иначе он целиком выглядел бы как «вне
-     * семестра», хотя пары идут.
+     * По части специальностей МАДИ не выкладывает на семестр интервалов
+     * теории и сессии: остаётся только маркер «Начало N-го семестра», а то и
+     * вовсе одна дата начала в шапке графика. Расписание при этом уже
+     * опубликовано. Такой семестр считается идущим от своего начала до
+     * начала следующего: иначе он целиком выглядел бы как «вне семестра»,
+     * хотя пары идут.
      */
-    private fun inSemesterWithoutRanges(date: LocalDate, calendar: AcademicCalendar): Boolean {
-        val starts = calendar.semesters
-            .mapNotNull { sem -> sem.activities.firstOrNull { it.type == ActivityType.SEMESTER_START }?.start }
-            .sorted()
-        // У последнего семестра следующего маркера нет, поэтому его край —
+    internal fun inSemesterWithoutRanges(date: LocalDate, calendar: AcademicCalendar): Boolean {
+        val starts = (
+            calendar.semesters.flatMap { sem ->
+                sem.activities.filter { it.type == ActivityType.SEMESTER_START }.map { it.start }
+            } + listOfNotNull(calendar.meta.semester1Start, calendar.meta.semester2Start)
+        ).distinct().sorted()
+        val start = starts.lastOrNull { it <= date } ?: return false
+        // У последнего семестра следующего начала нет, поэтому его край —
         // начало следующего учебного года: сам маркер конца не задаёт.
-        val nextYearStart = (calendar.meta.semester1Start ?: starts.firstOrNull())
-            ?.plus(1, DateTimeUnit.YEAR)
-        return calendar.semesters.any { sem ->
-            if (sem.activities.any { it.end != null }) return@any false
-            val start = sem.activities
-                .firstOrNull { it.type == ActivityType.SEMESTER_START }?.start ?: return@any false
-            val limit = starts.firstOrNull { it > start } ?: nextYearStart ?: return@any false
-            date >= start && date < limit
-        }
+        val nextYearStart = (calendar.meta.semester1Start ?: starts.first()).plus(1, DateTimeUnit.YEAR)
+        val limit = starts.firstOrNull { it > start } ?: nextYearStart
+        if (date >= limit) return false
+        return calendar.semesters.flatMap { it.activities }
+            .none { it.end != null && it.start >= start && it.start < limit }
     }
 }

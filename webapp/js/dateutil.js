@@ -168,6 +168,7 @@ export function periodText(calendar, today) {
     const periods = (calendar?.semesters || []).flatMap(s => s.activities || [])
         .filter(a => PERIOD_KEYS[a.type] && a.end);
     const now = periods.find(a => a.start <= iso && iso <= a.end);
+    if (!now && calendar && inSemesterWithoutRanges(iso, calendar)) return null;
     const next = now ? null : periods.filter(a => a.start > iso).sort((a, b) => a.start.localeCompare(b.start))[0];
     const p = now || next;
     if (!p) return null;
@@ -272,26 +273,26 @@ export function resolveDayStatus(date, calendar) {
 
 /**
  * Зеркалит `DayStatusResolver.inSemesterWithoutRanges()`: по части
- * специальностей МАДИ выкладывает на семестр только маркер «Начало N-го
- * семестра», без интервалов теории и сессии, — расписание при этом уже
- * опубликовано. Такой семестр считается идущим от своего начала до
- * начала следующего, иначе он целиком выглядел бы как «вне семестра».
+ * специальностей МАДИ не выкладывает на семестр интервалов теории и
+ * сессии — остаётся только маркер «Начало N-го семестра», а то и вовсе
+ * одна дата начала в шапке графика. Расписание при этом уже опубликовано.
+ * Такой семестр считается идущим от своего начала до начала следующего,
+ * иначе он целиком выглядел бы как «вне семестра».
  */
 function inSemesterWithoutRanges(iso, calendar) {
-    const semesters = calendar.semesters || [];
-    const startOf = (sem) => (sem.activities || []).find(a => a.type === 'SEMESTER_START')?.start || null;
-    const starts = semesters.map(startOf).filter(s => s != null).sort();
-    // У последнего семестра следующего маркера нет, поэтому его край —
+    const activities = (calendar.semesters || []).flatMap(s => s.activities || []);
+    const starts = [...new Set([
+        ...activities.filter(a => a.type === 'SEMESTER_START').map(a => a.start),
+        calendar.meta?.semester1Start,
+        calendar.meta?.semester2Start,
+    ].filter(Boolean))].sort();
+    const start = starts.filter(s => s <= iso).pop();
+    if (start == null) return false;
+    // У последнего семестра следующего начала нет, поэтому его край —
     // начало следующего учебного года: сам маркер конца не задаёт.
-    const anchor = calendar.meta?.semester1Start || starts[0] || null;
-    const nextYearStart = anchor == null ? null : plusYear(anchor);
-    return semesters.some(sem => {
-        if ((sem.activities || []).some(a => a.end != null)) return false;
-        const start = startOf(sem);
-        if (start == null) return false;
-        const limit = starts.find(s => s > start) ?? nextYearStart;
-        return limit != null && iso >= start && iso < limit;
-    });
+    const limit = starts.find(s => s > start) ?? plusYear(calendar.meta?.semester1Start || starts[0]);
+    if (iso >= limit) return false;
+    return !activities.some(a => a.end != null && a.start >= start && a.start < limit);
 }
 
 /** Та же дата годом позже. 29 февраля прижимаем к 28-му, как kotlinx-datetime. */

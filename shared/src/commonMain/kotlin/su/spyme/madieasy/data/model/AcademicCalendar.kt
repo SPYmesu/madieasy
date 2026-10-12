@@ -117,9 +117,12 @@ private val PERIOD_TYPES = setOf(
 /**
  * Что идёт по графику на [today], а если ничего — что начнётся следующим.
  * Это главное в графике: стандарт и форма обучения студенту не нужны каждый день.
+ * Посреди семестра, по которому МАДИ не выложил интервалов, — ничего: следующий
+ * период там уже в другом семестре, и «дальше занятия с …» звучало бы как «пар нет».
  */
 fun AcademicCalendar.currentPeriod(today: LocalDate): AcademicPeriod? {
     val periods = semesters.flatMap { it.activities }.filter { it.type in PERIOD_TYPES && it.end != null }
     periods.firstOrNull { today in it.start..it.end!! }?.let { return AcademicPeriod(it, isNow = true) }
+    if (DayStatusResolver.inSemesterWithoutRanges(today, this)) return null
     return periods.filter { it.start > today }.minByOrNull { it.start }?.let { AcademicPeriod(it, isNow = false) }
 }

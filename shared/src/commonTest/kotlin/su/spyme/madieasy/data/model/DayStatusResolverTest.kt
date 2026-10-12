@@ -83,6 +83,35 @@ class DayStatusResolverTest {
         assertEquals(DayStatus.NotInSemester, DayStatusResolver.resolve(LocalDate(2027, 9, 15), bareAutumn))
     }
 
+    // Так МАДИ отдаёт 2бАСУ на 2026-2027: таблица осеннего семестра пустая,
+    // его начало есть только в шапке графика.
+    private val noAutumn = calendar.copy(
+        semesters = listOf(
+            SemesterSchedule(
+                number = 2,
+                activities = listOf(
+                    AcademicActivity(LocalDate(2027, 2, 1), null, ActivityType.SEMESTER_START, "Начало 2-го семестра"),
+                    AcademicActivity(LocalDate(2027, 2, 1), LocalDate(2027, 6, 3), ActivityType.THEORY, "Теоретические занятия"),
+                    AcademicActivity(LocalDate(2027, 6, 4), LocalDate(2027, 6, 22), ActivityType.EXAM_SESSION, "Экзаменационная сессия"),
+                )
+            )
+        )
+    )
+
+    @Test
+    fun `семестр без строк идёт с даты из шапки графика`() {
+        assertEquals(DayStatus.NotInSemester, DayStatusResolver.resolve(LocalDate(2026, 8, 26), noAutumn))
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2026, 10, 12), noAutumn))
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2027, 2, 15), noAutumn))
+        assertEquals(DayStatus.ExamSession, DayStatusResolver.resolve(LocalDate(2027, 6, 10), noAutumn))
+    }
+
+    @Test
+    fun `посреди семестра без интервалов следующий период не показываем`() {
+        assertEquals(null, noAutumn.currentPeriod(LocalDate(2026, 10, 12)))
+        assertEquals(ActivityType.THEORY to false, noAutumn.currentPeriod(LocalDate(2026, 8, 26))!!.let { it.activity.type to it.isNow })
+    }
+
     @Test
     fun `день внутри теории — обычный`() {
         assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2026, 10, 6), calendar))
