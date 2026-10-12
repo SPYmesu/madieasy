@@ -337,6 +337,34 @@
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
 }
+
+/* Занятие на весь день из блока МАДИ «Полнодневные занятия». */
+.allday-card {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: left;
+}
+.status-page .allday-card {
+    align-self: stretch;
+    max-width: 568px;
+    margin: 16px auto 0;
+    width: 100%;
+    box-sizing: border-box;
+}
+.allday-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+.allday-title {
+    font-size: 15px;
+}
 .lesson-card.lesson-past {
     opacity: 0.5;
     background: color-mix(in srgb, var(--md-surface-variant) 60%, transparent);

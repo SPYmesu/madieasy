@@ -1075,6 +1075,7 @@ private fun DayPage(
         val dayIso = date.dayOfWeek.isoDayNumber
         applyPins(freqFiltered, pins, weekStart, dayIso)
     } else freqFiltered
+    val allDay = daySchedule?.allDay?.filter { it.frequency.occursIn(weekType) }.orEmpty()
 
     if (filteredLessons.isNullOrEmpty()) {
         Box(
@@ -1102,6 +1103,10 @@ private fun DayPage(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                allDay.forEach {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    AllDayCard(it, strings, Modifier.padding(horizontal = 16.dp))
+                }
             }
         }
         return
@@ -1119,6 +1124,9 @@ private fun DayPage(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        allDay.forEachIndexed { index, activity ->
+            item(key = "allday_$index") { AllDayCard(activity, strings) }
+        }
         filteredLessons.forEachIndexed { index, lesson ->
             // Между парами рисуем «окно» (если перерыв >= 30 минут).
             if (index > 0) {
@@ -1169,6 +1177,39 @@ private fun DayPage(
                     } else null,
                 )
             }
+        }
+    }
+}
+
+/** Подпись полнодневного занятия: «Весь день» и, если оно не еженедельное, неделя. */
+internal fun allDayLabel(activity: AllDayActivity, strings: Strings): String {
+    val week = when (activity.frequency) {
+        Frequency.NUMERATOR, Frequency.NUMERATOR_MONTHLY -> strings.numerator
+        Frequency.DENOMINATOR, Frequency.DENOMINATOR_MONTHLY -> strings.denominator
+        Frequency.WEEKLY, Frequency.OTHER -> null
+    }
+    return listOfNotNull(strings.text("allDay"), week?.lowercase()).joinToString(" · ")
+}
+
+/** Занятие на весь день из блока МАДИ «Полнодневные занятия» — без времени и аудитории. */
+@Composable
+private fun AllDayCard(activity: AllDayActivity, strings: Strings, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+        ),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = allDayLabel(activity, strings).uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = activity.title, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

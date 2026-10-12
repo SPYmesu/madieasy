@@ -193,7 +193,21 @@ export async function renderSchedule() {
         const weekStart = epochDays(startOfWeek(date));
         const pins = pinsAtom.get() || [];
         const lessons = applyPinRotation(freqFiltered, pins, weekStart, dayIso);
-        return { freqFiltered, lessons, pins, weekStart, dayIso };
+        const allDay = (day?.allDay || []).filter(a => shouldShowLesson(a, pageWeekType));
+        return { freqFiltered, lessons, allDay, pins, weekStart, dayIso };
+    }
+
+    /** Зеркало AllDayCard из мобилки: занятие на весь день, без времени и аудитории. */
+    function allDayCard(activity) {
+        const s = currentStrings();
+        const week = ({
+            NUMERATOR: s.numerator, NUMERATOR_MONTHLY: s.numerator,
+            DENOMINATOR: s.denominator, DENOMINATOR_MONTHLY: s.denominator,
+        })[activity.frequency];
+        return el('div.allday-card', null,
+            el('div.allday-label', null, [t('allDay'), week?.toLowerCase()].filter(Boolean).join(' · ')),
+            el('div.allday-title', null, activity.title),
+        );
     }
 
     function examsOn(date) {
@@ -553,10 +567,12 @@ export async function renderSchedule() {
 
         // Обычный день
         const di = dayIndex(date);
-        const { freqFiltered, lessons, pins, weekStart, dayIso } = regularDay(date);
+        const { freqFiltered, lessons, allDay, pins, weekStart, dayIso } = regularDay(date);
 
         if (lessons.length === 0) {
-            return statusPage(date, { title: s.daysFull[di], subtitle: s.noLessons, colorClass: 'primary' });
+            const page = statusPage(date, { title: s.daysFull[di], subtitle: s.noLessons, colorClass: 'primary' });
+            allDay.forEach(a => page.appendChild(allDayCard(a)));
+            return page;
         }
 
         const owner = noteOwner(appState.selectedSubject.get());
@@ -570,6 +586,7 @@ export async function renderSchedule() {
             })
             : -1;
         const list = el('div.lesson-list');
+        allDay.forEach(a => list.appendChild(allDayCard(a)));
         let prevEnd = null;
         lessons.forEach((lesson, index) => {
             const range = parseTimeRange(lesson.time);
