@@ -4,14 +4,14 @@
  * выбранной — подложка и подпись. Долгое нажатие на центральную открывает
  * выбор её действия (тот же выбор — в «Меню»).
  *
- * Вкладка — та, что нажали последней: экраны, открытые из неё, её не
- * меняют, возврат к расписанию — меняет. Корень вкладки открывается без
- * стрелки «назад» (см. isTabRoot).
+ * У каждой вкладки свой стек экранов (tab-stacks.js), как в приложении;
+ * корень вкладки открывается без стрелки «назад» (см. isTabRoot).
  */
 import { el, openSheet } from './components.js';
 import { icons } from './icons.js';
 import { t } from './i18n.js';
-import { navigate, parseHash, onBeforeRoute } from './router.js';
+import { parseHash, onBeforeRoute, useTabStacks, tabStacks, savedTabStacks, switchTab, resetTab } from './router.js';
+import { createTabStacks } from './tab-stacks.js';
 import { appState } from './main.js';
 
 /** Что открывает кнопка в центре — зеркало CenterAction в shared. */
@@ -30,26 +30,19 @@ export function centerInfo() {
     return CENTER[centerAction()];
 }
 
-function rootPath(tab) {
-    return tab === 'schedule' ? '/schedule'
+function rootHash(tab) {
+    return '#' + (tab === 'schedule' ? '/schedule'
         : tab === 'nav' ? '/nav'
         : tab === 'menu' ? '/settings'
-        : CENTER[centerAction()].path;
+        : CENTER[centerAction()].path);
 }
 
-let currentTab = 'schedule';
 let bar = null;
 
-/** Открыт ли сейчас корень текущей вкладки — там стрелка «назад» не нужна. */
-export function isTabRoot(path = parseHash().path) {
-    return path === '/schedule' || (!!bar && path === rootPath(currentTab));
-}
-
-function openTab(tab) {
-    currentTab = tab;
-    // replace: переключение вкладок не копит историю, «назад» внутри
-    // вкладки ведёт по её экранам.
-    navigate('#' + rootPath(tab), { replace: true });
+/** Открыт ли сейчас корень вкладки — там стрелка «назад» не нужна. */
+export function isTabRoot() {
+    const stacks = tabStacks();
+    return stacks ? stacks.isRoot() : parseHash().path === '/schedule';
 }
 
 /** Шторка выбора, что открывает кнопка в центре. */
@@ -65,7 +58,7 @@ export function openCenterActionSheet() {
                 close();
                 if (key === current) return;
                 appState.settings.update(s => ({ ...s, centerAction: key }));
-                if (currentTab === 'center') openTab('center');
+                if (tabStacks()) resetTab('center', rootHash('center'));
             },
         },
             el('span.center-opt-icon', null, icons[info.icon]()),
@@ -112,15 +105,16 @@ function render() {
     for (const btn of bar.children) {
         btn.addEventListener('click', () => {
             if (btn === centerBtn && held) { held = false; return; }
-            openTab(btn.dataset.tab);
+            switchTab(btn.dataset.tab);
         });
     }
     markActive();
 }
 
 function markActive() {
+    const current = tabStacks()?.tab;
     for (const btn of bar.children) {
-        if (btn.dataset.tab === currentTab) btn.setAttribute('aria-current', 'page');
+        if (btn.dataset.tab === current) btn.setAttribute('aria-current', 'page');
         else btn.removeAttribute('aria-current');
     }
 }
@@ -132,22 +126,18 @@ function updateVisibility(path) {
 }
 
 /**
- * Монтирует панель. Внутри приложения (native-embed) её не рисуем —
- * там своя нативная панель.
+ * Монтирует панель и включает стеки вкладок в роутере. Внутри приложения
+ * (native-embed) не делает ничего — там своя нативная панель и обычная
+ * история.
  */
 export function initTabBar() {
     if (document.documentElement.classList.contains('native-embed')) return;
-    const path = parseHash().path;
-    currentTab = path === '/settings' ? 'menu'
-        : path.startsWith('/nav') ? 'nav'
-        : path === CENTER[centerAction()].path ? 'center'
-        : 'schedule';
+    useTabStacks(createTabStacks(rootHash, location.hash || '#/', savedTabStacks()));
     bar = el('nav.tab-bar', { 'aria-label': t('settingsTitle') });
     document.body.appendChild(bar);
     render();
-    updateVisibility(path);
+    updateVisibility(parseHash().path);
     onBeforeRoute(route => {
-        if (route.path === '/schedule') currentTab = 'schedule';
         markActive();
         updateVisibility(route.path);
     });

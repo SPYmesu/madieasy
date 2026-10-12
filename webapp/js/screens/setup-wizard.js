@@ -142,7 +142,7 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
             }, wiz.course);
             const data = await fetch(sel);
             await store.setJson(cacheKey, { selection: sel, [field]: data, cachedAt: Date.now() });
-            history.back();
+            back();
         } catch (e) {
             wiz.error = (e instanceof ApiError && e.status === 404)
                 ? t('noDataForSelection')

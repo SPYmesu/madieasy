@@ -25,7 +25,6 @@
  */
 
 import { event as analyticsEvent } from './analytics.js';
-import { isTabRoot } from './tab-bar.js';
 import { backButton } from './platform.js';
 
 const screens = new Map(); // pattern -> { render(params) -> Promise<HTMLElement>, name }
@@ -44,8 +43,69 @@ export function onBeforeRoute(fn) {
     before.push(fn);
 }
 
+// Стеки вкладок нижней панели (tab-stacks.js). Пока их нет (внутри
+// приложения панель рисует натив) — обычная история браузера.
+let tabs = null;
+// История браузера при стеках — только сигнал «назад»: поверх текущей
+// записи лежит её копия-ловушка, «назад» браузера снимает её, и мы
+// показываем предыдущий экран вкладки сами.
+let trapArmed = false;
+// Хэш, который мы поставили сами: его hashchange — не новый переход.
+let ownHash = null;
+const TABS_KEY = 'app.tabStacks';
+
+export function useTabStacks(stacks) {
+    tabs = stacks;
+}
+
+export function tabStacks() {
+    return tabs;
+}
+
+function show(hash) {
+    ownHash = hash;
+    history.replaceState(history.state, '', hash);
+    try { sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs)); } catch {}
+    if (tabs.canGoBack() && !trapArmed) {
+        history.pushState({ trap: true }, '', hash);
+        trapArmed = true;
+    }
+    renderCurrent();
+}
+
+export function savedTabStacks() {
+    try { return JSON.parse(sessionStorage.getItem(TABS_KEY)); } catch { return null; }
+}
+
+/** Нажатие на вкладку нижней панели. */
+export function switchTab(tab) {
+    show(tabs.select(tab));
+}
+
+/** Новый корень вкладки (сменили действие кнопки в центре). */
+export function resetTab(tab, hash) {
+    tabs.setRoot(tab, hash);
+    if (tabs.tab === tab) show(tabs.select(tab));
+}
+
+/** Экран сам уточнил свой адрес (маршрут навигатора) — без перерисовки. */
+export function replaceHash(hash) {
+    if (location.hash === hash) return;
+    if (tabs) {
+        tabs.replace(hash);
+        ownHash = hash;
+        try { sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs)); } catch {}
+    }
+    history.replaceState(history.state, '', hash);
+}
+
 export function navigate(hash, { replace = false } = {}) {
     if (!hash.startsWith('#')) hash = '#' + hash;
+    if (tabs) {
+        if (replace) tabs.replace(hash); else tabs.push(hash);
+        show(tabs.current());
+        return;
+    }
     if (location.hash === hash) {
         renderCurrent();
     } else if (replace) {
@@ -60,7 +120,18 @@ export function navigate(hash, { replace = false } = {}) {
 }
 
 export function back() {
-    history.back();
+    if (!tabs) {
+        history.back();
+        return;
+    }
+    const prev = tabs.back();
+    if (prev) {
+        show(prev);
+    } else {
+        // С корня расписания возвращаться в приложении некуда — отдаём
+        // «назад» браузеру (снимаем ловушку, если она есть).
+        if (trapArmed) { trapArmed = false; history.go(-2); } else history.back();
+    }
 }
 
 export function parseHash() {
@@ -160,7 +231,8 @@ function updateBackButton() {
     // показываем. В VK/браузере platform.backButton — no-op: там роль
     // «назад» играет стрелка в topBar экрана.
     const path = parseHash().path;
-    if (path === '/' || path === '/groups' || isTabRoot(path)) {
+    const root = tabs ? !tabs.canGoBack() : (path === '/' || path === '/schedule' || path === '/groups');
+    if (root) {
         backButton.hide();
     } else {
         backButton.show();
@@ -168,7 +240,23 @@ function updateBackButton() {
 }
 
 export function initRouter() {
-    window.addEventListener('hashchange', renderCurrent);
-    backButton.onClick(() => history.back());
-    renderCurrent();
+    window.addEventListener('popstate', () => {
+        // «Назад» браузера/VK снял ловушку — это наш «назад».
+        if (!tabs || !trapArmed || history.state?.trap) return;
+        trapArmed = false;
+        back();
+    });
+    window.addEventListener('hashchange', () => {
+        if (tabs) {
+            if (location.hash === ownHash) return;
+            // Адрес поменяли снаружи (ручная правка, ссылка) — это переход.
+            navigate(location.hash);
+            return;
+        }
+        renderCurrent();
+    });
+    backButton.onClick(back);
+    // После перезагрузки страница может открыться прямо на ловушке.
+    trapArmed = !!history.state?.trap;
+    if (tabs) show(tabs.current()); else renderCurrent();
 }

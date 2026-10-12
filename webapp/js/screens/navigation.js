@@ -2,7 +2,7 @@ import { el, topBar, emptyState, iconButton, copyText } from '../components.js';
 import { isTabRoot } from '../tab-bar.js';
 import { api, ApiError } from '../api.js';
 import { t } from '../i18n.js';
-import { back, navigate } from '../router.js';
+import { back, navigate, replaceHash } from '../router.js';
 import { appState } from '../main.js';
 import { createFloorRenderer } from '../floor-renderer.js';
 import { event as analyticsEvent } from '../analytics.js';
@@ -245,9 +245,7 @@ export async function renderNavigation(params) {
         showLoading();
         // Обновляем hash чтобы пользователь мог поделиться этим маршрутом.
         const newHash = `#/nav?from=${encodeURIComponent(state.from)}&to=${encodeURIComponent(state.to)}`;
-        if (location.hash !== newHash) {
-            history.replaceState(null, '', newHash);
-        }
+        replaceHash(newHash);
         analyticsEvent('nav_route_requested', null, { navFrom: state.from, navTo: state.to });
 
         api.navigation.route(state.from, state.to).then(route => {
