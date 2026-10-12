@@ -14,6 +14,7 @@ import su.spyme.madieasy.server.plugins.perIp
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -114,6 +115,37 @@ class NavigationRoutesTest {
 
         val totalMeters = body["totalMeters"]!!.jsonPrimitive.content.toInt()
         assertTrue(totalMeters > 0)
+    }
+
+    @Test
+    fun `GET route отдаёт второй вариант другим способом смены этажа`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        val body: JsonObject = client.get("/api/navigation/route?from=room-101-glk&to=room-201-glk&client=web").body()
+
+        assertEquals("stairs", body["vertical"]!!.jsonPrimitive.content)
+        val alternative = body["alternative"]!!.jsonObject
+        assertEquals("elevator", alternative["vertical"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, alternative["alternative"])
+        assertTrue(
+            alternative["etaSeconds"]!!.jsonPrimitive.content.toInt() > body["etaSeconds"]!!.jsonPrimitive.content.toInt(),
+            "второй вариант не может быть быстрее основного",
+        )
+    }
+
+    @Test
+    fun `GET route без смены этажа или без второго способа - без альтернативы`() = testApplication {
+        configureWithRateLimit(service)
+        val client = createClient { install(ClientContentNegotiation) { json() } }
+        val sameFloor: JsonObject = client.get("/api/navigation/route?from=room-101-glk&to=room-102-glk&client=web").body()
+        assertEquals(JsonNull, sameFloor["vertical"])
+        assertEquals(JsonNull, sameFloor["alternative"])
+
+        // Лифт в фикстуре возит только вверх. Без лестниц вниз есть лишь
+        // крюк через переход в НК и двор — этаж он не меняет, это не вариант.
+        val down: JsonObject = client.get("/api/navigation/route?from=room-201-glk&to=room-101-glk&client=web").body()
+        assertEquals("stairs", down["vertical"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, down["alternative"])
     }
 
     @Test

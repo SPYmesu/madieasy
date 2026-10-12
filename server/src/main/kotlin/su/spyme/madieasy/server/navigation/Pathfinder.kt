@@ -18,7 +18,8 @@ class Pathfinder(private val graph: NavGraph) {
     private val pxPerMeterByBuilding: Map<String, Double> =
         graph.buildings.associate { it.id to it.pxPerMeter }
 
-    fun findPath(from: NodeId, to: NodeId): PathResult? {
+    /** [avoid] — виды рёбер, которыми маршрут не пользуется (второй вариант «без лифта»). */
+    fun findPath(from: NodeId, to: NodeId, avoid: Set<EdgeKind> = emptySet()): PathResult? {
         if (graph.node(from) == null || graph.node(to) == null) return null
         if (from == to) return PathResult(listOf(from), emptyList(), 0.0)
 
@@ -50,7 +51,7 @@ class Pathfinder(private val graph: NavGraph) {
 
             val currentG = gScore.getValue(current.id)
             for (edge in graph.edgesFrom(current.id)) {
-                if (!edge.passableFrom(current.id)) continue
+                if (!edge.passableFrom(current.id) || edge.kind in avoid) continue
                 val neighbor = edge.other(current.id)
                 if (neighbor in closed) continue
                 val tentative = currentG + edge.weight

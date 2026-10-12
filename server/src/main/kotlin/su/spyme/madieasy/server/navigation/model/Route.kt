@@ -9,6 +9,11 @@ import kotlinx.serialization.Serializable
  * `"campus"` для участков через двор) в массив точек `[x, y]` в
  * условных координатах SVG-плана. Фронт по нему рисует ломаную поверх
  * соответствующего этажа.
+ *
+ * `vertical` — чем маршрут меняет этаж: `elevator`, если хоть раз едет
+ * на лифте, `stairs` — если только лестницами, `null` — этаж не меняется.
+ * `alternative` — тот же маршрут другим способом (без лифта или без
+ * лестниц), если такой есть; у него самого `alternative` всегда `null`.
  */
 @Serializable
 data class RouteResponse(
@@ -18,6 +23,9 @@ data class RouteResponse(
     val etaMinutes: Int,
     val steps: List<Step>,
     val polylineByFloor: Map<String, List<List<Double>>>,
+    val etaSeconds: Int,
+    val vertical: String? = null,
+    val alternative: RouteResponse? = null,
 )
 
 /**

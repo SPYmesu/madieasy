@@ -42,6 +42,14 @@ class PathfinderTest {
     }
 
     @Test
+    fun `avoid убирает вид рёбер из маршрута`() {
+        val byElevator = pathfinder.findPath("room-101-glk", "room-201-glk", avoid = setOf(EdgeKind.STAIRS))
+        assertNotNull(byElevator)
+        assertTrue(byElevator.edges.none { it.kind == EdgeKind.STAIRS })
+        assertTrue(byElevator.edges.any { it.kind == EdgeKind.ELEVATOR })
+    }
+
+    @Test
     fun `нерабочий лифт не используется`() {
         val path = pathfinder.findPath("room-101-glk", "room-201-glk")
         assertNotNull(path)
