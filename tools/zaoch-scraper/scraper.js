@@ -16,6 +16,10 @@ const TASKS = {
 };
 const PERIODS = ['1', '2'];
 const OUT = process.argv[2] || path.resolve(__dirname, 'zaoch-out');
+// Пишем рядом и подменяем OUT целиком только после удачного прохода: упавший
+// или наполовину пустой прогон оставляет прежние данные нетронутыми.
+const TMP = OUT + '.new';
+const OLD = OUT + '.old';
 
 async function findRunFrame(page) {
   for (let i = 0; i < 60; i++) {
@@ -65,7 +69,8 @@ async function execUrl(ctx, taskId) {
 }
 
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true });
+  fs.rmSync(TMP, { recursive: true, force: true });
+  fs.mkdirSync(TMP, { recursive: true });
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
 
@@ -89,24 +94,35 @@ async function execUrl(ctx, taskId) {
       const keys = norm(await callRetry(frame, page, 'getList', [year, period]));
       index.sections[taskId].periods[period] = keys;
       const tables = {};
-      let n = 0;
+      let n = 0, failed = 0;
       for (const key of keys) {
         try {
           const t = await callRetry(frame, page, 'getResultsSQL', [key, year, period]);
           // getResultsSQL возвращает [[headers],[row]...]; length<=1 значит пусто.
           if (Array.isArray(t) && t.length > 1) tables[key] = t;
         } catch (e) {
+          failed++;
           console.error(`  ! task${taskId} p${period} "${key}": ${e.message}`);
         }
         if (++n % 20 === 0) console.error(`  task${taskId} p${period}: ${n}/${keys.length}`);
       }
-      fs.writeFileSync(path.join(OUT, `${taskId}_${period}.json`), JSON.stringify(tables));
+      if (failed > keys.length / 2) throw new Error(`task${taskId} p${period}: не ответили ${failed} из ${keys.length}`);
+      fs.writeFileSync(path.join(TMP, `${taskId}_${period}.json`), JSON.stringify(tables));
       console.error(`task${taskId} p${period}: ${Object.keys(tables).length}/${keys.length} tables written`);
     }
     await page.close();
   }
 
-  fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 1));
+  fs.writeFileSync(path.join(TMP, 'index.json'), JSON.stringify(index, null, 1));
   await browser.close();
+
+  fs.rmSync(OLD, { recursive: true, force: true });
+  if (fs.existsSync(OUT)) fs.renameSync(OUT, OLD);
+  fs.renameSync(TMP, OUT);
+  fs.rmSync(OLD, { recursive: true, force: true });
   console.error('DONE →', OUT);
-})().catch(e => { console.error('FATAL', e); process.exit(1); });
+})().catch(e => {
+  console.error('FATAL', e, '— прежние данные не тронуты');
+  fs.rmSync(TMP, { recursive: true, force: true });
+  process.exit(1);
+});
