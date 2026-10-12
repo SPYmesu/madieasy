@@ -30,6 +30,10 @@ data class ServerConfig(
      * Если папки нет — эндпоинт `/api/news` просто отдаёт пустой список.
      */
     val newsDir: File,
+    /** Loki для рейтингов (`LOKI_URL`). Есть только на основном сервере. */
+    val lokiUrl: String?,
+    /** Экземпляр с Loki, у которого копия берёт рейтинги (`RATINGS_UPSTREAM`). */
+    val ratingsUpstream: String?,
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -73,6 +77,8 @@ data class ServerConfig(
                 metricsToken = metricsToken,
                 navDataDir = navDataDir,
                 newsDir = newsDir,
+                lokiUrl = System.getenv("LOKI_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
+                ratingsUpstream = System.getenv("RATINGS_UPSTREAM")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
             )
         }
     }

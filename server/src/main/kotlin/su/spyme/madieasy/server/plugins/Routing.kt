@@ -29,6 +29,8 @@ import su.spyme.madieasy.server.navigation.NavigationService
 import su.spyme.madieasy.server.navigation.navigationRoutes
 import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.news.newsRoutes
+import su.spyme.madieasy.server.ratings.RatingsService
+import su.spyme.madieasy.server.ratings.ratingsRoutes
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.schedulePagePaths
 import su.spyme.madieasy.server.webapp.schedulePages
@@ -40,6 +42,7 @@ fun Application.configureRouting(
     service: MadiService,
     navigation: NavigationService?,
     news: NewsService,
+    ratings: RatingsService,
     bot: TelegramBot?,
     registry: PrometheusMeterRegistry,
     rooms: RoomIndex,
@@ -95,6 +98,7 @@ fun Application.configureRouting(
         eventsRoutes(registry, service)
         navigation?.let { navigationRoutes(it, config.webappUrl) }
         newsRoutes(news)
+        ratingsRoutes(ratings)
 
         // Публичные страницы групп и преподавателей — из ночного снимка расписаний,
         // заочные группы — из статики скрапера.

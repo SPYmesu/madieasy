@@ -13,6 +13,8 @@ import io.ktor.server.application.install
 import io.ktor.server.plugins.ratelimit.RateLimit
 import su.spyme.madieasy.server.navigation.NavigationService
 import su.spyme.madieasy.server.news.NewsService
+import su.spyme.madieasy.server.ratings.RatingsService
+import java.io.File
 import su.spyme.madieasy.server.plugins.buildMeterRegistry
 import su.spyme.madieasy.server.plugins.configureCommon
 import su.spyme.madieasy.server.plugins.configureCors
@@ -50,6 +52,9 @@ fun main() {
     val news = NewsService(config.newsDir)
     log.info("Новости: каталог ${config.newsDir.absolutePath} (есть=${config.newsDir.isDirectory})")
 
+    val ratings = RatingsService(httpClient, config.lokiUrl, config.ratingsUpstream, File(config.newsDir, "donors.txt"))
+    log.info("Рейтинги: ${config.lokiUrl?.let { "Loki $it" } ?: config.ratingsUpstream?.let { "у $it" } ?: "выключены"}")
+
     val bot = config.botToken?.let { token ->
         val telegramBot = TelegramBot(
             client = httpClient,
@@ -68,7 +73,7 @@ fun main() {
     }
 
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, navigation, news, bot, registry)
+        module(config, service, navigation, news, ratings, bot, registry)
     }.start(wait = true)
 }
 
@@ -77,6 +82,7 @@ fun Application.module(
     service: MadiService,
     navigation: NavigationService?,
     news: NewsService,
+    ratings: RatingsService,
     bot: TelegramBot?,
     registry: PrometheusMeterRegistry,
 ) {
@@ -95,5 +101,5 @@ fun Application.module(
     // а студентов из России вход в Тольятти приводит и на экземпляр с ботом.
     val rooms = RoomIndex(service)
     rooms.start(this)
-    configureRouting(config, service, navigation, news, bot, registry, rooms)
+    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms)
 }
