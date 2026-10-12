@@ -1,0 +1,110 @@
+package su.spyme.madieasy.server.notifications
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import su.spyme.madieasy.data.model.CalendarSelection
+import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.NotificationSettings
+import java.sql.Connection
+import java.sql.DriverManager
+
+/**
+ * Что пользователь Telegram включил: те же настройки, что у уведомлений
+ * мобилки, его очная группа и учебный график (праздники и каникулы).
+ */
+@Serializable
+data class NotificationState(
+    val settings: NotificationSettings,
+    val group: Group,
+    val calendar: CalendarSelection? = null,
+)
+
+/**
+ * Настройки уведомлений в Postgres на основном сервере — единственном экземпляре с ботом.
+ * Состояние пользователя — одна jsonb-строка; повторы отсекает первичный
+ * ключ в `notifications_sent`. Схему сервер создаёт сам при старте.
+ */
+// соединение на каждый вызов — запросов единицы в минуту; пул, если их станет сотни в секунду
+class NotificationStore(private val url: String, private val user: String, private val password: String) {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun <T> db(block: (Connection) -> T): T = DriverManager.getConnection(url, user, password).use(block)
+
+    fun migrate() = db { c ->
+        c.createStatement().use {
+            it.execute(
+                """
+                CREATE TABLE IF NOT EXISTS notification_users (
+                    tg_user_id BIGINT PRIMARY KEY,
+                    state      JSONB NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE TABLE IF NOT EXISTS notifications_sent (
+                    tg_user_id    BIGINT NOT NULL REFERENCES notification_users(tg_user_id) ON DELETE CASCADE,
+                    occurrence_id TEXT NOT NULL,
+                    sent_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    PRIMARY KEY (tg_user_id, occurrence_id)
+                );
+                CREATE INDEX IF NOT EXISTS notifications_sent_at ON notifications_sent (sent_at);
+                """.trimIndent()
+            )
+        }
+    }
+
+    fun get(userId: Long): NotificationState? = db { c ->
+        c.prepareStatement("SELECT state FROM notification_users WHERE tg_user_id = ?").use { st ->
+            st.setLong(1, userId)
+            st.executeQuery().use { rs -> if (rs.next()) json.decodeFromString<NotificationState>(rs.getString(1)) else null }
+        }
+    }
+
+    fun put(userId: Long, state: NotificationState) = db { c ->
+        c.prepareStatement(
+            """
+            INSERT INTO notification_users (tg_user_id, state) VALUES (?, ?::jsonb)
+            ON CONFLICT (tg_user_id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()
+            """.trimIndent()
+        ).use { st ->
+            st.setLong(1, userId)
+            st.setString(2, json.encodeToString(NotificationState.serializer(), state))
+            st.executeUpdate()
+        }
+    }
+
+    fun delete(userId: Long) = db { c ->
+        c.prepareStatement("DELETE FROM notification_users WHERE tg_user_id = ?").use { st ->
+            st.setLong(1, userId)
+            st.executeUpdate()
+        }
+    }
+
+    fun all(): List<Pair<Long, NotificationState>> = db { c ->
+        c.createStatement().use { st ->
+            st.executeQuery("SELECT tg_user_id, state FROM notification_users").use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        runCatching { json.decodeFromString<NotificationState>(rs.getString(2)) }
+                            .onSuccess { add(rs.getLong(1) to it) }
+                    }
+                }
+            }
+        }
+    }
+
+    /** true — записали впервые и уведомление можно слать; false — уже отправлено. */
+    fun markSent(userId: Long, occurrenceId: String): Boolean = db { c ->
+        c.prepareStatement(
+            "INSERT INTO notifications_sent (tg_user_id, occurrence_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
+        ).use { st ->
+            st.setLong(1, userId)
+            st.setString(2, occurrenceId)
+            st.executeUpdate() == 1
+        }
+    }
+
+    /** Отметки старше недели: окно рассылки — минута, дольше их хранить незачем. */
+    fun cleanupSent() = db { c ->
+        c.createStatement().use { it.executeUpdate("DELETE FROM notifications_sent WHERE sent_at < now() - interval '7 days'") }
+    }
+}

@@ -1,0 +1,105 @@
+package su.spyme.madieasy.server.notifications
+
+import io.micrometer.core.instrument.MeterRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import org.slf4j.LoggerFactory
+import su.spyme.madieasy.data.model.AcademicCalendar
+import su.spyme.madieasy.data.model.NotificationSettings
+import su.spyme.madieasy.data.model.WeekCalendarEntry
+import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.notification.PlannedNotification
+import su.spyme.madieasy.data.notification.planNotifications
+import su.spyme.madieasy.server.bot.TelegramBot
+import su.spyme.madieasy.server.service.MadiService
+import kotlin.time.Duration.Companion.seconds
+
+private val MOSCOW = TimeZone.of("Europe/Moscow")
+
+/**
+ * Уведомления, которые пора слать в минуту [now]: срабатывание в окне
+ * `(now − 60 с, now + 5 с]`. Минуту назад — запас на пропущенный тик
+ * (рестарт, пауза GC), пять секунд вперёд — на дрейф часов. План тот же,
+ * что у мобилки: первая пара дня и пара после окна, праздники и каникулы
+ * по учебному графику пропускаются.
+ */
+internal fun dueNotifications(
+    schedule: WeekSchedule,
+    weekType: WeekType,
+    weekCalendar: List<WeekCalendarEntry>,
+    calendar: AcademicCalendar?,
+    settings: NotificationSettings,
+    now: Instant,
+): List<PlannedNotification> {
+    val until = (now + 5.seconds).toEpochMilliseconds()
+    return planNotifications(schedule, weekType, weekCalendar, calendar, settings, now - 60.seconds, MOSCOW)
+        .filter { it.triggerAtMillis <= until }
+}
+
+/** Текст сообщения: «🔔 <b>Предмет</b>» и строкой ниже время и аудитория. */
+internal fun notificationText(n: PlannedNotification): String {
+    fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return "🔔 <b>${esc(n.title)}</b>\n${esc(n.body.removeSuffix(" · "))}"
+}
+
+/**
+ * Рассылка уведомлений от бота: раз в минуту, на границе минуты — времена
+ * срабатывания кратны минуте. Работает только на экземпляре с ботом.
+ */
+class NotificationService(
+    private val store: NotificationStore,
+    private val madi: MadiService,
+    private val bot: TelegramBot,
+    private val registry: MeterRegistry,
+) {
+    private val log = LoggerFactory.getLogger(NotificationService::class.java)
+
+    fun start(scope: CoroutineScope) = scope.launch {
+        while (isActive) {
+            val now = Clock.System.now()
+            runCatching { tick(now) }.onFailure { log.warn("Рассылка уведомлений упала: ${it.message}") }
+            delay(60_000 - Clock.System.now().toEpochMilliseconds() % 60_000)
+        }
+    }
+
+    internal suspend fun tick(now: Instant) {
+        val users = io { store.all() }
+        if (users.isEmpty()) return
+        val weekType = runCatching { madi.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
+        val weekCalendar = runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList())
+        for ((userId, saved) in users) {
+            var state = saved
+            runCatching {
+                var schedule = madi.getSchedule(state.group.id)
+                // МАДИ к новому учебному году переназначает id групп: старый
+                // отдаёт пустое расписание, а группа с тем же именем — под новым.
+                if (schedule.days.isEmpty()) {
+                    madi.getGroups().firstOrNull { it.name == state.group.name && it.id != state.group.id }?.let { fresh ->
+                        state = state.copy(group = fresh)
+                        io { store.put(userId, state) }
+                        schedule = madi.getSchedule(fresh.id)
+                    }
+                }
+                val calendar = state.calendar?.let { runCatching { madi.getCalendar(it) }.getOrNull() }
+                for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now)) {
+                    if (!io { store.markSent(userId, "${n.triggerAtMillis}:${n.title}") }) continue
+                    val result = bot.send(userId, notificationText(n))
+                    registry.counter("notifications_sent_total", "outcome", result.name.lowercase()).increment()
+                    // Заблокировал бота — слать больше некому.
+                    if (result == TelegramBot.SendResult.FORBIDDEN) io { store.delete(userId) }
+                }
+            }.onFailure { log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}") }
+        }
+        if (now.epochSeconds / 60 % 60 == 0L) io { store.cleanupSent() }
+    }
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+}

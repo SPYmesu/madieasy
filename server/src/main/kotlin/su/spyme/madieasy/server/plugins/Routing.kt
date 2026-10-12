@@ -9,6 +9,7 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import io.ktor.client.HttpClient
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
@@ -26,6 +27,8 @@ import su.spyme.madieasy.server.api.teacherRoutes
 import su.spyme.madieasy.server.bot.botRoutes
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.navigation.NavigationService
+import su.spyme.madieasy.server.notifications.NotificationStore
+import su.spyme.madieasy.server.notifications.notificationRoutes
 import su.spyme.madieasy.server.navigation.navigationRoutes
 import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.news.newsRoutes
@@ -46,6 +49,8 @@ fun Application.configureRouting(
     bot: TelegramBot?,
     registry: PrometheusMeterRegistry,
     rooms: RoomIndex,
+    notifications: NotificationStore?,
+    httpClient: HttpClient,
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
     routing {
@@ -99,6 +104,7 @@ fun Application.configureRouting(
         navigation?.let { navigationRoutes(it, config.webappUrl) }
         newsRoutes(news)
         ratingsRoutes(ratings)
+        notificationRoutes(notifications, config.botToken, config.notificationsUpstream, httpClient)
 
         // Публичные страницы групп и преподавателей — из ночного снимка расписаний,
         // заочные группы — из статики скрапера.

@@ -13,6 +13,9 @@ import io.ktor.server.application.install
 import io.ktor.server.plugins.ratelimit.RateLimit
 import su.spyme.madieasy.server.navigation.NavigationService
 import su.spyme.madieasy.server.news.NewsService
+import su.spyme.madieasy.server.notifications.NotificationService
+import su.spyme.madieasy.server.notifications.NotificationStore
+import io.ktor.client.HttpClient
 import su.spyme.madieasy.server.ratings.RatingsService
 import java.io.File
 import su.spyme.madieasy.server.plugins.buildMeterRegistry
@@ -55,6 +58,16 @@ fun main() {
     val ratings = RatingsService(httpClient, config.lokiUrl, config.ratingsUpstream, File(config.newsDir, "donors.txt"))
     log.info("Рейтинги: ${config.lokiUrl?.let { "Loki $it" } ?: config.ratingsUpstream?.let { "у $it" } ?: "выключены"}")
 
+    // Настройки уведомлений живут рядом с ботом; копии пересылают их туда.
+    val notifications = if (config.databaseUrl != null && config.botToken != null) {
+        NotificationStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { store ->
+            runCatching { store.migrate() }
+                .onFailure { log.warn("Postgres уведомлений недоступен: ${it.message}") }
+                .isSuccess
+        }
+    } else null
+    log.info("Уведомления: ${if (notifications != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")
+
     val bot = config.botToken?.let { token ->
         val telegramBot = TelegramBot(
             client = httpClient,
@@ -73,7 +86,7 @@ fun main() {
     }
 
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, navigation, news, ratings, bot, registry)
+        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient)
     }.start(wait = true)
 }
 
@@ -85,6 +98,8 @@ fun Application.module(
     ratings: RatingsService,
     bot: TelegramBot?,
     registry: PrometheusMeterRegistry,
+    notifications: NotificationStore?,
+    httpClient: HttpClient,
 ) {
     configureCommon()
     configureMetrics(registry)
@@ -101,5 +116,6 @@ fun Application.module(
     // а студентов из России вход в Тольятти приводит и на экземпляр с ботом.
     val rooms = RoomIndex(service)
     rooms.start(this)
-    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms)
+    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient)
+    if (notifications != null && bot != null) NotificationService(notifications, service, bot, registry).start(this)
 }

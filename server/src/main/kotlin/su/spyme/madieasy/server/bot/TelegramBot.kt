@@ -72,15 +72,27 @@ class TelegramBot(
         } ?: false
     }
 
-    suspend fun sendMessage(chatId: Long, text: String, replyMarkup: JsonElement? = null): Boolean {
+    suspend fun sendMessage(chatId: Long, text: String, replyMarkup: JsonElement? = null): Boolean =
+        send(chatId, text, replyMarkup) == SendResult.OK
+
+    /** Как [sendMessage], но отличает «пользователь заблокировал бота» (403) от прочих сбоев. */
+    suspend fun send(chatId: Long, text: String, replyMarkup: JsonElement? = null): SendResult {
         val body = buildJsonObject {
             put("chat_id", JsonPrimitive(chatId))
             put("text", JsonPrimitive(text))
             put("parse_mode", JsonPrimitive("HTML"))
             if (replyMarkup != null) put("reply_markup", replyMarkup)
         }
-        return postJson("sendMessage", body) != null
+        var forbidden = false
+        val ok = postJson("sendMessage", body) { code -> forbidden = code == 403 }
+        return when {
+            ok != null -> SendResult.OK
+            forbidden -> SendResult.FORBIDDEN
+            else -> SendResult.FAILED
+        }
     }
+
+    enum class SendResult { OK, FORBIDDEN, FAILED }
 
     suspend fun answerInlineQuery(queryId: String, results: JsonElement, cacheTimeSec: Int = 60): Boolean {
         val body = buildJsonObject {
@@ -91,7 +103,7 @@ class TelegramBot(
         return postJson("answerInlineQuery", body) != null
     }
 
-    private suspend fun postJson(method: String, body: JsonObject): JsonObject? {
+    private suspend fun postJson(method: String, body: JsonObject, onErrorCode: (Int?) -> Unit = {}): JsonObject? {
         val sample = Timer.start(registry)
         var outcome = "ok"
         try {
@@ -106,6 +118,7 @@ class TelegramBot(
             } else {
                 log.warn("Telegram API $method вернул ошибку: $text")
                 outcome = "api_error"
+                onErrorCode((parsed["error_code"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull())
                 null
             }
         } catch (e: Throwable) {

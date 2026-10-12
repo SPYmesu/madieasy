@@ -49,6 +49,9 @@ dependencies {
     implementation(libs.commonmark)
     implementation(libs.commonmark.ext.gfm.tables)
 
+    // Настройки уведомлений бота — Postgres на основном сервере
+    implementation(libs.postgresql)
+
     // Ktor client (для MADI + Telegram-бота)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

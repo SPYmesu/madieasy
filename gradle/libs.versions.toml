@@ -20,6 +20,7 @@ logbackEncoder = "8.0"
 micrometer = "1.14.2"
 slf4jAndroid = "2.0.17-0"
 commonmark = "0.24.0"
+postgresql = "42.7.14"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -57,6 +58,7 @@ ktor-server-metrics-micrometer = { group = "io.ktor", name = "ktor-server-metric
 micrometer-registry-prometheus = { group = "io.micrometer", name = "micrometer-registry-prometheus", version.ref = "micrometer" }
 commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
 commonmark-ext-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
+postgresql = { group = "org.postgresql", name = "postgresql", version.ref = "postgresql" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 
 [plugins]

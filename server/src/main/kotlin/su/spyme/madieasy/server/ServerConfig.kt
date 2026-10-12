@@ -34,6 +34,15 @@ data class ServerConfig(
     val lokiUrl: String?,
     /** Экземпляр с Loki, у которого копия берёт рейтинги (`RATINGS_UPSTREAM`). */
     val ratingsUpstream: String?,
+    /**
+     * Postgres с настройками уведомлений бота (`DATABASE_URL`, JDBC). Есть
+     * только на основном сервере, рядом с ботом; без него и без токена уведомления не работают.
+     */
+    val databaseUrl: String?,
+    val databaseUser: String,
+    val databasePassword: String,
+    /** Экземпляр с ботом, которому копия пересылает настройки уведомлений (`NOTIFICATIONS_UPSTREAM`). */
+    val notificationsUpstream: String?,
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -79,6 +88,10 @@ data class ServerConfig(
                 newsDir = newsDir,
                 lokiUrl = System.getenv("LOKI_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
                 ratingsUpstream = System.getenv("RATINGS_UPSTREAM")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
+                databaseUrl = System.getenv("DATABASE_URL")?.takeIf { it.isNotBlank() },
+                databaseUser = System.getenv("DATABASE_USER").orEmpty(),
+                databasePassword = System.getenv("DATABASE_PASSWORD").orEmpty(),
+                notificationsUpstream = System.getenv("NOTIFICATIONS_UPSTREAM")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
             )
         }
     }
