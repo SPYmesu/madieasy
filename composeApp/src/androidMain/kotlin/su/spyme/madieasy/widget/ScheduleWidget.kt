@@ -150,6 +150,8 @@ class ScheduleWidget : AppWidgetProvider() {
                 // Сегодня особый день — сессия/каникулы/практика/праздник/вне семестра.
                 is DayView.Status -> renderStatus(views, "", enrichStatus(todayView, today, academicCal))
 
+                is DayView.AllDay -> setEmpty(views, "${todayView.title}\n${todayView.label}", headerLabel("", typeFor(today)))
+
                 is DayView.Pairs -> {
                     val slots = todayView.slots
                     val ongoing = slots.firstOrNull { currentMin in it.startMin..it.endMin }
@@ -265,6 +267,7 @@ class ScheduleWidget : AppWidgetProvider() {
         val label = dayLabel(today, date)
         when (view) {
             is DayView.Status -> renderStatus(views, label, view)
+            is DayView.AllDay -> setEmpty(views, "${view.title}\n${view.label}", headerLabel(label, typeFor(date)))
             is DayView.Pairs ->
                 renderPairs(views, view.slots, currentMin, false, singleRow, headerLabel(label, typeFor(date)))
             DayView.Empty -> setEmpty(views, "Нет пар", "")
@@ -375,6 +378,8 @@ class ScheduleWidget : AppWidgetProvider() {
         private sealed interface DayView {
             data class Pairs(val slots: List<Slot>) : DayView
             data class Status(val title: String, val subtitle: String?) : DayView
+            /** Полнодневное занятие в день без пар — учебный день, шапка как у пар. */
+            data class AllDay(val title: String, val label: String) : DayView
             object Empty : DayView
         }
 
@@ -401,7 +406,7 @@ class ScheduleWidget : AppWidgetProvider() {
                 val allDay = schedule.allDayOn(date, weekType).firstOrNull()
                 when {
                     slots.isNotEmpty() -> DayView.Pairs(slots)
-                    allDay != null -> DayView.Status(allDay.title, allDayLabel(allDay, stringsRu()))
+                    allDay != null -> DayView.AllDay(allDay.title, allDayLabel(allDay, stringsRu()))
                     else -> DayView.Empty
                 }
             }
