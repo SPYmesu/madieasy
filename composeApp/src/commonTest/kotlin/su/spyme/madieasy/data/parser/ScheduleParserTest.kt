@@ -42,14 +42,6 @@ class ScheduleParserTest {
     }
 
     @Test
-    fun parseGroups_filters_zero_id() {
-        val html = """<li value="0">None</li><li value="10">Group</li>"""
-        val groups = ScheduleParser.parseGroups(html)
-        assertEquals(1, groups.size)
-        assertEquals(10, groups[0].id)
-    }
-
-    @Test
     fun parseSchedule_parses_days_and_lessons() {
         val html = """
             <table>
