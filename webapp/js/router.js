@@ -67,6 +67,9 @@ function show(hash) {
     history.replaceState(history.state, '', hash);
     try { sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs)); } catch {}
     if (tabs.canGoBack() && !trapArmed) {
+        // Запись под ловушкой помечаем: «назад» браузера ведёт именно на неё,
+        // а переход по ссылке даёт запись без пометки.
+        history.replaceState({ base: true }, '', hash);
         history.pushState({ trap: true }, '', hash);
         trapArmed = true;
     }
@@ -252,8 +255,9 @@ function updateBackButton() {
 
 export function initRouter() {
     window.addEventListener('popstate', () => {
-        // «Назад» браузера/VK снял ловушку — это наш «назад».
-        if (!tabs || !trapArmed || history.state?.trap) return;
+        // «Назад» браузера/VK снял ловушку — это наш «назад». Запись без
+        // пометки base — переход по ссылке или ручная правка, его разберёт hashchange.
+        if (!tabs || !trapArmed || !history.state?.base) return;
         trapArmed = false;
         back();
     });
@@ -261,6 +265,8 @@ export function initRouter() {
         if (tabs) {
             if (location.hash === ownHash) return;
             // Адрес поменяли снаружи (ручная правка, ссылка) — это переход.
+            // Новая запись истории стала основой: ловушку ставим заново поверх неё.
+            trapArmed = false;
             navigate(location.hash);
             return;
         }
