@@ -45,6 +45,15 @@ function appendChildren(node, children) {
     }
 }
 
+/**
+ * Рисует ли webapp свою шапку. Не рисует только в WebView приложения без
+ * `shell=1` (новости, навигатор старых версий): там заголовок и «назад» нативные.
+ */
+export function hasOwnChrome() {
+    const c = document.documentElement.classList;
+    return !c.contains('native-embed') || c.contains('app-shell');
+}
+
 /** Верхняя панель — повторяет TopAppBar из мобилки: surface-фон, заголовок слева, действия справа. */
 export function topBar({ title, subtitle, onBack, actions = [] } = {}) {
     // Внутри нативного WebView (новости/навигация в приложении) свой
@@ -56,7 +65,7 @@ export function topBar({ title, subtitle, onBack, actions = [] } = {}) {
     // Кнопки действий при этом оставляем: у экрана навигации только в них
     // живут QR маршрута и «поделиться», и вместе с заголовком они пропадали
     // — в приложении шаринг маршрута был недоступен вовсе.
-    if (document.documentElement.classList.contains('native-embed')) {
+    if (!hasOwnChrome()) {
         if (actions.length === 0) return null;
         return el('header.topbar.topbar-actions-only',
             null,

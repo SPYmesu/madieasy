@@ -12,6 +12,9 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKScriptMessage
+import platform.WebKit.WKScriptMessageHandlerProtocol
+import platform.WebKit.WKUserContentController
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebpagePreferences
@@ -24,6 +27,7 @@ actual fun MadiWebView(
     modifier: Modifier,
     onError: (String) -> Unit,
     backState: WebViewBackState?,
+    bridge: WebBridge?,
 ) {
     val errorCallback = remember(onError) { onError }
     // Что просили загрузить в прошлый раз. Сверяться с текущим адресом
@@ -36,6 +40,20 @@ actual fun MadiWebView(
         factory = {
             val pagePrefs = WKWebpagePreferences().apply { allowsContentJavaScript = true }
             val config = WKWebViewConfiguration().apply { defaultWebpagePreferences = pagePrefs }
+            if (bridge != null) {
+                // window.webkit.messageHandlers.madiEasy.postMessage('back' | 'open:#/nav?…')
+                val handler = object : NSObject(), WKScriptMessageHandlerProtocol {
+                    override fun userContentController(
+                        userContentController: WKUserContentController,
+                        didReceiveScriptMessage: WKScriptMessage,
+                    ) {
+                        val body = didReceiveScriptMessage.body as? String ?: return
+                        if (body == "back") bridge.onBack()
+                        else if (body.startsWith("open:")) bridge.onOpen(body.removePrefix("open:"))
+                    }
+                }
+                config.userContentController.addScriptMessageHandler(handler, name = "madiEasy")
+            }
             val webView = WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config)
             webView.navigationDelegate = object : NSObject(), WKNavigationDelegateProtocol {
                 @ObjCSignatureOverride

@@ -24,3 +24,8 @@
 # Провайдер находится через ServiceLoader.
 -keep class uk.uuid.slf4j.android.** { *; }
 -dontwarn org.slf4j.**
+
+# Мостик webapp → приложение (WebView навигатора): методы зовёт JS по имени.
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

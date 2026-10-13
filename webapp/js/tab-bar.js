@@ -10,7 +10,7 @@
 import { el, openSheet } from './components.js';
 import { icons } from './icons.js';
 import { t } from './i18n.js';
-import { parseHash, onBeforeRoute, useTabStacks, tabStacks, savedTabStacks, switchTab, resetTab } from './router.js';
+import { parseHash, onBeforeRoute, useTabStacks, tabStacks, savedTabStacks, switchTab, resetTab, canGoBack } from './router.js';
 import { createTabStacks } from './tab-stacks.js';
 import { appState } from './main.js';
 
@@ -42,7 +42,7 @@ let bar = null;
 /** Открыт ли сейчас корень вкладки — там стрелка «назад» не нужна. */
 export function isTabRoot() {
     const stacks = tabStacks();
-    return stacks ? stacks.isRoot() : parseHash().path === '/schedule';
+    return stacks ? stacks.isRoot() : !canGoBack();
 }
 
 /** Шторка выбора, что открывает кнопка в центре. */

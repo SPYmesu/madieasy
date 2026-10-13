@@ -28,4 +28,14 @@ class NavigationHelpersTest {
         val day = listOf(lesson("08:15 - 09:45", "214"), lesson("11:35 - 13:05", "534"))
         assertEquals(DEFAULT_NAV_FROM, pickNavFromForLesson(day[1], day, 1))
     }
+
+    @Test
+    fun `адрес из мостика webapp становится экраном навигатора`() {
+        assertEquals(
+            NavigationRoute(from = "main-entrance-glk", to = "913н"),
+            parseNavHash("#/nav?from=main-entrance-glk&to=913%D0%BD"),
+        )
+        assertEquals(NavigationRoute(building = "lab"), parseNavHash("#/nav?building=lab"))
+        assertEquals(null, parseNavHash("#/settings"))
+    }
 }

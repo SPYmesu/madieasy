@@ -3,7 +3,10 @@ package su.spyme.madieasy.ui.navigation
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -20,6 +23,7 @@ actual fun MadiWebView(
     modifier: Modifier,
     onError: (String) -> Unit,
     backState: WebViewBackState?,
+    bridge: WebBridge?,
 ) {
     val errorCallback = remember(onError) { onError }
     AndroidView(
@@ -67,6 +71,17 @@ actual fun MadiWebView(
                         if (!request.isForMainFrame) return
                         errorCallback("HTTP ${error.errorCode}: ${error.description}")
                     }
+                }
+                if (bridge != null) {
+                    // Методы зовутся из потока JavaBridge — в UI-поток.
+                    val main = Handler(Looper.getMainLooper())
+                    addJavascriptInterface(object {
+                        @JavascriptInterface
+                        fun back() { main.post { bridge.onBack() } }
+
+                        @JavascriptInterface
+                        fun open(hash: String) { main.post { bridge.onOpen(hash) } }
+                    }, "MadiEasyApp")
                 }
                 tag = url
                 loadUrl(url)

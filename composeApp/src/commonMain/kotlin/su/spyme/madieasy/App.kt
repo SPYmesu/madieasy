@@ -637,7 +637,11 @@ fun App() {
                             NavigationScreen(
                                 from = route.from,
                                 to = route.to,
-                                onBack = backOrRoot(AppTab.NAVIGATOR)
+                                building = route.building,
+                                group = selectedSubject as? ScheduleSubject.FullTimeGroup,
+                                language = settings.language.code,
+                                onBack = backOrRoot(AppTab.NAVIGATOR),
+                                onOpen = { navController.navigate(it) },
                             )
                         }
                     }

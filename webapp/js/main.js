@@ -3,7 +3,7 @@
  * выбранная группа), здесь же подключается роутер и регистрируются
  * экраны.
  */
-import { applyTheme, loadTheme } from './theme.js';
+import { applyTheme, loadTheme, paletteFromParam } from './theme.js';
 import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { store } from './cache.js';
 import { atom } from './state.js';
@@ -113,10 +113,15 @@ async function bootSettings() {
     });
 }
 
+// Палитра приложения, когда webapp открыт в его WebView (`palette=`): экран
+// навигатора красится так же, как остальные экраны приложения.
+let appPalette = null;
+
 async function applySettingsToUi() {
     const { themeMode, language } = appState.settings.get();
     const customColors = appState.customColors.get();
-    const palette = themeMode === 'CUSTOM' && customColors ? customColors
+    const palette = appPalette ? appPalette
+                   : themeMode === 'CUSTOM' && customColors ? customColors
                    : themeMode === 'LIGHT' ? 'light'
                    : themeMode === 'SYSTEM' ? colorScheme()
                    : 'dark';
@@ -198,9 +203,13 @@ async function main() {
     // Признак загрузки внутри нативного WebView приложения (новости /
     // навигация): приложение добавляет ?native=1. В этом режиме webapp не
     // рисует свой topBar — нативный экран уже даёт заголовок и кнопку назад.
-    if (new URLSearchParams(location.search).get('native') === '1') {
+    const launchParams = new URLSearchParams(location.search);
+    if (launchParams.get('native') === '1') {
         const root = document.documentElement;
         root.classList.add('native-embed');
+        // shell=1 — приложение не рисует свою шапку над экраном, её рисуем мы.
+        if (launchParams.get('shell') === '1') root.classList.add('app-shell');
+        appPalette = paletteFromParam(launchParams.get('palette'));
         // Приложения до 0.7.18 создают WebView с высотой WRAP_CONTENT: начальный
         // блок там нулевой, и ни vh, ни height: 100% не дают высоты — экран
         // маршрута схлопывался в чёрный. innerHeight при этом верный.
@@ -221,6 +230,9 @@ async function main() {
 
     dbg.step(`${envInfo} — bootSettings…`);
     await withTimeout('bootSettings', 8000, bootSettings());
+    // Язык приложения, открывшего нас в своём WebView.
+    const appLanguage = launchParams.get('native') === '1' && launchParams.get('lang');
+    if (appLanguage) appState.settings.update(s => ({ ...s, language: appLanguage }));
 
     // Рантайм-проба доступности навигации. Гоняем параллельно с i18n/темой
     // (результат нужен только к моменту роутинга ниже), чтобы не тормозить

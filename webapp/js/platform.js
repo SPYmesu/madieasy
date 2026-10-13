@@ -162,6 +162,26 @@ export const backButton = isTelegram
     }
     : NOOP_BACK;
 
+// --- приложение MadiEasy -----------------------------------------------
+//
+// Навигатор в приложении — наш webapp в WebView, по экрану webapp на
+// нативный экран. Переход на другой экран и «назад» с первого делает
+// нативный стек: тогда работают системная «назад» и повторное нажатие на
+// вкладку. Android даёт объект MadiEasyApp (addJavascriptInterface), iOS —
+// обработчик сообщений madiEasy (WKScriptMessageHandler).
+
+export const appBridge = {
+    get available() { return !!(window.MadiEasyApp || window.webkit?.messageHandlers?.madiEasy); },
+    open(hash) {
+        if (window.MadiEasyApp) window.MadiEasyApp.open(hash);
+        else window.webkit.messageHandlers.madiEasy.postMessage('open:' + hash);
+    },
+    back() {
+        if (window.MadiEasyApp) window.MadiEasyApp.back();
+        else window.webkit.messageHandlers.madiEasy.postMessage('back');
+    },
+};
+
 // --- свайп «свернуть» ---------------------------------------------------
 //
 // Telegram сворачивает мини-приложение свайпом вниз — жест ловит сам

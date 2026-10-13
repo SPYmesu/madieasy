@@ -63,4 +63,5 @@ data class TeacherScheduleRoute(
 data class NavigationRoute(
     val from: String? = null,
     val to: String? = null,
+    val building: String? = null,
 )

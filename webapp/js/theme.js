@@ -15,6 +15,13 @@ const COLOR_KEYS = [
     'outline', 'outlineVariant',
 ];
 
+/** Палитра из адреса страницы: цвета в порядке COLOR_KEYS, hex без «#» через «-». */
+export function paletteFromParam(raw) {
+    const parts = (raw || '').split('-');
+    if (parts.length !== COLOR_KEYS.length || !parts.every(p => /^[0-9a-f]{6}$/i.test(p))) return null;
+    return Object.fromEntries(COLOR_KEYS.map((key, i) => [key, '#' + parts[i]]));
+}
+
 export async function loadTheme() {
     if (themeCache) return themeCache;
     try {

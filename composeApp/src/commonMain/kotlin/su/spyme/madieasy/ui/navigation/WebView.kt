@@ -39,6 +39,15 @@ class WebViewBackState {
 }
 
 /**
+ * Что страница webapp просит у приложения (`appBridge` в webapp/js/platform.js):
+ * «назад» с первого экрана и переход на другой свой экран (`#/nav?…`).
+ */
+class WebBridge(
+    val onBack: () -> Unit,
+    val onOpen: (hash: String) -> Unit,
+)
+
+/**
  * Тонкая обёртка над платформенным WebView. Используется экраном
  * indoor-навигации: мобилка показывает тот же `/nav`, что и WebApp,
  * поэтому весь UI маршрута живёт в `webapp/` и тащить его второй раз
@@ -50,6 +59,7 @@ class WebViewBackState {
  *  fallback-UI.
  * @param backState если передан, WebView прописывает в него доступ к
  *  своей истории — чтобы экран мог сделать «назад» внутри WebView.
+ * @param bridge если передан, странице доступен мостик к приложению.
  */
 @Composable
 expect fun MadiWebView(
@@ -57,6 +67,7 @@ expect fun MadiWebView(
     modifier: Modifier = Modifier,
     onError: (String) -> Unit = {},
     backState: WebViewBackState? = null,
+    bridge: WebBridge? = null,
 )
 
 /**
@@ -107,31 +118,34 @@ fun WebScreen(
                 onError = { lastError = it },
                 backState = backState,
             )
-            val err = lastError
-            if (err != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(text = errorTitle, style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { openUrl(url) }) {
-                            Text(LocalStrings.current.navOpenInBrowser)
-                        }
-                    }
-                }
+            lastError?.let { WebLoadError(errorTitle, it, url) }
+        }
+    }
+}
+
+/** Страница не открылась: что случилось и кнопка «открыть в браузере». */
+@Composable
+fun WebLoadError(title: String, error: String, url: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(onClick = { openUrl(url) }) {
+                Text(LocalStrings.current.navOpenInBrowser)
             }
         }
     }

@@ -25,7 +25,7 @@
  */
 
 import { event as analyticsEvent } from './analytics.js';
-import { backButton } from './platform.js';
+import { backButton, appBridge } from './platform.js';
 
 const screens = new Map(); // pattern -> { render(params) -> Promise<HTMLElement>, name }
 const before  = []; // массив хуков (route) -> void | Promise<void>, дёргаются перед рендером
@@ -99,11 +99,22 @@ export function replaceHash(hash) {
     history.replaceState(history.state, '', hash);
 }
 
+/** Есть ли куда вернуться: в приложении об этом говорит само приложение (`back=1`). */
+export function canGoBack() {
+    if (tabs) return tabs.canGoBack();
+    if (appBridge.available) return new URLSearchParams(location.search).get('back') === '1';
+    return history.length > 1;
+}
+
 export function navigate(hash, { replace = false } = {}) {
     if (!hash.startsWith('#')) hash = '#' + hash;
     if (tabs) {
         if (replace) tabs.replace(hash); else tabs.push(hash);
         show(tabs.current());
+        return;
+    }
+    if (appBridge.available && !replace) {
+        appBridge.open(hash);
         return;
     }
     if (location.hash === hash) {
@@ -121,7 +132,7 @@ export function navigate(hash, { replace = false } = {}) {
 
 export function back() {
     if (!tabs) {
-        history.back();
+        if (appBridge.available) appBridge.back(); else history.back();
         return;
     }
     const prev = tabs.back();
