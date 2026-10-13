@@ -37,6 +37,7 @@ import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
 import su.spyme.madieasy.server.service.MadiService
+import java.security.MessageDigest
 
 private val log = LoggerFactory.getLogger("WebhookRoute")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -70,6 +71,13 @@ fun Route.botRoutes(
         uploadChatId = config.adminChatId,
     )
     post(config.webhookPath) {
+        // Секрет сверяется до чтения тела: чужой запрос не разбирается и ничего не запускает.
+        val secret = call.request.headers["X-Telegram-Bot-Api-Secret-Token"].orEmpty()
+        if (!MessageDigest.isEqual(secret.toByteArray(), bot.webhookSecret.toByteArray())) {
+            registry.counter("bot_updates_rejected_total").increment()
+            call.respond(HttpStatusCode.Forbidden)
+            return@post
+        }
         val raw = call.receiveText()
         call.respond(HttpStatusCode.OK)
 

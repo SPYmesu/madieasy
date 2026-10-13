@@ -23,6 +23,8 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.slf4j.LoggerFactory
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Минимальная обёртка над Telegram Bot API. Здесь только те методы,
@@ -57,9 +59,22 @@ class TelegramBot(
 
     private fun endpoint(method: String) = "https://api.telegram.org/bot$token/$method"
 
+    /**
+     * Секрет вебхука: Telegram повторяет его в заголовке
+     * `X-Telegram-Bot-Api-Secret-Token` каждого обновления, и вебхук других
+     * запросов не принимает. Выводится из токена бота (HMAC-SHA256, hex — это
+     * допустимые для Telegram символы), поэтому отдельной настройки не требует,
+     * а после каждого старта setWebhook регистрирует тот же секрет.
+     */
+    val webhookSecret: String = Mac.getInstance("HmacSHA256")
+        .apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
+        .doFinal("webhook-secret".toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
     suspend fun setWebhook(url: String): Boolean {
         val body = buildJsonObject {
             put("url", JsonPrimitive(url))
+            put("secret_token", JsonPrimitive(webhookSecret))
             put("drop_pending_updates", JsonPrimitive(true))
             // chosen_inline_result в дефолтный allow-list Telegram НЕ входит,
             // поэтому подписываемся явно. Без этого продуктовая панель
