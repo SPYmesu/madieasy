@@ -319,7 +319,9 @@ function renderRoute(params) {
             state.to = route.to.id;
             fromInput.setValue(route.from.displayName);
             toInput.setValue(route.to.displayName);
-            toMeta.textContent = layerLabel(layerOf(route.to));
+            // Этаж рядом с целью — если его нет в самом названии («Актовый зал (ГК, 3 этаж)»).
+            const toLayer = layerLabel(layerOf(route.to));
+            toMeta.textContent = route.to.displayName.includes(toLayer) ? '' : toLayer;
             replaceHash(`#/nav?from=${encodeURIComponent(state.from)}&to=${encodeURIComponent(state.to)}`);
             rememberRoute(route);
             if (state.layers.length > 0) {

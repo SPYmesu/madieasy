@@ -90,7 +90,7 @@ export function renderNavHome(params) {
         children: [
             el('div.nav-home-head', null, toInput.root, fromRow),
             lessonHost,
-            recent.length ? el('h2.section-title', null, t('navRecent')) : null,
+            recent.length ? el('h2.menu-section-title', null, t('navRecent')) : null,
             recent.length ? el('div.nav-recent', null, ...recent.map(r =>
                 el('button.nav-recent-row', { type: 'button', onClick: () => navigate(routeHash(r.from, r.to)) },
                     el('span.nav-recent-ic', null, icons.msHistory()),
@@ -102,7 +102,7 @@ export function renderNavHome(params) {
 
     loadBuildings().then(list => {
         buildingsHost.replaceChildren(
-            el('h2.section-title', null, t('navBuildings')),
+            el('h2.menu-section-title', null, t('navBuildings')),
             el('div.nav-buildings', null, ...list.map(b =>
                 el('button.nav-building', { type: 'button', onClick: () => navigate(`#/nav?building=${encodeURIComponent(b.id)}`) },
                     el('b', null, b.shortName), el('span', null, b.name)))),
