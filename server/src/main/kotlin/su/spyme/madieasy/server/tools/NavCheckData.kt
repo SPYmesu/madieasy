@@ -18,9 +18,9 @@ import kotlin.system.exitProcess
  *   - длины рёбер положительные;
  *   - алиасы не дублируются между разными кабинетами;
  *   - все room достижимы хотя бы от одного главного входа (`isMain: true`);
- *   - для каждого узла-кабинета (room/bridge/entrance) в соответствующем SVG-плане
- *     есть элемент с тем же id;
- *   - dangling references в `edges` не остались после загрузки.
+ *   - для каждого узла графа, кроме точек двора (yard-N, они в SVG не рисуются), в плане
+ *     его этажа есть элемент с тем же id; расхождение и отсутствие плана — ошибки;
+ *   - нет рёбер, ведущих к несуществующему узлу (рёбра к нерабочим лифтам не в счёт).
  *
  * Exit code 0 — данные валидны, 1 — найдены ошибки.
  */
@@ -46,11 +46,12 @@ fun main(args: Array<String>) {
         exitProcess(1)
     }
 
+    navData.danglingEdges.forEach { errors += "Ребро $it ссылается на несуществующий узел" }
     checkPositiveLengths(navData.graph, errors)
     checkAliasDuplicates(navData.aliases, errors)
     checkConnectivity(navData.graph, errors, warnings)
     if (svgDir != null && svgDir.isDirectory) {
-        checkSvgIdsMatch(navData.graph, svgDir, warnings)
+        checkSvgIdsMatch(navData.graph, svgDir, errors)
     } else if (svgDir != null) {
         warnings += "SVG-директории $svgDir нет — пропускаю проверку соответствия id."
     }
@@ -115,50 +116,26 @@ private fun checkConnectivity(
     }
 }
 
-private fun checkSvgIdsMatch(graph: NavGraph, svgDir: File, warnings: MutableList<String>) {
-    // Группируем узлы по слою «<building>:<floor>». Узлы без building/floor
-    // (yard-junction'ы) живут на campus-слое — проверяем их по `_campus.svg`.
+private fun checkSvgIdsMatch(graph: NavGraph, svgDir: File, errors: MutableList<String>) {
+    // Узлы группируются по плану этажа «<building>/<floor>.svg». Точки двора (yard-N)
+    // — чисто графовые: `_campus.svg` это контур по OSM, их там никто не рисует.
+    // Лестницы и лифты рисуются поэтажными экземплярами (`stairs-glk-a:1`) на плане
+    // своего этажа, так что проверяются тем же правилом, что и кабинеты.
     val idRe = Regex("""id="([^"]+)"""")
-    val byLayer = graph.allNodes()
-        .filter { it.kind != NodeKind.STAIRS && it.kind != NodeKind.ELEVATOR }
-        .groupBy { node ->
-            val b = node.building
-            val f = node.floor
-            if (b != null && f != null && node.kind != NodeKind.YARD_JUNCTION) "$b:$f" else "campus"
-        }
-    for ((layer, nodes) in byLayer) {
-        val svgFile = if (layer == "campus") {
-            File(svgDir, "_campus.svg")
-        } else {
-            val (b, f) = layer.split(':')
-            File(svgDir, "$b/$f.svg")
-        }
+    val byPlan = graph.allNodes()
+        .filter { it.kind != NodeKind.YARD_JUNCTION }
+        .groupBy { node -> "${node.building}/${node.floor}.svg" }
+    for ((plan, nodes) in byPlan) {
+        val svgFile = File(svgDir, plan)
         if (!svgFile.isFile) {
-            warnings += "Нет SVG-плана $svgFile для слоя $layer"
+            errors += "Нет SVG-плана $svgFile"
             continue
         }
         val svgIds = idRe.findAll(svgFile.readText()).map { it.groupValues[1] }.toSet()
         for (node in nodes) {
-            // Поэтажные инстансы лестниц/лифтов рисуются на SVG-плане
-            // соответствующего этажа: на 1-м этаже это `stairs-glk-a:1`.
-            // Из id графа мы их уже отфильтровали выше; здесь проверяем
-            // обычные room/junction/entrance/bridge.
             if (node.id !in svgIds) {
-                warnings += "В $svgFile нет элемента с id=\"${node.id}\""
+                errors += "В $svgFile нет элемента с id=\"${node.id}\""
             }
-        }
-    }
-    // Отдельно проверяем поэтажные инстансы лестниц и лифтов.
-    val poEtazhno = graph.allNodes()
-        .filter { it.kind == NodeKind.STAIRS || it.kind == NodeKind.ELEVATOR }
-    for (node in poEtazhno) {
-        val b = node.building ?: continue
-        val f = node.floor ?: continue
-        val svgFile = File(svgDir, "$b/$f.svg")
-        if (!svgFile.isFile) continue // уже сообщили об отсутствии плана
-        val svgIds = idRe.findAll(svgFile.readText()).map { it.groupValues[1] }.toSet()
-        if (node.id !in svgIds) {
-            warnings += "В $svgFile нет элемента с id=\"${node.id}\" (поэтажный инстанс)"
         }
     }
 }

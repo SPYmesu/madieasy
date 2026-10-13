@@ -40,6 +40,9 @@ internal object Weights {
  */
 class DataLoader private constructor(private val read: (String) -> String?) {
 
+    /** Id нерабочих лестниц и лифтов (без номера этажа): рёбра к ним выбрасываются намеренно. */
+    private val removedVertical = HashSet<String>()
+
     companion object {
         private val json = Json {
             ignoreUnknownKeys = true
@@ -95,7 +98,8 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         // Названия кабинетов и входов нужны и в каталоге, и в ответе маршрута.
         val withRoomNames = applyRoomNames(rawNodes, aliases, buildings.flatMap { it.entrances })
 
-        val edgesByNode = buildAdjacency(withRoomNames.keys, rawEdges)
+        val dangling = mutableListOf<String>()
+        val edgesByNode = buildAdjacency(withRoomNames.keys, rawEdges, dangling)
 
         val searchIndex = buildSearchIndex(withRoomNames, aliases)
 
@@ -105,7 +109,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             edgesByNode = edgesByNode,
             roomsBySearchKey = searchIndex,
         )
-        return NavData(graph, aliases)
+        return NavData(graph, aliases, dangling)
     }
 
     private fun collectBuildingGraph(
@@ -126,7 +130,10 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                     // вычеркиваем из графа — и поэтажные инстансы, и привязки
                     // к нему в edges. Так помечаются служебные/пожарные лестницы
                     // и сломанные лифты: маршруты по ним не строятся.
-                    if (!n.working) continue
+                    if (!n.working) {
+                        removedVertical += n.id
+                        continue
+                    }
                     poEtazhno[n.id] = n
                 }
                 else -> flat[n.id] = n
@@ -192,10 +199,9 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             }
         }
 
-        // Рёбра из JSON. Если конец ссылается на нерабочий лифт — узла
-        // под таким ключом в outNodes нет, тихо выкидываем такое ребро.
+        // Рёбра из JSON. Ребро к нерабочему лифту выкинет buildAdjacency,
+        // к несуществующему узлу — доложит как висячее.
         for (e in file.edges) {
-            if (e.a !in outNodes || e.b !in outNodes) continue
             val kind = e.kind
             val weight = baseWeight(kind, e.lengthM)
             outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
@@ -337,10 +343,16 @@ class DataLoader private constructor(private val read: (String) -> String?) {
     private fun buildAdjacency(
         validNodes: Set<NodeId>,
         edges: List<Edge>,
+        dangling: MutableList<String>,
     ): Map<NodeId, List<Edge>> {
         val result = HashMap<NodeId, MutableList<Edge>>()
         for (e in edges) {
-            if (e.a !in validNodes || e.b !in validNodes) continue
+            if (e.a !in validNodes || e.b !in validNodes) {
+                val toRemovedVertical = e.a.substringBefore(':') in removedVertical ||
+                    e.b.substringBefore(':') in removedVertical
+                if (!toRemovedVertical) dangling += "${e.a} ↔ ${e.b}"
+                continue
+            }
             result.getOrPut(e.a) { mutableListOf() } += e
             result.getOrPut(e.b) { mutableListOf() } += e
         }
@@ -380,10 +392,15 @@ class DataLoader private constructor(private val read: (String) -> String?) {
 
 }
 
-/** Готовый граф плюс плоский список алиасов для [AliasResolver]. */
+/**
+ * Готовый граф плюс плоский список алиасов для [AliasResolver].
+ * [danglingEdges] — рёбра («a ↔ b»), чей конец не существует в графе; в граф они не попали.
+ * Рёбра к нерабочим лестницам и лифтам сюда не входят: их выбрасывают намеренно.
+ */
 data class NavData(
     val graph: NavGraph,
     val aliases: List<AliasEntry>,
+    val danglingEdges: List<String> = emptyList(),
 )
 
 /**
