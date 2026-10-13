@@ -209,14 +209,17 @@ export function isoDate(date) {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-/** Зеркало IcsExporter.exportEnd: конец теории по учебному графику, без него — конец полугодия. */
+/**
+ * Зеркало IcsExporter.exportEnd: конец теории по учебному графику, без него — конец
+ * календарного полугодия (30 июня или 31 декабря), не раньше сегодня.
+ */
 export function exportEnd(today, calendar) {
     const iso = isoDate(today);
     const theory = (calendar?.semesters || []).flatMap(s => s.activities || [])
         .filter(a => a.type === 'THEORY' && a.end && a.end >= iso)
         .sort((a, b) => a.start.localeCompare(b.start))[0];
     if (theory) return dateFromIso(theory.end);
-    return today.getMonth() + 1 >= 7 ? new Date(today.getFullYear(), 11, 31) : new Date(today.getFullYear(), 4, 31);
+    return today.getMonth() + 1 >= 7 ? new Date(today.getFullYear(), 11, 31) : new Date(today.getFullYear(), 5, 30);
 }
 
 export function shouldShowLesson(lesson, weekType) {
