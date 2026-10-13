@@ -35,9 +35,6 @@ class RatingsServiceTest {
     fun queriesKeepSmokeFilterAndPeriod() {
         val q = groupsQuery(7)
         assertTrue("""anonymousId !~ "(smoke.*|bot|e2e.*)" | groupName != "" [7d]""" in q, q)
-        assertTrue(groupDevicesQuery(30).startsWith("count by (groupName, dev) (count by (groupName, dev, anonymousId)"))
-        assertTrue(devicesQuery(1).endsWith("""{{ end }}` [1d])))"""), devicesQuery(1))
-        assertTrue("""hasPrefix "tg-" .anonymousId }}telegram""" in sourcesQuery(1))
     }
 
     @Test

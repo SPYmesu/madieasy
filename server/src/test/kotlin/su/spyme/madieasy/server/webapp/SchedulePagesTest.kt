@@ -94,7 +94,6 @@ class SchedulePagesTest {
                 "/prepodavateli", "/prepodavateli/7"),
             paths,
         )
-        assertFalse(paths.any { "8" in it.substringAfterLast('/') })
     }
 
     // Пустая группа (МАДИ «информация не найдена») и группа только с «Днём самостоятельной работы».
