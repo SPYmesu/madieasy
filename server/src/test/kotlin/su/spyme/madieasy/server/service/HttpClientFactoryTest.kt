@@ -2,6 +2,7 @@ package su.spyme.madieasy.server.service
 
 import okhttp3.Dns
 import java.net.InetAddress
+import java.net.UnknownHostException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import kotlin.test.Test
@@ -69,7 +70,21 @@ class HttpClientFactoryTest {
     @Test
     fun `нерезолвящиеся выходы откатываются на системный резолвер`() {
         val delegate = object : Dns { override fun lookup(hostname: String) = listOf(InetAddress.getByName("192.0.2.7")) }
-        val dns = madiDns(listOf("этого-имени-нет.invalid"), delegate)
+        // Резолвер подменён: настоящий DNS в тесте не нужен (и под VPN отвечает чем попало).
+        val dns = madiDns(listOf("exit-a", "exit-b"), delegate) { throw UnknownHostException(it) }
         assertEquals(listOf("192.0.2.7"), dns.lookup(MADI_HOST).map { it.hostAddress })
+    }
+
+    @Test
+    fun `выход, который не резолвится, пропускается, остальные остаются по порядку`() {
+        val delegate = object : Dns { override fun lookup(hostname: String) = listOf(InetAddress.getByName("192.0.2.7")) }
+        val dns = madiDns(listOf("exit-a", "exit-b", "exit-c"), delegate) { host ->
+            when (host) {
+                "exit-a" -> listOf(InetAddress.getByName("198.51.100.1"))
+                "exit-b" -> throw UnknownHostException(host)
+                else -> listOf(InetAddress.getByName("203.0.113.9"))
+            }
+        }
+        assertEquals(listOf("198.51.100.1", "203.0.113.9"), dns.lookup(MADI_HOST).map { it.hostAddress })
     }
 }

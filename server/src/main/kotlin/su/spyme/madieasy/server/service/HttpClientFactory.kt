@@ -70,13 +70,17 @@ internal fun parseEgress(raw: String?): List<String> =
  *
  * Пустой или целиком нерезолвящийся список означает обычный системный путь.
  */
-internal fun madiDns(egress: List<String>, delegate: Dns = Dns.SYSTEM): Dns {
+internal fun madiDns(
+    egress: List<String>,
+    delegate: Dns = Dns.SYSTEM,
+    resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+): Dns {
     if (egress.isEmpty()) return delegate
     return object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             if (!hostname.equals(MADI_HOST, ignoreCase = true)) return delegate.lookup(hostname)
             val resolved = egress.flatMap { host ->
-                runCatching { InetAddress.getAllByName(host).toList() }.getOrElse { emptyList() }
+                runCatching { resolve(host) }.getOrElse { emptyList() }
             }
             return resolved.ifEmpty { delegate.lookup(hostname) }
         }
