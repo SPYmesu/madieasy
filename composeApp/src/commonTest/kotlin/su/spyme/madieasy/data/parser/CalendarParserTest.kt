@@ -129,6 +129,28 @@ class CalendarParserTest {
         assertEquals("Производственная практика", internship.rawTitle)
     }
 
+    // Виды деятельности из справочника МАДИ (docs/MADI_API.md, calendar).
+    @Test
+    fun parseCalendar_classifies_madi_activities() {
+        val titles = listOf(
+            "Начало 1-го семестра" to ActivityType.SEMESTER_START,
+            "Теоретические занятия" to ActivityType.THEORY,
+            "Экзаменационная сессия" to ActivityType.EXAM_SESSION,
+            "Производственная практика" to ActivityType.INTERNSHIP_PRODUCTION,
+            "Учебная практика" to ActivityType.INTERNSHIP_ACADEMIC,
+            "Каникулы" to ActivityType.VACATION,
+        )
+        val rows = titles.joinToString("") { (title, _) -> "<tr><td>01-09-2025</td><td>20-12-2025</td><td>$title</td></tr>" }
+        val html = """
+            <table id="uch_info"><tr><th>Курс</th><td>1</td></tr></table>
+            <table class="timetable"><tr><th colspan="3">1 Семестр</th></tr>$rows</table>
+        """.trimIndent()
+
+        val activities = CalendarParser.parseCalendar(html)!!.semesters.single().activities
+
+        assertEquals(titles.map { it.second }, activities.map { it.type })
+    }
+
     @Test
     fun parseCalendar_returns_null_for_not_found() {
         assertNull(CalendarParser.parseCalendar("Информация не найдена"))
