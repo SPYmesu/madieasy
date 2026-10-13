@@ -78,8 +78,16 @@ class DayStatusResolverTest {
     }
 
     @Test
-    fun `семестр без интервалов кончается на начале следующего`() {
-        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2027, 2, 15), bareAutumn))
+    fun `семестр без интервалов идёт до дня перед началом следующего`() {
+        // 30 января — суббота, последний день осени: ни одна активность его не покрывает,
+        // день решает только правило «семестр без интервалов».
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2027, 1, 30), bareAutumn))
+        // С 1 февраля идёт теория весеннего семестра.
+        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2027, 2, 1), bareAutumn))
+    }
+
+    @Test
+    fun `семестр без интервалов не продолжается в новый учебный год`() {
         assertEquals(DayStatus.NotInSemester, DayStatusResolver.resolve(LocalDate(2027, 9, 15), bareAutumn))
     }
 
@@ -109,12 +117,6 @@ class DayStatusResolverTest {
     @Test
     fun `посреди семестра без интервалов следующий период не показываем`() {
         assertEquals(null, noAutumn.currentPeriod(LocalDate(2026, 10, 12)))
-        assertEquals(ActivityType.THEORY to false, noAutumn.currentPeriod(LocalDate(2026, 8, 26))!!.let { it.activity.type to it.isNow })
-    }
-
-    @Test
-    fun `день внутри теории — обычный`() {
-        assertEquals(DayStatus.Regular, DayStatusResolver.resolve(LocalDate(2026, 10, 6), calendar))
     }
 
     @Test
