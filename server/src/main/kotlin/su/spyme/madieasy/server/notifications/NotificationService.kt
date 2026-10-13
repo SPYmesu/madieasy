@@ -90,11 +90,18 @@ class NotificationService(
                 }
                 val calendar = state.calendar?.let { runCatching { madi.getCalendar(it) }.getOrNull() }
                 for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now)) {
-                    if (!io { store.markSent(userId, "${n.triggerAtMillis}:${n.title}") }) continue
+                    val occurrenceId = "${n.triggerAtMillis}:${n.title}"
+                    if (!io { store.markSent(userId, occurrenceId) }) continue
                     val result = bot.send(userId, notificationText(n))
                     registry.counter("notifications_sent_total", "outcome", result.name.lowercase()).increment()
-                    // Заблокировал бота — слать больше некому.
-                    if (result == TelegramBot.SendResult.FORBIDDEN) io { store.delete(userId) }
+                    when (result) {
+                        // Заблокировал бота — слать больше некому.
+                        TelegramBot.SendResult.FORBIDDEN -> io { store.delete(userId) }
+                        // Не дошло (лимит, сеть, 5xx): отметку снимаем, и следующий тик
+                        // в пределах окна отправит уведомление снова.
+                        TelegramBot.SendResult.FAILED -> io { store.unmarkSent(userId, occurrenceId) }
+                        TelegramBot.SendResult.OK -> Unit
+                    }
                 }
             }.onFailure { log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}") }
         }

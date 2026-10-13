@@ -1,0 +1,118 @@
+package su.spyme.madieasy.server.notifications
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import su.spyme.madieasy.data.model.DaySchedule
+import su.spyme.madieasy.data.model.Frequency
+import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.Lesson
+import su.spyme.madieasy.data.model.LessonType
+import su.spyme.madieasy.data.model.NotificationSettings
+import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.server.bot.TelegramBot
+import su.spyme.madieasy.server.cache.CacheService
+import su.spyme.madieasy.server.offlineMadi
+import su.spyme.madieasy.server.seed
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class NotificationServiceTest {
+
+    private val userId = 42L
+    private val group = Group(1, "Z9_TEST_NONEXISTENT")
+
+    // Понедельник 12 октября: первая пара в 09:55, уведомление за 30 минут — в 09:25.
+    private val schedule = WeekSchedule(
+        listOf(DaySchedule("Понедельник", listOf(Lesson("09:55 - 11:25", "Z9_TEST_NONEXISTENT", LessonType.LAB, Frequency.WEEKLY, "", "")))),
+    )
+    private fun moscow(h: Int, m: Int, s: Int = 0) =
+        LocalDateTime(2026, 10, 12, h, m, s).toInstant(TimeZone.of("Europe/Moscow"))
+
+    /** Хранилище в памяти: настоящий [NotificationStore] ходит в Postgres. */
+    private class MemoryStore(private val users: List<Pair<Long, NotificationState>>) : NotificationStore("", "", "") {
+        val sent = mutableSetOf<Pair<Long, String>>()
+        var deleted = mutableListOf<Long>()
+        override fun all() = users
+        override fun markSent(userId: Long, occurrenceId: String) = sent.add(userId to occurrenceId)
+        override fun unmarkSent(userId: Long, occurrenceId: String) { sent.remove(userId to occurrenceId) }
+        override fun delete(userId: Long): Int { deleted += userId; return 1 }
+        override fun put(userId: Long, state: NotificationState) = 1
+        override fun cleanupSent() = 0
+    }
+
+    /** Telegram, который отвечает на очередные sendMessage заданными статусами; по умолчанию — 200. */
+    private class FakeTelegram(vararg statuses: HttpStatusCode) {
+        private val queue = statuses.toMutableList()
+        val attempts = CopyOnWriteArrayList<String>()
+        val client = HttpClient(MockEngine { request ->
+            attempts += request.url.encodedPath
+            val status = synchronized(queue) { queue.removeFirstOrNull() } ?: HttpStatusCode.OK
+            val body = if (status == HttpStatusCode.OK) """{"ok":true,"result":{}}"""
+            else """{"ok":false,"error_code":${status.value},"description":"x"}"""
+            respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+    }
+
+    private fun service(store: MemoryStore, telegram: FakeTelegram): NotificationService {
+        val cache = CacheService(SimpleMeterRegistry())
+        cache.seed("weekType", WeekType.UNKNOWN)
+        cache.seed("weekCalendar", emptyList<su.spyme.madieasy.data.model.WeekCalendarEntry>())
+        cache.seed("schedule:${group.id}", schedule)
+        val bot = TelegramBot(telegram.client, "123456:Z9_TEST_NONEXISTENT", "https://example.invalid", SimpleMeterRegistry())
+        return NotificationService(store, offlineMadi(cache), bot, SimpleMeterRegistry())
+    }
+
+    private val state = NotificationState(NotificationSettings(firstLessonEnabled = true, firstLessonMinutes = 30), group)
+
+    private fun sendCalls(telegram: FakeTelegram) = telegram.attempts.count { it.endsWith("/sendMessage") }
+
+    @Test
+    fun `уведомление, которое Telegram не принял, уходит повторно в пределах окна`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        val telegram = FakeTelegram(HttpStatusCode.TooManyRequests)
+        val service = service(store, telegram)
+
+        service.tick(moscow(9, 25))
+        assertEquals(1, sendCalls(telegram))
+
+        service.tick(moscow(9, 25, 30))
+        assertEquals(2, sendCalls(telegram))
+    }
+
+    @Test
+    fun `принятое уведомление не дублируется на следующих тиках`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        val telegram = FakeTelegram()
+        val service = service(store, telegram)
+
+        service.tick(moscow(9, 25))
+        service.tick(moscow(9, 25, 20))
+        service.tick(moscow(9, 25, 40))
+
+        assertEquals(1, sendCalls(telegram))
+    }
+
+    @Test
+    fun `заблокировавшему бота не пишем повторно и забываем его`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        val telegram = FakeTelegram(HttpStatusCode.Forbidden)
+        val service = service(store, telegram)
+
+        service.tick(moscow(9, 25))
+        service.tick(moscow(9, 25, 30))
+
+        assertEquals(1, sendCalls(telegram))
+        assertEquals(listOf(userId), store.deleted)
+    }
+}

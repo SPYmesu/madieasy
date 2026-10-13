@@ -25,7 +25,8 @@ data class NotificationState(
  * ключ в `notifications_sent`. Схему сервер создаёт сам при старте.
  */
 // соединение на каждый вызов — запросов единицы в минуту; пул, если их станет сотни в секунду
-class NotificationStore(private val url: String, private val user: String, private val password: String) {
+// open — чтобы рассылку можно было проверить на хранилище в памяти, без Postgres
+open class NotificationStore(private val url: String, private val user: String, private val password: String) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -59,7 +60,7 @@ class NotificationStore(private val url: String, private val user: String, priva
         }
     }
 
-    fun put(userId: Long, state: NotificationState) = db { c ->
+    open fun put(userId: Long, state: NotificationState) = db { c ->
         c.prepareStatement(
             """
             INSERT INTO notification_users (tg_user_id, state) VALUES (?, ?::jsonb)
@@ -72,14 +73,14 @@ class NotificationStore(private val url: String, private val user: String, priva
         }
     }
 
-    fun delete(userId: Long) = db { c ->
+    open fun delete(userId: Long) = db { c ->
         c.prepareStatement("DELETE FROM notification_users WHERE tg_user_id = ?").use { st ->
             st.setLong(1, userId)
             st.executeUpdate()
         }
     }
 
-    fun all(): List<Pair<Long, NotificationState>> = db { c ->
+    open fun all(): List<Pair<Long, NotificationState>> = db { c ->
         c.createStatement().use { st ->
             st.executeQuery("SELECT tg_user_id, state FROM notification_users").use { rs ->
                 buildList {
@@ -93,7 +94,7 @@ class NotificationStore(private val url: String, private val user: String, priva
     }
 
     /** true — записали впервые и уведомление можно слать; false — уже отправлено. */
-    fun markSent(userId: Long, occurrenceId: String): Boolean = db { c ->
+    open fun markSent(userId: Long, occurrenceId: String): Boolean = db { c ->
         c.prepareStatement(
             "INSERT INTO notifications_sent (tg_user_id, occurrence_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
         ).use { st ->
@@ -103,8 +104,18 @@ class NotificationStore(private val url: String, private val user: String, priva
         }
     }
 
+    /** Снимает отметку [markSent]: Telegram уведомление не принял, следующий тик в окне повторит отправку. */
+    open fun unmarkSent(userId: Long, occurrenceId: String) = db { c ->
+        c.prepareStatement("DELETE FROM notifications_sent WHERE tg_user_id = ? AND occurrence_id = ?").use { st ->
+            st.setLong(1, userId)
+            st.setString(2, occurrenceId)
+            st.executeUpdate()
+        }
+        Unit
+    }
+
     /** Отметки старше недели: окно рассылки — минута, дольше их хранить незачем. */
-    fun cleanupSent() = db { c ->
+    open fun cleanupSent() = db { c ->
         c.createStatement().use { it.executeUpdate("DELETE FROM notifications_sent WHERE sent_at < now() - interval '7 days'") }
     }
 }
