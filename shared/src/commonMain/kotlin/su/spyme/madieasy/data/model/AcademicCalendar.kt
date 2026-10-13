@@ -120,6 +120,13 @@ private val PERIOD_TYPES = setOf(
  * Посреди семестра, по которому МАДИ не выложил интервалов, — ничего: следующий
  * период там уже в другом семестре, и «дальше занятия с …» звучало бы как «пар нет».
  */
+/** Сессия по графику, которая идёт на [today], иначе ближайшая следующая. */
+fun AcademicCalendar.examSession(today: LocalDate): DateRange? =
+    semesters.flatMap { it.activities }
+        .filter { it.type == ActivityType.EXAM_SESSION && it.end != null && it.end >= today }
+        .minByOrNull { it.start }
+        ?.let { DateRange(it.start, it.end!!) }
+
 fun AcademicCalendar.currentPeriod(today: LocalDate): AcademicPeriod? {
     val periods = semesters.flatMap { it.activities }.filter { it.type in PERIOD_TYPES && it.end != null }
     periods.firstOrNull { today in it.start..it.end!! }?.let { return AcademicPeriod(it, isNow = true) }

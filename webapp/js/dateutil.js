@@ -164,22 +164,36 @@ const PERIOD_KEYS = {
  * графику, или null. Зеркало currentPeriod + periodText из shared.
  */
 export function periodText(calendar, today) {
+    const period = currentPeriod(calendar, today);
+    if (!period) return null;
+    const p = period.activity;
+    return t(period.isNow ? 'periodNow' : 'periodNext', {
+        what: t(PERIOD_KEYS[p.type]),
+        date: dayMonth(dateFromIso(period.isNow ? p.end : p.start)),
+    });
+}
+
+/** Что идёт по графику на `today`, иначе что начнётся следующим: `{ activity, isNow }` или null. Зеркало AcademicCalendar.currentPeriod. */
+export function currentPeriod(calendar, today) {
     const iso = isoDate(today);
     const periods = (calendar?.semesters || []).flatMap(s => s.activities || [])
         .filter(a => PERIOD_KEYS[a.type] && a.end);
     const now = periods.find(a => a.start <= iso && iso <= a.end);
-    if (!now && calendar && inSemesterWithoutRanges(iso, calendar)) return null;
-    const next = now ? null : periods.filter(a => a.start > iso).sort((a, b) => a.start.localeCompare(b.start))[0];
-    const p = now || next;
-    if (!p) return null;
-    const date = dateFromIso(now ? p.end : p.start);
-    return t(now ? 'periodNow' : 'periodNext', {
-        what: t(PERIOD_KEYS[p.type]),
-        date: dayMonth(date),
-    });
+    if (now) return { activity: now, isNow: true };
+    if (calendar && inSemesterWithoutRanges(iso, calendar)) return null;
+    const next = periods.filter(a => a.start > iso).sort((a, b) => a.start.localeCompare(b.start))[0];
+    return next ? { activity: next, isNow: false } : null;
 }
 
 /** «8 октября», с `withYear` — «8 октября 2026», на языке интерфейса. */
+/** Сессия по графику, которая идёт на `today`, иначе ближайшая следующая: `{ start, end }` в ISO или null. Зеркало AcademicCalendar.examSession. */
+export function examSession(calendar, today) {
+    const iso = isoDate(today);
+    return (calendar?.semesters || []).flatMap(s => s.activities || [])
+        .filter(a => a.type === 'EXAM_SESSION' && a.end && a.end >= iso)
+        .sort((a, b) => a.start.localeCompare(b.start))[0] || null;
+}
+
 export function dayMonth(date, withYear = false) {
     const text = `${date.getDate()} ${currentStrings().monthsGenitive[date.getMonth()]}`;
     return withYear ? `${text} ${date.getFullYear()}` : text;

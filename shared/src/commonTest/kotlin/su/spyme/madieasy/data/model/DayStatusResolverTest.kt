@@ -128,6 +128,13 @@ class DayStatusResolverTest {
     }
 
     @Test
+    fun `сессия по графику — ближайшая, пока не кончилась`() {
+        assertEquals(LocalDate(2026, 12, 30), calendar.examSession(LocalDate(2026, 10, 7))!!.start)
+        assertEquals(LocalDate(2026, 12, 30), calendar.examSession(LocalDate(2027, 1, 13))!!.start)
+        assertEquals(null, calendar.examSession(LocalDate(2027, 1, 24)))
+    }
+
+    @Test
     fun `период графика — текущий, а в промежутке следующий`() {
         val now = calendar.currentPeriod(LocalDate(2026, 10, 7))!!
         assertEquals(ActivityType.THEORY to true, now.activity.type to now.isNow)
