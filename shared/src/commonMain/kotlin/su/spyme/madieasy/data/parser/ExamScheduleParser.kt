@@ -43,8 +43,7 @@ object ExamScheduleParser {
             val subject = (if (teacherLayout) cells[3] else cells[0]).text().trim()
             val dateTimeText = cells[1].text().trim()
             val room = cells[2].text().trim()
-            val teacher = (if (teacherLayout) cells[0] else cells[3]).text()
-                .trim().replace(Regex("\\s+"), " ")
+            val teacher = (if (teacherLayout) cells[0] else cells[3]).text().trim()
             if (subject.isEmpty()) continue
             val dt = parseDateTime(dateTimeText) ?: continue
             exams.add(Exam(subject = subject, dateTime = dt, room = room, teacher = teacher))

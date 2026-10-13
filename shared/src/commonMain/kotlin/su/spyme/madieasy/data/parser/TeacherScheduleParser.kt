@@ -10,7 +10,7 @@ object TeacherScheduleParser {
         return doc.select("select#prepChoose option").mapNotNull { opt ->
             val id = opt.attr("value").toIntOrNull() ?: return@mapNotNull null
             if (id <= 0) return@mapNotNull null
-            val name = opt.text().trim().replace(Regex("\\s+"), " ")
+            val name = opt.text().trim()
             if (name.isEmpty()) return@mapNotNull null
             Teacher(id, name)
         }
