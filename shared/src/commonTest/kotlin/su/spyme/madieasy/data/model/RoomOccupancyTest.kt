@@ -21,21 +21,71 @@ class RoomOccupancyTest {
         )))),
     )
 
+    private fun roomOf(occ: List<RoomOccupancy>, room: String) = occ.single { it.room == room }.slots
+
     @Test
-    fun streamLectureIsOneSlotWithAllGroups() {
-        val occ = buildRoomOccupancy(schedules)
-        assertEquals(listOf("534", "617л", "618л"), occ.map { it.room })
-        val room534 = occ.first().slots
-        assertEquals(listOf(0, 1), room534.map { it.day })
-        assertEquals(listOf("2бИВТ2", "2бИВТ10"), room534[1].groups)
-        assertEquals(Frequency.DENOMINATOR, occ[1].slots.single().frequency)
+    fun streamLectureIsOneSlotWithAllGroupsInNaturalOrder() {
+        val tuesday = roomOf(buildRoomOccupancy(schedules), "534").single { it.day == 1 }
+        assertEquals(listOf("2бИВТ2", "2бИВТ10"), tuesday.groups)
     }
 
     @Test
-    fun searchIgnoresCaseDotsAndPutsOwnRoomsFirst() {
-        val occ = listOf("акт.з.", "1617л", "617л", "6170").map { RoomOccupancy(it, emptyList()) }
-        assertEquals(listOf("акт.з."), occ.searchRooms("АКТ З", 10).map { it.room })
-        assertEquals(listOf("617л", "6170", "1617л"), occ.searchRooms("617", 10).map { it.room })
-        assertEquals(listOf("1617л", "617л", "6170"), occ.searchRooms("617", 10, preferred = setOf("1617л")).map { it.room })
+    fun sameSubjectOnAnotherDayIsAnotherSlot() {
+        val slots = roomOf(buildRoomOccupancy(schedules), "534")
+        assertEquals(setOf(0, 1), slots.map { it.day }.toSet())
+        assertEquals(listOf("2бИВТ1"), slots.single { it.day == 0 }.groups)
+    }
+
+    @Test
+    fun lessonInSeveralRoomsOccupiesEachOfThem() {
+        val occ = buildRoomOccupancy(schedules)
+        for (room in listOf("617л", "618л")) {
+            val slot = roomOf(occ, room).single()
+            assertEquals(Frequency.DENOMINATOR, slot.frequency, room)
+            assertEquals(listOf("2бИВТ2"), slot.groups, room)
+        }
+    }
+
+    @Test
+    fun roomsAreSortedNaturally() {
+        val one = mapOf("Г" to WeekSchedule(listOf(DaySchedule("Вторник", listOf(
+            lesson("08:15 - 09:45", "А", "1006л"),
+            lesson("08:15 - 09:45", "А", "617л"),
+            lesson("08:15 - 09:45", "А", "99"),
+        )))))
+        assertEquals(listOf("99", "617л", "1006л"), buildRoomOccupancy(one).map { it.room })
+    }
+
+    @Test
+    fun slotsAreSortedByDayThenStartTime() {
+        val one = mapOf("Г" to WeekSchedule(listOf(
+            DaySchedule("Вторник", listOf(
+                lesson("10:40 - 12:10", "Б", "100"),
+                lesson("9:00 - 10:30", "А", "100"),
+            )),
+            DaySchedule("Понедельник", listOf(lesson("13:55 - 15:25", "В", "100"))),
+        )))
+        assertEquals(listOf("В", "А", "Б"), roomOf(buildRoomOccupancy(one), "100").map { it.subject })
+    }
+
+    private val rooms = listOf("1617л", "617л2", "617л", "акт.з.").map { RoomOccupancy(it, emptyList()) }
+
+    @Test
+    fun searchIgnoresCaseAndDots() {
+        assertEquals(listOf("акт.з."), rooms.searchRooms("АКТ З", 10).map { it.room })
+    }
+
+    @Test
+    fun searchRanksExactThenPrefixThenSubstring() {
+        assertEquals(listOf("617л", "617л2", "1617л"), rooms.searchRooms("617л", 10).map { it.room })
+    }
+
+    @Test
+    fun searchPutsPreferredRoomsFirst() {
+        assertEquals(
+            listOf("1617л", "617л", "617л2"),
+            rooms.searchRooms("617л", 10, preferred = setOf("1617л")).map { it.room },
+        )
     }
 }
+
