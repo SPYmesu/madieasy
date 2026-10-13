@@ -1,4 +1,5 @@
-import { el, topBar, scaffold, spinner, segmented } from '../components.js';
+import { el, topBar, scaffold, spinner, pillSegments } from '../components.js';
+import { icons } from '../icons.js';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { back } from '../router.js';
@@ -14,7 +15,7 @@ const sourceName = (key) => SOURCES[key]?.startsWith('ratings') ? t(SOURCES[key]
 // Период живёт до перезагрузки страницы, между запусками не хранится.
 let days = 30;
 
-const section = (text) => el('div.section-title.settings-section-title', null, text);
+const section = (text) => el('h2.menu-section-title', null, text);
 const unavailable = () => el('div.card.rating-empty', null, t('ratingsUnavailable'));
 const percent = (n, total) => `${n} · ${n * 100 < total ? '<1' : Math.round(n * 100 / total)}%`;
 
@@ -63,17 +64,17 @@ export async function renderRatings() {
     const myGroup = native
         ? new URLSearchParams(location.search).get('name')
         : (subject && subject.kind !== 'teacher' ? subject.name : null);
-    const periods = el('div');
+    const PERIODS = [1, 7, 30];
+    const periods = pillSegments(
+        [[t('ratingsDays1')], [t('ratingsDays7')], [t('ratingsDays30')]],
+        PERIODS.indexOf(days),
+        (i) => { days = PERIODS[i]; load(); });
     const stats = el('div', null, el('div.center-pad', null, spinner()));
     const donors = el('div');
 
     let request = 0;
     function load() {
         const id = ++request;
-        periods.replaceChildren(segmented(
-            [[1, t('ratingsDays1')], [7, t('ratingsDays7')], [30, t('ratingsDays30')]],
-            days,
-            (d) => { days = d; load(); }));
         // Прежние цифры остаются видны, пока не пришли новые.
         stats.classList.add('rating-loading');
         api.ratings(days).catch(() => null).then(r => {
@@ -88,7 +89,7 @@ export async function renderRatings() {
                 section(t('ratingsSources')),
                 shareCard(r?.sources, sourceName, false));
             donors.replaceChildren(...(r?.donors?.length
-                ? [section(t('ratingsDonors')), el('div.card.rating-card', null, r.donors.map(n => el('div.rating-donor', null, n)))]
+                ? [section(t('ratingsDonors')), el('div.rating-donors', null, r.donors.map(n => el('span.rating-donor', null, icons.msFavoriteFill(), n)))]
                 : []));
         });
     }

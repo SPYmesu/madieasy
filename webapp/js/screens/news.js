@@ -21,11 +21,13 @@ export async function renderNewsList() {
             return;
         }
         for (const item of items) {
-            body.appendChild(el('div.card.clickable.news-card', {
+            // Дата, заголовок, две строки текста — как в макете.
+            body.appendChild(el('button.news-card', {
+                type: 'button',
                 onClick: () => navigate(`#/news/${encodeURIComponent(item.slug)}`),
             },
-                el('div.news-card-title', null, item.title),
                 el('div.news-card-date', null, formatDate(item.date)),
+                el('div.news-card-title', null, item.title),
                 item.summary ? el('div.news-card-summary', null, item.summary) : null,
             ));
         }
@@ -88,8 +90,8 @@ export async function renderNewsArticle(params) {
         const htmlBody = el('div.news-body');
         htmlBody.innerHTML = article.html || '';
         body.appendChild(el('article.news-article', null,
-            el('h1.news-article-title', null, article.title),
             el('div.news-article-date', null, formatDate(article.date)),
+            el('h1.news-article-title', null, article.title),
             htmlBody,
         ));
         // Засекаем только после успешного показа — неудачная загрузка
