@@ -26,10 +26,13 @@
 .splash-spinner {
     width: 32px;
     height: 32px;
-    border: 3px solid color-mix(in srgb, var(--md-primary) 30%, transparent);
+    border: 3px solid var(--md-outline-variant);
     border-top-color: var(--md-primary);
     border-radius: 50%;
     animation: spin 1s linear infinite;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .splash-spinner { border: 3px solid color-mix(in srgb, var(--md-primary) 30%, transparent); }
 }
 @keyframes spin {
     to { transform: rotate(360deg); }
@@ -168,7 +171,9 @@
     transition: background-color 150ms ease;
 }
 .menu-switch-row { padding-left: 16px; }
-.menu-row:hover, .menu-switch-row:hover { background: color-mix(in srgb, var(--md-on-surface) 5%, transparent); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .menu-row:hover, .menu-switch-row:hover { background: color-mix(in srgb, var(--md-on-surface) 5%, transparent); }
+}
 .menu-row-ic {
     flex: none;
     width: 40px;
@@ -180,8 +185,11 @@
     color: var(--md-on-surface-variant);
 }
 .menu-row-ic.tint {
-    background: color-mix(in srgb, var(--md-primary) 14%, transparent);
+    background: var(--md-primary-container);
     color: var(--md-primary);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .menu-row-ic.tint { background: color-mix(in srgb, var(--md-primary) 14%, transparent); }
 }
 .menu-row-ic svg { width: 22px; height: 22px; }
 .menu-row-text { flex: 1; min-width: 0; }
@@ -222,12 +230,15 @@
     width: 44px;
     height: 24px;
     border-radius: 12px;
-    background: color-mix(in srgb, var(--md-on-surface) 18%, transparent);
+    background: var(--md-outline-variant);
     position: relative;
     cursor: pointer;
     transition: background 200ms;
     flex-shrink: 0;
     margin: 0;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .analytics-toggle { background: color-mix(in srgb, var(--md-on-surface) 18%, transparent); }
 }
 .analytics-toggle::after {
     content: "";
@@ -445,7 +456,10 @@
 }
 .lesson-card.lesson-past {
     opacity: 0.5;
-    background: color-mix(in srgb, var(--md-surface-variant) 60%, transparent);
+    background: var(--md-surface-variant);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-card.lesson-past { background: color-mix(in srgb, var(--md-surface-variant) 60%, transparent); }
 }
 
 .lesson-time-row {
@@ -492,12 +506,18 @@
 .lesson-progress {
     height: 4px;
     border-radius: 2px;
-    background: color-mix(in srgb, var(--md-on-surface) 15%, transparent);
+    background: var(--md-outline-variant);
     overflow: hidden;
     margin: 4px 0;
 }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-progress { background: color-mix(in srgb, var(--md-on-surface) 15%, transparent); }
+}
 .lesson-card.lesson-current .lesson-progress {
-    background: color-mix(in srgb, var(--md-on-primary-container) 20%, transparent);
+    background: var(--md-outline-variant);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-card.lesson-current .lesson-progress { background: color-mix(in srgb, var(--md-on-primary-container) 20%, transparent); }
 }
 .lesson-progress-fill {
     height: 100%;
@@ -530,16 +550,22 @@
 }
 /* Цветная плашка — её цвет на 15% фоном; варианты задают только --chip. */
 .lesson-chip-secondary, .lesson-chip-primary, .lesson-chip-tertiary, .lesson-chip-error {
-    background: color-mix(in srgb, var(--chip) 15%, transparent);
+    background: var(--md-surface-variant);
     color: var(--chip);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-chip-secondary, .lesson-chip-primary, .lesson-chip-tertiary, .lesson-chip-error { background: color-mix(in srgb, var(--chip) 15%, transparent); }
 }
 .lesson-chip-secondary { --chip: var(--md-secondary); }
 .lesson-chip-primary   { --chip: var(--md-primary); }
 .lesson-chip-tertiary  { --chip: var(--md-tertiary); }
 .lesson-chip-error     { --chip: var(--md-error); }
 .lesson-chip-muted {
-    background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
+    background: var(--md-surface-variant);
     color: var(--md-on-surface-variant);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-chip-muted { background: color-mix(in srgb, var(--md-on-surface) 10%, transparent); }
 }
 
 .lesson-freq {
@@ -808,8 +834,10 @@ html.native-embed .nav-screen {
     text-align: left;
     font-size: 15px;
 }
-.nav-suggestion:hover, .nav-suggestion:focus-visible {
-    background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .nav-suggestion:hover, .nav-suggestion:focus-visible {
+        background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+    }
 }
 .nav-suggestion-name { font-weight: 600; }
 .nav-suggestion-meta { font-size: 12px; color: var(--md-on-surface-variant); }
@@ -1021,7 +1049,9 @@ html.native-embed .nav-screen {
     text-align: left;
     color: var(--md-on-surface);
 }
-.nav-recent-row:hover { background: color-mix(in srgb, var(--md-on-surface) 6%, transparent); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .nav-recent-row:hover { background: color-mix(in srgb, var(--md-on-surface) 6%, transparent); }
+}
 .nav-recent-ic {
     flex: none;
     width: 40px;
@@ -1252,8 +1282,10 @@ html.native-embed .nav-screen {
 /* Пальцу — больше места, чем видно. */
 .lesson-room-nav::before { content: ""; position: absolute; inset: -7px -4px; }
 .lesson-room-nav:active { scale: 0.96; }
-.lesson-room-nav:hover {
-    background: color-mix(in srgb, var(--md-primary) 22%, var(--md-secondary-container));
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-room-nav:hover {
+        background: color-mix(in srgb, var(--md-primary) 22%, var(--md-secondary-container));
+    }
 }
 
 /* ---------- Карточка пары в расписании (вариант A) ---------- */
@@ -1267,7 +1299,10 @@ html.native-embed .nav-screen {
 .day-pager .lesson-card.lesson-current {
     background: var(--md-surface);
     color: var(--md-on-surface);
-    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--md-primary) 55%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--md-primary);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .day-pager .lesson-card.lesson-current { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--md-primary) 55%, transparent); }
 }
 .day-pager .lesson-card.lesson-past {
     opacity: 0.62;
@@ -1292,10 +1327,13 @@ html.native-embed .nav-screen {
     margin-top: 8px;
     padding: 7px 9px;
     border-radius: 10px;
-    background: color-mix(in srgb, var(--md-tertiary) 14%, transparent);
+    background: var(--md-tertiary-container);
     color: var(--md-on-tertiary-container);
     font-size: 13px;
     line-height: 1.4;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .day-pager .lesson-note { background: color-mix(in srgb, var(--md-tertiary) 14%, transparent); }
 }
 .day-pager .lesson-note svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--md-tertiary); }
 .day-pager .lesson-note span {
@@ -1306,7 +1344,10 @@ html.native-embed .nav-screen {
 }
 .day-pager .lesson-card .lesson-progress {
     margin: 10px 0 0;
-    background: color-mix(in srgb, var(--md-primary) 20%, transparent);
+    background: var(--md-primary-container);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .day-pager .lesson-card .lesson-progress { background: color-mix(in srgb, var(--md-primary) 20%, transparent); }
 }
 .day-pager .lesson-card .lesson-progress-fill {
     background: var(--md-primary);
@@ -1345,8 +1386,11 @@ html.native-embed .nav-screen {
     grid-column: 2 / 4;
     height: 4px;
     border-radius: 2px;
-    background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+    background: var(--md-surface-variant);
     overflow: hidden;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .rating-bar { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
 }
 .rating-fill { display: flex; height: 100%; border-radius: 2px; overflow: hidden; }
 .rating-fill span { display: block; opacity: .75; }

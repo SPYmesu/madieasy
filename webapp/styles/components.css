@@ -98,7 +98,9 @@
     padding: 0;
     flex-shrink: 0;
 }
-.topbar-back:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .topbar-back:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+}
 
 .topbar-title {
     flex: 1;
@@ -142,7 +144,9 @@
     justify-content: center;
     color: var(--md-on-surface);
 }
-.icon-btn:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .icon-btn:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+}
 
 /* ---------- Карточки ---------- */
 
@@ -154,7 +158,9 @@
     margin: 8px 16px;
 }
 .card.clickable { cursor: pointer; transition: background 120ms; }
-.card.clickable:hover { background: color-mix(in srgb, var(--md-on-surface) 6%, var(--md-surface-variant)); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .card.clickable:hover { background: color-mix(in srgb, var(--md-on-surface) 6%, var(--md-surface-variant)); }
+}
 
 /* ---------- Кнопки ---------- */
 
@@ -189,24 +195,30 @@
     background: var(--md-primary);
     color: var(--md-on-primary);
 }
-.btn-primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--md-primary) 90%, black);
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .btn-primary:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--md-primary) 90%, black);
+    }
 }
 
 .btn-tonal {
     background: var(--md-secondary-container);
     color: var(--md-on-secondary-container);
 }
-.btn-tonal:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--md-on-secondary-container) 10%, var(--md-secondary-container));
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .btn-tonal:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--md-on-secondary-container) 10%, var(--md-secondary-container));
+    }
 }
 
 .btn-text {
     background: transparent;
     color: var(--md-primary);
 }
-.btn-text:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--md-primary) 12%, transparent);
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .btn-text:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--md-primary) 12%, transparent);
+    }
 }
 
 /* ---------- Поля ввода ---------- */
@@ -255,10 +267,13 @@
 .spinner {
     width: 28px;
     height: 28px;
-    border: 3px solid color-mix(in srgb, var(--md-primary) 30%, transparent);
+    border: 3px solid var(--md-outline-variant);
     border-top-color: var(--md-primary);
     border-radius: 50%;
     animation: spin 1s linear infinite;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .spinner { border: 3px solid color-mix(in srgb, var(--md-primary) 30%, transparent); }
 }
 
 /* ---------- Пустое состояние ---------- */
@@ -601,10 +616,13 @@
     margin: 12px 16px;
     padding: 12px;
     border-radius: 12px;
-    background: color-mix(in srgb, var(--md-error) 15%, transparent);
+    background: var(--md-surface-variant);
     color: var(--md-error);
     font-size: 13px;
     line-height: 1.4;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .error-banner { background: color-mix(in srgb, var(--md-error) 15%, transparent); }
 }
 
 /* ---------- Поиск преподавателей ---------- */
@@ -680,7 +698,10 @@
 }
 .compare-cell-text { flex: 1; min-width: 0; }
 .compare-cell small { display: block; margin-top: 1px; font-size: 11px; color: var(--md-on-surface-variant); }
-.compare-cell.same { grid-column: span 2; background: color-mix(in srgb, var(--md-secondary) 14%, transparent); }
+.compare-cell.same { grid-column: span 2; background: var(--md-secondary-container); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .compare-cell.same { background: color-mix(in srgb, var(--md-secondary) 14%, transparent); }
+}
 .compare-cell.same em { font-style: normal; font-size: 11px; font-weight: 500; color: var(--md-secondary); }
 .compare-cell.none {
     justify-content: center;
@@ -769,8 +790,11 @@
 .teacher-lesson .lesson-subject { margin: 4px 0 2px; }
 .teacher-lesson-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .lesson-chip-freq {
-    background: color-mix(in srgb, var(--md-outline-variant) 50%, transparent);
+    background: var(--md-surface-variant);
     color: var(--md-on-surface-variant);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-chip-freq { background: color-mix(in srgb, var(--md-outline-variant) 50%, transparent); }
 }
 .lesson-chip-group {
     background: var(--md-tertiary-container);
@@ -881,8 +905,11 @@
     border-radius: 4px;
     font-size: 10px;
     font-weight: 700;
-    background: color-mix(in srgb, var(--md-primary) 15%, transparent);
+    background: var(--md-primary-container);
     color: var(--md-primary);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-pin-badge { background: color-mix(in srgb, var(--md-primary) 15%, transparent); }
 }
 
 /* ---------- Нижняя шторка пары ---------- */
@@ -910,14 +937,18 @@
     border-radius: 8px;
     background: transparent;
 }
-.lesson-sheet-action:hover {
-    background: color-mix(in srgb, var(--md-primary) 8%, transparent);
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-sheet-action:hover {
+        background: color-mix(in srgb, var(--md-primary) 8%, transparent);
+    }
 }
 .lesson-sheet-action.action-danger {
     color: var(--md-error);
 }
-.lesson-sheet-action.action-danger:hover {
-    background: color-mix(in srgb, var(--md-error) 8%, transparent);
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .lesson-sheet-action.action-danger:hover {
+        background: color-mix(in srgb, var(--md-error) 8%, transparent);
+    }
 }
 
 /* Переключатель-капсула (pillSegments): подложка выбранного переезжает. */
@@ -1193,10 +1224,13 @@
 .pull-refresh-spinner {
     width: 28px;
     height: 28px;
-    border: 3px solid color-mix(in srgb, var(--md-primary) 30%, transparent);
+    border: 3px solid var(--md-outline-variant);
     border-top-color: var(--md-primary);
     border-radius: 50%;
     transition: transform 100ms linear;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .pull-refresh-spinner { border: 3px solid color-mix(in srgb, var(--md-primary) 30%, transparent); }
 }
 .pull-refresh-indicator.ready .pull-refresh-spinner {
     transform: rotate(180deg);
@@ -1224,12 +1258,19 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: color-mix(in srgb, var(--md-surface) 88%, transparent);
+    background: var(--md-surface);
     backdrop-filter: blur(16px) saturate(1.2);
     -webkit-backdrop-filter: blur(16px) saturate(1.2);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-outline-variant) 70%, transparent),
+    box-shadow: 0 0 0 1px var(--md-outline-variant),
                 0 12px 32px -12px rgba(0, 0, 0, 0.5);
     transition: translate 240ms cubic-bezier(.2, 0, 0, 1), opacity 200ms ease;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .tab-bar {
+        background: color-mix(in srgb, var(--md-surface) 88%, transparent);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-outline-variant) 70%, transparent),
+                    0 12px 32px -12px rgba(0, 0, 0, 0.5);
+    }
 }
 .tab-bar.hidden,
 .tab-bar.typing {
@@ -1340,7 +1381,10 @@ body.has-tab-bar .nav-screen {
     cursor: pointer;
 }
 .center-opt[aria-checked="true"] {
-    background: color-mix(in srgb, var(--md-primary) 10%, transparent);
+    background: var(--md-primary-container);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .center-opt[aria-checked="true"] { background: color-mix(in srgb, var(--md-primary) 10%, transparent); }
 }
 .center-opt-icon {
     width: 44px;
@@ -1390,7 +1434,10 @@ body.has-tab-bar .nav-screen {
     margin-top: 12px;
     border-radius: 2px;
     overflow: hidden;
-    background: color-mix(in srgb, var(--md-on-primary-container) 20%, transparent);
+    background: var(--md-outline-variant);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .now-progress { background: color-mix(in srgb, var(--md-on-primary-container) 20%, transparent); }
 }
 .now-progress span {
     display: block;
@@ -1404,9 +1451,12 @@ body.has-tab-bar .nav-screen {
     margin-top: 12px;
     padding: 4px 8px;
     border-radius: 8px;
-    background: color-mix(in srgb, var(--md-on-primary-container) 12%, transparent);
+    background: var(--md-surface);
     font-size: 12px;
     font-weight: 500;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .now-chip { background: color-mix(in srgb, var(--md-on-primary-container) 12%, transparent); }
 }
 .sem-card { padding: 16px; border-radius: 20px; background: var(--md-surface); }
 .sem-range { font-size: 14px; font-weight: 500; color: var(--md-on-surface-variant); }
@@ -1435,8 +1485,11 @@ body.has-tab-bar .nav-screen {
 .holiday-chips span {
     padding: 6px 10px;
     border-radius: 10px;
-    background: color-mix(in srgb, var(--md-error) 12%, transparent);
+    background: var(--md-surface-variant);
     font-size: 13px;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .holiday-chips span { background: color-mix(in srgb, var(--md-error) 12%, transparent); }
 }
 .kv-card { padding: 8px 16px; border-radius: 20px; background: var(--md-surface); }
 .kv-card div { display: flex; gap: 12px; padding: 5px 0; font-size: 14px; }
@@ -1536,8 +1589,11 @@ body.has-tab-bar .nav-screen {
     border-radius: 12px;
     display: grid;
     place-items: center;
-    background: color-mix(in srgb, var(--md-error) 16%, transparent);
+    background: var(--md-surface-variant);
     color: var(--md-error);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .session-summary-ic { background: color-mix(in srgb, var(--md-error) 16%, transparent); }
 }
 .session-summary-ic svg { width: 22px; height: 22px; }
 .session-summary b { font-weight: 600; }
