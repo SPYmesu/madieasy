@@ -1,6 +1,7 @@
 package su.spyme.madieasy.server.service
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
 import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Frequency
@@ -8,16 +9,49 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
-import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.cache.CacheService
+import su.spyme.madieasy.server.offlineMadi
+import su.spyme.madieasy.server.seed
 import java.nio.file.Files
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class RoomIndexTest {
+
+    private val dir = Files.createTempDirectory("state").toFile()
+    private val file = dir.resolve("rooms.json.gz")
+
+    @AfterTest
+    fun cleanUp() {
+        dir.deleteRecursively()
+    }
+
+    private fun week(room: String) = WeekSchedule(
+        listOf(
+            DaySchedule(
+                "Понедельник",
+                listOf(Lesson("09:00-10:30", "Z9_TEST_NONEXISTENT", LessonType.LECTURE, Frequency.WEEKLY, room, "Z9_TEST_NONEXISTENT")),
+            ),
+        ),
+    )
+
+    private val good = ScheduleSnapshot(
+        mapOf(Group(1, "Z9_TEST_NONEXISTENT") to week("999z")),
+        Instant.parse("2026-10-12T00:30:00Z"),
+    )
+
+    /** Индекс, которому МАДИ отдаёт [groups], расписания — только из [schedules], а на остальное отвечает ошибкой. */
+    private fun index(groups: List<Group>, schedules: Map<Group, WeekSchedule> = emptyMap()): RoomIndex {
+        val cache = CacheService(SimpleMeterRegistry())
+        cache.seed("groups", groups)
+        schedules.forEach { (g, w) -> cache.seed("schedule:${g.id}", w) }
+        return RoomIndex(offlineMadi(cache), file, pause = 0.seconds)
+    }
 
     @Test
     fun nextCrawlIsAtHalfPastThreeMoscowTime() {
@@ -29,16 +63,81 @@ class RoomIndexTest {
 
     @Test
     fun afterRestartAnswersFromSavedSnapshot() {
-        val service = MadiService(MadiApi(HttpClientFactory.create(emptyList())), CacheService(SimpleMeterRegistry()), SimpleMeterRegistry())
-        val file = Files.createTempDirectory("state").resolve("rooms.json.gz").toFile()
-        val lesson = Lesson("09:00-10:30", "Z9_TEST_NONEXISTENT", LessonType.LECTURE, Frequency.WEEKLY, "999z", "Z9_TEST_NONEXISTENT")
-        val week = WeekSchedule(listOf(DaySchedule("Понедельник", listOf(lesson))))
-        RoomIndex(service, file).save(ScheduleSnapshot(mapOf(Group(1, "Z9_TEST_NONEXISTENT") to week), Instant.parse("2026-10-12T00:30:00Z")))
+        index(emptyList()).save(good)
 
-        val restarted = RoomIndex(service, file)
+        val restarted = index(emptyList())
         assertNull(restarted.search("999z", 5))
         restarted.load()
         assertEquals(listOf("999z"), restarted.search("999z", 5)?.map { it.room })
-        assertEquals(week, restarted.snapshot?.groups?.get(Group(1, "Z9_TEST_NONEXISTENT")))
+        assertEquals(good.groups.values.single(), restarted.snapshot?.groups?.get(Group(1, "Z9_TEST_NONEXISTENT")))
+    }
+
+    @Test
+    fun `пустой список групп не затирает снимок в памяти и на диске`() = runBlocking {
+        val first = index(emptyList())
+        first.save(good)
+        first.load()
+
+        first.crawl()
+
+        assertEquals(listOf("999z"), first.search("999z", 5)?.map { it.room })
+        assertEquals(good.builtAt, first.snapshot?.builtAt)
+        val restarted = index(emptyList())
+        restarted.load()
+        assertEquals(listOf("999z"), restarted.search("999z", 5)?.map { it.room })
+    }
+
+    @Test
+    fun `обход, где МАДИ не ответил ни по одной группе, не публикует пустой индекс`() = runBlocking {
+        val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_B"))
+        val fresh = index(groups)
+
+        fresh.crawl()
+
+        assertNull(fresh.snapshot)
+        assertNull(fresh.search("999z", 5))
+        assertEquals(false, file.exists())
+    }
+
+    @Test
+    fun `обход, где ответила меньше половины групп, не заменяет прежний снимок`() = runBlocking {
+        val groups = (1..4).map { Group(it, "Z9_$it") }
+        val index = index(groups, mapOf(groups[0] to week("111z")))
+        index.save(good)
+        index.load()
+
+        index.crawl()
+
+        assertEquals(listOf("999z"), index.search("999z", 5)?.map { it.room })
+        assertEquals(emptyList(), index.search("111z", 5))
+        assertEquals(good.builtAt, index.snapshot?.builtAt)
+    }
+
+    @Test
+    fun `обход, где ответили все группы, заменяет снимок`() = runBlocking {
+        val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_B"))
+        val index = index(groups, groups.associateWith { week("111z") })
+        index.save(good)
+        index.load()
+
+        index.crawl()
+
+        assertEquals(listOf("111z"), index.search("111z", 5)?.map { it.room })
+        assertEquals(emptyList(), index.search("999z", 5))
+    }
+
+    @Test
+    fun `битый файл снимка не роняет загрузку и оставляет индекс несобранным`() {
+        val writer = index(emptyList())
+        writer.save(good)
+        val bytes = file.readBytes()
+
+        for (broken in listOf(bytes.copyOf(bytes.size / 2), "не gzip".toByteArray(), ByteArray(0))) {
+            file.writeBytes(broken)
+            val restarted = index(emptyList())
+            restarted.load()
+            assertNull(restarted.search("999z", 5))
+            assertNull(restarted.snapshot)
+        }
     }
 }

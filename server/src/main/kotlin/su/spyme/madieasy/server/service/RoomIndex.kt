@@ -44,7 +44,12 @@ import kotlin.time.Duration.Companion.seconds
  * Последний снимок лежит в [stateFile]: после перезапуска сервер отвечает
  * по нему сразу, а не «ещё собираем». Без файла — только память.
  */
-class RoomIndex(private val service: MadiService, private val stateFile: File? = null) {
+class RoomIndex(
+    private val service: MadiService,
+    private val stateFile: File? = null,
+    /** Пауза между группами при обходе. */
+    private val pause: Duration = 1.seconds,
+) {
 
     private val log = LoggerFactory.getLogger(RoomIndex::class.java)
 
@@ -74,10 +79,12 @@ class RoomIndex(private val service: MadiService, private val stateFile: File? =
         for (group in groups) {
             runCatching { service.getSchedule(group.id) }.onSuccess { schedules[group] = it }
             // МАДИ один на всех: идём по группам по одной и с паузой.
-            delay(PAUSE)
+            delay(pause)
         }
-        // Если МАДИ лежал половину обхода, лучше оставить вчерашний индекс.
-        if (schedules.size < groups.size / 2 && rooms != null) {
+        // Если МАДИ лежал половину обхода, лучше оставить вчерашний индекс. Обход без единого
+        // расписания (пустой список групп, МАДИ не отвечал) не публикуется никогда: он стёр бы
+        // и снимок в памяти, и файл на диске.
+        if (schedules.isEmpty() || (schedules.size * 2 < groups.size && rooms != null)) {
             log.warn("Занятость аудиторий: ответили ${schedules.size} из ${groups.size} групп, оставляю прежнюю")
             return
         }
@@ -115,7 +122,6 @@ class RoomIndex(private val service: MadiService, private val stateFile: File? =
 
     companion object {
         private val json = Json { allowStructuredMapKeys = true; ignoreUnknownKeys = true }
-        private val PAUSE: Duration = 1.seconds
         private val MOSCOW = TimeZone.of("Europe/Moscow")
         private val NIGHT = LocalTime(3, 30)
 
