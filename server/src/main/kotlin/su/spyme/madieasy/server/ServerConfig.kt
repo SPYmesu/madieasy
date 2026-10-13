@@ -45,6 +45,8 @@ data class ServerConfig(
     val notificationsUpstream: String?,
     /** Каталог состояния, переживающего перезапуск (`STATE_DIR`): снимок занятости аудиторий. */
     val stateDir: File? = null,
+    /** Чат владельца (`ADMIN_CHAT_ID`): туда бот один раз загружает скриншоты рекламной карточки. */
+    val adminChatId: Long? = null,
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -95,6 +97,7 @@ data class ServerConfig(
                 databasePassword = System.getenv("DATABASE_PASSWORD").orEmpty(),
                 notificationsUpstream = System.getenv("NOTIFICATIONS_UPSTREAM")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
                 stateDir = System.getenv("STATE_DIR")?.takeIf { it.isNotBlank() }?.let(::File),
+                adminChatId = System.getenv("ADMIN_CHAT_ID")?.trim()?.toLongOrNull(),
             )
         }
     }

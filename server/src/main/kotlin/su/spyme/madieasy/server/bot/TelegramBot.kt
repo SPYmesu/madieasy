@@ -1,14 +1,19 @@
 package su.spyme.madieasy.server.bot
 
 import io.ktor.client.HttpClient
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -101,6 +106,41 @@ class TelegramBot(
             put("cache_time", JsonPrimitive(cacheTimeSec))
         }
         return postJson("answerInlineQuery", body) != null
+    }
+
+    /**
+     * Загружает фото в [chatId] без звука, удаляет сообщение и отдаёт
+     * `file_id` крупнейшего размера — по нему фото можно потом показывать
+     * где угодно, не загружая заново. null — Telegram не принял.
+     */
+    suspend fun uploadPhoto(chatId: Long, bytes: ByteArray, fileName: String): String? {
+        val parsed = runCatching {
+            val response = client.submitFormWithBinaryData(endpoint("sendPhoto"), formData {
+                append("chat_id", chatId.toString())
+                append("disable_notification", "true")
+                append("photo", bytes, Headers.build {
+                    append(HttpHeaders.ContentType, "image/jpeg")
+                    append(HttpHeaders.ContentDisposition, "filename=\"$fileName\"")
+                })
+            })
+            json.parseToJsonElement(response.bodyAsText()).jsonObject
+        }.getOrElse {
+            log.warn("Telegram API sendPhoto упал с исключением: ${it.message}")
+            return null
+        }
+        val result = parsed["result"] as? JsonObject
+        if (result == null) {
+            log.warn("Telegram API sendPhoto вернул ошибку: $parsed")
+            return null
+        }
+        val fileId = (result["photo"] as? JsonArray)?.lastOrNull()?.jsonObject?.get("file_id")?.let { (it as? JsonPrimitive)?.contentOrNull }
+        (result["message_id"] as? JsonPrimitive)?.contentOrNull?.let { messageId ->
+            postJson("deleteMessage", buildJsonObject {
+                put("chat_id", JsonPrimitive(chatId))
+                put("message_id", JsonPrimitive(messageId.toLong()))
+            })
+        }
+        return fileId
     }
 
     private suspend fun postJson(method: String, body: JsonObject, onErrorCode: (Int?) -> Unit = {}): JsonObject? {

@@ -46,7 +46,7 @@ private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 // На карточке кнопки на каждую поверхность (Telegram-приложение, RuStore),
 // чтобы любой мог быстро поделиться ботом, не вводя ссылки руками.
 private val PROMO_TRIGGERS = setOf("реклама", "promo", "share", "поделиться")
-private const val PROMO_RESULT_ID = "promo-v4"
+private const val PROMO_RESULT_ID = "promo-v5"
 private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.madieasy"
 // Лендинг лежит в webapp/promo и отдаётся той же статикой, что и приложение.
 private const val LANDING_URL = "https://madieasy.ru/promo/"
@@ -63,6 +63,12 @@ fun Route.botRoutes(
     service: MadiService,
     registry: MeterRegistry,
 ) {
+    val promoMedia = PromoMedia(
+        bot = bot,
+        shotsDir = java.io.File(config.webappDir, "promo/shots"),
+        cacheFile = config.stateDir?.let { java.io.File(it, "promo-media.json") },
+        uploadChatId = config.adminChatId,
+    )
     post(config.webhookPath) {
         val raw = call.receiveText()
         call.respond(HttpStatusCode.OK)
@@ -70,7 +76,7 @@ fun Route.botRoutes(
         call.application.launch {
             runCatching {
                 val update = json.parseToJsonElement(raw).jsonObject
-                handleUpdate(update, bot, service, registry)
+                handleUpdate(update, bot, service, registry, promoMedia)
             }.onFailure {
                 log.warn("Хэндлер update'а упал: ${it.message}", it)
             }
@@ -83,6 +89,7 @@ private suspend fun handleUpdate(
     bot: TelegramBot,
     service: MadiService,
     registry: MeterRegistry,
+    promoMedia: PromoMedia,
 ) {
     val type = UPDATE_TYPES.firstOrNull { update[it] != null } ?: "unknown"
     registry.counter("bot_updates_total", "type", type).increment()
@@ -91,7 +98,7 @@ private suspend fun handleUpdate(
     timed(registry, type) {
         when (type) {
             "message" -> handleMessage(payload, bot)
-            "inline_query" -> handleInlineQuery(payload, bot, service, registry)
+            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia)
             "chosen_inline_result" -> handleChosenInlineResult(payload, service)
         }
     }
@@ -149,6 +156,7 @@ private suspend fun handleInlineQuery(
     bot: TelegramBot,
     service: MadiService,
     registry: MeterRegistry,
+    promoMedia: PromoMedia,
 ) {
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
@@ -168,9 +176,13 @@ private suspend fun handleInlineQuery(
     registry.counter("bot_inline_query_shape_total", "shape", shape).increment()
 
     if (PROMO_TRIGGERS.any { q.equals(it, ignoreCase = true) }) {
-        val results = buildJsonArray { addPromoArticle(bot) }
-        bot.answerInlineQuery(queryId, results, cacheTimeSec = 60)
-        registry.counter("bot_inline_query_results_total", "outcome", "promo").increment()
+        // Карточка со скриншотами — rich-сообщение; не вышло (нет file_id,
+        // Telegram не принял) — та же карточка текстом.
+        val shots = promoMedia.fileIds()
+        val rich = shots != null &&
+            bot.answerInlineQuery(queryId, buildJsonArray { addPromoRichArticle(bot, shots) }, cacheTimeSec = 60)
+        if (!rich) bot.answerInlineQuery(queryId, buildJsonArray { addPromoArticle(bot) }, cacheTimeSec = 60)
+        registry.counter("bot_inline_query_results_total", "outcome", if (rich) "promo_rich" else "promo").increment()
         return
     }
 
@@ -276,38 +288,87 @@ private fun JsonArrayBuilder.addScheduleArticle(
     })
 }
 
+/** Ключевые возможности приложения — для рекламной карточки, без номера версии. */
+private val PROMO_FEATURES = listOf(
+    "Расписание группы на неделю: числитель и знаменатель, окна, аудитории, сессия.",
+    "Навигатор по ГК, Лаб и НК — маршрут до любого кабинета.",
+    "Расписание преподавателей и свободные аудитории.",
+    "Сравнение расписаний двух групп.",
+    "Экзамены, график учебного процесса и учебный план.",
+    "Заметки к парам, напоминания, выгрузка в календарь.",
+    "Работает без интернета, даже когда лежит сайт МАДИ.",
+    "Свои темы и цвета, 5 языков.",
+    "Без аккаунтов, без рекламы, без трекеров.",
+)
+private const val PROMO_TITLE = "🎓 MadiEasy — расписание МАДИ в кармане"
+private const val ANDROID_URL = "https://madieasy.ru/android/"
+
+/**
+ * Параметр `startapp=promo` отличает переходы из промо от обычных; WebApp
+ * неизвестные значения игнорирует и показывает дефолтный экран.
+ */
+private fun promoDeepLink(bot: TelegramBot) = "https://t.me/${bot.username}?startapp=promo"
+
+/**
+ * Рекламная карточка rich-сообщением: листалка скриншотов, возможности
+ * списком и кнопки. [shots] — `file_id` скриншотов (см. [PromoMedia]).
+ */
+private fun JsonArrayBuilder.addPromoRichArticle(bot: TelegramBot, shots: List<String>) {
+    val html = buildString {
+        append("<tg-slideshow>")
+        shots.indices.forEach { append("<img src=\"tg://photo?id=shot$it\"/>") }
+        append("</tg-slideshow>")
+        append("<h3>$PROMO_TITLE</h3>")
+        append("<ul>")
+        PROMO_FEATURES.forEach { append("<li>$it</li>") }
+        append("</ul>")
+        append("<p>Подробнее: <a href=\"$LANDING_URL\">madieasy.ru/promo</a></p>")
+        append("<p>Открывай в Telegram, в браузере на madieasy.ru или ставь на Android — из RuStore или с сайта: ")
+        append("<a href=\"$ANDROID_URL\">madieasy.ru/android</a></p>")
+        append("<tg-button-row align=\"center\">")
+        append("<tg-button type=\"url\" style=\"primary\" url=\"${promoDeepLink(bot)}\">Открыть в Telegram</tg-button>")
+        append("<tg-button type=\"url\" url=\"$RUSTORE_URL\">Скачать в RuStore</tg-button>")
+        append("</tg-button-row>")
+    }
+    add(buildJsonObject {
+        put("type", JsonPrimitive("article"))
+        put("id", JsonPrimitive(PROMO_RESULT_ID))
+        put("title", JsonPrimitive("📣 Пригласить в MadiEasy"))
+        put("description", JsonPrimitive("Карточка MadiEasy со скриншотами и кнопками Telegram и RuStore"))
+        put("thumbnail_url", JsonPrimitive("https://madieasy.ru/promo/shots/1-schedule.jpg"))
+        put("input_message_content", buildJsonObject {
+            put("rich_message", buildJsonObject {
+                put("html", JsonPrimitive(html))
+                put("media", buildJsonArray {
+                    shots.forEachIndexed { i, fileId ->
+                        add(buildJsonObject {
+                            put("id", JsonPrimitive("shot$i"))
+                            put("media", buildJsonObject {
+                                put("type", JsonPrimitive("photo"))
+                                put("media", JsonPrimitive(fileId))
+                            })
+                        })
+                    }
+                })
+            })
+        })
+    })
+}
+
+/** Та же карточка обычным текстом — когда скриншоты показать не вышло. */
 private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
-    // Параметр `startapp=promo` пригодится потом — в WebApp по нему
-    // можно будет отличать переходы из промо от обычных. Сейчас WebApp
-    // неизвестные значения просто игнорирует и показывает дефолтный
-    // экран, что для холодного пользователя ровно то, что надо.
-    val deepLink = "https://t.me/${bot.username}?startapp=promo"
-    val body = """
-        Приглашаю принять участие в открытом бета-тестировании моего нового
-        удобного приложения для просмотра расписания занятий в МАДИ.
-        
-        🎓 <b>MadiEasy</b> — расписание МАДИ в кармане
-
-        Что внутри:
-        • Расписание — числитель/знаменатель, окна, аудитории, сессия прямо в ленте дней.
-        • Маршрут по корпусам: ГК, Лаб и НК — как дойти до нужной аудитории.
-        • Расписание преподавателей, занятость аудиторий, сравнение двух групп.
-        • Заметки к парам и выгрузка всего семестра в календарь.
-        • Работает без интернета и даже если сломался сайт МАДИ.
-        • 25 готовых тем и редактор цветов под себя.
-        • 5 языков: русский, английский, французский, португальский и арабский.
-        • Без аккаунтов, без рекламы, без сторонних трекеров. Анонимно.
-
-        Подробнее: $LANDING_URL
-
-        Открывай в Telegram, в браузере на madieasy.ru (на iPhone — добавь на экран «Домой») или ставь Android-приложение из RuStore — кнопки ниже.
-    """.trimIndent()
+    val body = buildString {
+        append("<b>$PROMO_TITLE</b>\n\n")
+        PROMO_FEATURES.forEach { append("• $it\n") }
+        append("\nПодробнее: $LANDING_URL\n\n")
+        append("Открывай в Telegram, в браузере на madieasy.ru или ставь на Android — из RuStore или с сайта: $ANDROID_URL")
+    }
 
     add(buildJsonObject {
         put("type", JsonPrimitive("article"))
         put("id", JsonPrimitive(PROMO_RESULT_ID))
         put("title", JsonPrimitive("📣 Пригласить в MadiEasy"))
-        put("description", JsonPrimitive("Рекламная карточка с кнопками Telegram и RuStore"))
+        put("description", JsonPrimitive("Карточка MadiEasy с кнопками Telegram и RuStore"))
         put("input_message_content", buildJsonObject {
             put("message_text", JsonPrimitive(body))
             put("parse_mode", JsonPrimitive("HTML"))
@@ -318,7 +379,7 @@ private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
                 add(buildJsonArray {
                     add(buildJsonObject {
                         put("text", JsonPrimitive("Открыть в Telegram"))
-                        put("url", JsonPrimitive(deepLink))
+                        put("url", JsonPrimitive(promoDeepLink(bot)))
                     })
                     add(buildJsonObject {
                         put("text", JsonPrimitive("Скачать в RuStore"))
