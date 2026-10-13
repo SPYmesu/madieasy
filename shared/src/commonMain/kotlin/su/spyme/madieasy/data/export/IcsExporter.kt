@@ -28,10 +28,13 @@ object IcsExporter {
             .filter { it.type == ActivityType.THEORY && (it.end ?: return@filter false) >= today }
             .minByOrNull { it.start }?.end
 
-    /** До какого дня выгружаем: конец теории, а без учебного графика — конец полугодия. */
+    /**
+     * До какого дня выгружаем: конец теории, а без учебного графика — конец
+     * календарного полугодия (30 июня или 31 декабря), не раньше [today].
+     */
     fun exportEnd(today: LocalDate, calendar: AcademicCalendar?): LocalDate =
         theoryEnd(today, calendar)
-            ?: if (today.monthNumber >= 7) LocalDate(today.year, 12, 31) else LocalDate(today.year, 5, 31)
+            ?: if (today.monthNumber >= 7) LocalDate(today.year, 12, 31) else LocalDate(today.year, 6, 30)
 
     fun export(
         schedule: WeekSchedule,

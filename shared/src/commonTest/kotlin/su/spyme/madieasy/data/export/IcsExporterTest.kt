@@ -1,7 +1,9 @@
 package su.spyme.madieasy.data.export
 
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import su.spyme.madieasy.data.model.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,6 +57,24 @@ class IcsExporterTest {
     fun withoutCalendarGoesToEndOfHalfYear() {
         val ics = export(null)
         assertEquals("20261228", starts(ics, "Каждую неделю").last())
+    }
+
+    @Test
+    fun exportEndIsNeverBeforeToday() {
+        var day = LocalDate(2026, 1, 1)
+        while (day.year == 2026) {
+            assertTrue(IcsExporter.exportEnd(day, null) >= day, "день $day")
+            day = day.plus(1, DateTimeUnit.DAY)
+        }
+    }
+
+    @Test
+    fun withoutCalendarInJuneStillExportsLessons() {
+        val ics = IcsExporter.export(
+            schedule, "2бИВТ1", today = LocalDate(2026, 6, 15), currentWeekType = WeekType.NUMERATOR,
+            weekCalendar = emptyList(), calendar = null, stamp = Instant.parse("2026-06-15T09:00:00Z"),
+        )
+        assertEquals("20260615", starts(ics, "Каждую неделю").first())
     }
 
     @Test
