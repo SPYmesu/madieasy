@@ -23,6 +23,13 @@ test('через двор и лифт: выход во двор, вход в к�
     assert.deepEqual(hints['nk:9'], { kind: 'walk', key: 'navStepArrive', params: { m: 30, room: '913н' } });
 });
 
+test('склеенные сервером walk-шаги дают те же подсказки, что россыпь по рёбрам', () => {
+    const steps = (list) => route([...list, vertical('elevator', 'nk', 1, 9), walk('nk', 9, 30.2)]);
+    const split = layerHints(steps([walk('glk', 1, 20), walk('glk', 1, 4.4), walk(null, null, 144, true), walk('nk', 1, 4, true), walk('nk', 1, 6)]));
+    const merged = layerHints(steps([walk('glk', 1, 24.4), walk(null, null, 144, true), walk('nk', 1, 4, true), walk('nk', 1, 6)]));
+    assert.deepEqual(merged, split);
+});
+
 test('лестница по этажу на шаг склеивается в один подъём', () => {
     const hints = layerHints(route([
         walk('glk', 1, 12),
