@@ -92,6 +92,7 @@ private val APP_VALUES = setOf("android", "ios", "webapp")
  * строки тоже обрезаются.
  */
 fun Route.eventsRoutes(registry: MeterRegistry, service: MadiService) {
+    val labels = EventLabels()
     rateLimit(RateLimitName("app-events")) {
         post("/api/_events") {
             val text = call.receiveText()
@@ -136,7 +137,7 @@ fun Route.eventsRoutes(registry: MeterRegistry, service: MadiService) {
             for (raw in array) {
                 val obj = raw as? JsonObject ?: continue
                 val resolved = healGroupName(obj, groupNames)
-                val processed = processEvent(resolved, registry) ?: continue
+                val processed = processEvent(resolved, registry, labels) ?: continue
                 accepted++
                 logEvent(processed)
             }
@@ -190,15 +191,43 @@ private fun healGroupName(raw: JsonObject, groupNames: Map<Int, String>?): JsonO
     return JsonObject(newRaw)
 }
 
-private fun processEvent(raw: JsonObject, registry: MeterRegistry): JsonObject? {
+/**
+ * Сколько различных значений одного лейбла метрики допускаем. Значения
+ * приходят от клиентов, и без предела каждое новое создавало бы серию в
+ * Prometheus. Вошедшие первыми остаются как есть, остальные сливаются в
+ * [OVERFLOW]; сам счёт событий при этом не теряется.
+ */
+internal class LabelLimiter(private val max: Int) {
+    private val seen = HashSet<String>()
+
+    @Synchronized
+    fun bound(value: String): String =
+        if (value in seen || (seen.size < max && seen.add(value))) value else OVERFLOW
+
+    companion object {
+        const val OVERFLOW = "other"
+    }
+}
+
+/** Ограничители лейблов метрик событий; живут столько же, сколько маршрут. */
+private class EventLabels {
+    val name = LabelLimiter(150)
+    val errorClass = LabelLimiter(50)
+    val screen = LabelLimiter(50)
+    val appVersion = LabelLimiter(30)
+}
+
+private fun processEvent(raw: JsonObject, registry: MeterRegistry, labels: EventLabels): JsonObject? {
     val kind = raw["kind"]?.jsonPrimitive?.contentOrNull ?: return null
     val app = raw["app"]?.jsonPrimitive?.contentOrNull
         ?.takeIf { it in APP_VALUES }
         ?: "unknown"
-    val appVersion = raw["appVersion"]?.jsonPrimitive?.contentOrNull
-        ?.take(32) ?: "unknown"
-    val screen = raw["screen"]?.jsonPrimitive?.contentOrNull
-        ?.take(40) ?: "unknown"
+    val appVersion = labels.appVersion.bound(
+        raw["appVersion"]?.jsonPrimitive?.contentOrNull?.take(32) ?: "unknown",
+    )
+    val screen = labels.screen.bound(
+        raw["screen"]?.jsonPrimitive?.contentOrNull?.take(40) ?: "unknown",
+    )
 
     val (counter, labelKey, label) = when (kind) {
         // error_class — единственное поле отсюда, которое идёт в лейбл
@@ -208,12 +237,14 @@ private fun processEvent(raw: JsonObject, registry: MeterRegistry): JsonObject? 
         "error" -> Triple(
             "app_errors_total",
             "error_class",
-            raw["errorClass"]?.jsonPrimitive?.contentOrNull?.substringBefore('$')?.take(80) ?: "unknown",
+            labels.errorClass.bound(
+                raw["errorClass"]?.jsonPrimitive?.contentOrNull?.substringBefore('$')?.take(80) ?: "unknown",
+            ),
         )
         "event" -> Triple(
             "app_events_total",
             "name",
-            raw["name"]?.jsonPrimitive?.contentOrNull?.take(60) ?: "unknown",
+            labels.name.bound(raw["name"]?.jsonPrimitive?.contentOrNull?.take(60) ?: "unknown"),
         )
         else -> {
             registry.counter("app_events_dropped_total", "reason", "invalid").increment()
@@ -231,8 +262,10 @@ private fun processEvent(raw: JsonObject, registry: MeterRegistry): JsonObject? 
     // У события «сообщить об ошибке» в stackTrace лежит диагностика,
     // которую пользователь приложил осознанно, — храним её так же, как
     // стектрейс у обычной ошибки. Текст самого обращения приходит в
-    // errorMessage и становится строкой лога в Loki.
-    return cleanedCopy(raw, hasStack = kind == "error" || label == BUG_REPORT_EVENT)
+    // errorMessage и становится строкой лога в Loki. Имя берём из самого
+    // события: в лейбле оно могло слиться в «other».
+    val isBugReport = raw["name"]?.jsonPrimitive?.contentOrNull == BUG_REPORT_EVENT
+    return cleanedCopy(raw, app, hasStack = kind == "error" || isBugReport)
 }
 
 /**
@@ -241,10 +274,11 @@ private fun processEvent(raw: JsonObject, registry: MeterRegistry): JsonObject? 
  * молча выбрасывается — явный белый список безопаснее, чем перечислять
  * запреты.
  */
-private fun cleanedCopy(raw: JsonObject, hasStack: Boolean): JsonObject {
+private fun cleanedCopy(raw: JsonObject, app: String, hasStack: Boolean): JsonObject {
     val out = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
     raw["kind"]?.let { out["kind"] = it }
-    raw["app"]?.let { out["app"] = it }
+    // Тот же проверенный по белому списку app, что и в метрике, а не сырое значение клиента.
+    out["app"] = JsonPrimitive(app)
     raw["appVersion"]?.let { out["appVersion"] = clipString(it, 32) }
     raw["buildNumber"]?.let { out["buildNumber"] = clipString(it, 32) }
     raw["platform"]?.let { out["platform"] = clipString(it, 64) }
