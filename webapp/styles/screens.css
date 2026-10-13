@@ -126,7 +126,7 @@
 }
 /* ---------- «Меню»: карточка группы и пункты группами ---------- */
 
-.group-card {
+.menu-group-card {
     display: flex;
     align-items: center;
     gap: 14px;
@@ -139,12 +139,12 @@
     text-align: left;
     transition: scale 150ms ease;
 }
-.group-card:active { scale: 0.98; }
-.group-card-text { flex: 1; min-width: 0; }
-.group-card-text b { display: block; font-size: 18px; font-weight: 600; }
-.group-card-text span { font-size: 13px; opacity: 0.85; }
-.group-card-act { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 500; }
-.group-card-act svg { width: 18px; height: 18px; }
+.menu-group-card:active { scale: 0.98; }
+.menu-group-card-text { flex: 1; min-width: 0; }
+.menu-group-card-text b { display: block; font-size: 18px; font-weight: 600; }
+.menu-group-card-text span { font-size: 13px; opacity: 0.85; }
+.menu-group-card-act { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 500; }
+.menu-group-card-act svg { width: 18px; height: 18px; }
 .menu-section-title {
     padding: 20px 20px 8px;
     font-size: 14px;

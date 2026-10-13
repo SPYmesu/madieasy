@@ -186,7 +186,7 @@
 @media (prefers-reduced-motion: reduce) {
     .btn:active, .icon-btn:active, .preset-card:active, .preset-own:active, .pill-segment:active,
     .nav-building:active, .nav-recent-row:active, .week-day:active, .filter-chip:active, .news-card:active,
-    .group-card:active, .nav-variant:active, .nav-rail-btn:active, .qr-copy:active { scale: none; }
+    .menu-group-card:active, .nav-variant:active, .nav-rail-btn:active, .qr-copy:active { scale: none; }
     .preset-variants, .bug-sent, .now-progress span, .nav-lesson-card { animation: none; }
 }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }

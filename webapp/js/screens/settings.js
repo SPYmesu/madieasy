@@ -87,12 +87,12 @@ export async function renderSettings() {
     return scaffold({
         topBar: topBar({ title: t('settingsTitle'), onBack: isTabRoot() ? null : back }),
         children: [
-            el('button.group-card', { type: 'button', onClick: () => navigate('#/groups') },
-                el('span.group-card-text', null,
+            el('button.menu-group-card', { type: 'button', onClick: () => navigate('#/groups') },
+                el('span.menu-group-card-text', null,
                     el('b', null, subjectDisplayName(appState.selectedSubject.get()) || '—'),
                     el('span', null, t('yourGroup')),
                 ),
-                el('span.group-card-act', null, t('changeShort'), icons.msChevronRight()),
+                el('span.menu-group-card-act', null, t('changeShort'), icons.msChevronRight()),
             ),
 
             menuTitle(t('menuStudy')),
