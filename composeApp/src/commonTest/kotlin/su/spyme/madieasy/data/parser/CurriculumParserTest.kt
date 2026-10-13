@@ -11,18 +11,9 @@ import kotlin.test.assertFalse
 class CurriculumParserTest {
 
     @Test
-    fun parseSelectors_extracts_all() {
+    fun parseSelectors_extracts_course_semesters() {
+        // Год, форма и специальность разбирает общий код CalendarParser — см. CalendarParserTest.
         val html = """
-            <select id="year_sel">
-                <option value="25">2025-2026</option>
-            </select>
-            <select id="forma_sel">
-                <option value="1">Дневная</option>
-            </select>
-            <select id="spec_sel">
-                <option value="0">--</option>
-                <option value="15">Ст. 3++ - бИТСн - ИТС (090302н)</option>
-            </select>
             <select id="kurs_sel">
                 <option value="1">1 Курс Осенний семестр</option>
                 <option value="2">1 Курс Весенний семестр</option>
@@ -31,9 +22,6 @@ class CurriculumParserTest {
         """.trimIndent()
 
         val sel = CurriculumParser.parseSelectors(html)
-        assertEquals(1, sel.years.size)
-        assertEquals(1, sel.forms.size)
-        assertEquals(1, sel.specialties.size)
         assertEquals(3, sel.courses.size)
 
         val firstCourse = sel.courses[0]
