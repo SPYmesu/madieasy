@@ -43,6 +43,40 @@ class ScheduleMessageTest {
     }
 
     @Test
+    fun `в строке пары есть время, тип, преподаватель и аудитория`() {
+        val html = formatScheduleMessage(group, LocalDate(2026, 9, 7), WeekType.NUMERATOR, schedule)
+        val rows = Regex("<tr>.*?</tr>").findAll(html).map { it.value }.toList()
+
+        // rows[0] — шапка таблицы.
+        assertEquals(
+            """<tr><td valign="top"><b>09:00-10:30</b></td><td><b>Матанализ &amp; &lt;алгебра&gt;</b><br>лек. · Иванов И.И.</td>""" +
+                """<td align="center" valign="top">402</td></tr>""",
+            rows[1],
+        )
+        // Без преподавателя и аудитории — ни пустого « · », ни лишнего текста.
+        assertEquals(
+            """<tr><td valign="top"><b>10:40-12:10</b></td><td><b>Физика</b> <i>(числитель)</i><br>лаб.</td>""" +
+                """<td align="center" valign="top"></td></tr>""",
+            rows[2],
+        )
+    }
+
+    @Test
+    fun `HTML в названии группы, аудитории и преподавателе экранируется`() {
+        val hostile = WeekSchedule(
+            days = listOf(DaySchedule("Понедельник", listOf(
+                Lesson("09:00-10:30", "Физика", LessonType.PRACTICE, Frequency.WEEKLY, "<b>402</b>", "Петров <i>П.П.</i> & Ко"),
+            )))
+        )
+        val html = formatScheduleMessage(Group(1, "<u>1бИТСн3</u>"), LocalDate(2026, 9, 7), WeekType.NUMERATOR, hostile)
+
+        assertTrue("<h3>📚 &lt;u&gt;1бИТСн3&lt;/u&gt;</h3>" in html, html)
+        assertTrue("практ. · Петров &lt;i&gt;П.П.&lt;/i&gt; &amp; Ко" in html, html)
+        assertTrue(">&lt;b&gt;402&lt;/b&gt;</td>" in html, html)
+        assertTrue("<u>" !in html && "<i>П.П." !in html && "<b>402" !in html, html)
+    }
+
+    @Test
     fun `в воскресенье пар нет`() {
         val html = formatScheduleMessage(group, LocalDate(2026, 9, 6), WeekType.NUMERATOR, schedule)
 
