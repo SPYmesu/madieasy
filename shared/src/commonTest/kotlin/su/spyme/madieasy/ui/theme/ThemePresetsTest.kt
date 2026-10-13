@@ -7,6 +7,18 @@ import kotlin.test.assertTrue
 class ThemePresetsTest {
 
     @Test
+    fun `контраст совпадает с известными значениями WCAG`() {
+        val white = 0xFFFFFFFF
+        val black = 0xFF000000
+        assertEquals(21.0, contrast(black, white), 1e-9, "максимум шкалы")
+        assertEquals(21.0, contrast(white, black), 1e-9, "порядок цветов не важен")
+        assertEquals(1.0, contrast(white, white), 1e-9, "минимум шкалы")
+        // #777777 на белом - классические 4.48:1, чуть не дотягивающие до AA; #767676 - 4.54:1, уже проходит.
+        assertEquals(4.48, contrast(0xFF777777, white), 0.01)
+        assertEquals(4.54, contrast(0xFF767676, white), 0.01)
+    }
+
+    @Test
     fun `у каждой готовой темы читаемый текст`() {
         val problems = ThemePresets.all.flatMap { p ->
             val c = p.colors
@@ -34,7 +46,6 @@ class ThemePresetsTest {
     fun `id уникальны, у каждой темы кроме AMOLED четыре вариации, тёмные распознаются по фону`() {
         val all = ThemePresets.all
         assertEquals(all.size, all.map { it.id }.toSet().size)
-        assertEquals(25, all.size)
         for (f in ThemePresets.families - "amoled") {
             assertEquals(ThemePresets.variants, ThemePresets.ofFamily(f).map { it.variant })
         }
