@@ -193,4 +193,56 @@ class ScheduleParserTest {
         assertEquals(1, saturday.lessons.size)
         assertEquals(Frequency.NUMERATOR, saturday.allDay.single().frequency)
     }
+
+    private fun lessonRow(type: String, frequency: String, room: String = "101", teacher: String = "Иванов И.И.") =
+        "<tr><td>09:00-10:30</td><td>Дисциплина</td><td>$type</td><td>$frequency</td><td>$room</td><td>$teacher</td></tr>"
+
+    private fun parseOneLesson(type: String, frequency: String): Lesson {
+        val html = "<table><tr><th colspan=\"6\">Понедельник</th></tr>${lessonRow(type, frequency)}</table>"
+        return ScheduleParser.parseSchedule(html).days.single().lessons.single()
+    }
+
+    // Подгруппы: одно время, разные аудитории и преподаватели — пары не сливаются.
+    @Test
+    fun parseSchedule_keeps_simultaneous_lessons_of_subgroups() {
+        val html = "<table><tr><th colspan=\"6\">Пятница</th></tr>" +
+            lessonRow("Лабораторные занятия", "Еженедельно", room = "418л", teacher = "Лебедев П.И.") +
+            lessonRow("Лабораторные занятия", "Еженедельно", room = "420л", teacher = "Фёдоров К.О.") +
+            "</table>"
+
+        val lessons = ScheduleParser.parseSchedule(html).days.single().lessons
+
+        assertEquals(listOf("418л", "420л"), lessons.map { it.room })
+        assertEquals(listOf("Лебедев П.И.", "Фёдоров К.О."), lessons.map { it.teacher })
+    }
+
+    @Test
+    fun lessonType_by_madi_labels() {
+        val expected = mapOf(
+            "Лекция" to LessonType.LECTURE,
+            "Лекции" to LessonType.LECTURE,
+            "Практические занятия /семинар/" to LessonType.PRACTICE,
+            "Семинар" to LessonType.PRACTICE,
+            "Лабораторные занятия" to LessonType.LAB,
+            "" to LessonType.OTHER,
+        )
+        for ((label, type) in expected) {
+            assertEquals(type, parseOneLesson(label, "Еженедельно").type, "вид занятия «$label»")
+        }
+    }
+
+    @Test
+    fun frequency_by_madi_labels() {
+        val expected = mapOf(
+            "Еженедельно" to Frequency.WEEKLY,
+            "Числитель" to Frequency.NUMERATOR,
+            "Знаменатель" to Frequency.DENOMINATOR,
+            "Числитель 1 раз в месяц" to Frequency.NUMERATOR_MONTHLY,
+            "Знаменатель 1 раз в месяц" to Frequency.DENOMINATOR_MONTHLY,
+            "" to Frequency.OTHER,
+        )
+        for ((label, frequency) in expected) {
+            assertEquals(frequency, parseOneLesson("Лекция", label).frequency, "периодичность «$label»")
+        }
+    }
 }
