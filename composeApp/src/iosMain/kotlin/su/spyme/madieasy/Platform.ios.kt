@@ -1,8 +1,10 @@
 package su.spyme.madieasy
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import io.ktor.client.*
 import io.ktor.client.engine.darwin.*
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -29,6 +31,8 @@ import platform.UserNotifications.UNUserNotificationCenter
 @OptIn(ExperimentalForeignApi::class)
 actual fun createDataStore(): DataStore<Preferences> {
     return PreferenceDataStoreFactory.createWithPath(
+        // Повреждённый файл настроек не должен ронять каждый запуск: начинаем с чистого.
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
         produceFile = {
             val documentDirectory = NSFileManager.defaultManager.URLForDirectory(
                 directory = NSDocumentDirectory,

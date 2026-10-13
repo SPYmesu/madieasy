@@ -2,8 +2,10 @@ package su.spyme.madieasy
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import io.ktor.client.*
 import io.ktor.client.engine.okhttp.*
 import okio.Path.Companion.toPath
@@ -17,6 +19,8 @@ fun initAndroid(context: Context) {
 
 actual fun createDataStore(): DataStore<Preferences> {
     return PreferenceDataStoreFactory.createWithPath(
+        // Повреждённый файл настроек не должен ронять каждый запуск: начинаем с чистого.
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
         produceFile = {
             appContext.filesDir.resolve("madieasy_prefs.preferences_pb").absolutePath.toPath()
         }
