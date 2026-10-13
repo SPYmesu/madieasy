@@ -74,9 +74,9 @@ class CurriculumParserTest {
                     <td>—</td>
                     <td>—</td>
                     <td>+</td>
-                    <td>0</td>
-                    <td>1</td>
-                    <td>—</td>
+                    <td>3</td>
+                    <td>5</td>
+                    <td>7</td>
                 </tr>
                 <tr>
                     <td>Физика</td>
@@ -97,6 +97,10 @@ class CurriculumParserTest {
         val curriculum = CurriculumParser.parseCurriculum(html)
         assertNotNull(curriculum)
         assertEquals("ФГОС 3++", curriculum.meta.standard)
+        assertEquals("Бакалавриат", curriculum.meta.level)
+        assertEquals("2025-2026", curriculum.meta.year)
+        assertEquals("Дневная", curriculum.meta.form)
+        assertEquals("2 Курс Осенний", curriculum.meta.courseSemester)
         assertEquals(17, curriculum.meta.weeksInSemester)
         assertEquals(2, curriculum.disciplines.size)
 
@@ -109,7 +113,9 @@ class CurriculumParserTest {
         assertFalse(math.hasCourseProject)
         assertFalse(math.hasZachet)
         assertTrue(math.hasExam)
-        assertEquals(1, math.rgrCount)
+        assertEquals(3, math.practiceWeeks)
+        assertEquals(5, math.rgrCount)
+        assertEquals(7, math.referatCount)
 
         val physics = curriculum.disciplines[1]
         assertEquals("Физика", physics.name)
