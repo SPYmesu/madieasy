@@ -58,6 +58,13 @@ object DayStatusResolver {
         }
     }
 
+    /** Даты начала семестров: маркеры «Начало N-го семестра» и шапка графика, по возрастанию. */
+    internal fun semesterStarts(calendar: AcademicCalendar): List<LocalDate> = (
+        calendar.semesters.flatMap { sem ->
+            sem.activities.filter { it.type == ActivityType.SEMESTER_START }.map { it.start }
+        } + listOfNotNull(calendar.meta.semester1Start, calendar.meta.semester2Start)
+    ).distinct().sorted()
+
     /**
      * По части специальностей МАДИ не выкладывает на семестр интервалов
      * теории и сессии: остаётся только маркер «Начало N-го семестра», а то и
@@ -67,11 +74,7 @@ object DayStatusResolver {
      * хотя пары идут.
      */
     internal fun inSemesterWithoutRanges(date: LocalDate, calendar: AcademicCalendar): Boolean {
-        val starts = (
-            calendar.semesters.flatMap { sem ->
-                sem.activities.filter { it.type == ActivityType.SEMESTER_START }.map { it.start }
-            } + listOfNotNull(calendar.meta.semester1Start, calendar.meta.semester2Start)
-        ).distinct().sorted()
+        val starts = semesterStarts(calendar)
         val start = starts.lastOrNull { it <= date } ?: return false
         // У последнего семестра следующего начала нет, поэтому его край —
         // начало следующего учебного года: сам маркер конца не задаёт.

@@ -120,6 +120,15 @@ class DayStatusResolverTest {
     }
 
     @Test
+    fun `до семестра без интервалов следующий период — его начало из шапки`() {
+        val next = noAutumn.currentPeriod(LocalDate(2026, 8, 26))!!
+        assertEquals(Triple(ActivityType.THEORY, LocalDate(2026, 9, 1), false), Triple(next.activity.type, next.activity.start, next.isNow))
+        // Начало есть только маркером в самом графике, шапка не нужна.
+        val bare = bareAutumn.currentPeriod(LocalDate(2026, 8, 26))!!
+        assertEquals(LocalDate(2026, 9, 1), bare.activity.start)
+    }
+
+    @Test
     fun `день сессии — сессия`() {
         assertEquals(DayStatus.ExamSession, DayStatusResolver.resolve(LocalDate(2027, 1, 13), calendar))
     }

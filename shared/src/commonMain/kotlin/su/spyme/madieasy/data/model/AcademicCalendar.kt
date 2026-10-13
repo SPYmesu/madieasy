@@ -131,5 +131,12 @@ fun AcademicCalendar.currentPeriod(today: LocalDate): AcademicPeriod? {
     val periods = semesters.flatMap { it.activities }.filter { it.type in PERIOD_TYPES && it.end != null }
     periods.firstOrNull { today in it.start..it.end!! }?.let { return AcademicPeriod(it, isNow = true) }
     if (DayStatusResolver.inSemesterWithoutRanges(today, this)) return null
-    return periods.filter { it.start > today }.minByOrNull { it.start }?.let { AcademicPeriod(it, isNow = false) }
+    val next = periods.filter { it.start > today }.minByOrNull { it.start }
+    // Ближайший семестр без интервалов: занятия там идут с его начала, раньше любого найденного периода.
+    val bareStart = DayStatusResolver.semesterStarts(this)
+        .firstOrNull { it > today && DayStatusResolver.inSemesterWithoutRanges(it, this) }
+    if (bareStart != null && (next == null || bareStart < next.start)) {
+        return AcademicPeriod(AcademicActivity(bareStart, null, ActivityType.THEORY, ""), isNow = false)
+    }
+    return next?.let { AcademicPeriod(it, isNow = false) }
 }
