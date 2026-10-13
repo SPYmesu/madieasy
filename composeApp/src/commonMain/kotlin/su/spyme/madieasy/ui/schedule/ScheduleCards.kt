@@ -1,6 +1,12 @@
 package su.spyme.madieasy.ui.schedule
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.todayIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -60,8 +66,9 @@ internal fun frequencyLabel(frequency: Frequency, s: Strings): String = when (fr
 }
 
 /**
- * Карточка экзамена. На странице дня дата уже в заголовке, поэтому без
- * [showDate] наверху только время; в списках сессии — дата, под ней время.
+ * Карточка экзамена. В списках сессии ([showDate]) дата — плиткой слева,
+ * под предметом «через N дней»; на странице дня дата уже в заголовке —
+ * наверху только время.
  */
 @Composable
 internal fun ExamCard(
@@ -71,51 +78,55 @@ internal fun ExamCard(
     showTeacher: Boolean,
     onRoute: ((to: String) -> Unit)?
 ) {
+    val colors = MaterialTheme.colorScheme
     val time = formatTime(exam.dateTime.hour, exam.dateTime.minute)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+    val today = remember { kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault()) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surface)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(modifier = Modifier.padding(if (showDate) 14.dp else 12.dp)) {
+        if (showDate) {
+            Column(
+                modifier = Modifier
+                    .width(54.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.primaryContainer)
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(exam.date.dayOfMonth.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
+                Text(strings.monthsShort[exam.date.monthNumber - 1], style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+                Text(strings.daysShort[exam.date.dayOfWeek.isoDayNumber - 1].lowercase(), style = MaterialTheme.typography.labelSmall, color = colors.onPrimaryContainer.copy(alpha = 0.8f))
+            }
+        }
+        Column(Modifier.weight(1f)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (showDate) {
-                        strings.dayMonth(exam.date, withYear = true)
-                    } else time,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.error
-                )
+                Text(time, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = colors.primary)
                 if (exam.room.isNotEmpty()) RoomBadge(exam.room, onRoute)
             }
-            if (showDate) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = time,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            Spacer(Modifier.height(2.dp))
+            Text(exam.subject, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+            val days = today.daysUntil(exam.date)
+            val soon = if (!showDate || days < 0) null else when (days) {
+                0 -> strings.text("today")
+                1 -> strings.text("tomorrow")
+                else -> strings.text("inDays").replace("{n}", days.toString())
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = exam.subject,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (showTeacher && exam.teacher.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = exam.teacher,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            val teacher = exam.teacher.takeIf { showTeacher && it.isNotEmpty() }
+            if (teacher != null || soon != null) {
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (teacher != null) Text(teacher, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (soon != null) Text(soon, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = colors.primary)
+                }
             }
         }
     }

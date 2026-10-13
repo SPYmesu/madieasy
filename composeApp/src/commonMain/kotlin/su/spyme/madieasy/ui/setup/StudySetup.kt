@@ -1,5 +1,11 @@
 package su.spyme.madieasy.ui.setup
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -159,7 +165,18 @@ open class StudySetupViewModel<C>(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Вариант шага мастера: подпись, выбран ли и что делать при выборе. */
+private class StepOption(val key: Any, val label: String, val selected: Boolean, val onClick: () -> Unit)
+
+/** Шаг мастера: заголовок, выбранное значение (для плашки сверху) и варианты. */
+private class SetupStep(val title: String, val picked: String?, val options: List<StepOption>)
+
+/**
+ * Мастер по шагу за раз: полоска шагов, выбранное на прошлых шагах —
+ * плашками сверху (нажатие возвращает к шагу), варианты текущего шага и
+ * «Назад / Далее». На последнем шаге «Далее» применяет выбор.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun <C> StudySetupScreen(
     viewModel: StudySetupViewModel<C>,
@@ -174,6 +191,7 @@ fun <C> StudySetupScreen(
     val s = LocalStrings.current
     TrackScreenView(screenName)
     val state by viewModel.setupState.collectAsState()
+    var step by rememberSaveable { mutableStateOf(0) }
 
     LaunchedEffect(state.finished) {
         if (state.finished) {
@@ -182,7 +200,26 @@ fun <C> StudySetupScreen(
         }
     }
 
+    val selectors = state.selectors
+    val steps = listOf(
+        SetupStep(s.stepEducationLevel, state.selectedLevel?.let { levelLabel(it, s) },
+            state.levels.map { level -> StepOption(level.id, levelLabel(level, s), state.selectedLevel == level) { viewModel.selectLevel(level) } }),
+        SetupStep(s.stepYear, selectors?.years?.firstOrNull { it.id == state.selectedYearId }?.displayName,
+            selectors?.years.orEmpty().map { y -> StepOption(y.id, y.displayName, state.selectedYearId == y.id) { viewModel.selectYear(y.id) } }),
+        SetupStep(s.stepForm, selectors?.forms?.firstOrNull { it.id == state.selectedFormId }?.let { formLabel(it, s) },
+            selectors?.forms.orEmpty().map { f -> StepOption(f.id, formLabel(f, s), state.selectedFormId == f.id) { viewModel.selectForm(f.id) } }),
+        SetupStep(courseTitle, state.selectedCourse?.let(courseLabel),
+            selectors?.courses.orEmpty().map { c -> StepOption(courseId(c), courseLabel(c), state.selectedCourse?.let(courseId) == courseId(c)) { viewModel.selectCourse(c) } }),
+        SetupStep(s.stepSpecialty, selectors?.specialties?.firstOrNull { it.id == state.selectedSpecialtyId }?.displayName,
+            selectors?.specialties.orEmpty().map { sp -> StepOption(sp.id, sp.displayName, state.selectedSpecialtyId == sp.id) { viewModel.selectSpecialty(sp.id) } }),
+    )
+    val current = steps[step]
+    val last = step == steps.lastIndex
+    // Дальше первого шага — только когда селекторы уровня загрузились.
+    val canNext = current.picked != null && !state.isLoading && (step > 0 || selectors != null)
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text(title) },
@@ -191,21 +228,22 @@ fun <C> StudySetupScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
-                actions = {
-                    if (state.canApply) {
-                        IconButton(onClick = viewModel::apply, enabled = !state.isLoading) {
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = s.apply,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 )
             )
+        },
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                if (step > 0) TextButton(onClick = { step-- }) { Text(s.text("wizardBack")) }
+                Button(
+                    onClick = { if (last) viewModel.apply() else step++ },
+                    enabled = canNext,
+                ) { Text(if (last) s.apply else s.text("wizardNext")) }
+            }
         }
     ) { padding ->
         Column(
@@ -213,70 +251,52 @@ fun <C> StudySetupScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                steps.indices.forEach { i ->
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (i <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                }
+            }
             if (state.isLoading) {
                 LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
             }
-
+            if (step > 0) {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    steps.take(step).forEachIndexed { i, done ->
+                        Text(
+                            text = "${done.title}: ${done.picked.orEmpty()}",
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { step = i }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            SectionTitle(s.text("stepOf").replace("{n}", (step + 1).toString()).replace("{total}", steps.size.toString()) + ". " + current.title)
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
             ) {
-                item { SectionTitle(s.stepEducationLevel) }
-                items(state.levels, key = { it.id }) { level ->
-                    OptionRow(
-                        label = levelLabel(level, s),
-                        selected = state.selectedLevel == level,
-                        onClick = { viewModel.selectLevel(level) }
-                    )
+                items(current.options, key = { it.key }) { option ->
+                    OptionRow(label = option.label, selected = option.selected, onClick = option.onClick)
                 }
-
-                // Остальные шаги — когда уровень выбран и его селекторы загружены.
-                val selectors = state.selectors
-                if (state.selectedLevel != null && selectors != null) {
-                    item { SectionTitle(s.stepYear) }
-                    items(selectors.years, key = { "y${it.id}" }) { year ->
-                        OptionRow(
-                            label = year.displayName,
-                            selected = state.selectedYearId == year.id,
-                            onClick = { viewModel.selectYear(year.id) }
-                        )
-                    }
-
-                    item { SectionTitle(s.stepForm) }
-                    items(selectors.forms, key = { "f${it.id}" }) { form ->
-                        OptionRow(
-                            label = formLabel(form, s),
-                            selected = state.selectedFormId == form.id,
-                            onClick = { viewModel.selectForm(form.id) }
-                        )
-                    }
-
-                    item { SectionTitle(courseTitle) }
-                    items(selectors.courses, key = { "c${courseId(it)}" }) { course ->
-                        OptionRow(
-                            label = courseLabel(course),
-                            selected = state.selectedCourse?.let(courseId) == courseId(course),
-                            onClick = { viewModel.selectCourse(course) }
-                        )
-                    }
-
-                    item { SectionTitle(s.stepSpecialty) }
-                    items(selectors.specialties, key = { "s${it.id}" }) { specialty ->
-                        OptionRow(
-                            label = specialty.displayName,
-                            selected = state.selectedSpecialtyId == specialty.id,
-                            onClick = { viewModel.selectSpecialty(specialty.id) }
-                        )
-                    }
-                }
-
                 if (state.error != null) {
                     item {
                         Text(
@@ -297,9 +317,9 @@ private fun SectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
     )
 }
 
@@ -309,44 +329,24 @@ private fun OptionRow(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            }
-        ),
-        shape = RoundedCornerShape(10.dp)
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(start = 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            )
-            if (selected) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f).padding(start = 4.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        RadioButton(selected = selected, onClick = onClick)
     }
 }
 

@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField, segmented, iconButton } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems } from '../components.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { back } from '../router.js';
@@ -52,6 +52,7 @@ export async function renderCompare() {
         state.loading = true; state.error = null; render();
         try {
             state.weekType = await currentWeekType();
+            state.currentWeekType = state.weekType;
             state.groups = await api.groups();
             const mine = state.sides[0].group;
             if (mine) state.sides[0].schedule = await scheduleFor(mine);
@@ -135,17 +136,16 @@ export async function renderCompare() {
         }
 
         const s = currentStrings();
-        body.appendChild(segmented([['NUMERATOR', s.numerator], ['DENOMINATOR', s.denominator]], state.weekType,
-            (type) => { state.weekType = type; render(); }));
+        body.appendChild(weekTabs());
 
         // Вид сравнения: две колонки под закреплённой шапкой с именами
-        // групп — иначе непонятно, где чьё расписание.
+        // групп своих цветов — иначе непонятно, где чьё расписание.
         body.appendChild(el('div.compare-row.compare-head',
             null,
             el('div.compare-time'),
-            ...state.sides.map((side, i) => el('div.compare-cell.compare-head-cell', {
+            ...state.sides.map((side, i) => el(`button.compare-head-cell.side-${i}`, {
+                type: 'button',
                 onClick: () => clearSide(i),
-                role: 'button',
                 title: t('changeGroup'),
             }, side.group.name)),
         ));
@@ -157,29 +157,39 @@ export async function renderCompare() {
             const timeSlots = Array.from(new Set(lessons.flat().map(l => l.time))).sort();
             if (timeSlots.length === 0) continue;
 
-            const dayBlock = el('div.compare-day');
-            dayBlock.appendChild(el('div.section-title.primary', null, s.daysFull[idx]));
+            // Одинаковые пары у обеих групп — одна ячейка «у обеих», различия —
+            // в две колонки, пустое место — «нет пары».
+            const dayBlock = el('div.compare-day', null, el('h3', null, s.daysFull[idx]));
             for (const time of timeSlots) {
+                const slots = lessons.map(list => slotOf(list, time));
+                const same = slots[0].length > 0 && slotKey(slots[0]) === slotKey(slots[1]);
+                const [from, to] = time.split(/[-–—]/).map(x => x.trim());
                 dayBlock.appendChild(el('div.compare-row',
                     null,
-                    el('div.compare-time', null, time),
-                    ...lessons.map(list => {
-                        // В одном слоте бывает несколько пар — у подгрупп. Практика и
-                        // лабораторная по одному предмету в одной аудитории здесь одна строка.
-                        const seen = new Set();
-                        const slot = list.filter(l => l.time === time && !seen.has(l.subject + '|' + l.room)
-                            && seen.add(l.subject + '|' + l.room));
-                        return el('div.compare-cell', null, ...(slot.length
-                            ? slot.map(lesson => el('div', null,
-                                el('div.compare-subject', null, lesson.subject),
-                                lesson.room ? el('div.lesson-teacher', null, lesson.room) : null,
-                            ))
-                            : [el('div.compare-empty', null, '—')]));
-                    }),
+                    el('div.compare-time', null, from, to ? el('span', null, to) : null),
+                    ...(same
+                        ? [compareCell(slots[0], 'same', t('bothGroups'))]
+                        : slots.map(slot => slot.length ? compareCell(slot) : el('div.compare-cell.none', null, t('noLesson')))),
                 ));
             }
             body.appendChild(dayBlock);
         }
+    }
+
+    // Переключатель недели держим одним узлом: подложка переезжает, а не появляется заново.
+    let weekTabsEl = null;
+    function weekTabs() {
+        if (weekTabsEl) return weekTabsEl;
+        const s = currentStrings();
+        const current = state.currentWeekType;
+        const known = current === 'NUMERATOR' || current === 'DENOMINATOR';
+        const order = known ? [current, current === 'NUMERATOR' ? 'DENOMINATOR' : 'NUMERATOR'] : ['NUMERATOR', 'DENOMINATOR'];
+        weekTabsEl = pillSegments(
+            known ? weekSegmentItems(current, s, t) : [[s.numerator], [s.denominator]],
+            order.indexOf(state.weekType),
+            (i) => { state.weekType = order[i]; render(); },
+        );
+        return weekTabsEl;
     }
 
     loadInitial();
@@ -192,4 +202,23 @@ export async function renderCompare() {
         }),
         children: [body],
     });
+}
+
+// В одном слоте бывает несколько пар — у подгрупп. Практика и лабораторная
+// по одному предмету в одной аудитории здесь одна строка.
+function slotOf(list, time) {
+    const seen = new Set();
+    return list.filter(l => l.time === time && !seen.has(l.subject + '|' + l.room) && seen.add(l.subject + '|' + l.room));
+}
+
+const slotKey = (slot) => slot.map(l => l.subject + '|' + l.room).join(';');
+
+function compareCell(slot, kind = '', badge = null) {
+    return el(`div.compare-cell${kind ? '.' + kind : ''}`, null,
+        el('div.compare-cell-text', null, ...slot.map(lesson => el('div', null,
+            el('div.compare-subject', null, lesson.subject),
+            lesson.room ? el('small', null, lesson.room) : null,
+        ))),
+        badge ? el('em', null, badge) : null,
+    );
 }

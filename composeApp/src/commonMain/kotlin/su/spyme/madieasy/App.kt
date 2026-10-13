@@ -491,7 +491,7 @@ fun App() {
 
                     composable<ExamScheduleRoute> {
                         val examViewModel = viewModel {
-                            ExamScheduleViewModel(AppDependencies.scheduleRepository)
+                            ExamScheduleViewModel(AppDependencies.scheduleRepository, AppDependencies.calendarRepository)
                         }
                         ExamScheduleScreen(
                             viewModel = examViewModel,

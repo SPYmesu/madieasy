@@ -1,6 +1,13 @@
 package su.spyme.madieasy.ui.compare
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import su.spyme.madieasy.ui.components.PillSegments
+import su.spyme.madieasy.ui.components.Segment
+import su.spyme.madieasy.ui.components.weekSegments
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -114,38 +121,41 @@ fun CompareScreen(
                     CircularProgressIndicator()
                 }
             } else {
-                val weeks = listOf(WeekType.NUMERATOR to s.numerator, WeekType.DENOMINATOR to s.denominator)
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    weeks.forEachIndexed { i, (type, label) ->
-                        SegmentedButton(
-                            selected = weekType == type,
-                            onClick = { viewModel.setWeekType(type) },
-                            shape = SegmentedButtonDefaults.itemShape(i, weeks.size)
-                        ) { Text(label) }
-                    }
-                }
-                // Шапка с именами групп: тап по имени меняет эту сторону.
+                // Неделя словами — эта или следующая; тип текущей неизвестен — только названия.
+                val current = viewModel.currentWeekType
+                val known = current != WeekType.UNKNOWN
+                val order = if (known) listOf(current, if (current == WeekType.NUMERATOR) WeekType.DENOMINATOR else WeekType.NUMERATOR)
+                    else listOf(WeekType.NUMERATOR, WeekType.DENOMINATOR)
+                PillSegments(
+                    items = if (known) weekSegments(current, s) else listOf(Segment(s.numerator), Segment(s.denominator)),
+                    selected = order.indexOf(weekType),
+                    onSelect = { viewModel.setWeekType(order[it]) },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                )
+                // Имена групп плашками своих цветов: тап по имени меняет эту сторону.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(start = 16.dp + TIME_COLUMN, end = 16.dp, top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Spacer(Modifier.width(90.dp))
                     listOf(0 to leftGroup, 1 to rightGroup).forEach { (side, group) ->
+                        val (bg, fg) = sideColors(side)
                         Text(
                             text = group?.name.orEmpty(),
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { viewModel.clearSide(side) },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bg)
+                                .clickable { viewModel.clearSide(side) }
+                                .padding(vertical = 6.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = fg,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
-                HorizontalDivider()
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -165,7 +175,9 @@ fun CompareScreen(
                                 ComparisonDayCard(
                                     dayName = s.daysFull[index],
                                     leftLessons = leftLessons,
-                                    rightLessons = rightLessons
+                                    rightLessons = rightLessons,
+                                    bothLabel = s.text("bothGroups"),
+                                    noLessonLabel = s.text("noLesson"),
                                 )
                             }
                         }
@@ -176,69 +188,98 @@ fun CompareScreen(
     }
 }
 
+/** Ширина колонки времени слева — по ней выровнены имена групп в шапке. */
+private val TIME_COLUMN = 52.dp
+
+/** Плашка группы: левая — основного цвета, правая — третичного. */
+@Composable
+private fun sideColors(side: Int) = MaterialTheme.colorScheme.let {
+    if (side == 0) it.primaryContainer to it.onPrimaryContainer else it.tertiaryContainer to it.onTertiaryContainer
+}
+
+/**
+ * День сравнения: по слоту времени строка. Одинаковые пары у обеих групп
+ * — одна ячейка «у обеих», различия — в две колонки, пустое место — «нет пары».
+ */
 @Composable
 private fun ComparisonDayCard(
     dayName: String,
     leftLessons: List<Lesson>,
-    rightLessons: List<Lesson>
+    rightLessons: List<Lesson>,
+    bothLabel: String,
+    noLessonLabel: String,
 ) {
-    // Собираем все различные временные слоты с обеих сторон сравнения.
+    val colors = MaterialTheme.colorScheme
     val allTimes = (leftLessons.map { it.time } + rightLessons.map { it.time }).distinct().sorted()
+    // В одном слоте бывает несколько пар — у подгрупп. Практика и лабораторная
+    // по одному предмету в одной аудитории здесь одна строка.
+    fun slot(lessons: List<Lesson>, time: String) = lessons.filter { it.time == time }.distinctBy { it.subject to it.room }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = dayName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-
-            allTimes.forEach { time ->
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = time,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.width(78.dp)
-                    )
-                    listOf(leftLessons, rightLessons).forEach { lessons ->
-                        // В одном слоте бывает несколько пар — у подгрупп. Практика и
-                        // лабораторная по одному предмету в одной аудитории здесь одна строка.
-                        val slot = lessons.filter { it.time == time }.distinctBy { it.subject to it.room }
-                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                            slot.forEach { lesson ->
-                                Text(
-                                    text = lesson.subject,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (lesson.room.isNotEmpty()) {
-                                    Text(
-                                        text = lesson.room,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+        Text(dayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+        allTimes.forEachIndexed { i, time ->
+            if (i > 0) HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(vertical = 6.dp))
+            val left = slot(leftLessons, time)
+            val right = slot(rightLessons, time)
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val parts = time.split('-', '–', '—').map { it.trim() }
+                Column(Modifier.width(TIME_COLUMN - 8.dp)) {
+                    Text(parts.first(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.primary)
+                    if (parts.size > 1) Text(parts[1], style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
+                if (left.isNotEmpty() && left == right) {
+                    CompareCell(left, Modifier.weight(1f), colors.secondary.copy(alpha = 0.14f), badge = bothLabel)
+                } else {
+                    listOf(left, right).forEach { lessons ->
+                        if (lessons.isEmpty()) {
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))
+                                    .padding(8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(noLessonLabel, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             }
-                            if (slot.isEmpty()) {
-                                Text(
-                                    text = "—",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        } else {
+                            CompareCell(lessons, Modifier.weight(1f).fillMaxHeight(), colors.surfaceVariant)
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
             }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun CompareCell(lessons: List<Lesson>, modifier: Modifier, background: androidx.compose.ui.graphics.Color, badge: String? = null) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(background)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            lessons.forEach { lesson ->
+                Text(lesson.subject, style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
+                if (lesson.room.isNotEmpty()) {
+                    Text(lesson.room, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+        if (badge != null) {
+            Text(badge, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = colors.secondary, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

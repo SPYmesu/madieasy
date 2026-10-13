@@ -1,6 +1,15 @@
 package su.spyme.madieasy.ui.exams
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.todayIn
+import org.jetbrains.compose.resources.painterResource
+import su.spyme.madieasy.resources.Res
+import su.spyme.madieasy.resources.ms_event_note
+import su.spyme.madieasy.ui.strings.dayMonth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,6 +46,8 @@ fun ExamScheduleScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val loadFailed by viewModel.loadFailed.collectAsState()
     val selectedGroup by viewModel.selectedGroup.collectAsState()
+    val session by viewModel.session.collectAsState()
+    val rangeText = { r: su.spyme.madieasy.data.model.DateRange -> "${s.dayMonth(r.start)} – ${s.dayMonth(r.end)}" }
 
     Scaffold(
         topBar = {
@@ -86,6 +97,23 @@ fun ExamScheduleScreen(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            item(key = "summary") {
+                                // Сроки сессии — по графику, а без него — от первого экзамена до последнего.
+                                val range = session ?: su.spyme.madieasy.data.model.DateRange(current.exams.first().date, current.exams.last().date)
+                                val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
+                                val next = current.exams.firstOrNull { it.date >= today }
+                                val days = next?.let { today.daysUntil(it.date) }
+                                val whenText = when (days) {
+                                    null -> null
+                                    0 -> s.text("today")
+                                    1 -> s.text("tomorrow")
+                                    else -> s.text("inDays").replace("{n}", days.toString())
+                                }
+                                SessionSummary(
+                                    title = s.text("sessionDates").replace("{range}", rangeText(range)),
+                                    subtitle = whenText?.let { s.text("examsCountFirst").replace("{count}", current.exams.size.toString()).replace("{when}", it) },
+                                )
+                            }
                             items(current.exams.size) { i ->
                                 // Стрелка «как пройти» — только при доступной навигации.
                                 ExamCard(
@@ -107,11 +135,16 @@ fun ExamScheduleScreen(
                         text = s.examsAvailableFrom.replace(
                             "{date}",
                             formatDate(current.availableFrom)
-                        )
+                        ),
+                        session = session?.let { s.text("sessionByCalendar").replace("{range}", rangeText(it)) to s.text("fromAcademicCalendar") },
                     )
                 }
                 ExamScheduleState.NoData -> {
-                    EmptyState(title = s.dayStatusExamSession, text = s.dayStatusExamSessionStub)
+                    EmptyState(
+                        title = s.dayStatusExamSession,
+                        text = s.dayStatusExamSessionStub,
+                        session = session?.let { s.text("sessionByCalendar").replace("{range}", rangeText(it)) to s.text("fromAcademicCalendar") },
+                    )
                 }
                 // Сохранённого расписания нет, а МАДИ не ответил: честно
                 // говорим, что не загрузилось, а не «опубликуют позже».
@@ -129,8 +162,39 @@ fun ExamScheduleScreen(
     }
 }
 
+/** Сводка над списком: сроки сессии и сколько экзаменов. */
 @Composable
-private fun EmptyState(text: String, title: String? = null, action: Pair<String, () -> Unit>? = null) {
+private fun SessionSummary(title: String, subtitle: String?) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surface)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(colors.error.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(Res.drawable.ms_event_note), contentDescription = null, tint = colors.error, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(
+    text: String,
+    title: String? = null,
+    action: Pair<String, () -> Unit>? = null,
+    session: Pair<String, String>? = null,
+) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
@@ -157,6 +221,10 @@ private fun EmptyState(text: String, title: String? = null, action: Pair<String,
             )
             if (action != null) {
                 Button(onClick = action.second, modifier = Modifier.padding(top = 8.dp)) { Text(action.first) }
+            }
+            if (session != null) {
+                Spacer(Modifier.height(16.dp))
+                SessionSummary(session.first, session.second)
             }
         }
     }

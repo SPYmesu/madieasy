@@ -8,13 +8,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.datetime.todayIn
+import su.spyme.madieasy.data.model.examSession
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.repository.ScheduleRepository
 
 class ExamScheduleViewModel(
-    private val repository: ScheduleRepository
+    private val repository: ScheduleRepository,
+    calendarRepository: su.spyme.madieasy.data.repository.CalendarRepository,
 ) : ViewModel() {
+
+    /** Сроки сессии по графику учебного процесса — пока МАДИ не выложил экзамены, их видно хотя бы так. */
+    val session: StateFlow<su.spyme.madieasy.data.model.DateRange?> = calendarRepository.cachedCalendarFlow
+        .map { cached: su.spyme.madieasy.data.model.CachedCalendar? ->
+            val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
+            cached?.calendar?.examSession(today)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val selectedGroup: StateFlow<Group?> = repository.selectedGroupFlow().stateIn(
         scope = viewModelScope,

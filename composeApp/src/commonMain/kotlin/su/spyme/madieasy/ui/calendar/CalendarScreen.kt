@@ -20,6 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.currentPeriod
+import su.spyme.madieasy.data.model.examSession
+import su.spyme.madieasy.data.model.AcademicPeriod
+import su.spyme.madieasy.ui.strings.dayMonth
+import kotlinx.datetime.daysUntil
 import su.spyme.madieasy.ui.strings.periodText
 import kotlinx.datetime.todayIn
 import su.spyme.madieasy.data.model.AcademicActivity
@@ -98,25 +102,82 @@ fun CalendarScreen(
             // нужны редко, поэтому они в конце.
             val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
             calendar.currentPeriod(today)?.let { period ->
-                item {
-                    Text(
-                        text = s.periodText(period),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                item { NowCard(period, calendar.examSession(today), today, s) }
             }
 
             calendar.semesters.forEach { semester ->
-                item { SemesterCard(semester, s) }
+                item {
+                    SectionTitle(if (semester.number == 1) s.semester1 else s.semester2)
+                    SemesterCard(semester, today, s)
+                }
             }
 
             if (calendar.holidays.isNotEmpty()) {
-                item { HolidaysCard(calendar.holidays, s) }
+                item {
+                    SectionTitle(s.holidaysSection)
+                    HolidaysCard(calendar.holidays, s)
+                }
             }
 
-            item { MetaCard(calendar, s) }
+            item {
+                SectionTitle(s.text("calendarParams"))
+                MetaCard(calendar, s)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Что идёт сейчас: подпись периода, сколько прошло и сколько до сессии. */
+@Composable
+private fun NowCard(period: AcademicPeriod, session: DateRange?, today: LocalDate, s: Strings) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.primaryContainer)
+            .padding(16.dp)
+    ) {
+        Text(s.periodText(period), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.onPrimaryContainer)
+        val end = period.activity.end
+        if (period.isNow && end != null && end > period.activity.start) {
+            val total = period.activity.start.daysUntil(end).toFloat()
+            val passed = period.activity.start.daysUntil(today).coerceIn(0, total.toInt())
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.onPrimaryContainer.copy(alpha = 0.2f))
+            ) {
+                Box(Modifier.fillMaxWidth(passed / total).fillMaxHeight().background(colors.onPrimaryContainer))
+            }
+        }
+        val days = session?.let { today.daysUntil(it.start) }
+        if (days != null && days > 0) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                s.text("sessionInDays").replace("{n}", days.toString()),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.onPrimaryContainer.copy(alpha = 0.12f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = colors.onPrimaryContainer,
+            )
         }
     }
 }
@@ -124,27 +185,20 @@ fun CalendarScreen(
 @Composable
 private fun MetaCard(calendar: AcademicCalendar, s: Strings) {
     val meta = calendar.meta
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = s.academicMeta,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-            MetaRow(s.standard, meta.standard)
-            MetaRow(s.educationLevel, meta.level)
-            MetaRow(s.academicYear, meta.year)
-            MetaRow(s.studyForm, meta.form)
-            MetaRow(s.course, meta.course.toString())
-            meta.semester1Start?.let { MetaRow(s.semester1Start, formatDate(it)) }
-            meta.semester2Start?.let { MetaRow(s.semester2Start, formatDate(it)) }
-        }
+        MetaRow(s.educationLevel, meta.level)
+        MetaRow(s.academicYear, meta.year)
+        MetaRow(s.studyForm, meta.form)
+        MetaRow(s.course, meta.course.toString())
+        MetaRow(s.standard, meta.standard)
+        meta.semester1Start?.let { MetaRow(s.semester1Start, formatDate(it)) }
+        meta.semester2Start?.let { MetaRow(s.semester2Start, formatDate(it)) }
     }
 }
 
@@ -153,7 +207,7 @@ private fun MetaRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp)
+            .padding(vertical = 4.dp)
     ) {
         Text(
             text = label,
@@ -170,84 +224,87 @@ private fun MetaRow(label: String, value: String) {
     }
 }
 
+/** Праздничные дни — плашками. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HolidaysCard(holidays: List<DateRange>, s: Strings) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        holidays.forEach { range ->
             Text(
-                text = s.holidaysSection,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.error
+                text = if (range.start == range.end) s.dayMonth(range.start) else "${s.dayMonth(range.start)} – ${s.dayMonth(range.end)}",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.height(8.dp))
-            holidays.forEach { range ->
-                Text(
-                    text = formatRange(range),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(vertical = 1.dp)
-                )
-            }
         }
     }
 }
 
+/**
+ * Семестр: его сроки, полоса периодов в масштабе времени с отметкой
+ * «сегодня» и периоды строками — идущий выделен.
+ */
 @Composable
-private fun SemesterCard(semester: SemesterSchedule, s: Strings) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+private fun SemesterCard(semester: SemesterSchedule, today: LocalDate, s: Strings) {
+    val colors = MaterialTheme.colorScheme
+    val spans = semester.activities.filter { it.end != null && it.type != ActivityType.SEMESTER_START }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .padding(16.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = if (semester.number == 1) s.semester1 else s.semester2,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-            semester.activities.forEach { activity ->
-                ActivityRow(activity, s)
-                Spacer(Modifier.height(6.dp))
+        if (spans.isNotEmpty()) {
+            val start = spans.minOf { it.start }
+            val end = spans.maxOf { it.end!! }
+            Text("${s.dayMonth(start)} – ${s.dayMonth(end)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val total = (start.daysUntil(end) + 1).toFloat()
+                Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    spans.forEach { a ->
+                        Box(Modifier.weight((a.start.daysUntil(a.end!!) + 1).toFloat()).fillMaxHeight().background(activityColor(a.type)))
+                    }
+                }
+                if (today in start..end) {
+                    val x = maxWidth * (start.daysUntil(today) / total)
+                    Box(Modifier.offset(x = x - 1.dp, y = (-3).dp).width(2.dp).height(16.dp).background(colors.onSurface))
+                }
             }
+            Spacer(Modifier.height(12.dp))
         }
+        semester.activities.forEach { activity -> ActivityRow(activity, today, s) }
     }
 }
 
 @Composable
-private fun ActivityRow(activity: AcademicActivity, s: Strings) {
-    val color = activityColor(activity.type)
+private fun ActivityRow(activity: AcademicActivity, today: LocalDate, s: Strings) {
+    val current = activity.end != null && today in activity.start..activity.end!!
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .width(4.dp)
-                .height(40.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(color)
-        )
+        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(activityColor(activity.type)))
         Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = activityLabel(activity.type, s).ifEmpty { activity.rawTitle },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = formatActivityDates(activity),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            text = activityLabel(activity.type, s).ifEmpty { activity.rawTitle },
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = shortDates(activity),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -272,13 +329,9 @@ private fun activityLabel(type: ActivityType, s: Strings): String = when (type) 
     ActivityType.OTHER -> ""
 }
 
-private fun formatRange(range: DateRange): String {
-    return if (range.start == range.end) formatDate(range.start)
-    else "${formatDate(range.start)} – ${formatDate(range.end)}"
-}
-
-private fun formatActivityDates(activity: AcademicActivity): String {
-    val end = activity.end ?: return formatDate(activity.start)
-    if (activity.start == end) return formatDate(activity.start)
-    return "${formatDate(activity.start)} – ${formatDate(end)}"
+/** «1.09 – 29.12»: год и так понятен из семестра. */
+private fun shortDates(activity: AcademicActivity): String {
+    fun short(d: LocalDate) = "${d.dayOfMonth}.${d.monthNumber.toString().padStart(2, '0')}"
+    val end = activity.end
+    return if (end == null || end == activity.start) short(activity.start) else "${short(activity.start)} – ${short(end)}"
 }

@@ -1,6 +1,13 @@
 package su.spyme.madieasy.ui.curriculum
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,6 +85,9 @@ fun CurriculumScreen(
             return@Scaffold
         }
 
+        // Фильтр по форме контроля: сколько экзаменов и зачётов в семестре — видно сразу.
+        var filter by rememberSaveable { mutableStateOf(ControlFilter.ALL) }
+        val shown = curriculum.disciplines.filter(filter.test)
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -86,36 +96,64 @@ fun CurriculumScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item { MetaCard(curriculum, s) }
-            items(curriculum.disciplines.size) { i ->
-                DisciplineCard(curriculum.disciplines[i], s)
+            item {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ControlFilter.entries.forEach { f ->
+                        val count = curriculum.disciplines.count(f.test)
+                        if (f != ControlFilter.ALL && count == 0) return@forEach
+                        FilterChip(
+                            selected = filter == f,
+                            onClick = { filter = f },
+                            label = { Text("${s.text(f.label)}  $count") },
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                    }
+                }
+            }
+            items(shown.size, key = { shown[it].name }) { i ->
+                DisciplineCard(shown[i], s)
             }
         }
     }
 }
 
+private enum class ControlFilter(val label: String, val test: (CurriculumDiscipline) -> Boolean) {
+    ALL("filterAll", { true }),
+    EXAM("filterExams", { it.hasExam }),
+    ZACHET("filterZachet", { it.hasZachet }),
+    COURSE("filterCourseWork", { it.hasCourseWork || it.hasCourseProject }),
+}
+
+/** Шапка: уровень, год и форма мелко, курс и семестр крупно, недели и число дисциплин. */
 @Composable
 private fun MetaCard(curriculum: Curriculum, s: Strings) {
     val meta = curriculum.meta
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.primaryContainer)
+            .padding(16.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = meta.courseSemester.ifEmpty { s.curriculumTitle },
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-            MetaRow(s.educationLevel, meta.level)
-            MetaRow(s.academicYear, meta.year)
-            MetaRow(s.studyForm, meta.form)
-            if (meta.weeksInSemester > 0) {
-                MetaRow(s.weeksInSemester, meta.weeksInSemester.toString())
-            }
-        }
+        val line = listOf(meta.level, meta.year, meta.form).filter { it.isNotBlank() }.joinToString(" · ")
+        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer.copy(alpha = 0.85f))
+        Text(
+            text = meta.courseSemester.ifEmpty { s.curriculumTitle },
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onPrimaryContainer,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Text(
+            s.text("curriculumSummary").replace("{weeks}", meta.weeksInSemester.toString()).replace("{count}", curriculum.disciplines.size.toString()),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -145,15 +183,15 @@ private fun MetaRow(label: String, value: String) {
 private fun DisciplineCard(d: CurriculumDiscipline, s: Strings) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(18.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp)) {
             // Название предмета
             Text(
                 text = d.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
 

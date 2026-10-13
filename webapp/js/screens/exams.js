@@ -4,10 +4,11 @@ import { t } from '../i18n.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { attachPullRefresh } from '../pull-refresh.js';
-import { dateFromIso, formatDateDot, dayMonth, hhmm } from '../dateutil.js';
+import { dateFromIso, formatDateDot, examSession, isoDate } from '../dateutil.js';
 import { icons } from '../icons.js';
-import { roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
+import { DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import { store, CACHE_KEYS } from '../cache.js';
+import { examCard, sessionSummary, rangeText, untilText } from '../exam-card.js';
 
 export async function renderExamSchedule() {
     const selectedGroup = appState.selectedGroup.get();
@@ -15,6 +16,13 @@ export async function renderExamSchedule() {
     let loading = true;
     let error = null;
     let state = null;
+    // Сроки сессии по графику учебного процесса — пока МАДИ не выложил
+    // экзамены, их видно хотя бы так.
+    const cachedCalendar = await store.getJson(CACHE_KEYS.calendar, null).catch(() => null);
+    const session = examSession(cachedCalendar?.calendar, new Date());
+    const calendarSummary = () => session
+        ? sessionSummary(t('sessionByCalendar', { range: rangeText(session.start, session.end) }), t('fromAcademicCalendar'))
+        : null;
 
     async function load() {
         if (!selectedGroup) {
@@ -53,14 +61,6 @@ export async function renderExamSchedule() {
     function formatDate(iso) {
         return formatDateDot(dateFromIso(iso));
     }
-    // Дата и время — отдельными строками, как в мобильной карточке. В
-    // январскую сессию год существенен, поэтому он в дате есть.
-    function formatExamDate(iso) {
-        return dayMonth(new Date(iso), true);
-    }
-    function formatExamTime(iso) {
-        return hhmm(new Date(iso));
-    }
 
     function render() {
         refreshBtn.disabled = loading;
@@ -93,6 +93,8 @@ export async function renderExamSchedule() {
                 title: t('dayStatusExamSession'),
                 subtitle: t('examsAvailableFrom').replace('{date}', formatDate(state.availableFrom)),
             }));
+            const summary = calendarSummary();
+            if (summary) body.appendChild(el('div.exam-list', null, summary));
             return;
         }
 
@@ -100,28 +102,27 @@ export async function renderExamSchedule() {
         if (exams.length === 0) {
             // «Сессия ещё не опубликована» и «в сессии ничего нет» —
             // разные вещи, и мобилка их различает.
-            body.appendChild(stateType.endsWith('Ready')
-                ? emptyState({ subtitle: t('noExamsToday') })
-                : emptyState({ title: t('dayStatusExamSession'), subtitle: t('dayStatusExamSessionStub') }));
+            if (stateType.endsWith('Ready')) {
+                body.appendChild(emptyState({ subtitle: t('noExamsToday') }));
+            } else {
+                body.appendChild(emptyState({ title: t('dayStatusExamSession'), subtitle: t('dayStatusExamSessionStub') }));
+                const summary = calendarSummary();
+                if (summary) body.appendChild(el('div.exam-list', null, summary));
+            }
             return;
         }
 
-        const list = el('div.lesson-list');
-        for (const exam of exams) {
-            list.appendChild(
-                el('div.lesson-card',
-                    null,
-                    el('div.lesson-time-row',
-                        null,
-                        el('span.lesson-time.exam-time', null, formatExamDate(exam.dateTime)),
-                        exam.room ? roomBadge(exam.room, DEFAULT_NAV_FROM) : null,
-                    ),
-                    el('div.exam-clock', null, formatExamTime(exam.dateTime)),
-                    el('div.lesson-subject', null, exam.subject),
-                    exam.teacher ? el('div.lesson-teacher', null, exam.teacher) : null,
-                ),
-            );
-        }
+        // Сроки сессии — по графику, а без него — от первого экзамена до последнего.
+        const first = isoDate(new Date(exams[0].dateTime));
+        const lastDay = isoDate(new Date(exams[exams.length - 1].dateTime));
+        const next = exams.find(e => untilText(new Date(e.dateTime)));
+        const list = el('div.exam-list', null,
+            sessionSummary(
+                t('sessionDates', { range: rangeText(session?.start || first, session?.end || lastDay) }),
+                next ? t('examsCountFirst', { count: exams.length, when: untilText(new Date(next.dateTime)) }) : null,
+            ),
+            ...exams.map(exam => examCard(exam, { from: DEFAULT_NAV_FROM })),
+        );
         body.appendChild(list);
     }
 

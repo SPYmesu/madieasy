@@ -575,38 +575,66 @@
 /* ---------- Сравнение ---------- */
 
 /* Шапка с именами групп едет вместе со списком — без неё на середине
-   недели уже не помнишь, какая колонка чья. */
+   недели уже не помнишь, какая колонка чья. Имена — плашками своих цветов. */
 .compare-head {
     position: sticky;
     top: 0;
     z-index: 1;
     margin: 0 16px;
+    padding: 10px 0 8px;
+    border: 0;
     background: var(--md-background);
-    color: var(--md-primary);
-    font-weight: 600;
 }
-.compare-head-cell { cursor: pointer; }
+.compare-head-cell {
+    padding: 6px 4px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+}
+.compare-head-cell.side-0 { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.compare-head-cell.side-1 { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
 /* День сравнения — отдельная карточка, как ComparisonDayCard в приложении. */
 .compare-day {
     margin: 0 16px 12px;
-    padding: 12px;
-    background: var(--md-surface-variant);
-    border-radius: 12px;
+    padding: 12px 12px 4px;
+    background: var(--md-surface);
+    border-radius: 20px;
 }
-.compare-day .section-title { padding: 0 0 8px; }
+.compare-day h3 { padding-bottom: 8px; font-size: 14px; font-weight: 600; }
 .compare-row {
     display: grid;
-    grid-template-columns: 80px 1fr 1fr;
-    align-items: start;
+    grid-template-columns: 44px 1fr 1fr;
+    align-items: stretch;
     gap: 8px;
     padding: 6px 0;
     border-bottom: 1px solid var(--md-outline-variant);
     font-size: 13px;
 }
 .compare-row:last-child { border-bottom: none; }
-.compare-time { font-weight: 600; color: var(--md-primary); }
+.compare-time { font-size: 12px; font-weight: 600; color: var(--md-primary); font-variant-numeric: tabular-nums; }
+.compare-time span { display: block; font-weight: 400; color: var(--md-on-surface-variant); }
+.compare-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 12px;
+    background: var(--md-surface-variant);
+}
+.compare-cell-text { flex: 1; min-width: 0; }
+.compare-cell small { display: block; margin-top: 1px; font-size: 11px; color: var(--md-on-surface-variant); }
+.compare-cell.same { grid-column: span 2; background: color-mix(in srgb, var(--md-secondary) 14%, transparent); }
+.compare-cell.same em { font-style: normal; font-size: 11px; font-weight: 500; color: var(--md-secondary); }
+.compare-cell.none {
+    justify-content: center;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--md-outline-variant);
+    font-size: 12px;
+    color: var(--md-on-surface-variant);
+}
 .compare-subject { font-size: 13px; line-height: 1.3; }
-.compare-empty { color: var(--md-on-surface-variant); text-align: center; }
+
 
 /* ---------- Поиск аудиторий ---------- */
 
@@ -817,6 +845,49 @@
 .lesson-sheet-action.action-danger:hover {
     background: color-mix(in srgb, var(--md-error) 8%, transparent);
 }
+
+/* Переключатель-капсула (pillSegments): подложка выбранного переезжает. */
+.pill-segments {
+    position: relative;
+    display: flex;
+    margin: 4px 16px 0;
+    padding: 3px;
+    border-radius: 14px;
+    background: var(--md-surface-variant);
+}
+.pill-thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc((100% - 6px) / var(--n));
+    border-radius: 11px;
+    background: var(--md-surface);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+    transition: translate 240ms cubic-bezier(.2, 0, 0, 1);
+}
+.pill-segment {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    min-width: 0;
+    min-height: 38px;
+    padding: 4px 6px;
+    border-radius: 11px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.15;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--md-on-surface-variant);
+    transition: color 150ms ease;
+}
+.pill-segments.is-tall .pill-segment { min-height: 44px; }
+.pill-segment small { font-size: 11px; font-weight: 400; opacity: 0.85; }
+.pill-segment[aria-selected="true"] { color: var(--md-on-surface); }
+@media (prefers-reduced-motion: reduce) { .pill-thumb { transition: none; } }
 
 /* Общие части шторок: заголовок, пояснение, кнопки справа внизу. */
 .sheet-title { font-size: 20px; font-weight: 500; }
@@ -1226,3 +1297,210 @@ body.has-tab-bar .nav-screen {
 @media (prefers-reduced-motion: reduce) {
     .tab-bar, .tab-btn, .tab-ic svg, .tab-label { transition: none; }
 }
+
+/* ---------- График учебного процесса ---------- */
+
+.calendar-body { padding: 4px 16px 16px; }
+.calendar-body .menu-section-title { padding: 20px 4px 8px; }
+.now-card {
+    padding: 16px;
+    border-radius: 20px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+}
+.now-card h2 { font-size: 20px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.now-progress {
+    height: 4px;
+    margin-top: 12px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--md-on-primary-container) 20%, transparent);
+}
+.now-progress span {
+    display: block;
+    height: 100%;
+    background: var(--md-on-primary-container);
+    transform-origin: left;
+    animation: progress-grow 700ms cubic-bezier(.2, 0, 0, 1);
+}
+.now-chip {
+    display: inline-block;
+    margin-top: 12px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--md-on-primary-container) 12%, transparent);
+    font-size: 12px;
+    font-weight: 500;
+}
+.sem-card { padding: 16px; border-radius: 20px; background: var(--md-surface); }
+.sem-range { font-size: 14px; font-weight: 500; color: var(--md-on-surface-variant); }
+.sem-track { position: relative; margin: 10px 0 12px; }
+.sem-line { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.sem-line i { display: block; min-width: 2px; }
+.sem-today {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 16px;
+    margin-left: -1px;
+    background: var(--md-on-surface);
+}
+.sem-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 14px; }
+.sem-row i { flex: none; width: 8px; height: 8px; border-radius: 4px; }
+.sem-row b { flex: 1; min-width: 0; font-weight: 400; }
+.sem-row.current b { font-weight: 600; }
+.sem-row span { font-size: 12px; color: var(--md-on-surface-variant); font-variant-numeric: tabular-nums; }
+.activity-primary { background: var(--md-primary); }
+.activity-error { background: var(--md-error); }
+.activity-tertiary { background: var(--md-tertiary); }
+.activity-secondary { background: var(--md-secondary); }
+.activity-muted { background: var(--md-outline); }
+.holiday-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.holiday-chips span {
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--md-error) 12%, transparent);
+    font-size: 13px;
+}
+.kv-card { padding: 8px 16px; border-radius: 20px; background: var(--md-surface); }
+.kv-card div { display: flex; gap: 12px; padding: 5px 0; font-size: 14px; }
+.kv-card span { flex: 1; color: var(--md-on-surface-variant); }
+.kv-card b { font-weight: 600; text-align: right; }
+
+/* ---------- Рабочий учебный план ---------- */
+
+.curriculum-head { margin: 4px 16px 0; }
+.curriculum-head small { font-size: 12px; font-weight: 500; opacity: 0.85; }
+.curriculum-head h2 { margin-top: 2px; }
+.curriculum-head p { margin-top: 4px; font-size: 13px; opacity: 0.85; }
+.filter-chips { display: flex; gap: 8px; padding: 12px 16px 4px; overflow-x: auto; scrollbar-width: none; }
+.filter-chip {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px var(--md-outline-variant);
+    color: var(--md-on-surface);
+    font-size: 14px;
+    font-weight: 500;
+    transition: background-color 150ms ease, scale 150ms ease;
+}
+.filter-chip b { font-weight: 600; color: var(--md-on-surface-variant); }
+.filter-chip:active { scale: 0.96; }
+.filter-chip[aria-pressed="true"] {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    box-shadow: none;
+}
+.filter-chip[aria-pressed="true"] b { color: inherit; }
+.discipline-list { display: flex; flex-direction: column; gap: 10px; padding: 8px 16px 16px; }
+.discipline-list .discipline-card { margin: 0; padding: 14px 14px 14px 16px; border-radius: 18px; background: var(--md-surface); }
+.discipline-list .discipline-name { font-size: 16px; }
+
+/* ---------- Мастер параметров плана и графика ---------- */
+
+.wizard-steps { display: flex; gap: 4px; padding: 4px 16px; }
+.wizard-steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--md-surface-variant); transition: background-color 200ms ease; }
+.wizard-steps i.done { background: var(--md-primary); }
+.wizard-picked { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; }
+.wizard-picked button {
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--md-surface-variant);
+    color: var(--md-on-surface-variant);
+    font-size: 12px;
+}
+.wizard-picked b { color: var(--md-on-surface); font-weight: 600; }
+.wizard-options { display: flex; flex-direction: column; padding: 0 16px; }
+.wizard-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 0 12px 0 8px;
+    border-radius: 16px;
+    text-align: left;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--md-on-surface);
+    transition: background-color 150ms ease;
+}
+.wizard-option > span:first-child { flex: 1; }
+.wizard-option[aria-checked="true"] { background: var(--md-surface); }
+.radio {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 2px var(--md-on-surface-variant);
+    transition: box-shadow 150ms ease;
+}
+[aria-checked="true"] > .radio { box-shadow: inset 0 0 0 2px var(--md-primary), inset 0 0 0 5px var(--md-surface), inset 0 0 0 10px var(--md-primary); }
+.wizard-actions { padding: 8px 16px 16px; }
+
+/* ---------- Экзамены: карточка с плиткой даты и сводка сессии ---------- */
+
+.exam-list { display: flex; flex-direction: column; gap: 10px; padding: 8px 16px 16px; }
+.session-summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 18px;
+    background: var(--md-surface);
+}
+.session-summary-ic {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--md-error) 16%, transparent);
+    color: var(--md-error);
+}
+.session-summary-ic svg { width: 22px; height: 22px; }
+.session-summary b { font-weight: 600; }
+.exam-card {
+    display: flex;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 18px;
+    background: var(--md-surface);
+}
+.exam-date {
+    flex: none;
+    width: 54px;
+    align-self: flex-start;
+    padding: 8px 0;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    line-height: 1.15;
+}
+.exam-date b { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.exam-date span { font-size: 12px; font-weight: 500; }
+.exam-date small { font-size: 11px; opacity: 0.8; }
+.exam-body { flex: 1; min-width: 0; }
+.exam-body .lesson-time-row { min-height: 30px; }
+.exam-body .lesson-time { font-weight: 600; color: var(--md-primary); font-variant-numeric: tabular-nums; }
+.exam-body .lesson-subject { font-size: 16px; font-weight: 600; margin-top: 2px; }
+.exam-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; font-size: 13px; color: var(--md-on-surface-variant); }
+.exam-soon { font-weight: 500; color: var(--md-primary); }
+
+/* ---------- Расписание преподавателя: дни заголовками, пары карточками ---------- */
+
+.lesson-cards { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px; }
+.day-head { padding: 12px 4px 0; font-size: 14px; font-weight: 600; }
+.day-head span { font-weight: 400; color: var(--md-on-surface-variant); }
+.lesson-cards .lesson-card { margin: 0; background: var(--md-surface); border-radius: 18px; padding: 12px 12px 14px 16px; }
+.lesson-cards .lesson-time { font-weight: 600; color: var(--md-primary); font-variant-numeric: tabular-nums; }
+.lesson-cards .lesson-subject { font-size: 16px; font-weight: 600; }
+.lesson-cards .teacher-lesson-chips { margin-top: 8px; }
+.pill-segments + .pill-segments { margin-top: 8px; }

@@ -153,54 +153,77 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
         }
     }
 
-    const sectionTitle = (txt) => el('div.section-title', null, txt);
-    const optionRow = (label, selected, onClick) =>
-        el(`div.card.clickable.picker-row${selected ? '.selected' : ''}`, { onClick },
-            el('div.picker-label', null, label),
-            selected ? el('div.picker-check', null, icons.check()) : null,
-        );
+    // Мастер по шагу за раз: полоска шагов, выбранное на прошлых шагах —
+    // плашками сверху (нажатие возвращает к шагу), варианты текущего шага и
+    // «Назад / Далее». На последнем шаге «Далее» применяет выбор. Зеркало StudySetupScreen.
+    let step = 0;
+    const formLabel = (fid) => {
+        const meta = STUDY_FORMS.find(sf => sf.id === fid);
+        return meta ? t(meta.key) : `forma ${fid}`;
+    };
+    function steps() {
+        const sel = wiz.selectors || {};
+        const level = wiz.levels.find(l => l.id === wiz.levelId);
+        return [
+            {
+                title: t('stepEducationLevel'),
+                picked: level ? t(level.key) : null,
+                options: wiz.levels.map(lvl => [t(lvl.key), wiz.levelId === lvl.id, () => { wiz.levelId = lvl.id; reloadSelectors(); }]),
+            },
+            {
+                title: t('stepYear'),
+                picked: (sel.years || []).find(y => y.id === wiz.yearId)?.displayName || null,
+                options: (sel.years || []).map(y => [y.displayName, wiz.yearId === y.id, () => { wiz.yearId = y.id; render(); }]),
+            },
+            {
+                title: t('stepForm'),
+                picked: wiz.formId != null ? formLabel(wiz.formId) : null,
+                options: (sel.forms || []).map(f => {
+                    const fid = f.id != null ? f.id : f;
+                    return [formLabel(fid), wiz.formId === fid, () => { wiz.formId = fid; render(); }];
+                }),
+            },
+            {
+                title: t(courseStep.title),
+                picked: wiz.course != null ? courseStep.label(wiz.course) : null,
+                options: (sel.courses || []).map(c => [courseStep.label(c), courseStep.same(wiz.course, c), () => { wiz.course = c; render(); }]),
+            },
+            {
+                title: t('stepSpecialty'),
+                picked: (sel.specialties || []).find(sp => sp.id === wiz.specialtyId)?.displayName || null,
+                options: (sel.specialties || []).map(sp => [sp.displayName, wiz.specialtyId === sp.id, () => { wiz.specialtyId = sp.id; render(); }]),
+            },
+        ];
+    }
 
     function render() {
         body.replaceChildren();
-        body.appendChild(sectionTitle(t('stepEducationLevel')));
-        for (const lvl of wiz.levels) {
-            body.appendChild(optionRow(t(lvl.key), wiz.levelId === lvl.id, () => {
-                wiz.levelId = lvl.id;
-                reloadSelectors();
-            }));
+        const all = steps();
+        const current = all[step];
+        const last = step === all.length - 1;
+        // Дальше первого шага — только когда селекторы уровня загрузились.
+        const canNext = current.picked != null && !wiz.loading && !wiz.applying && (step > 0 || wiz.selectors);
+
+        body.appendChild(el('div.wizard-steps', null, ...all.map((_, i) => el(`i${i <= step ? '.done' : ''}`))));
+        if (step > 0) {
+            body.appendChild(el('div.wizard-picked', null, ...all.slice(0, step).map((done, i) =>
+                el('button', { type: 'button', onClick: () => { step = i; render(); } }, `${done.title}: `, el('b', null, done.picked || '')))));
         }
-        // Спиннер занимает место следующих шагов, а не всего экрана: уже
-        // сделанный выбор уровня прятать не за чем.
+        body.appendChild(el('h2.menu-section-title', null, `${t('stepOf', { n: step + 1, total: all.length })}. ${current.title}`));
         if (wiz.loading) {
             body.appendChild(el('div.center-pad', null, spinner()));
-        } else if (wiz.selectors) {
-            const sel = wiz.selectors;
-            body.appendChild(sectionTitle(t('stepYear')));
-            for (const y of sel.years || []) {
-                body.appendChild(optionRow(y.displayName, wiz.yearId === y.id, () => { wiz.yearId = y.id; render(); }));
-            }
-            body.appendChild(sectionTitle(t('stepForm')));
-            for (const f of sel.forms || []) {
-                const fid = f.id != null ? f.id : f;
-                const formMeta = STUDY_FORMS.find(sf => sf.id === fid);
-                const label = formMeta ? t(formMeta.key) : `forma ${fid}`;
-                body.appendChild(optionRow(label, wiz.formId === fid, () => { wiz.formId = fid; render(); }));
-            }
-            body.appendChild(sectionTitle(t(courseStep.title)));
-            for (const c of sel.courses || []) {
-                body.appendChild(optionRow(courseStep.label(c), courseStep.same(wiz.course, c), () => { wiz.course = c; render(); }));
-            }
-            body.appendChild(sectionTitle(t('stepSpecialty')));
-            for (const sp of sel.specialties || []) {
-                body.appendChild(optionRow(sp.displayName, wiz.specialtyId === sp.id, () => { wiz.specialtyId = sp.id; render(); }));
-            }
+        } else {
+            body.appendChild(el('div.wizard-options', { role: 'radiogroup' }, ...current.options.map(([label, selected, onPick]) =>
+                el('button.wizard-option', { type: 'button', role: 'radio', 'aria-checked': String(selected), onClick: onPick },
+                    el('span', null, label), el('span.radio')))));
         }
         if (wiz.error) body.appendChild(el('div.error-banner', null, wiz.error));
-        body.appendChild(el('div.wizard-actions', null,
+        body.appendChild(el('div.sheet-actions.wizard-actions', null,
+            step > 0 ? el('button.btn.btn-text', { type: 'button', onClick: () => { step--; render(); } }, t('wizardBack')) : null,
             button({
-                label: wiz.applying ? '...' : t('apply'),
-                onClick: apply,
-                disabled: !canApply() || wiz.applying,
+                label: wiz.applying ? '...' : (last ? t('apply') : t('wizardNext')),
+                onClick: () => { if (last) apply(); else { step++; render(); } },
+                disabled: !canNext,
             }),
         ));
     }

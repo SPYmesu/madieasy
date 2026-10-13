@@ -21,6 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import su.spyme.madieasy.ui.components.PillSegments
+import su.spyme.madieasy.ui.components.Segment
+import su.spyme.madieasy.ui.components.weekSegments
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -102,17 +107,6 @@ fun TeacherScheduleScreen(
                             )
                         }
                     }
-                    // А экзамены есть только у очного: без очного источника
-                    // кнопка вела бы в вечную заглушку.
-                    if (viewModel.hasFullTime) {
-                        TextButton(onClick = viewModel::toggleExams) {
-                            Text(
-                                text = if (showExams) s.scheduleTitle else s.examScheduleTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
@@ -120,12 +114,21 @@ fun TeacherScheduleScreen(
             )
         }
     ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+        // Экзамены есть только у очного: без очного источника
+        // переключатель вёл бы в вечную заглушку.
+        if (viewModel.hasFullTime) {
+            PillSegments(
+                items = listOf(Segment(s.text("tabLessons")), Segment(s.text("tabExams"))),
+                selected = if (showExams) 1 else 0,
+                onSelect = { if ((it == 1) != showExams) viewModel.toggleExams() },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+            )
+        }
         PullToRefreshBox(
             isRefreshing = isLoading,
             onRefresh = viewModel::load,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+            modifier = Modifier.fillMaxSize()
         ) {
             when {
                 isLoading && schedule == null -> {
@@ -213,26 +216,25 @@ fun TeacherScheduleScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (schedule != null) item(key = "week") {
-                                val weeks = listOf(WeekType.NUMERATOR to s.numerator, WeekType.DENOMINATOR to s.denominator)
-                                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                                    weeks.forEachIndexed { i, (type, label) ->
-                                        SegmentedButton(
-                                            selected = weekType == type,
-                                            onClick = { viewModel.setWeekType(type) },
-                                            shape = SegmentedButtonDefaults.itemShape(i, weeks.size)
-                                        ) { Text(label) }
-                                    }
-                                }
+                                // Неделя словами — эта или следующая, под ними числитель
+                                // и знаменатель. Тип текущей неизвестен — только названия.
+                                val current = viewModel.currentWeekType
+                                val known = current != WeekType.UNKNOWN
+                                val order = if (known) listOf(current, if (current == WeekType.NUMERATOR) WeekType.DENOMINATOR else WeekType.NUMERATOR)
+                                    else listOf(WeekType.NUMERATOR, WeekType.DENOMINATOR)
+                                PillSegments(
+                                    items = if (known) weekSegments(current, s) else listOf(Segment(s.numerator), Segment(s.denominator)),
+                                    selected = order.indexOf(weekType),
+                                    onSelect = { viewModel.setWeekType(order[it]) },
+                                )
                             }
                             schedule?.days?.forEach { day ->
                                 val lessons = day.lessons.filter { it.frequency.occursIn(weekType) }
                                 val index = WEEKDAY_NAMES.indexOfFirst { day.dayOfWeek.lowercase().contains(it) }
-                                val title = if (index < 0) day.dayOfWeek else {
-                                    val date = monday.plus(index, DateTimeUnit.DAY)
-                                    "${s.daysFull[index]}, ${s.dayMonth(date)}"
-                                }
+                                val dayName = if (index < 0) day.dayOfWeek else s.daysFull[index]
+                                val date = if (index < 0) null else s.dayMonth(monday.plus(index, DateTimeUnit.DAY))
                                 if (lessons.isNotEmpty()) item(key = "day-${day.dayOfWeek}") {
-                                    TeacherDayCard(title, lessons, s, onOpenRoute)
+                                    TeacherDay(dayName, date, lessons, s, onOpenRoute)
                                 }
                             }
                             // Заочные пары преподавателя — по конкретным датам.
@@ -259,41 +261,30 @@ fun TeacherScheduleScreen(
             }
         }
     }
+        }
 }
 
+/** День: заголовок «Вторник, 13 октября», под ним — пары карточками. */
 @Composable
-private fun TeacherDayCard(title: String, lessons: List<TeacherLesson>, s: Strings, onOpenRoute: ((String) -> Unit)?) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        ),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(8.dp))
-            lessons.forEachIndexed { index, lesson ->
-                TeacherLessonRow(lesson, s, onOpenRoute)
-                if (index < lessons.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-            }
+private fun TeacherDay(dayName: String, date: String?, lessons: List<TeacherLesson>, s: Strings, onOpenRoute: ((String) -> Unit)?) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = 4.dp, top = 8.dp)) {
+            Text(dayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (date != null) Text(", $date", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        lessons.forEach { TeacherLessonCard(it, s, onOpenRoute) }
     }
 }
 
 @Composable
-private fun TeacherLessonRow(lesson: TeacherLesson, s: Strings, onOpenRoute: ((String) -> Unit)?) {
-    Column {
+private fun TeacherLessonCard(lesson: TeacherLesson, s: Strings, onOpenRoute: ((String) -> Unit)?) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -302,7 +293,7 @@ private fun TeacherLessonRow(lesson: TeacherLesson, s: Strings, onOpenRoute: ((S
             Text(
                 text = lesson.time,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
             if (lesson.room.isNotEmpty()) RoomBadge(lesson.room, onOpenRoute)
@@ -310,11 +301,11 @@ private fun TeacherLessonRow(lesson: TeacherLesson, s: Strings, onOpenRoute: ((S
         Spacer(Modifier.height(4.dp))
         Text(
             text = lesson.subject,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(8.dp))
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp),

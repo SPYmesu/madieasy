@@ -17,7 +17,7 @@ import su.spyme.madieasy.data.repository.ScheduleRepository
 
 class CompareViewModel(
     private val repository: ScheduleRepository,
-    currentWeekType: WeekType,
+    val currentWeekType: WeekType,
 ) : ViewModel() {
 
     // Пары числителя и знаменателя в одном слоте раньше не различались, и

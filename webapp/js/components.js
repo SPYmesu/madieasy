@@ -184,6 +184,41 @@ export function segmented(options, selected, onSelect) {
         el(`div.segment${value === selected ? '.active' : ''}`, { onClick: () => onSelect(value) }, label)));
 }
 
+/**
+ * Переключатель-капсула: выбранный пункт стоит на подложке, она переезжает
+ * к нажатому. `items` — `[подпись, строка под ней?]`. Зеркало PillSegments.kt.
+ */
+export function pillSegments(items, selected, onSelect) {
+    const thumb = el('span.pill-thumb');
+    const root = el('div.pill-segments', { role: 'tablist', style: { '--n': items.length } }, thumb);
+    if (items.some(([, sub]) => sub)) root.classList.add('is-tall');
+    const buttons = items.map(([label, sub], i) => el('button.pill-segment', {
+        type: 'button',
+        role: 'tab',
+        onClick: () => {
+            if (i === selected) return;
+            select(i);
+            onSelect(i);
+        },
+    }, el('span', null, label), sub ? el('small', null, sub) : null));
+    root.append(...buttons);
+    function select(i) {
+        selected = i;
+        thumb.style.translate = `${Math.max(0, i) * 100}% 0`;
+        thumb.hidden = i < 0;
+        buttons.forEach((b, j) => b.setAttribute('aria-selected', String(i === j)));
+    }
+    select(selected);
+    return root;
+}
+
+/** «Эта неделя / Следующая», под ними — числитель или знаменатель (`current` — тип текущей недели). */
+export function weekSegmentItems(current, s, t) {
+    const next = current === 'NUMERATOR' ? 'DENOMINATOR' : 'NUMERATOR';
+    const name = (type) => (type === 'NUMERATOR' ? s.numerator : s.denominator).toLowerCase();
+    return [[t('thisWeek'), name(current)], [t('nextWeek'), name(next)]];
+}
+
 export function textField({ value, placeholder, onInput, autofocus } = {}) {
     const node = el('input.text-field', {
         type: 'text',
