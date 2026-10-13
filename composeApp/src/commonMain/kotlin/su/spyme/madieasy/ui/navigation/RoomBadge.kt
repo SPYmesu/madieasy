@@ -1,5 +1,6 @@
 package su.spyme.madieasy.ui.navigation
 
+import su.spyme.madieasy.ui.components.pressClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -45,14 +46,14 @@ fun RoomChip(room: String, onOpen: (() -> Unit)?) {
     Row(
         modifier = Modifier
             .height(30.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (onOpen != null) colors.secondaryContainer else colors.surfaceVariant)
             .then(
                 if (onOpen != null) Modifier
-                    .clickable(onClick = onOpen)
+                    .pressClickable(RoundedCornerShape(15.dp), onOpen)
                     .semantics { contentDescription = "$howToGet: $room" }
                 else Modifier
             )
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (onOpen != null) colors.secondaryContainer else colors.surfaceVariant)
             .padding(start = if (onOpen != null) 8.dp else 10.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

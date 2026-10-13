@@ -1,5 +1,6 @@
 package su.spyme.madieasy.ui.appearance
 
+import su.spyme.madieasy.ui.components.pressClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -144,13 +145,13 @@ fun AppearanceScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(if (own) 2.dp else 1.dp, if (own) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                        .clickable {
+                        .pressClickable(RoundedCornerShape(12.dp)) {
                             if (settings.themeMode != ThemeMode.CUSTOM) viewModel.setTheme(ThemeMode.CUSTOM)
                             onOpenThemeEditor()
                         }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(if (own) 2.dp else 1.dp, if (own) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -243,6 +244,7 @@ private fun PresetCard(
     val shape = RoundedCornerShape(12.dp)
     Column(
         modifier = modifier
+            .pressClickable(shape, onClick)
             .clip(shape)
             .background(Color(c.background))
             .border(
@@ -250,7 +252,6 @@ private fun PresetCard(
                 color = if (selected || open) MaterialTheme.colorScheme.primary else Color(c.outlineVariant),
                 shape = shape,
             )
-            .clickable(onClick = onClick)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

@@ -166,7 +166,22 @@
     border-radius: 20px;
     font-weight: 500;
     font-size: 14px;
-    transition: background 120ms;
+    transition: background 120ms, scale 150ms ease;
+}
+/* Нажатие — лёгкое сжатие у кнопок и плиток, как в приложении (pressScale). */
+.btn:active:not(:disabled),
+.icon-btn:active,
+.preset-card:active,
+.preset-own:active,
+.pill-segment:active,
+.nav-building:active,
+.nav-recent-row:active { scale: 0.96; }
+.icon-btn, .preset-card, .preset-own, .pill-segment, .nav-recent-row { transition: background-color 150ms ease, scale 150ms ease; }
+@media (prefers-reduced-motion: reduce) {
+    .btn:active, .icon-btn:active, .preset-card:active, .preset-own:active, .pill-segment:active,
+    .nav-building:active, .nav-recent-row:active, .week-day:active, .filter-chip:active, .news-card:active,
+    .group-card:active, .nav-variant:active, .nav-rail-btn:active, .qr-copy:active { scale: none; }
+    .preset-variants, .bug-sent, .now-progress span, .nav-lesson-card { animation: none; }
 }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 

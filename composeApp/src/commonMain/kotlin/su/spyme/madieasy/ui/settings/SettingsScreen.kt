@@ -1,5 +1,6 @@
 package su.spyme.madieasy.ui.settings
 
+import su.spyme.madieasy.ui.components.pressClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -236,9 +237,9 @@ private fun GroupCard(name: String, caption: String, action: String, onClick: ()
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressClickable(RoundedCornerShape(20.dp), onClick)
             .clip(RoundedCornerShape(20.dp))
             .background(colors.primaryContainer)
-            .clickable(onClick = onClick)
             .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
