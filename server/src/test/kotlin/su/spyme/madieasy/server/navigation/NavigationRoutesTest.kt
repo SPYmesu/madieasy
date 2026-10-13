@@ -8,47 +8,33 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLParameter
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
-import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.ratelimit.RateLimit
 import su.spyme.madieasy.server.plugins.perIp
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import su.spyme.madieasy.server.navigation.model.RouteResponse
+import su.spyme.madieasy.server.navigation.model.Step
 import su.spyme.madieasy.server.plugins.configureSerialization
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NavigationRoutesTest {
 
     private val service = NavigationService.fromClasspath("navigation")
-
-    @Test
-    fun `GET buildings возвращает список корпусов`() = testApplication {
-        configureWithRateLimit(service)
-        val client = createClient {
-            install(ClientContentNegotiation) { json() }
-        }
-        val response = client.get("/api/navigation/buildings?client=web")
-        assertEquals(HttpStatusCode.OK, response.status)
-        val body: JsonArray = response.body()
-        val ids = body.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
-        assertEquals(setOf("glk", "nk"), ids.toSet())
-    }
+    private val lenient = Json { ignoreUnknownKeys = true }
 
     @Test
     fun `GET buildings отдаёт каталог в прежней форме`() = testApplication {
-        application {
-            configureSerialization()
-            install(RateLimit) { perIp("nav-route") }
-            routing { navigationRoutes(service) }
-        }
+        configureWithRateLimit(service)
         val body = client.get("/api/navigation/buildings?client=web").bodyAsText()
         assertEquals(
             """[{"id":"glk","name":"Главный корпус","shortName":"ГК",""" +
@@ -59,6 +45,25 @@ class NavigationRoutesTest {
                 """"entrances":[{"id":"main-entrance-nk","displayName":"Вход (НК)","isMain":true}]}]""",
             body,
         )
+    }
+
+    /** Гейт демо-фазы: без `client=web` (и с любым другим клиентом) навигация отвечает 404. */
+    @Test
+    fun `все эндпоинты кроме qr закрыты гейтом client=web`() = testApplication {
+        configureWithRateLimit(service)
+        val paths = listOf(
+            "/api/navigation/buildings",
+            "/api/navigation/graph?building=glk&floor=1",
+            "/api/navigation/known?room=101",
+            "/api/navigation/search?q=101",
+            "/api/navigation/route?from=room-101-glk&to=room-102-glk",
+        )
+        for (path in paths) {
+            val sep = if ('?' in path) '&' else '?'
+            assertEquals(HttpStatusCode.OK, client.get("$path${sep}client=web").status, "с client=web: $path")
+            assertEquals(HttpStatusCode.NotFound, client.get(path).status, "без client: $path")
+            assertEquals(HttpStatusCode.NotFound, client.get("$path${sep}client=android").status, "client=android: $path")
+        }
     }
 
     @Test
@@ -92,44 +97,63 @@ class NavigationRoutesTest {
         assertEquals(listOf("101", "Акт. Зал"), body.map { it.jsonPrimitive.content })
     }
 
+    /**
+     * 101 → 201 по лестнице. Пешком по 1 этажу: 4 + 16 + 10 + 12 + 4 = 46 м до лестницы,
+     * по 2 этажу столько же до комнаты; лестница — 3.5 м высоты и 15 с.
+     * Метры: 46 + 3.5 + 46 = 95.5 → 96. Секунды: 92 / 1.3 + 15 = 85.8 → 86.
+     */
     @Test
-    fun `GET route возвращает маршрут со шагами и polyline`() = testApplication {
+    fun `GET route отдаёт маршрут по лестнице с точными шагами и длинами`() = testApplication {
         configureWithRateLimit(service)
-        val client = createClient { install(ClientContentNegotiation) { json() } }
         val response = client.get("/api/navigation/route?from=room-101-glk&to=room-201-glk&client=web")
         assertEquals(HttpStatusCode.OK, response.status)
-        val body: JsonObject = response.body()
+        val route = lenient.decodeFromString<RouteResponse>(response.bodyAsText())
 
-        assertEquals("room-101-glk", body["from"]!!.jsonObject["id"]!!.jsonPrimitive.content)
-        assertEquals("room-201-glk", body["to"]!!.jsonObject["id"]!!.jsonPrimitive.content)
-
-        val steps = body["steps"]!!.jsonArray
-        assertTrue(steps.isNotEmpty(), "должны быть шаги")
-        assertEquals("start", steps.first().jsonObject["kind"]!!.jsonPrimitive.content)
-        assertEquals("arrive", steps.last().jsonObject["kind"]!!.jsonPrimitive.content)
-
-        val polyline = body["polylineByFloor"]!!.jsonObject
-        // Маршрут с 1 этажа на 2 — обе пары координат должны быть.
-        assertTrue("glk:1" in polyline.keys)
-        assertTrue("glk:2" in polyline.keys)
-
-        val totalMeters = body["totalMeters"]!!.jsonPrimitive.content.toInt()
-        assertTrue(totalMeters > 0)
+        assertEquals("room-101-glk", route.from.id)
+        assertEquals("room-201-glk", route.to.id)
+        assertEquals(96, route.totalMeters)
+        assertEquals(86, route.etaSeconds)
+        assertEquals(1, route.etaMinutes)
+        assertEquals("stairs", route.vertical)
+        assertEquals(
+            listOf(
+                Step(kind = "start", node = "room-101-glk", building = "glk", floor = 1),
+                Step(kind = "walk", to = "stairs-glk-a:1", building = "glk", floor = 1, lengthM = 46.0),
+                Step(kind = "stairs", node = "stairs-glk-a", building = "glk", fromFloor = 1, toFloor = 2, direction = "up"),
+                Step(kind = "walk", to = "room-201-glk", building = "glk", floor = 2, lengthM = 46.0),
+                Step(kind = "arrive", node = "room-201-glk"),
+            ),
+            route.steps.mergedWalks(),
+        )
+        assertEquals(setOf("glk:1", "glk:2"), route.polylineByFloor.keys)
     }
 
+    /**
+     * Второй вариант — лифтом: 42 + 9 + 4 = 55 м пешком до шахты и столько же после,
+     * кабина — 3.5 м и 30 + 5 = 35 с. Метры: 55 + 3.5 + 55 = 113.5 → 114.
+     * Секунды: 110 / 1.3 + 35 = 119.6 → 120.
+     */
     @Test
-    fun `GET route отдаёт второй вариант другим способом смены этажа`() = testApplication {
+    fun `GET route отдаёт второй вариант лифтом с точными шагами и длинами`() = testApplication {
         configureWithRateLimit(service)
-        val client = createClient { install(ClientContentNegotiation) { json() } }
-        val body: JsonObject = client.get("/api/navigation/route?from=room-101-glk&to=room-201-glk&client=web").body()
+        val route = lenient.decodeFromString<RouteResponse>(
+            client.get("/api/navigation/route?from=room-101-glk&to=room-201-glk&client=web").bodyAsText(),
+        )
 
-        assertEquals("stairs", body["vertical"]!!.jsonPrimitive.content)
-        val alternative = body["alternative"]!!.jsonObject
-        assertEquals("elevator", alternative["vertical"]!!.jsonPrimitive.content)
-        assertEquals(JsonNull, alternative["alternative"])
-        assertTrue(
-            alternative["etaSeconds"]!!.jsonPrimitive.content.toInt() > body["etaSeconds"]!!.jsonPrimitive.content.toInt(),
-            "второй вариант не может быть быстрее основного",
+        val alternative = route.alternative!!
+        assertNull(alternative.alternative)
+        assertEquals("elevator", alternative.vertical)
+        assertEquals(114, alternative.totalMeters)
+        assertEquals(120, alternative.etaSeconds)
+        assertEquals(
+            listOf(
+                Step(kind = "start", node = "room-101-glk", building = "glk", floor = 1),
+                Step(kind = "walk", to = "elev-glk-a:1", building = "glk", floor = 1, lengthM = 55.0),
+                Step(kind = "elevator", node = "elev-glk-a", building = "glk", fromFloor = 1, toFloor = 2, direction = "up"),
+                Step(kind = "walk", to = "room-201-glk", building = "glk", floor = 2, lengthM = 55.0),
+                Step(kind = "arrive", node = "room-201-glk"),
+            ),
+            alternative.steps.mergedWalks(),
         )
     }
 
@@ -146,6 +170,45 @@ class NavigationRoutesTest {
         val down: JsonObject = client.get("/api/navigation/route?from=room-201-glk&to=room-101-glk&client=web").body()
         assertEquals("stairs", down["vertical"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, down["alternative"])
+    }
+
+    /** На один этаж лестница быстрее лифта (86 с против 120 с): без флага маршрут шёл бы по ней. */
+    @Test
+    fun `GET route с accessible=true идёт лифтом и не предлагает лестницу`() = testApplication {
+        configureWithRateLimit(service)
+        val response = client.get("/api/navigation/route?from=room-101-glk&to=room-201-glk&accessible=true&client=web")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val route = lenient.decodeFromString<RouteResponse>(response.bodyAsText())
+
+        assertEquals("elevator", route.vertical)
+        assertEquals(114, route.totalMeters)
+        assertEquals(120, route.etaSeconds)
+        assertTrue(route.steps.none { it.kind == "stairs" }, "лестница в доступном маршруте: ${route.steps}")
+        assertNull(route.alternative, "вариант с лестницей недоступному маршруту не предлагается")
+    }
+
+    @Test
+    fun `GET route с accessible=true обходит лестницу и там, где лифт не возит`() = testApplication {
+        configureWithRateLimit(service)
+        // Вниз лифт не ездит; без лестниц остаётся переход в НК и двор, этаж он не меняет.
+        val route = lenient.decodeFromString<RouteResponse>(
+            client.get("/api/navigation/route?from=room-201-glk&to=room-101-glk&accessible=true&client=web").bodyAsText(),
+        )
+        assertNull(route.vertical)
+        assertTrue(route.steps.none { it.kind == "stairs" || it.kind == "elevator" }, "${route.steps}")
+    }
+
+    @Test
+    fun `GET route без доступного пути возвращает 404 no_path`() = testApplication {
+        configureWithRateLimit(service)
+        // В НК на 2 этаж ведёт только лестница. Без флага маршрут есть.
+        val open = client.get("/api/navigation/route?from=room-101-nk&to=room-201-nk&client=web")
+        assertEquals(HttpStatusCode.OK, open.status)
+
+        val response = client.get("/api/navigation/route?from=room-101-nk&to=room-201-nk&accessible=true&client=web")
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        val body = response.bodyAsText().let(Json::parseToJsonElement).jsonObject
+        assertEquals("no_path", body["code"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -173,11 +236,13 @@ class NavigationRoutesTest {
     }
 
     @Test
-    fun `GET route без from возвращает 400`() = testApplication {
+    fun `GET route без from возвращает 400 invalid_room`() = testApplication {
         configureWithRateLimit(service)
-        val client = createClient { install(ClientContentNegotiation) { json() } }
         val response = client.get("/api/navigation/route?to=room-201-glk&client=web")
         assertEquals(HttpStatusCode.BadRequest, response.status)
+        val body = response.bodyAsText().let(Json::parseToJsonElement).jsonObject
+        assertEquals("invalid_room", body["code"]!!.jsonPrimitive.content)
+        assertEquals("from", body["unresolved"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -203,9 +268,25 @@ class NavigationRoutesTest {
         assertEquals("to", body["unresolved"]!!.jsonPrimitive.content)
     }
 
+    /**
+     * Склеивает подряд идущие `walk` одного корпуса и этажа в один шаг с суммой длин:
+     * сервер вправе отдавать их по рёбрам графа, а смысл маршрута от этого не меняется.
+     */
+    private fun List<Step>.mergedWalks(): List<Step> = fold(mutableListOf()) { acc, step ->
+        val last = acc.lastOrNull()
+        if (step.kind == "walk" && last?.kind == "walk" && last.building == step.building &&
+            last.floor == step.floor && last.outdoor == step.outdoor
+        ) {
+            acc[acc.lastIndex] = last.copy(to = step.to, lengthM = (last.lengthM ?: 0.0) + (step.lengthM ?: 0.0))
+        } else {
+            acc += step
+        }
+        acc
+    }
+
     private fun io.ktor.server.testing.ApplicationTestBuilder.configureWithRateLimit(svc: NavigationService) {
         application {
-            install(ContentNegotiation) { json() }
+            configureSerialization()
             install(RateLimit) { perIp("nav-route") }
             routing { navigationRoutes(svc) }
         }
