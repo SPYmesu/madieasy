@@ -123,7 +123,7 @@ class NavigationRoutesTest {
                 Step(kind = "walk", to = "room-201-glk", building = "glk", floor = 2, lengthM = 46.0),
                 Step(kind = "arrive", node = "room-201-glk"),
             ),
-            route.steps.mergedWalks(),
+            route.steps,
         )
         assertEquals(setOf("glk:1", "glk:2"), route.polylineByFloor.keys)
     }
@@ -153,7 +153,7 @@ class NavigationRoutesTest {
                 Step(kind = "walk", to = "room-201-glk", building = "glk", floor = 2, lengthM = 55.0),
                 Step(kind = "arrive", node = "room-201-glk"),
             ),
-            alternative.steps.mergedWalks(),
+            alternative.steps,
         )
     }
 
@@ -211,6 +211,30 @@ class NavigationRoutesTest {
         assertEquals("no_path", body["code"]!!.jsonPrimitive.content)
     }
 
+    /**
+     * Ход по двору от входа ГК ко входу лаборатории идёт по шестнадцати рёбрам, но шагов на нём два:
+     * двор и последнее ребро ко входу (у узла корпус lab, у дворовых корпуса нет).
+     * Двор: 1+3+15+14+9+5+4+28+20+6+7+18+9 (до yard-13) = 139, плюс 4+23 (до yard-15) = 166 м.
+     * Последнее ребро — 13 м.
+     */
+    @Test
+    fun `GET route склеивает рёбра двора в один шаг`() = testApplication {
+        configureWithRateLimit(service)
+        val route = lenient.decodeFromString<RouteResponse>(
+            client.get("/api/navigation/route?from=main-entrance-glk&to=main-entrance-lab&client=web").bodyAsText(),
+        )
+
+        assertEquals(
+            listOf(
+                Step(kind = "start", node = "main-entrance-glk", building = "glk", floor = 1),
+                Step(kind = "walk", to = "yard-15", outdoor = true, lengthM = 166.0),
+                Step(kind = "walk", to = "main-entrance-lab", building = "lab", floor = 1, outdoor = true, lengthM = 13.0),
+                Step(kind = "arrive", node = "main-entrance-lab"),
+            ),
+            route.steps,
+        )
+    }
+
     @Test
     fun `GET route показывает названия входов из buildings без aliases`() = testApplication {
         configureWithRateLimit(service)
@@ -266,22 +290,6 @@ class NavigationRoutesTest {
         val body: JsonObject = response.body()
         assertEquals("invalid_room", body["code"]!!.jsonPrimitive.content)
         assertEquals("to", body["unresolved"]!!.jsonPrimitive.content)
-    }
-
-    /**
-     * Склеивает подряд идущие `walk` одного корпуса и этажа в один шаг с суммой длин:
-     * сервер вправе отдавать их по рёбрам графа, а смысл маршрута от этого не меняется.
-     */
-    private fun List<Step>.mergedWalks(): List<Step> = fold(mutableListOf()) { acc, step ->
-        val last = acc.lastOrNull()
-        if (step.kind == "walk" && last?.kind == "walk" && last.building == step.building &&
-            last.floor == step.floor && last.outdoor == step.outdoor
-        ) {
-            acc[acc.lastIndex] = last.copy(to = step.to, lengthM = (last.lengthM ?: 0.0) + (step.lengthM ?: 0.0))
-        } else {
-            acc += step
-        }
-        acc
     }
 
     private fun io.ktor.server.testing.ApplicationTestBuilder.configureWithRateLimit(svc: NavigationService) {
