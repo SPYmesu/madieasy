@@ -1311,6 +1311,8 @@ body.has-tab-bar .nav-screen {
 }
 
 /* Шторка «Кнопка в центре». */
+/* Вариантов у своей кнопки семь — на низком экране шторка прокручивается. */
+.center-sheet { max-height: 90dvh; overflow-y: auto; }
 .center-sheet-title {
     font-size: 20px;
     font-weight: 600;

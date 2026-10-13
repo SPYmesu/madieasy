@@ -1,5 +1,6 @@
 import { el, topBar, scaffold, iconButton, openSheet, copyText, pillSegments } from '../components.js';
 import { t, setLanguage, currentStrings } from '../i18n.js';
+import { isTabRoot } from '../tab-bar.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { icons } from '../icons.js';
@@ -149,7 +150,7 @@ export async function renderAppearance() {
     let modeTabs = null;
     let openFamily = null;
     let shownActive;
-    const bar = topBar({ title: t('appearanceMenu'), onBack: back });
+    const bar = topBar({ title: t('appearanceMenu'), onBack: isTabRoot() ? null : back });
     rerender();
 
     return scaffold({

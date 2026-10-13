@@ -19,6 +19,10 @@ const CENTER = {
     TEACHER:    { path: '/settings/teacher-search', icon: 'msPersonSearch', label: 'centerTeacher', title: 'teacherSearchTitle', desc: 'centerTeacherDesc' },
     ROOM:       { path: '/settings/room',           icon: 'msMeetingRoom',  label: 'centerRoom',    title: 'roomSearchTitle',    desc: 'centerRoomDesc' },
     CURRICULUM: { path: '/settings/curriculum',     icon: 'msMenuBook',     label: 'centerCurriculum', title: 'curriculumTitle', desc: 'centerCurriculumDesc' },
+    EXAMS:      { path: '/settings/exams',          icon: 'msEventNote',    label: 'centerExams',      title: 'examScheduleTitle', desc: 'centerExamsDesc' },
+    COMPARE:    { path: '/settings/compare',        icon: 'msCompareArrows', label: 'centerCompare',   title: 'compareTitle',     desc: 'centerCompareDesc' },
+    APPEARANCE: { path: '/settings/appearance',     icon: 'msPalette',      label: 'centerAppearance', title: 'appearanceMenu',  desc: 'centerAppearanceDesc' },
+    NEWS:       { path: '/news',                    icon: 'msNewspaper',    label: 'centerNews',       title: 'newsTitle',        desc: 'centerNewsDesc' },
 };
 
 export function centerAction() {

@@ -1,6 +1,7 @@
 import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems } from '../components.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
+import { isTabRoot } from '../tab-bar.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { searchMatches } from '../subject.js';
@@ -197,7 +198,7 @@ export async function renderCompare() {
     return scaffold({
         topBar: topBar({
             title: t('compareTitle'),
-            onBack: back,
+            onBack: isTabRoot() ? null : back,
             actions: [closeBtn],
         }),
         children: [body],

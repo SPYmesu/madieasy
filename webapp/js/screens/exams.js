@@ -1,6 +1,7 @@
 import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '../components.js';
 import { api, errorText } from '../api.js';
 import { t } from '../i18n.js';
+import { isTabRoot } from '../tab-bar.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { attachPullRefresh } from '../pull-refresh.js';
@@ -134,7 +135,7 @@ export async function renderExamSchedule() {
         topBar: topBar({
             title: t('examScheduleTitle'),
             subtitle: selectedGroup?.name,
-            onBack: back,
+            onBack: isTabRoot() ? null : back,
             actions: [refreshBtn],
         }),
         children: [body],

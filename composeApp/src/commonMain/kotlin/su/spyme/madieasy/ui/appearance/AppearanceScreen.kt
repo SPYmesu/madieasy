@@ -40,7 +40,7 @@ import su.spyme.madieasy.ui.theme.ThemePresets
 @Composable
 fun AppearanceScreen(
     viewModel: AppearanceViewModel,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpenThemeEditor: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -53,7 +53,7 @@ fun AppearanceScreen(
             TopAppBar(
                 title = { Text(s.appearanceMenu) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },

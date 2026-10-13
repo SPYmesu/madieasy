@@ -65,3 +65,13 @@ test('сохранённые стеки берутся, только если о
     assert.equal(make('#/ratings', saved).tab, 'menu');
     assert.deepEqual(make('#/ratings', saved).toJSON().stacks.menu, ['#/settings', '#/ratings']);
 });
+
+test('своя кнопка на «Новости» — корень своей вкладки, а не раздел меню', () => {
+    const roots = { ...ROOTS, center: '#/news' };
+    const s = createTabStacks(t => roots[t], '#/news', null);
+    assert.equal(s.tab, 'center');
+    assert.equal(s.isRoot(), true);
+    s.push('#/news/hello');
+    assert.equal(s.back(), '#/news');
+    assert.equal(s.select('menu'), '#/settings');
+});

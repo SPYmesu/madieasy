@@ -255,6 +255,10 @@ fun App() {
                         CenterAction.TEACHER -> TeacherSearchRoute()
                         CenterAction.ROOM -> RoomSearchRoute
                         CenterAction.CURRICULUM -> CurriculumRoute
+                        CenterAction.EXAMS -> ExamScheduleRoute
+                        CenterAction.COMPARE -> CompareScheduleRoute
+                        CenterAction.APPEARANCE -> AppearanceRoute
+                        CenterAction.NEWS -> NewsRoute
                     }
                     AppTab.MENU -> SettingsRoute
                 }
@@ -462,7 +466,7 @@ fun App() {
                         }
                         CompareScreen(
                             viewModel = compareVm,
-                            onBack = { navController.popBackStack() }
+                            onBack = backOrRoot(AppTab.CENTER)
                         )
                     }
 
@@ -472,7 +476,7 @@ fun App() {
                         }
                         AppearanceScreen(
                             viewModel = appearanceVm,
-                            onBack = { navController.popBackStack() },
+                            onBack = backOrRoot(AppTab.CENTER),
                             onOpenThemeEditor = {
                                 navController.navigate(CustomThemeEditorRoute)
                             }
@@ -495,7 +499,7 @@ fun App() {
                         }
                         ExamScheduleScreen(
                             viewModel = examViewModel,
-                            onBack = { navController.popBackStack() },
+                            onBack = backOrRoot(AppTab.CENTER),
                             onOpenRoute = { from, to ->
                                 navController.navigate(NavigationRoute(from = from, to = to))
                             },

@@ -1,5 +1,13 @@
 package su.spyme.madieasy.ui.navigation
 
+import su.spyme.madieasy.resources.ms_newspaper
+import su.spyme.madieasy.resources.ms_palette_fill
+import su.spyme.madieasy.resources.ms_palette
+import su.spyme.madieasy.resources.ms_compare_arrows
+import su.spyme.madieasy.resources.ms_event_note_fill
+import su.spyme.madieasy.resources.ms_event_note
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -81,6 +89,10 @@ internal fun centerInfo(action: CenterAction, s: Strings) = when (action) {
     CenterAction.TEACHER -> CenterInfo(Res.drawable.ms_person_search, Res.drawable.ms_person_search_fill, s.text("centerTeacher"), s.teacherSearchTitle, s.text("centerTeacherDesc"))
     CenterAction.ROOM -> CenterInfo(Res.drawable.ms_meeting_room, Res.drawable.ms_meeting_room_fill, s.text("centerRoom"), s.roomSearchTitle, s.text("centerRoomDesc"))
     CenterAction.CURRICULUM -> CenterInfo(Res.drawable.ms_menu_book, Res.drawable.ms_menu_book_fill, s.text("centerCurriculum"), s.curriculumTitle, s.text("centerCurriculumDesc"))
+    CenterAction.EXAMS -> CenterInfo(Res.drawable.ms_event_note, Res.drawable.ms_event_note_fill, s.text("centerExams"), s.examScheduleTitle, s.text("centerExamsDesc"))
+    CenterAction.COMPARE -> CenterInfo(Res.drawable.ms_compare_arrows, Res.drawable.ms_compare_arrows, s.text("centerCompare"), s.compareTitle, s.text("centerCompareDesc"))
+    CenterAction.APPEARANCE -> CenterInfo(Res.drawable.ms_palette, Res.drawable.ms_palette_fill, s.text("centerAppearance"), s.appearanceMenu, s.text("centerAppearanceDesc"))
+    CenterAction.NEWS -> CenterInfo(Res.drawable.ms_newspaper, Res.drawable.ms_newspaper, s.text("centerNews"), s.newsTitle, s.text("centerNewsDesc"))
 }
 
 /**
@@ -185,7 +197,7 @@ fun CenterActionSheet(
 ) {
     val s = LocalStrings.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
             Text(s.text("centerActionTitle"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 12.dp))
             Text(
                 s.text("centerActionHint"),

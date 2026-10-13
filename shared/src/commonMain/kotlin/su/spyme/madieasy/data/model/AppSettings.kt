@@ -29,7 +29,11 @@ enum class AppLanguage(val code: String) {
 enum class CenterAction {
     TEACHER,
     ROOM,
-    CURRICULUM
+    CURRICULUM,
+    EXAMS,
+    COMPARE,
+    APPEARANCE,
+    NEWS
 }
 
 @Serializable

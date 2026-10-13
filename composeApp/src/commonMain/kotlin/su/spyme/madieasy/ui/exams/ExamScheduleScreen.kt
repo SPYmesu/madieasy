@@ -36,7 +36,7 @@ import su.spyme.madieasy.ui.formatDate
 @Composable
 fun ExamScheduleScreen(
     viewModel: ExamScheduleViewModel,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
     navAvailable: Boolean = false,
 ) {
@@ -65,7 +65,7 @@ fun ExamScheduleScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },

@@ -36,7 +36,7 @@ import su.spyme.madieasy.ui.strings.resolveErrorText
 @Composable
 fun CompareScreen(
     viewModel: CompareViewModel,
-    onBack: () -> Unit
+    onBack: (() -> Unit)?
 ) {
     val s = LocalStrings.current
     TrackScreenView("Compare")
@@ -56,7 +56,7 @@ fun CompareScreen(
             TopAppBar(
                 title = { Text(s.compareTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
