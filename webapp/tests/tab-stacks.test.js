@@ -45,11 +45,14 @@ test('переход на расписание сбрасывает все ст�
     assert.equal(s.select('menu'), '#/settings');
 });
 
-test('после обновления страницы раздел меню стоит над корнем «Меню»', () => {
+test('после обновления страницы раздел меню и маршрут стоят над корнем вкладки', () => {
     const s = make('#/settings/exams');
     assert.equal(s.tab, 'menu');
     assert.equal(s.back(), '#/settings');
-    assert.equal(make('#/nav?from=a&to=b').isRoot(), true);
+    const route = make('#/nav?from=a&to=b');
+    assert.equal(route.tab, 'nav');
+    assert.equal(route.back(), '#/nav');
+    assert.equal(make('#/nav').isRoot(), true);
 });
 
 test('сохранённые стеки берутся, только если открыт тот же экран', () => {

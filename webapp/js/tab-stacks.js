@@ -42,11 +42,11 @@ export function createTabStacks(rootOf, initialHash, saved = null) {
     } else {
         reset();
         tab = tabOf(initialHash);
-        // Открыли раздел меню (обновили страницу, пришли по ссылке): под ним
-        // корень «Меню», чтобы «назад» вело туда же, что в приложении.
-        // Маршрут навигатора и стартовые экраны сами себе корень.
-        stacks[tab] = tab === 'menu' && initialHash !== rootOf('menu')
-            ? [rootOf('menu'), initialHash]
+        // Открыли раздел меню или маршрут (обновили страницу, пришли по
+        // ссылке): под ним корень вкладки, чтобы «назад» вело туда же, что
+        // в приложении. Стартовые экраны сами себе корень.
+        stacks[tab] = (tab === 'menu' || tab === 'nav') && initialHash !== rootOf(tab)
+            ? [rootOf(tab), initialHash]
             : [initialHash];
     }
 

@@ -620,142 +620,141 @@ html.native-embed .nav-screen {
     max-height: none;
 }
 
-.nav-search-overlay {
+/* ---------- Маршрут: точки сверху, карта, шторка с подсказкой ---------- */
+
+.route-top {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    background: var(--md-surface);
-    border-bottom: 1px solid var(--md-surface-variant);
-    z-index: 5;
+    gap: 2px;
+    padding: 8px 4px 8px 8px;
+    background: var(--md-background);
+    z-index: 6;
 }
-.nav-search-fields {
+.route-back { flex: none; }
+.route-points {
     flex: 1 1 auto;
     min-width: 0;
+    padding: 2px 0;
+    border-radius: 16px;
+    background: var(--md-surface);
+}
+.route-points .nav-search-row {
+    height: 40px;
+    padding: 0 8px 0 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.route-points .nav-search-row + .nav-search-row {
+    box-shadow: inset 0 1px 0 var(--md-outline-variant);
+}
+.route-point-meta {
+    flex: none;
+    font-size: 12px;
+    color: var(--md-on-surface-variant);
+    white-space: nowrap;
+}
+.route-point-meta:empty { display: none; }
+.route-acts {
+    flex: none;
     display: flex;
     flex-direction: column;
-    gap: 6px;
 }
-.nav-swap {
-    flex: 0 0 auto;
-    width: 40px;
-    height: 40px;
-    border: none;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--md-on-surface-variant);
-    font-size: 22px;
-    line-height: 1;
-    cursor: pointer;
-}
-.nav-swap:hover {
-    background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
-}
+.route-acts svg, .route-back svg { width: 22px; height: 22px; }
+
 .nav-search-row {
     position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 0 10px;
-    border-radius: 10px;
-    border: 1px solid var(--md-surface-variant);
+    border-radius: 12px;
     background: var(--md-surface-variant);
-    transition: border-color 0.15s, background-color 0.15s;
-}
-.nav-search-row:focus-within {
-    border-color: var(--md-primary);
 }
 .nav-search-marker {
     flex: 0 0 auto;
-    width: 12px;
-    height: 12px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
 }
 .nav-search-marker-from {
-    background: #ef4444;
-    box-shadow: 0 0 0 3px color-mix(in srgb, #ef4444 25%, transparent);
+    background: var(--md-surface);
+    box-shadow: inset 0 0 0 2.5px var(--md-primary);
 }
-.nav-search-marker-to {
-    background: var(--md-on-surface-variant);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-on-surface-variant) 18%, transparent);
-}
+.nav-search-marker-to { background: var(--md-primary); }
+.nav-search-icon { display: flex; color: var(--md-on-surface-variant); }
+.nav-search-icon svg { width: 22px; height: 22px; }
 .nav-search-input {
     flex: 1 1 auto;
     min-width: 0;
-    box-sizing: border-box;
     padding: 10px 0;
     border: none;
     background: transparent;
     color: var(--md-on-surface);
+    font: inherit;
     font-size: 15px;
     outline: none;
 }
+.nav-search-input::placeholder { color: var(--md-on-surface-variant); }
+/* Крестик виден, только пока поле в работе: в покое он лишь шумит. */
 .nav-search-clear {
+    display: none;
     flex: 0 0 auto;
     width: 28px;
     height: 28px;
-    border: none;
     border-radius: 50%;
     background: transparent;
     color: var(--md-on-surface-variant);
     font-size: 14px;
     line-height: 1;
-    cursor: pointer;
-    display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0;
 }
-.nav-search-clear:hover {
-    background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
-}
+.nav-search-row:focus-within .nav-search-clear { display: flex; }
+.nav-search-row:focus-within .route-point-meta { display: none; }
 .nav-suggestions {
     position: absolute;
     left: 0; right: 0;
-    top: calc(100% + 2px);
-    max-height: 240px;
+    top: calc(100% + 4px);
+    max-height: 260px;
     overflow-y: auto;
+    padding: 4px 0;
     background: var(--md-surface);
-    border: 1px solid var(--md-surface-variant);
-    border-radius: 10px;
+    border-radius: 16px;
     z-index: 10;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 0 0 1px var(--md-outline-variant), 0 12px 28px -8px rgb(0 0 0 / 0.45);
 }
-.nav-suggestions:empty {
-    display: none;
-}
+.nav-suggestions:empty { display: none; }
 .nav-suggestion {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     gap: 12px;
     width: 100%;
-    padding: 10px 14px;
-    border: none;
-    background: transparent;
+    padding: 11px 16px;
     color: var(--md-on-surface);
     text-align: left;
-    cursor: pointer;
-    font-size: 14px;
+    font-size: 15px;
 }
-.nav-suggestion:hover, .nav-suggestion:focus {
-    background: var(--md-surface-variant);
+.nav-suggestion:hover, .nav-suggestion:focus-visible {
+    background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
 }
-.nav-suggestion-name {
-    font-weight: 600;
-}
-.nav-suggestion-meta {
-    font-size: 12px;
-    color: var(--md-on-surface-variant);
-}
+.nav-suggestion-name { font-weight: 600; }
+.nav-suggestion-meta { font-size: 12px; color: var(--md-on-surface-variant); }
 
+.nav-map {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+}
 .nav-canvas-full {
     flex: 1 1 auto;
     min-height: 0;
     position: relative;
     overflow: hidden;
-    background: var(--md-surface-variant);
+    background: var(--md-background);
     touch-action: none;
     /* Карту таскают мышью — номера кабинетов не должны выделяться и перехватывать перетаскивание. */
     -webkit-user-select: none;
@@ -766,93 +765,271 @@ html.native-embed .nav-screen {
     height: 100%;
     display: block;
 }
-
-.nav-summary-chip {
-    flex: 0 0 auto;
-    padding: 6px 12px;
-    text-align: center;
-    font-size: 13px;
-    color: var(--md-on-surface-variant);
+.nav-layer-name {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    padding: 6px 10px;
+    border-radius: 10px;
     background: var(--md-surface);
-    border-top: 1px solid var(--md-surface-variant);
+    color: var(--md-on-surface);
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.3);
+    pointer-events: none;
 }
-.nav-summary-chip:empty {
-    display: none;
-}
-/* Две плитки маршрута: выбранная и тот же путь лифтом/лестницей. */
-.nav-summary-chip.has-variants {
-    display: flex;
-    gap: 8px;
-    padding: 8px 12px;
-}
-.nav-variant {
-    flex: 1 1 0;
+/* Колонка участков маршрута (или этажей корпуса) справа поверх карты. */
+.nav-rail {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    max-height: calc(100% - 44px);
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 6px 10px;
-    border: 1px solid var(--md-surface-variant);
+    gap: 4px;
+    padding: 4px;
+    border-radius: 16px;
+    background: var(--md-surface);
+    box-shadow: 0 2px 10px -2px rgb(0 0 0 / 0.35);
+    scrollbar-width: none;
+}
+.nav-rail[hidden] { display: none; }
+.nav-rail-btn {
+    flex: none;
+    width: 44px;
+    height: 44px;
     border-radius: 12px;
-    background: var(--md-surface);
-    color: var(--md-on-surface-variant);
-    font: inherit;
-    text-align: center;
-    cursor: pointer;
-}
-.nav-variant.is-active {
-    border-color: var(--md-primary);
-    background: var(--md-primary-container);
-    color: var(--md-on-primary-container);
-    cursor: default;
-}
-
-/* Pager под canvas: ◀ — «ГК, 1 этаж · 2 из 5» — ▶. Идёт строго в
-   порядке прохождения маршрута; промежуточные «проходные» слои
-   (где маршрут только пересаживается на лестницу) выкинуты. */
-.nav-pager {
-    flex: 0 0 auto;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 12px;
-    background: var(--md-surface);
-    border-top: 1px solid var(--md-surface-variant);
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.05;
+    color: var(--md-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+    transition: background-color 150ms ease, color 150ms ease, scale 150ms ease;
 }
-.nav-pager-btn {
-    flex: 0 0 auto;
-    width: 40px;
-    height: 40px;
-    border-radius: 999px;
-    border: none;
+.nav-rail-btn small { font-size: 9px; font-weight: 500; opacity: 0.8; }
+.nav-rail-btn:active { scale: 0.96; }
+.nav-rail-btn[aria-pressed="true"] {
     background: var(--md-primary);
     color: var(--md-on-primary);
-    font-size: 18px;
-    line-height: 1;
-    cursor: pointer;
-    transition: background-color 0.15s, opacity 0.15s;
 }
-.nav-pager-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
+
+.route-sheet {
+    flex: 0 0 auto;
+    position: relative;
+    margin-top: -16px;
+    padding: 6px 16px 14px;
+    border-radius: 24px 24px 0 0;
+    background: var(--md-surface);
+    box-shadow: 0 -8px 24px -12px rgb(0 0 0 / 0.4);
+    z-index: 4;
 }
-.nav-pager-label {
-    flex: 1 1 auto;
-    text-align: center;
+.route-sheet-handle {
+    width: 32px;
+    height: 4px;
+    margin: 0 auto 10px;
+    border-radius: 2px;
+    background: var(--md-outline-variant);
+}
+.route-sheet.is-loading .nav-variants { min-height: 40px; }
+.nav-hint {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
     font-size: 14px;
-    font-weight: 600;
+    line-height: 1.35;
+    text-wrap: pretty;
+}
+.nav-hint[hidden] { display: none; }
+.nav-hint-ic {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+.nav-hint-ic svg { width: 20px; height: 20px; }
+.nav-hint-text.is-new { animation: hint-in 240ms cubic-bezier(.2, 0, 0, 1); }
+@keyframes hint-in {
+    from { opacity: 0; transform: translateY(4px); }
+}
+.nav-route-meta {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--md-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+}
+.nav-variant-tiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+}
+.nav-variant {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 16px;
+    background: var(--md-surface-variant);
+    color: var(--md-on-surface-variant);
+    text-align: left;
+    transition: background-color 200ms ease, color 200ms ease, box-shadow 200ms ease, scale 150ms ease;
+}
+.nav-variant:active { scale: 0.96; }
+.nav-variant svg { flex: none; width: 22px; height: 22px; }
+.nav-variant b { display: block; font-size: 14px; font-weight: 600; }
+.nav-variant span span { display: block; margin-top: 1px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.nav-variant[aria-pressed="true"] {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    box-shadow: inset 0 0 0 1.5px var(--md-primary);
+}
+
+/* ---------- Главный экран навигатора ---------- */
+
+.nav-home-head { padding: 4px 16px 0; }
+.nav-home-search {
+    height: 52px;
+    padding: 0 16px;
+    border-radius: 26px;
+}
+.nav-from-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    margin: 6px 4px 0;
+    font-size: 13px;
+    color: var(--md-on-surface-variant);
+}
+.nav-from-row > svg { flex: none; width: 18px; height: 18px; color: var(--md-primary); }
+.nav-from-row b { color: var(--md-on-surface); font-weight: 500; }
+.nav-from-row .nav-search-row { flex: 1; }
+.nav-from-change {
+    margin-left: auto;
+    padding: 8px 4px;
+    color: var(--md-primary);
+    font-weight: 500;
+}
+.nav-lesson-card {
+    margin: 12px 16px 0;
+    padding: 14px 14px 14px 16px;
+    border-radius: 20px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    animation: hint-in 240ms cubic-bezier(.2, 0, 0, 1);
+}
+.nav-lesson-card small { font-size: 12px; font-weight: 500; opacity: 0.85; font-variant-numeric: tabular-nums; }
+.nav-lesson-card h3 { margin-top: 4px; font-size: 16px; font-weight: 500; line-height: 1.3; text-wrap: pretty; }
+.nav-lesson-go {
+    gap: 8px;
+    margin-top: 12px;
+    height: 44px;
+    border-radius: 22px;
+    transition: background 120ms, scale 150ms ease;
+}
+.nav-lesson-go:active { scale: 0.96; }
+.nav-lesson-go svg { width: 20px; height: 20px; }
+.nav-recent { padding: 0 8px; }
+.nav-recent-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 8px;
+    border-radius: 16px;
+    text-align: left;
     color: var(--md-on-surface);
 }
+.nav-recent-row:hover { background: color-mix(in srgb, var(--md-on-surface) 6%, transparent); }
+.nav-recent-ic {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--md-surface-variant);
+    color: var(--md-on-surface-variant);
+}
+.nav-recent-ic svg { width: 22px; height: 22px; }
+.nav-recent-text b { display: block; font-weight: 500; }
+.nav-recent-text span { font-size: 13px; color: var(--md-on-surface-variant); }
+.nav-buildings {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding: 4px 16px 16px;
+}
+.nav-building {
+    min-width: 0;
+    padding: 12px;
+    border-radius: 16px;
+    background: var(--md-surface);
+    color: var(--md-on-surface);
+    text-align: left;
+    transition: scale 150ms ease;
+}
+.nav-building:active { scale: 0.96; }
+.nav-building b { display: block; font-size: 18px; font-weight: 600; }
+.nav-building span { display: block; font-size: 12px; line-height: 1.3; color: var(--md-on-surface-variant); }
 
+@media (prefers-reduced-motion: reduce) {
+    .nav-hint-text.is-new, .nav-lesson-card { animation: none; }
+}
 
-.nav-polyline {
-    stroke: var(--md-primary);
-    stroke-width: 4;
+/* Планы этажей в цветах темы: исходники нарисованы оранжевым по белому
+   и задают цвета прямо в style, поэтому — через !important. */
+.floor-renderer #layer-coridor { opacity: 1 !important; }
+.floor-renderer #layer-coridor path { fill: var(--md-surface-variant) !important; }
+/* color-mix — под @supports: WebView до Chrome 111 его не знает, а с var()
+   внутри объявление не отбрасывается при разборе и красит в чёрный. */
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .floor-renderer #layer-coridor path {
+        fill: color-mix(in srgb, var(--md-on-surface) 6%, var(--md-surface)) !important;
+    }
+    .nav-canvas-full { background: color-mix(in srgb, var(--md-surface-variant) 55%, var(--md-background)); }
+}
+.floor-renderer #layer-rooms path {
+    fill: var(--md-surface) !important;
+    fill-opacity: 1 !important;
+    stroke: var(--md-outline-variant) !important;
+    stroke-width: 1px !important;
+    vector-effect: non-scaling-stroke;
+}
+.floor-renderer #layer-borders path {
+    stroke: var(--md-outline) !important;
+    stroke-width: 1.5px !important;
+    vector-effect: non-scaling-stroke;
+}
+.floor-renderer #layer-labels text,
+.floor-renderer #layer-labels tspan { fill: var(--md-on-surface-variant) !important; }
+.floor-renderer #layer-nodes circle,
+.floor-renderer #layer-nodes path { fill: var(--md-outline) !important; }
+.floor-renderer #layer-rooms .nav-to {
+    fill: var(--md-primary-container) !important;
+    stroke: var(--md-primary) !important;
+    stroke-width: 2px !important;
+}
+
+/* Маршрут: сплошная линия поверх подложки цвета фона; прорисовку от
+   начала ведёт floor-renderer.js (drawIn). */
+.nav-polyline,
+.nav-polyline-casing {
     stroke-linecap: round;
     stroke-linejoin: round;
-    stroke-dasharray: 8 6;
-    animation: nav-polyline-dash 1.2s linear infinite;
 }
+.nav-polyline { stroke: var(--md-primary); stroke-width: 5; }
+.nav-polyline-casing { stroke: var(--md-background); stroke-width: 9; opacity: 0.8; }
 .nav-polyline-alt {
     stroke: var(--md-on-surface-variant);
     stroke-opacity: 0.4;
@@ -860,8 +1037,17 @@ html.native-embed .nav-screen {
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-@keyframes nav-polyline-dash {
-    to { stroke-dashoffset: -28; }
+.nav-start, .nav-start-in, .nav-end, .nav-end-in { fill: none; stroke-linecap: round; }
+.nav-start { stroke: var(--md-primary); stroke-width: 15; }
+.nav-start-in { stroke: var(--md-surface); stroke-width: 8; }
+.nav-end { stroke: var(--md-surface); stroke-width: 17; }
+.nav-end-in { stroke: var(--md-primary); stroke-width: 12; }
+.nav-end, .nav-end-in { animation: nav-dot-in 300ms 700ms cubic-bezier(.2, 0, 0, 1) both; }
+@keyframes nav-dot-in {
+    from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .nav-end, .nav-end-in { animation: none; }
 }
 
 /* Режим разбора маршрута (ссылка `?inspect=nav`). Показывает сеть

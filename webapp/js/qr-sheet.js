@@ -1,16 +1,17 @@
 /**
- * Нижний шит с QR-кодом маршрута: показать, поделиться картинкой, скачать.
+ * Шторка «Поделиться маршрутом»: QR-код, ссылка, картинка кода — поделиться или скачать.
  *
  * Сам QR рисует сервер (Kotlin-генератор в `:shared`, эндпоинт `/api/navigation/qr`), сюда
  * приходит готовый SVG. Он самодостаточный — логотип внутри вшит как `data:`-URI, поэтому
  * картинку можно перенести на canvas и получить PNG: будь там внешняя ссылка, canvas стал бы
  * «испорченным» и `toBlob()` бросил бы SecurityError.
  */
-import { el, spinner, emptyState, openSheet } from './components.js';
+import { el, spinner, emptyState, openSheet, copyText } from './components.js';
 import { t } from './i18n.js';
 import { api } from './api.js';
 import { event as analyticsEvent } from './analytics.js';
 import { openLink } from './platform.js';
+import { icons } from './icons.js';
 
 /** Сторона PNG, который уходит в шаринг и в скачивание. */
 const PNG_SIZE = 1024;
@@ -47,6 +48,22 @@ export function openQrSheet({ from, to, caption }) {
         alt: t('navQrTitle'),
     });
 
+    // ref=nav-share атрибутирует переходы по ссылке в дашборде (иначе
+    // браузерный заход теряется в общем «direct»).
+    const shareUrl = `${location.origin}/?from=${encodeURIComponent(from)}`
+        + `&to=${encodeURIComponent(to)}&ref=nav-share`;
+    const copyIcon = el('span.qr-copy-ic', null, icons.msContentCopy(), icons.msCheck());
+    const copyBtn = el('button.btn.btn-tonal.qr-copy', {
+        type: 'button',
+        onClick: () => {
+            copyText(shareUrl);
+            copyBtn.classList.add('is-done');
+            showHint(t('navLinkCopied'));
+            setTimeout(() => copyBtn.classList.remove('is-done'), HINT_MS);
+            analyticsEvent('nav_share_link_copied', null, { navFrom: from, navTo: to });
+        },
+    }, copyIcon, el('span', null, t('navCopyLink')));
+
     const shareBtn = el('button.lesson-sheet-action.qr-sheet-action', {
         onClick: () => share(),
     }, t('navShare'));
@@ -67,16 +84,17 @@ export function openQrSheet({ from, to, caption }) {
         loader.remove();
         image.remove();
         actions.remove();
+        copyBtn.remove();
         sheet.insertBefore(emptyState({ title: t('navQrError') }), hint);
     });
 
     sheet.appendChild(el('div.bottom-sheet-handle'));
-    sheet.appendChild(el('div.qr-sheet-title', null, t('navQrTitle')));
-    sheet.appendChild(el('div.qr-sheet-caption', null, text));
+    sheet.appendChild(el('div.qr-sheet-title', null, t('navShareTitle')));
+    sheet.appendChild(el('div.qr-sheet-caption', null, `${text}. ${t('navShareHint')}`));
     sheet.appendChild(loader);
     sheet.appendChild(image);
-    sheet.appendChild(el('div.qr-sheet-note', null, t('navQrHint')));
     sheet.appendChild(hint);
+    sheet.appendChild(copyBtn);
     sheet.appendChild(actions);
     analyticsEvent('nav_qr_opened', null, { navFrom: from, navTo: to });
 

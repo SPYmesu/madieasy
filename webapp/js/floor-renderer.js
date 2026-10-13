@@ -35,7 +35,11 @@ export function createFloorRenderer(container) {
     let picker = null; // колбэк режима разбора: во что ткнули
     let segments = []; // отрезки маршрута, по одному на ребро
 
-    async function show({ svgUrl, polyline, altPolyline = null, highlight, debug = false, onPick = null }) {
+    /**
+     * `fit` — отступы в px от краёв контейнера (там лежат подписи и
+     * кнопки поверх карты): карта сразу приближается к маршруту этажа.
+     */
+    async function show({ svgUrl, polyline, altPolyline = null, highlight, debug = false, onPick = null, fit = null }) {
         const text = await fetch(svgUrl).then(r => {
             if (!r.ok) throw new Error(`SVG ${svgUrl}: ${r.status}`);
             return r.text();
@@ -65,7 +69,7 @@ export function createFloorRenderer(container) {
         // (см. webapp/styles/screens.css). vector-effect нужен, чтобы линия не
         // утолщалась/утончалась при зуме. Второй вариант маршрута (лифтом
         // или лестницей) — серой линией под основной.
-        for (const [line, cls] of [[altPolyline, 'nav-polyline-alt'], [polyline, 'nav-polyline']]) {
+        for (const [line, cls] of [[altPolyline, 'nav-polyline-alt'], [polyline, 'nav-polyline-casing'], [polyline, 'nav-polyline']]) {
             if (!line || line.length < 2) continue;
             const path = document.createElementNS(SVG_NS, 'path');
             path.setAttribute('class', cls);
@@ -73,6 +77,21 @@ export function createFloorRenderer(container) {
             path.setAttribute('fill', 'none');
             path.setAttribute('vector-effect', 'non-scaling-stroke');
             viewport.appendChild(path);
+        }
+        // Начало и конец участка — точки постоянного размера при любом
+        // зуме: отрезок нулевой длины с круглым концом толщиной в диаметр.
+        if (polyline?.length >= 2) {
+            const dot = (p, cls) => {
+                const path = document.createElementNS(SVG_NS, 'path');
+                path.setAttribute('class', cls);
+                path.setAttribute('d', `M${p[0]},${p[1]}h0`);
+                path.setAttribute('vector-effect', 'non-scaling-stroke');
+                viewport.appendChild(path);
+            };
+            dot(polyline[0], 'nav-start');
+            dot(polyline[0], 'nav-start-in');
+            dot(polyline.at(-1), 'nav-end');
+            dot(polyline.at(-1), 'nav-end-in');
         }
 
         // Режим разбора: показываем сеть коридоров (в плане она лежит
@@ -89,7 +108,49 @@ export function createFloorRenderer(container) {
         tx = 0;
         ty = 0;
         applyTransform();
+        if (fit && polyline?.length >= 2) fitTo(polyline, fit);
+        drawIn(viewport.querySelectorAll('.nav-polyline, .nav-polyline-casing'));
         bindPanZoom(svg);
+    }
+
+    /**
+     * Линия маршрута прорисовывается от начала. Штрих считаем в пикселях
+     * экрана (у линии non-scaling-stroke), а после анимации снимаем: при
+     * зуме длина на экране меняется, и штрих обрезал бы линию.
+     */
+    function drawIn(paths) {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        for (const path of paths) {
+            const length = path.getTotalLength() * (path.getScreenCTM()?.a || 1) + 2;
+            path.style.strokeDasharray = `${length} ${length}`;
+            path.style.strokeDashoffset = String(length);
+            path.getBoundingClientRect();
+            path.style.transition = 'stroke-dashoffset 900ms cubic-bezier(.2, 0, 0, 1)';
+            path.style.strokeDashoffset = '0';
+            path.addEventListener('transitionend', () => {
+                path.style.transition = '';
+                path.style.strokeDasharray = '';
+                path.style.strokeDashoffset = '';
+            }, { once: true });
+        }
+    }
+
+    /** Приближает карту так, чтобы `points` заняли видимую часть с отступами `pad`. */
+    function fitTo(points, pad) {
+        const r = container.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const a = clientToSvg(r.left + pad.left, r.top + pad.top);
+        const b = clientToSvg(r.right - pad.right, r.bottom - pad.bottom);
+        const xs = points.map(p => p[0]);
+        const ys = points.map(p => p[1]);
+        const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+        // Короткий участок не раздуваем: хотя бы 15 м плана по каждой стороне.
+        const w = Math.max(maxX - minX, 150);
+        const h = Math.max(maxY - minY, 150);
+        scale = clamp(Math.min((b.x - a.x) / w, (b.y - a.y) / h), 1, ZOOM_MAX / 2);
+        tx = (a.x + b.x) / 2 - ((minX + maxX) / 2) * scale;
+        ty = (a.y + b.y) / 2 - ((minY + maxY) / 2) * scale;
+        applyTransform();
     }
 
     /**
