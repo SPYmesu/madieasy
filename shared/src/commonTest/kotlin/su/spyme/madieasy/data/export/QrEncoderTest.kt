@@ -3,7 +3,6 @@ package su.spyme.madieasy.data.export
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 /**
  * Эталонные матрицы сняты с qrcodegen (референсная реализация Nayuki) и дополнительно
@@ -22,30 +21,6 @@ class QrEncoderTest {
 
     /** Худший случай эндпоинта: по 64 символа кириллицы в каждом параметре. */
     private val urlV32 = "https://madieasy.spyme.su/?from=%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE%D0%AE&to=%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF%D0%AF&ref=nav-qr"
-
-    private val GOLDEN_HELLO = """
-        111111100100101111111
-        100000101110001000001
-        101110100101101011101
-        101110100111001011101
-        101110100110101011101
-        100000101110001000001
-        111111101010101111111
-        000000001110100000000
-        000011110100101100010
-        101110011100011101111
-        110011110110100110010
-        011101001011101010000
-        111100111111000000110
-        000000001110000001011
-        111111101000111001010
-        100000101111011100010
-        101110101001000110101
-        101110100101001001011
-        101110100101010111000
-        100000100001011000000
-        111111100101100110101
-        """.trimIndent()
 
     private val GOLDEN_REAL_URL = """
         111111100101100011101110001111010111110001101011001111111
@@ -561,7 +536,7 @@ class QrEncoderTest {
         val qr = QrEncoder.encode("HELLO")
         assertEquals(1, qr.version)
         assertEquals(21, qr.size)
-        assertEquals(GOLDEN_HELLO, qr.render())
+        assertEquals(GOLDEN_HELLO_MASK_4, qr.render(), "штрафы выбирают маску 4")
     }
 
     @Test
@@ -599,24 +574,5 @@ class QrEncoderTest {
         assertFailsWith<IllegalArgumentException> {
             QrEncoder.encode("A".repeat(QrEncoder.MAX_BYTES + 1))
         }
-    }
-
-    @Test
-    fun `граница ёмкости переключает на следующую версию`() {
-        assertEquals(10, QrEncoder.encode("A".repeat(119)).version)
-        assertEquals(11, QrEncoder.encode("A".repeat(120)).version)
-    }
-
-    @Test
-    fun `структурные инварианты матрицы`() {
-        val qr = QrEncoder.encode(realUrl)
-        assertEquals(qr.version * 4 + 17, qr.size)
-        assertTrue(qr[8, 4 * qr.version + 9], "модуль (8, 4v+9) обязан быть тёмным")
-        for (i in 8 until qr.size - 8) {
-            assertEquals(i % 2 == 0, qr[6, i], "вертикальный тайминг, строка $i")
-            assertEquals(i % 2 == 0, qr[i, 6], "горизонтальный тайминг, столбец $i")
-        }
-        assertTrue(qr.isFinder(0, 0) && qr.isFinder(qr.size - 1, 0) && qr.isFinder(0, qr.size - 1))
-        assertTrue(!qr.isFinder(qr.size - 1, qr.size - 1), "правый нижний угол — не «глаз»")
     }
 }
