@@ -10,6 +10,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import su.spyme.madieasy.server.plugins.configureCommon
 import java.nio.file.Files
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -25,6 +26,11 @@ class StaticRoutesTest {
         resolve("js/screens").mkdirs()
         resolve("js/main.js").writeText("import './screens/s.js'")
         resolve("js/screens/s.js").writeText("export {}")
+    }
+
+    @AfterTest
+    fun cleanUp() {
+        dir.deleteRecursively()
     }
 
     @Test
