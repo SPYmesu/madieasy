@@ -97,6 +97,10 @@ class ScheduleRepository(
     }
 
     suspend fun refreshSchedule(groupId: Int): WeekSchedule {
+        // Группу запроса определяем до сети: пока он идёт, выбор могут сменить, и
+        // расписание одной группы легло бы в кэш под именем другой.
+        var requested = getSelectedGroup()?.takeIf { it.id == groupId }
+            ?: getCachedGroups()?.firstOrNull { it.id == groupId }
         var schedule = ScheduleParser.parseSchedule(api.getScheduleHtml(groupId))
         val selected = getSelectedGroup()
         // МАДИ каждый учебный год заводит группы заново: id меняются все
@@ -109,13 +113,13 @@ class ScheduleRepository(
                 .firstOrNull { it.name == selected.name }
             if (fresh != null && fresh.id != groupId) {
                 saveSelectedGroup(fresh)
+                requested = fresh
                 schedule = ScheduleParser.parseSchedule(api.getScheduleHtml(fresh.id))
             }
         }
-        val group = getSelectedGroup()
-        if (group != null) {
+        if (requested != null) {
             val cached = CachedSchedule(
-                group = group,
+                group = requested,
                 schedule = schedule,
                 cachedAt = nowMillis()
             )
