@@ -42,6 +42,54 @@ class NotificationPlanTest {
         assertEquals(listOf("Числитель" to "2026-10-14T07:45"), plan("2026-10-08T09:00:00Z"))
     }
 
+    /** Пары одной среды (14 октября 2026) на каждую неделю; план считается во вторник 13-го. */
+    private fun planDay(
+        times: List<String>,
+        settings: NotificationSettings,
+        now: String = "2026-10-13T00:00:00Z",
+    ) = planNotifications(
+        WeekSchedule(listOf(DaySchedule("Среда", times.mapIndexed { i, t -> lesson(t, "П${i + 1}", Frequency.WEEKLY) }))),
+        currentWeekType = WeekType.DENOMINATOR, weekCalendar = emptyList(), calendar = null,
+        settings = settings, now = Instant.parse(now), tz = moscow,
+    ).map { it.title to Instant.fromEpochMilliseconds(it.triggerAtMillis).toLocalDateTime(moscow).toString() }
+
+    private val afterGapOnly = NotificationSettings(afterGapEnabled = true, afterGapMinutes = 10)
+
+    @Test
+    fun gapOf29MinutesGivesNoAfterGapNotification() {
+        assertEquals(emptyList(), planDay(listOf("08:00 - 09:30", "09:59 - 11:00"), afterGapOnly))
+    }
+
+    @Test
+    fun gapOf30MinutesNotifiesBeforeNextLessonByConfiguredMinutes() {
+        val times = listOf("08:00 - 09:30", "10:00 - 11:30")
+        assertEquals(listOf("П2" to "2026-10-14T09:50"), planDay(times, afterGapOnly))
+        assertEquals(listOf("П2" to "2026-10-14T09:45"), planDay(times, afterGapOnly.copy(afterGapMinutes = 15)))
+    }
+
+    @Test
+    fun firstLessonOfDayIsNeverAfterGap() {
+        assertEquals(emptyList(), planDay(listOf("08:00 - 09:30"), afterGapOnly))
+    }
+
+    @Test
+    fun gapsAreCountedBetweenNeighbouringLessonsOnly() {
+        // Между П1 и П2 окна нет, между П2 и П3 — час: уведомление только перед П3.
+        val times = listOf("08:00 - 09:30", "09:40 - 11:10", "12:10 - 13:40")
+        assertEquals(listOf("П3" to "2026-10-14T12:00"), planDay(times, afterGapOnly))
+    }
+
+    @Test
+    fun notificationExactlyAtNowIsNotScheduled() {
+        val first = NotificationSettings(firstLessonEnabled = true, firstLessonMinutes = 30)
+        // 08:15 по Москве минус 30 минут — 07:45 MSK, то есть 04:45 UTC.
+        assertEquals(emptyList(), planDay(listOf("08:15 - 09:45"), first, now = "2026-10-14T04:45:00Z"))
+        assertEquals(
+            listOf("П1" to "2026-10-14T07:45"),
+            planDay(listOf("08:15 - 09:45"), first, now = "2026-10-14T04:44:59.999Z"),
+        )
+    }
+
     @Test
     fun holidayIsSkipped() {
         // Понедельник 19 октября (знаменатель); среда 21-го — праздник.
