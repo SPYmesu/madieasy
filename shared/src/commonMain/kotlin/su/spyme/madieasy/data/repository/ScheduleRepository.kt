@@ -18,6 +18,9 @@ import su.spyme.madieasy.data.parser.ExamScheduleParser
 import su.spyme.madieasy.data.parser.ScheduleParser
 import su.spyme.madieasy.data.parser.WeekCalendarParser
 
+/** МАДИ ответил пустым расписанием, а в кэше у этой группы оно непустое: кэш оставлен как есть. */
+class EmptyScheduleException : Exception("МАДИ вернул пустое расписание")
+
 class ScheduleRepository(
     private val api: MadiApi,
     private val dataStore: DataStore<Preferences>
@@ -115,6 +118,15 @@ class ScheduleRepository(
                 saveSelectedGroup(fresh)
                 requested = fresh
                 schedule = ScheduleParser.parseSchedule(api.getScheduleHtml(fresh.id))
+            }
+        }
+        // Пустой ответ при 200 — заглушка техработ или пустая таблица, а не
+        // «пар нет»: настоящее расписание у группы не бывает пустым. Кэш с
+        // парами им не затираем — вызывающий покажет его как устаревший.
+        if (schedule.days.isEmpty() && requested != null) {
+            val old = getCachedSchedule()
+            if (old != null && old.group.id == requested.id && old.schedule.days.isNotEmpty()) {
+                throw EmptyScheduleException()
             }
         }
         if (requested != null) {
