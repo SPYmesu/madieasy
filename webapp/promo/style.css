@@ -1037,9 +1037,10 @@ body {
 .platform-device { height: 230px; }
 .platform-device .ma { padding-top: 0; zoom: 0.72; }
 .dev-vk-header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #0077FF; color: #fff; flex-shrink: 0; }
+.dev-vk-header > div { min-width: 0; line-height: 1.2; }
 .dev-vk-header strong { font-size: 0.75rem; display: block; }
-.dev-vk-header span { font-size: 0.6rem; opacity: 0.9; }
-.dev-vk-pill { margin-left: auto; display: flex; gap: 6px; background: rgba(255,255,255,0.2); border-radius: 12px; padding: 4px 8px; }
+.dev-vk-header span { display: block; font-size: 0.6rem; opacity: 0.9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-vk-pill { margin-left: auto; flex: none; display: flex; flex-direction: column; gap: 3px; background: rgba(255,255,255,0.2); border-radius: 12px; padding: 6px 8px; }
 .dev-vk-pill i { width: 4px; height: 4px; border-radius: 50%; background: #fff; }
 .dev-tg-header .dev-tg-avatar img, .dev-vk-header img { width: 30px; height: 30px; border-radius: 50%; display: block; }
 
