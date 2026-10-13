@@ -13,7 +13,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
 import kotlinx.datetime.Clock
 import kotlinx.serialization.builtins.ListSerializer
@@ -134,15 +133,27 @@ class AnalyticsClient(
         )
     }
 
-    private fun enqueue(e: AnalyticsEvent) {
-        scope.launch {
-            val needFlush = mutex.withLock {
-                if (queue.size >= MAX_QUEUE) queue.removeFirst()
-                queue.add(e)
-                queue.size >= FLUSH_THRESHOLD
-            }
-            if (needFlush) flushTrigger.trySend(Unit)
+    /**
+     * Критические секции очереди короткие и не приостанавливаются, поэтому
+     * вместо `withLock` ждём замок активно: так `event()` и `disable()`
+     * меняют очередь до возврата, и следующий `flushNow()` уже её видит.
+     */
+    private inline fun <T> locked(block: () -> T): T {
+        while (!mutex.tryLock()) { /* занято на доли микросекунды */ }
+        try {
+            return block()
+        } finally {
+            mutex.unlock()
         }
+    }
+
+    private fun enqueue(e: AnalyticsEvent) {
+        val needFlush = locked {
+            if (queue.size >= MAX_QUEUE) queue.removeFirst()
+            queue.add(e)
+            queue.size >= FLUSH_THRESHOLD
+        }
+        if (needFlush) flushTrigger.trySend(Unit)
     }
 
     /**
@@ -155,10 +166,8 @@ class AnalyticsClient(
      * приложения).
      */
     suspend fun flushNow() {
-        val batch = mutex.withLock {
-            if (queue.isEmpty()) return
-            List(minOf(queue.size, MAX_BATCH_SIZE)) { queue.removeFirst() }
-        }
+        val batch = locked { List(minOf(queue.size, MAX_BATCH_SIZE)) { queue.removeFirst() } }
+        if (batch.isEmpty()) return
         send(batch)
     }
 
@@ -195,9 +204,7 @@ class AnalyticsClient(
     /** Opt-out: перестаём принимать новые события и выкидываем всё, что было в очереди. */
     fun disable() {
         enabled = false
-        scope.launch {
-            mutex.withLock { queue.clear() }
-        }
+        locked { queue.clear() }
     }
 
     /** Opt-in (или возврат после opt-out). */
