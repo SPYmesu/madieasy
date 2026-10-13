@@ -90,6 +90,8 @@ class CalendarParserTest {
 
         assertEquals("ФГОС 3++", cal.meta.standard)
         assertEquals("Бакалавриат", cal.meta.level)
+        assertEquals("2025-2026", cal.meta.year)
+        assertEquals("Дневная", cal.meta.form)
         assertEquals(2, cal.meta.course)
         assertEquals(LocalDate(2025, 9, 1), cal.meta.semester1Start)
         assertEquals(LocalDate(2026, 2, 9), cal.meta.semester2Start)
@@ -108,9 +110,23 @@ class CalendarParserTest {
         assertEquals(ActivityType.EXAM_SESSION, cal.semesters[0].activities[2].type)
         assertEquals(ActivityType.VACATION, cal.semesters[0].activities[3].type)
 
+        val start = cal.semesters[0].activities[0]
+        assertEquals(LocalDate(2025, 9, 1), start.start)
+        assertNull(start.end)
+        assertEquals("Начало семестра", start.rawTitle)
+
+        val exams = cal.semesters[0].activities[2]
+        assertEquals(LocalDate(2025, 12, 22), exams.start)
+        assertEquals(LocalDate(2026, 1, 18), exams.end)
+        assertEquals("Экзаменационная сессия", exams.rawTitle)
+
         assertEquals(2, cal.semesters[1].number)
         assertEquals(2, cal.semesters[1].activities.size)
-        assertEquals(ActivityType.INTERNSHIP_PRODUCTION, cal.semesters[1].activities[1].type)
+        val internship = cal.semesters[1].activities[1]
+        assertEquals(ActivityType.INTERNSHIP_PRODUCTION, internship.type)
+        assertEquals(LocalDate(2026, 6, 1), internship.start)
+        assertEquals(LocalDate(2026, 6, 28), internship.end)
+        assertEquals("Производственная практика", internship.rawTitle)
     }
 
     @Test
