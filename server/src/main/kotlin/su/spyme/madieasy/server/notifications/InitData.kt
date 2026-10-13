@@ -11,6 +11,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Проверка `Telegram.WebApp.initData` по алгоритму Telegram: ключ —
@@ -19,6 +20,8 @@ import kotlin.time.Duration.Companion.days
  * Без неё любой мог бы включить уведомления на чужой Telegram-id.
  */
 object InitData {
+
+    private val MAX_CLOCK_SKEW = 60.seconds
 
     /** id пользователя Telegram из подписанного [initData]; null — подпись неверна или устарела. */
     fun verify(initData: String, botToken: String, now: Instant, maxAge: Duration = 1.days): Long? {
@@ -34,7 +37,10 @@ object InitData {
         if (!MessageDigest.isEqual(expected.toByteArray(), hash.lowercase().toByteArray())) return null
 
         val authDate = params["auth_date"]?.toLongOrNull() ?: return null
-        if (now.epochSeconds - authDate > maxAge.inWholeSeconds) return null
+        val age = now.epochSeconds - authDate
+        // Дата из будущего — подпись подделана или перехвачена с расчётом на «вечную» жизнь;
+        // небольшое опережение допускаем: часы клиента и сервера не совпадают до секунды.
+        if (age > maxAge.inWholeSeconds || age < -MAX_CLOCK_SKEW.inWholeSeconds) return null
         val user = params["user"] ?: return null
         return runCatching { Json.parseToJsonElement(user).jsonObject["id"]?.jsonPrimitive?.longOrNull }.getOrNull()
     }

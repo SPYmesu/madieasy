@@ -28,7 +28,6 @@ import su.spyme.madieasy.data.model.NotificationSettings
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.notification.PlannedNotification
-import java.net.URLEncoder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -39,31 +38,44 @@ class NotificationsTest {
     private val token = "123456:Z9_TEST_NONEXISTENT"
     private val now = Instant.parse("2026-10-12T10:00:00Z")
 
-    /** initData, подписанный так же, как его подписывает Telegram. */
-    private fun signed(fields: Map<String, String>, botToken: String = token): String {
-        val check = fields.toSortedMap().entries.joinToString("\n") { "${it.key}=${it.value}" }
-        val secret = InitData.hmac("WebAppData".toByteArray(), botToken.toByteArray())
-        val hash = InitData.hmac(secret, check.toByteArray()).joinToString("") { "%02x".format(it) }
-        return (fields + ("hash" to hash)).entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, Charsets.UTF_8)}" }
-    }
+    // Вектора посчитаны отдельно от кода по описанию Telegram (Python, hmac+hashlib):
+    // secret_key = HMAC_SHA256(key="WebAppData", msg=токен бота),
+    // hash = hex(HMAC_SHA256(key=secret_key, msg=пары key=value без hash, по ключу, через «\n»)).
+    // Время проверки — now (2026-10-12T10:00:00Z = 1791799200).
+    private val userPart = "query_id=Z9_TEST&user=%7B%22id%22%3A42%2C%22first_name%22%3A%22__SMOKE__%22%7D"
 
-    private val fields = mapOf(
-        "auth_date" to (now.epochSeconds - 60).toString(),
-        "query_id" to "Z9_TEST",
-        "user" to """{"id":42,"first_name":"__SMOKE__"}""",
-    )
+    /** auth_date = now − 60 с, подписан токеном [token]. */
+    private val valid = "auth_date=1791799140&$userPart&hash=d70dc98c4d2db2ebdc1db08e6688daae52f5a1a4638e79bf2569586956a18f8f"
+
+    /** Та же строка, подписанная чужим токеном `999:Z9_OTHER`. */
+    private val otherToken = "auth_date=1791799140&$userPart&hash=37ef58434e2c69b5daa25d9a72e96fc3670b4b59235c8b8e07cc0f90860c2937"
+
+    /** Подпись верна, но auth_date = now − 2 суток. */
+    private val stale = "auth_date=1791626400&$userPart&hash=9c9781a9192c49d4ba2432c2f7c49ce04088f4b0d7a4f07bf1a0a64134a708c9"
+
+    /** Подпись верна, auth_date = now + 30 с: часы клиента чуть убежали вперёд. */
+    private val slightlyAhead = "auth_date=1791799230&$userPart&hash=e5de3e7bc43aa7768fa874da87d2d3f8361031d02f1380bc78234e97de11bf50"
+
+    /** Подпись верна, auth_date = now + 1 час. */
+    private val farFuture = "auth_date=1791802800&$userPart&hash=4e973cb60c93f378d83e2d1dcd1b82a5634dd8bca877c6242eee3bc2fa0af030"
 
     @Test
     fun `подписанный initData даёт id пользователя`() {
-        assertEquals(42L, InitData.verify(signed(fields), token, now))
+        assertEquals(42L, InitData.verify(valid, token, now))
     }
 
     @Test
     fun `чужой токен, подмена и старая подпись не проходят`() {
-        assertNull(InitData.verify(signed(fields, "999:Z9_OTHER"), token, now))
-        assertNull(InitData.verify(signed(fields).replace("%22id%22%3A42", "%22id%22%3A43"), token, now))
-        assertNull(InitData.verify(signed(fields + ("auth_date" to (now.epochSeconds - 2 * 86400).toString())), token, now))
+        assertNull(InitData.verify(otherToken, token, now))
+        assertNull(InitData.verify(valid.replace("%22id%22%3A42", "%22id%22%3A43"), token, now))
+        assertNull(InitData.verify(stale, token, now))
         assertNull(InitData.verify("", token, now))
+    }
+
+    @Test
+    fun `небольшое опережение часов клиента допустимо, дата из будущего — нет`() {
+        assertEquals(42L, InitData.verify(slightlyAhead, token, now))
+        assertNull(InitData.verify(farFuture, token, now))
     }
 
     // Понедельник 12 октября: пара 09:55, первая в день.
@@ -94,6 +106,15 @@ class NotificationsTest {
         application { routing { notificationRoutes(NotificationStore("jdbc:invalid", "", ""), token, null, unused) } }
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/notifications/me").status)
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/notifications/me") { header(INIT_DATA_HEADER, "hash=00") }.status)
+        // Запись и удаление закрыты так же, как чтение.
+        val put = client.put("/api/notifications/me") { contentType(ContentType.Application.Json); setBody("{}") }
+        assertEquals(HttpStatusCode.Unauthorized, put.status)
+        assertEquals(HttpStatusCode.Unauthorized, client.delete("/api/notifications/me").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.put("/api/notifications/me") {
+            header(INIT_DATA_HEADER, otherToken)
+            contentType(ContentType.Application.Json)
+            setBody("{}")
+        }.status)
     }
 
     @Test
