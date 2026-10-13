@@ -15,30 +15,25 @@ class PathfinderTest {
     fun `путь между кабинетами одного этажа`() {
         val path = pathfinder.findPath("room-101-glk", "room-102-glk")
         assertNotNull(path)
-        assertEquals("room-101-glk", path.nodes.first())
-        assertEquals("room-102-glk", path.nodes.last())
         // Кабинеты соединены через якорные узлы коридора, чтобы линия
-        // маршрута шла перпендикулярно стенам, а не наискосок.
-        assertTrue(path.nodes.size >= 3)
+        // маршрута шла перпендикулярно стенам, а не наискосок: 4 + 16 + 4 м.
+        assertEquals(
+            listOf("room-101-glk", "door-101-103-glk", "door-102-104-glk", "room-102-glk"),
+            path.nodes,
+        )
         assertTrue(path.edges.all { it.kind == EdgeKind.CORRIDOR })
+        assertEquals(24.0, path.edges.sumOf { it.lengthMeters })
+        assertEquals(24.0 / 1.3, path.totalCost, 1e-9)
     }
 
     @Test
-    fun `путь между этажами через лестницу или лифт`() {
+    fun `маршрут на 1 этаж идёт по лестнице, а не по лифту`() {
         val path = pathfinder.findPath("room-101-glk", "room-201-glk")
         assertNotNull(path)
-        // Должна быть ровно одна вертикальная связка (либо лестница,
-        // либо рабочий лифт), не обе.
+        // Ровно одна вертикальная связка, и это лестница: на 1 этаж она дешевле лифта.
         val verticals = path.edges.filter { it.kind == EdgeKind.STAIRS || it.kind == EdgeKind.ELEVATOR }
         assertEquals(1, verticals.size)
-    }
-
-    @Test
-    fun `маршрут на 1 этаж выбирает лестницу, а не лифт`() {
-        val path = pathfinder.findPath("room-101-glk", "room-201-glk")
-        assertNotNull(path)
-        val verticalKind = path.edges.first { it.kind == EdgeKind.STAIRS || it.kind == EdgeKind.ELEVATOR }.kind
-        assertEquals(EdgeKind.STAIRS, verticalKind, "на 1 этаж лестница должна быть дешевле лифта")
+        assertEquals(EdgeKind.STAIRS, verticals.single().kind)
     }
 
     @Test
@@ -50,15 +45,20 @@ class PathfinderTest {
     }
 
     @Test
-    fun `нерабочий лифт не используется`() {
-        val path = pathfinder.findPath("room-101-glk", "room-201-glk")
+    fun `нерабочий лифт не используется, хотя был бы на кратчайшем пути`() {
+        // Рабочий лифт elev-glk-b вёл бы напрямую: 4 + 4 м пешком и 30 + 5 с кабины,
+        // 8 / 1.3 + 35 = 41.2 с. Без него — по лестнице: 42 м пешком и 15 с,
+        // 42 / 1.3 + 15 = 47.3 с.
+        val path = pathfinder.findPath("corr-glk-1f-anchor-690", "corr-glk-2f-anchor-690")
         assertNotNull(path)
-        // Никакое ребро не должно ссылаться на elev-glk-b — он
-        // отфильтрован в DataLoader.
-        assertTrue(
-            path.nodes.none { it.startsWith("elev-glk-b") },
-            "путь не должен идти через нерабочий лифт: ${path.nodes}",
+        assertEquals(
+            listOf(
+                "corr-glk-1f-anchor-690", "corr-glk-1f-anchor-610", "corr-glk-1f-anchor-520", "stairs-glk-a:1",
+                "stairs-glk-a:2", "corr-glk-2f-anchor-520", "corr-glk-2f-junction-b", "corr-glk-2f-anchor-690",
+            ),
+            path.nodes,
         )
+        assertEquals(42.0 / 1.3 + 15.0, path.totalCost, 1e-9)
     }
 
     @Test
@@ -68,13 +68,16 @@ class PathfinderTest {
     }
 
     @Test
-    fun `межкорпусной маршрут проходит через skybridge или двор`() {
+    fun `межкорпусной маршрут идёт по skybridge, а не через двор`() {
         val path = pathfinder.findPath("room-101-glk", "room-101-nk")
         assertNotNull(path)
-        // Маршрут должен пересечь границу корпусов одним из двух способов.
-        val viaSkybridge = path.edges.any { it.kind == EdgeKind.SKYBRIDGE }
-        val viaOutdoor = path.edges.any { it.kind == EdgeKind.OUTDOOR }
-        assertTrue(viaSkybridge || viaOutdoor, "маршрут не пересёк двор и не прошёл по skybridge")
+        // Через переход: ГК 1 этаж до лестницы 46 м, лестница (15 с), ГК 2 этаж до перехода
+        // 4 + 9 + 13 = 26 м, переход 20 м, НК 14 + 8 + 12 + 10 + 16 + 4 = 64 м:
+        // (46 + 26 + 20 + 64) / 1.3 + 15 = 135 с.
+        // Через двор только улица 299 м / 1.2 ≈ 249 с — заведомо дольше.
+        assertEquals(135.0, path.totalCost, 1e-9)
+        assertEquals(1, path.edges.count { it.kind == EdgeKind.SKYBRIDGE })
+        assertTrue(path.edges.none { it.kind == EdgeKind.OUTDOOR }, "двор не нужен: ${path.nodes}")
     }
 
     @Test
@@ -110,5 +113,47 @@ class PathfinderTest {
     fun `неизвестный узел дает null`() {
         assertNull(pathfinder.findPath("room-999-glk", "room-101-glk"))
         assertNull(pathfinder.findPath("room-101-glk", "room-999-glk"))
+    }
+
+    /**
+     * Ромб A–D с двумя ветками. Ветка через C лежит на прямой A–D, и эвристика
+     * тянет поиск туда первой, но она дороже: 6.5 + 12 = 18.5 с. Ветка через B
+     * в стороне, зато 7 + 7 = 14 с. Поиск обязан доработать до 14, а не остановиться
+     * на первой найденной цели.
+     */
+    @Test
+    fun `A-звезда возвращает кратчайшую ветку ромба`() {
+        fun junction(id: String, x: Double, y: Double) = Node(id, NodeKind.JUNCTION, "t", 1, x, y)
+        fun corridor(a: String, b: String, weight: Double) = Edge(a, b, EdgeKind.CORRIDOR, weight, weight)
+
+        val nodes = listOf(
+            junction("A", 0.0, 0.0),
+            junction("B", 6.5, 5.0),
+            junction("C", 6.5, 0.0),
+            junction("D", 13.0, 0.0),
+        )
+        val edges = listOf(
+            corridor("A", "C", 6.5),
+            corridor("C", "D", 12.0),
+            corridor("A", "B", 7.0),
+            corridor("B", "D", 7.0),
+        )
+        val adjacency = HashMap<NodeId, MutableList<Edge>>()
+        for (e in edges) {
+            adjacency.getOrPut(e.a) { mutableListOf() } += e
+            adjacency.getOrPut(e.b) { mutableListOf() } += e
+        }
+        val graph = NavGraph(
+            buildings = listOf(BuildingMeta("t", "Тест", "Т", 1.0, emptyList(), emptyList())),
+            nodesById = nodes.associateBy { it.id },
+            edgesByNode = adjacency,
+            roomsBySearchKey = emptyMap(),
+        )
+
+        val path = Pathfinder(graph).findPath("A", "D")
+
+        assertNotNull(path)
+        assertEquals(listOf("A", "B", "D"), path.nodes)
+        assertEquals(14.0, path.totalCost, 1e-9)
     }
 }

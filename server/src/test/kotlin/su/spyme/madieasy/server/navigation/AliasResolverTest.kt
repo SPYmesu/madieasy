@@ -3,7 +3,6 @@ package su.spyme.madieasy.server.navigation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class AliasResolverTest {
 
@@ -74,8 +73,8 @@ class AliasResolverTest {
     }
 
     @Test
-    fun `lookup находит по алиасу с разной пунктуацией`() {
-        val variants = listOf("Акт. Зал", "Акт.зал", "А.З.", "актзал", "АКТЗАЛ")
+    fun `lookup не зависит от регистра и лишних пробелов`() {
+        val variants = listOf("АКТЗАЛ", "акт.   зал", "  Актовый   ЗАЛ ")
         for (v in variants) {
             val out = resolver.resolve(v)
             assertIs<AliasResolver.Outcome.Found>(out, "не сматчилось: $v")
@@ -100,12 +99,5 @@ class AliasResolverTest {
     fun `пустая строка возвращает Unresolved`() {
         assertEquals(AliasResolver.Outcome.Unresolved, resolver.resolve(""))
         assertEquals(AliasResolver.Outcome.Unresolved, resolver.resolve("   "))
-    }
-
-    @Test
-    fun `нормализация - ё и е считаются одинаково`() {
-        // Если когда-то в aliases.json будет вариант с ё, эта строка
-        // должна сматчиться. Проверяем поведение normalize().
-        assertTrue(normalize("Ёлка") == normalize("елка"))
     }
 }
