@@ -575,4 +575,30 @@ class QrEncoderTest {
             QrEncoder.encode("A".repeat(QrEncoder.MAX_BYTES + 1))
         }
     }
+
+    /** ISO/IEC 18004, таблица 7: ёмкость байтового режима при уровне H, версии 1..40. */
+    private val byteCapacityH = intArrayOf(
+        7, 14, 24, 34, 44, 58, 64, 84, 98, 119,
+        137, 155, 177, 194, 220, 250, 280, 310, 338, 382,
+        403, 439, 461, 511, 535, 593, 625, 658, 698, 742,
+        790, 842, 898, 958, 983, 1051, 1093, 1139, 1219, 1273,
+    )
+
+    @Test
+    fun `версия переключается ровно на границе ёмкости из таблицы стандарта`() {
+        for (version in 1..40) {
+            val capacity = byteCapacityH[version - 1]
+            assertEquals(version, QrEncoder.encode("A".repeat(capacity)).version, "ровно ёмкость версии $version")
+            if (version < 40) {
+                assertEquals(version + 1, QrEncoder.encode("A".repeat(capacity + 1)).version, "на байт больше ёмкости версии $version")
+            }
+        }
+    }
+
+    @Test
+    fun `предел считается в байтах UTF-8, а не в символах`() {
+        // 637 символов «я» — 1274 байта: символов меньше предела, байтов больше.
+        assertFailsWith<IllegalArgumentException> { QrEncoder.encode("я".repeat(637)) }
+        assertEquals(40, QrEncoder.encode("я".repeat(636) + "A").version)
+    }
 }
