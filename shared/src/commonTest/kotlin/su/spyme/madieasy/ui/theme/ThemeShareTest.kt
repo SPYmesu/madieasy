@@ -23,6 +23,13 @@ class ThemeShareTest {
     }
 
     @Test
+    fun `цветом считается только JSON-строка, число из шести цифр — нет`() {
+        assertNull(ThemeShare.decode("{\"colors\":{\"primary\":255000}}"))
+        val decoded = ThemeShare.decode("{\"colors\":{\"primary\":255000,\"secondary\":\"#00ff00\"}}")
+        assertEquals(DefaultThemeColors.Dark.copy(secondary = 0xFF00FF00), decoded)
+    }
+
+    @Test
     fun `не тема — null`() {
         assertNull(ThemeShare.decode(""))
         assertNull(ThemeShare.decode("привет"))

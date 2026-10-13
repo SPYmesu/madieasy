@@ -4,7 +4,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -37,6 +36,7 @@ object ThemeShare {
     /**
      * Палитра из текста темы или null, если это не она. JSON ищется между
      * первой `{` и последней `}` — текст мог прийти сообщением с подписью.
+     * Цвет — только JSON-строка `#rrggbb`: число вроде 255000 цветом не считается.
      * Недостающие цвета берутся из тёмной темы, незнакомые ключи пропускаются.
      */
     fun decode(text: String): CustomThemeColors? {
@@ -47,7 +47,7 @@ object ThemeShare {
         val colors = ((root as? JsonObject)?.get("colors") as? JsonObject) ?: return null
         val known = DefaultThemeColors.Dark.toHexJson().keys
         val parsed = colors.filterKeys { it in known }.mapNotNull { (key, value) ->
-            val hex = (value as? JsonPrimitive)?.contentOrNull?.trim()
+            val hex = (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
             if (hex == null || !hexColor.matches(hex)) null
             else key to JsonPrimitive(hex.removePrefix("#").toLong(16) or 0xFF000000)
         }.toMap()
