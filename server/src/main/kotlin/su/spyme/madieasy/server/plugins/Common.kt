@@ -30,8 +30,10 @@ fun RateLimitConfig.perIp(name: String) {
         requestKey { call ->
             // Сначала смотрим X-Forwarded-For — публичный трафик ходит
             // через proxy-хост, и без этого заголовка мы бы лимитировали
-            // по IP proxy-loopback'а, а не реального клиента.
-            call.request.headers["X-Forwarded-For"]?.substringBefore(',')?.trim()
+            // по IP proxy-loopback'а, а не реального клиента. Берём последний
+            // адрес: его дописал свой proxy (или целиком записал входной прокси,
+            // прокси), а всё левее мог прислать клиент.
+            call.request.headers["X-Forwarded-For"]?.substringAfterLast(',')?.trim()?.takeIf { it.isNotEmpty() }
                 ?: call.request.local.remoteHost
         }
     }
