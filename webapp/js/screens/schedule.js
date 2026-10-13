@@ -10,6 +10,7 @@ import {
     formatDateDot, dateFromIso, isoDate, dayMonth, hhmm, plusYear,
 } from '../dateutil.js';
 import { store, CACHE_KEYS } from '../cache.js';
+import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, claimLegacyNotes, claimLegacyPins,
@@ -921,7 +922,8 @@ export async function renderSchedule() {
                 api.exams(selectedGroup.id).catch(() => null),
                 api.groups().catch(() => []),
             ]);
-            state.schedule = schedule;
+            const picked = freshOrCachedSchedule(schedule, cachedSchedule, selectedGroup.id);
+            state.schedule = picked.schedule;
             // Порядок важен и повторяет ScheduleViewModel.refreshFromNetwork:
             // UNKNOWN от эндпоинта не затирает уже известное (например, из
             // кэша), календарь точнее эндпоинта и перебивает его, и только
@@ -936,7 +938,7 @@ export async function renderSchedule() {
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
             state.examState = examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
-            state.stale = null;
+            state.stale = picked.stale;
             cacheSchedule();
         } catch (e) {
             // Сеть отвалилась, но кэш уже нарисован — вместо экрана ошибки
@@ -958,12 +960,17 @@ export async function renderSchedule() {
         // разом, а на прошлогодний id отдаёт пустую таблицу, а не ошибку.
         // Сохранённый id мог протухнуть — ищем свою группу по имени в
         // свежем списке, иначе человек видит «нет занятий».
-        if (isGroup && !(state.schedule?.days || []).length) {
+        // Кэш при пустом ответе остаётся на экране, но это тоже повод проверить id.
+        if (isGroup && (!(state.schedule?.days || []).length || state.stale)) {
             const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
             if (fresh && fresh.id !== selectedGroup.id) {
                 appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
                 selectedGroup.id = fresh.id;
-                state.schedule = await api.schedule(fresh.id).catch(() => state.schedule);
+                const renewed = await api.schedule(fresh.id).catch(() => null);
+                if (renewed) {
+                    state.schedule = renewed;
+                    if (renewed.days?.length) state.stale = null;
+                }
                 state.examState = await api.exams(fresh.id).catch(() => null);
                 // Кэш перезаписываем под новый id — иначе следующий холодный
                 // старт снова начнётся с сети, а старая запись останется мусором.
