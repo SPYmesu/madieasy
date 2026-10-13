@@ -6,7 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.decodeFromJsonElement
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.Teacher
 
@@ -25,36 +25,34 @@ class FavoriteTeacherRepository(private val dataStore: DataStore<Preferences>) {
             teacher.fullTimeId?.let { "id:$it" } ?: "ex:${teacher.extramuralKey.orEmpty()}"
     }
 
-    val favoritesFlow: Flow<List<ScheduleSubject.Teacher>> = dataStore.data.map { read(it) }
+    val favoritesFlow: Flow<List<ScheduleSubject.Teacher>> = dataStore.data.map { read(it).items }
 
-    suspend fun addFavorite(teacher: ScheduleSubject.Teacher) {
+    suspend fun addFavorite(teacher: ScheduleSubject.Teacher) = update { current ->
+        if (current.none { favKey(it) == favKey(teacher) }) current + teacher else current
+    }
+
+    suspend fun removeFavorite(teacher: ScheduleSubject.Teacher) = update { current ->
+        current.filterNot { favKey(it) == favKey(teacher) }
+    }
+
+    private suspend fun update(block: (List<ScheduleSubject.Teacher>) -> List<ScheduleSubject.Teacher>) {
         dataStore.edit { prefs ->
-            val current = read(prefs).toMutableList()
-            if (current.none { favKey(it) == favKey(teacher) }) current.add(teacher)
-            prefs[FAV_TEACHERS] = repoJson.encodeToString(current.toList())
+            val stored = read(prefs)
+            if (!stored.intact) return@edit
+            prefs[FAV_TEACHERS] = stored.encode(block(stored.items))
         }
     }
 
-    suspend fun removeFavorite(teacher: ScheduleSubject.Teacher) {
-        dataStore.edit { prefs ->
-            val current = read(prefs).toMutableList()
-            current.removeAll { favKey(it) == favKey(teacher) }
-            prefs[FAV_TEACHERS] = repoJson.encodeToString(current.toList())
-        }
-    }
-
-    private fun read(prefs: Preferences): List<ScheduleSubject.Teacher> {
-        prefs.decode<List<ScheduleSubject.Teacher>>(FAV_TEACHERS)?.let { return it }
-        // Старая схема — только очный преподаватель, {id, name}. Мигрируем
-        // при чтении: перезапишется само при первом изменении списка.
-        return prefs.decode<List<Teacher>>(FAV_TEACHERS)
-            .orEmpty()
-            .map {
+    // Старая схема — только очный преподаватель, {id, name}. Мигрируем
+    // при чтении: перезапишется само при первом изменении списка.
+    private fun read(prefs: Preferences): StoredList<ScheduleSubject.Teacher> =
+        prefs.decodeList(FAV_TEACHERS) { element ->
+            runCatching { repoJson.decodeFromJsonElement<Teacher>(element) }.getOrNull()?.let {
                 ScheduleSubject.Teacher(
                     displayName = it.name,
                     fullTimeId = it.id,
                     fullTimeName = it.name,
                 )
             }
-    }
+        }
 }

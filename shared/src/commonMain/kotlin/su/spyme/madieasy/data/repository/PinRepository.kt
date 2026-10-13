@@ -12,7 +12,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.encodeToString
 import su.spyme.madieasy.data.model.LessonPin
 import su.spyme.madieasy.data.model.claimedBy
 
@@ -37,8 +36,9 @@ class PinRepository(
     suspend fun claimLegacyPins(owner: String) {
         if (owner.isEmpty()) return
         dataStore.edit { prefs ->
-            val pins = readPins(prefs)
-            if (pins.any { it.owner.isEmpty() }) prefs[LESSON_PINS] = repoJson.encodeToString(pins.claimedBy(owner))
+            val stored = prefs.decodeList<LessonPin>(LESSON_PINS)
+            if (!stored.intact) return@edit
+            if (stored.items.any { it.owner.isEmpty() }) prefs[LESSON_PINS] = stored.encode(stored.items.claimedBy(owner))
         }
     }
 
@@ -47,12 +47,14 @@ class PinRepository(
 
     private suspend fun update(block: (List<LessonPin>) -> List<LessonPin>) {
         dataStore.edit { prefs ->
-            prefs[LESSON_PINS] = repoJson.encodeToString(cleanup(block(readPins(prefs))))
+            val stored = prefs.decodeList<LessonPin>(LESSON_PINS)
+            if (!stored.intact) return@edit
+            prefs[LESSON_PINS] = stored.encode(cleanup(block(stored.items)))
         }
     }
 
     private fun readPins(prefs: Preferences): List<LessonPin> =
-        prefs.decode<List<LessonPin>>(LESSON_PINS).orEmpty()
+        prefs.decodeList<LessonPin>(LESSON_PINS).items
 
     // Храним пины только за текущую и прошлую недели.
     private fun cleanup(pins: List<LessonPin>): List<LessonPin> {

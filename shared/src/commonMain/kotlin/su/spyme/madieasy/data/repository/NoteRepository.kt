@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.encodeToString
 import su.spyme.madieasy.data.model.LessonNote
 
 class NoteRepository(private val dataStore: DataStore<Preferences>) {
@@ -31,12 +30,13 @@ class NoteRepository(private val dataStore: DataStore<Preferences>) {
 
     private suspend fun update(block: (List<LessonNote>) -> List<LessonNote>) {
         dataStore.edit { prefs ->
-            val current = readNotes(prefs)
-            val next = block(current)
-            if (next != current) prefs[LESSON_NOTES] = repoJson.encodeToString(next)
+            val stored = prefs.decodeList<LessonNote>(LESSON_NOTES)
+            if (!stored.intact) return@edit
+            val next = block(stored.items)
+            if (next != stored.items) prefs[LESSON_NOTES] = stored.encode(next)
         }
     }
 
     private fun readNotes(prefs: Preferences): List<LessonNote> =
-        prefs.decode<List<LessonNote>>(LESSON_NOTES).orEmpty()
+        prefs.decodeList<LessonNote>(LESSON_NOTES).items
 }
