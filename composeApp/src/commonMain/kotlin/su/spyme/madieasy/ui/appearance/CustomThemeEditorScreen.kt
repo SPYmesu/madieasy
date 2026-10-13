@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -128,24 +129,31 @@ fun CustomThemeEditorScreen(
                     ThemePreview(colors, s) { key -> editingEntry = byKey[key] }
                 }
             }
+            // Цвета группами на общей подложке, у каждого — образец и HEX.
             groups.forEach { (groupTitle, entries) ->
-                item(key = "h_$groupTitle") {
+                item(key = "g_$groupTitle") {
                     Text(
                         text = groupTitle,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp)
                     )
-                }
-                entries.forEach { entry ->
-                    item(key = "c_${entry.key}") {
-                        ColorRow(
-                            label = roleName(s, entry.key),
-                            hint = s.colorRoleHints[entry.key],
-                            color = Color(entry.getValue(colors)),
-                            onClick = { editingEntry = entry }
-                        )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                    ) {
+                        entries.forEachIndexed { i, entry ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ColorRow(
+                                label = roleName(s, entry.key),
+                                hint = s.colorRoleHints[entry.key],
+                                color = Color(entry.getValue(colors)),
+                                onClick = { editingEntry = entry }
+                            )
+                        }
                     }
                 }
             }
@@ -195,42 +203,42 @@ private fun PasteThemeDialog(s: Strings, onPaste: (String) -> Boolean, onDismiss
 
 @Composable
 private fun ColorRow(label: String, hint: String?, color: Color, onClick: () -> Unit) {
-    Card(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(10.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(color)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(color)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(Modifier.width(12.dp))
-            Column {
+            if (hint != null) {
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (hint != null) {
-                    Text(
-                        text = hint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
+        Text(
+            text = "#" + (color.toArgb() and 0xFFFFFF).toString(16).uppercase().padStart(6, '0'),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp)
+        )
     }
 }
 

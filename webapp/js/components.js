@@ -209,6 +209,8 @@ export function pillSegments(items, selected, onSelect) {
         buttons.forEach((b, j) => b.setAttribute('aria-selected', String(i === j)));
     }
     select(selected);
+    // Выбор снаружи (экран перерисовал состояние) — без пересоздания, подложка переезжает.
+    root.select = select;
     return root;
 }
 

@@ -18,6 +18,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -29,6 +31,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/**
+ * Шторка выбора цвета: «было / стало», круг оттенков, ползунки яркости и
+ * насыщенности и HEX. Зеркало openColorPicker в webapp/js/screens/appearance.js.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ColorPickerDialog(
     title: String,
@@ -37,98 +44,87 @@ fun ColorPickerDialog(
     onApply: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var r by remember { mutableIntStateOf(((currentColor shr 16) and 0xFF).toInt()) }
-    var g by remember { mutableIntStateOf(((currentColor shr 8) and 0xFF).toInt()) }
-    var b by remember { mutableIntStateOf((currentColor and 0xFF).toInt()) }
-    // Круг и яркость правят HSV, ползунки и HEX — RGB; держим оба и
-    // пересчитываем одно из другого, чтобы у серого не терялся оттенок.
-    var hsv by remember { mutableStateOf(rgbToHsv(r, g, b)) }
-    fun toHex(v: Int): String = v.toString(16).uppercase().padStart(2, '0')
-    var hexInput by remember {
-        mutableStateOf("${toHex(r)}${toHex(g)}${toHex(b)}")
+    // Круг и ползунки правят HSV, HEX — RGB; у серого оттенок не теряется.
+    var hsv by remember {
+        mutableStateOf(rgbToHsv(((currentColor shr 16) and 0xFF).toInt(), ((currentColor shr 8) and 0xFF).toInt(), (currentColor and 0xFF).toInt()))
     }
-
-    fun colorLong(): Long = (0xFF000000) or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
-    fun syncHex() { hexInput = "${toHex(r)}${toHex(g)}${toHex(b)}" }
-    fun fromRgb() {
-        val (h, s, v) = rgbToHsv(r, g, b)
-        hsv = Triple(if (s == 0f) hsv.first else h, if (v == 0f) hsv.second else s, v)
-        syncHex()
-    }
-    fun fromHsv(h: Float, s: Float, v: Float) {
+    val color = Color.hsv(hsv.first, hsv.second, hsv.third)
+    fun hexOf(c: Color) = listOf(c.red, c.green, c.blue).joinToString("") { (it * 255).roundToInt().toString(16).uppercase().padStart(2, '0') }
+    var hexInput by remember { mutableStateOf(hexOf(color)) }
+    fun setHsv(h: Float, s: Float, v: Float) {
         hsv = Triple(h, s, v)
-        val c = Color.hsv(h, s, v)
-        r = (c.red * 255).roundToInt(); g = (c.green * 255).roundToInt(); b = (c.blue * 255).roundToInt()
-        syncHex()
+        hexInput = hexOf(Color.hsv(h, s, v))
     }
+    val colorLong = 0xFF000000 or (color.toArgb().toLong() and 0xFFFFFF)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Было → стало
-                Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))) {
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(currentColor)))
-                    Box(Modifier.weight(2f).fillMaxHeight().background(Color(colorLong())))
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(strings.text("colorPickerHint"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            // Было → стало
+            Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp))) {
+                listOf(Color(currentColor) to strings.text("colorWas"), color to strings.text("colorNow")).forEach { (c, label) ->
+                    Box(Modifier.weight(1f).fillMaxHeight().background(c), contentAlignment = Alignment.Center) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = if (c.luminance() > 0.5f) Color.Black else Color.White)
+                    }
                 }
+            }
 
-                ColorWheel(
-                    hue = hsv.first,
-                    saturation = hsv.second,
-                    value = hsv.third,
-                    onChange = { h, s -> fromHsv(h, s, hsv.third) },
-                    modifier = Modifier.align(Alignment.CenterHorizontally).size(220.dp),
-                )
-                ColorSlider(
-                    label = strings.text("colorBrightness"),
-                    value = (hsv.third * 255).roundToInt(),
-                    color = Color.hsv(hsv.first, hsv.second, 1f),
-                    labelWidth = 64,
-                ) { fromHsv(hsv.first, hsv.second, it / 255f) }
+            ColorWheel(
+                hue = hsv.first,
+                saturation = hsv.second,
+                value = hsv.third,
+                onChange = { h, sat -> setHsv(h, sat, hsv.third) },
+                modifier = Modifier.align(Alignment.CenterHorizontally).size(220.dp),
+            )
+            ColorSlider(
+                label = strings.text("colorBrightness"),
+                value = (hsv.third * 100).roundToInt(),
+                color = Color.hsv(hsv.first, hsv.second, 1f),
+            ) { setHsv(hsv.first, hsv.second, it / 100f) }
+            ColorSlider(
+                label = strings.text("colorSaturation"),
+                value = (hsv.second * 100).roundToInt(),
+                color = Color.hsv(hsv.first, 1f, hsv.third.coerceAtLeast(0.4f)),
+            ) { setHsv(hsv.first, it / 100f, hsv.third) }
 
-                // Ввод HEX
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("HEX", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(110.dp))
                 OutlinedTextField(
                     value = hexInput,
                     onValueChange = { input ->
                         val clean = input.replace("#", "").take(6)
                         hexInput = clean
-                        if (clean.length == 6) {
-                            val parsed = clean.toLongOrNull(16)
-                            if (parsed != null) {
-                                r = ((parsed shr 16) and 0xFF).toInt()
-                                g = ((parsed shr 8) and 0xFF).toInt()
-                                b = (parsed and 0xFF).toInt()
-                                val (h, s, v) = rgbToHsv(r, g, b)
-                                hsv = Triple(if (s == 0f) hsv.first else h, s, v)
-                            }
+                        val parsed = clean.takeIf { it.length == 6 }?.toLongOrNull(16)
+                        if (parsed != null) {
+                            val (h, sat, v) = rgbToHsv(((parsed shr 16) and 0xFF).toInt(), ((parsed shr 8) and 0xFF).toInt(), (parsed and 0xFF).toInt())
+                            hsv = Triple(if (sat == 0f) hsv.first else h, sat, v)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
                     prefix = { Text("#") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
                 )
+            }
 
-                ColorSlider(label = "R", value = r, color = Color.Red) { r = it; fromRgb() }
-                ColorSlider(label = "G", value = g, color = Color.Green) { g = it; fromRgb() }
-                ColorSlider(label = "B", value = b, color = Color.Blue) { b = it; fromRgb() }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onApply(colorLong()) }) {
-                Text(strings.colorApply)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.colorCancel)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(onClick = onDismiss) { Text(strings.colorCancel) }
+                Button(onClick = { onApply(colorLong) }) { Text(strings.colorApply) }
             }
         }
-    )
+    }
 }
 
 /**
@@ -195,7 +191,6 @@ private fun ColorSlider(
     label: String,
     value: Int,
     color: Color,
-    labelWidth: Int = 20,
     onValueChange: (Int) -> Unit
 ) {
     Row(
@@ -204,13 +199,13 @@ private fun ColorSlider(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.width(labelWidth.dp)
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.width(110.dp)
         )
         Slider(
             value = value.toFloat(),
             onValueChange = { onValueChange(it.roundToInt()) },
-            valueRange = 0f..255f,
+            valueRange = 0f..100f,
             modifier = Modifier.weight(1f),
             colors = SliderDefaults.colors(
                 thumbColor = color,
@@ -218,9 +213,9 @@ private fun ColorSlider(
             )
         )
         Text(
-            text = value.toString().padStart(3),
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.width(30.dp)
+            text = value.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.width(32.dp).padding(start = 8.dp)
         )
     }
 }

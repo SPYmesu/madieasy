@@ -22,7 +22,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import su.spyme.madieasy.ui.components.PillSegments
+import su.spyme.madieasy.ui.components.Segment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.AppLanguage
@@ -71,65 +74,22 @@ fun AppearanceScreen(
                 settings.themeMode == ThemeMode.CUSTOM && customColors == it.colors
             }
 
-            // Раздел темы
+            // Режим — капсулой; «Своя» и готовые темы выбираются ниже, плитками.
             SectionTitle(s.themeSection)
-            ThemeMode.entries.forEach { mode ->
-                val label = when (mode) {
-                    ThemeMode.SYSTEM -> s.themeSystem
-                    ThemeMode.LIGHT -> s.themeLight
-                    ThemeMode.DARK -> s.themeDark
-                    ThemeMode.CUSTOM -> s.themeCustom
-                }
-                OptionRow(
-                    label = label,
-                    // Готовая тема хранится как «Своя», но студент ничего своего не
-                    // делал — отметка стоит на готовой теме ниже, а не здесь.
-                    selected = settings.themeMode == mode && !(mode == ThemeMode.CUSTOM && active != null),
-                    onClick = { viewModel.setTheme(mode) }
-                )
-            }
-
-            // Кнопка «Настроить цвета» — показываем только если выбрана
-            // кастомная тема.
-            if (settings.themeMode == ThemeMode.CUSTOM) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenThemeEditor),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = s.customizeColors,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            }
+            val modes = listOf(ThemeMode.SYSTEM to s.themeSystem, ThemeMode.LIGHT to s.themeLight, ThemeMode.DARK to s.themeDark)
+            PillSegments(
+                items = modes.map { Segment(it.second) },
+                selected = modes.indexOfFirst { it.first == settings.themeMode },
+                onSelect = { viewModel.setTheme(modes[it].first) },
+            )
 
             SectionTitle(s.themePresets)
             // Раскрытая тема — та, чья вариация выбрана; смена выбора раскрывает
             // тему заново, тап по другой теме лишь показывает её вариации.
             var openFamily by remember(active) { mutableStateOf(active?.family?.takeIf { active.variant != null }) }
             // AMOLED без вариаций — отдельной строкой во всю ширину, под ним
-            // темы по три в ряд; рамка — у раскрытой темы, галочка — у темы,
-            // чья вариация выбрана, и у самой вариации внизу.
+            // темы по три в ряд, вариации раскрытой — сразу под её рядом;
+            // рамка — у раскрытой темы, галочка — у выбранной.
             val (single, families) = ThemePresets.families.partition { ThemePresets.ofFamily(it).size == 1 }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 single.forEach { family ->
@@ -155,8 +115,7 @@ fun AppearanceScreen(
                                 selected = active?.family == family,
                                 open = openFamily == family,
                                 modifier = Modifier.weight(1f),
-                                // Тап сразу применяет основной вариант темы и раскрывает
-                                // остальные: раньше он только раскрывал, и тема не менялась.
+                                // Тап сразу применяет основной вариант темы и раскрывает остальные.
                                 onClick = {
                                     openFamily = family
                                     if (active?.family != family) viewModel.applyPreset(own.first())
@@ -164,41 +123,76 @@ fun AppearanceScreen(
                             )
                         }
                     }
-                }
-            }
-            openFamily?.let { family ->
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ThemePresets.ofFamily(family).chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { preset ->
-                                PresetCard(
-                                    preset = preset,
-                                    name = ThemePresets.name(s, preset.variant ?: preset.id),
-                                    selected = preset == active,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { viewModel.applyPreset(preset) },
-                                )
+                    openFamily?.takeIf { it in row }?.let { family ->
+                        ThemePresets.ofFamily(family).chunked(2).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { preset ->
+                                    PresetCard(
+                                        preset = preset,
+                                        name = ThemePresets.name(s, preset.variant ?: preset.id),
+                                        selected = preset == active,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { viewModel.applyPreset(preset) },
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                // Своя палитра — плиткой в конце: выбирает «Свою» и открывает редактор.
+                val own = settings.themeMode == ThemeMode.CUSTOM && active == null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(if (own) 2.dp else 1.dp, if (own) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .clickable {
+                            if (settings.themeMode != ThemeMode.CUSTOM) viewModel.setTheme(ThemeMode.CUSTOM)
+                            onOpenThemeEditor()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Brush.sweepGradient(listOf(Color(0xFFE53935), Color(0xFFFDD835), Color(0xFF43A047), Color(0xFF1E88E5), Color(0xFF8E24AA), Color(0xFFE53935))))
+                    )
+                    Text(s.text("customThemeTile"), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Icon(
+                        if (own) Icons.Default.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = if (own) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
-            // Раздел языка
+            // Раздел языка — переключатели в одной группе.
             SectionTitle(s.languageSection)
-            AppLanguage.entries.forEach { lang ->
-                val label = when (lang) {
-                    AppLanguage.RU -> s.languageRu
-                    AppLanguage.EN -> s.languageEn
-                    AppLanguage.AR -> s.languageAr
-                    AppLanguage.FR -> s.languageFr
-                    AppLanguage.PT -> s.text("languagePt")
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+            ) {
+                AppLanguage.entries.forEachIndexed { i, lang ->
+                    val label = when (lang) {
+                        AppLanguage.RU -> s.languageRu
+                        AppLanguage.EN -> s.languageEn
+                        AppLanguage.AR -> s.languageAr
+                        AppLanguage.FR -> s.languageFr
+                        AppLanguage.PT -> s.text("languagePt")
+                    }
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    OptionRow(
+                        label = label,
+                        selected = settings.language == lang,
+                        onClick = { viewModel.setLanguage(lang) }
+                    )
                 }
-                OptionRow(
-                    label = label,
-                    selected = settings.language == lang,
-                    onClick = { viewModel.setLanguage(lang) }
-                )
             }
         }
     }
@@ -208,46 +202,30 @@ fun AppearanceScreen(
 private fun SectionTitle(text: String) {
     Text(
         text = text,
+        modifier = Modifier.padding(start = 4.dp),
         style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 
 @Composable
 private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Card(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceVariant
-        ),
-        shape = RoundedCornerShape(10.dp)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurface
-            )
-            if (selected) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        RadioButton(selected = selected, onClick = onClick)
     }
 }
 

@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, iconButton, openSheet, copyText } from '../components.js';
+import { el, topBar, scaffold, iconButton, openSheet, copyText, pillSegments } from '../components.js';
 import { t, setLanguage, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
@@ -13,6 +13,9 @@ const THEME_MODES = [
     { id: 'DARK',   labelKey: 'themeDark' },
     { id: 'CUSTOM', labelKey: 'themeCustom' },
 ];
+
+// Режимы капсулы; «Своя» — плиткой под готовыми темами.
+const MODE_IDS = ['SYSTEM', 'LIGHT', 'DARK'];
 
 const LANGUAGES = [
     { code: 'ru', labelKey: 'languageRu' },
@@ -45,17 +48,7 @@ function presetCard(p, name, selected, onClick, open = false) {
 export async function renderAppearance() {
     const presets = (await loadTheme())?.presets || [];
 
-    // Синие заголовки секций — как SectionTitle в приложении.
-    const sectionTitle = (text) => el('div.section-title.settings-section-title', null, text);
-
-    function pickerRow(label, selected, onPick) {
-        return el(`div.card.clickable.picker-row${selected ? '.selected' : ''}`, {
-            onClick: onPick,
-        },
-            el('div.picker-label', null, label),
-            selected ? el('div.picker-check', null, icons.check()) : null,
-        );
-    }
+    const sectionTitle = (text) => el('h2.menu-section-title', null, text);
 
     function rerender() {
         // Заголовки тоже переписываем: язык меняется прямо на этом экране,
@@ -64,28 +57,23 @@ export async function renderAppearance() {
         langTitle.textContent = t('languageSection');
         const barTitle = bar?.querySelector('.topbar-title-main');
         if (barTitle) barTitle.textContent = t('appearanceMenu');
-        themeSection.replaceChildren();
         langSection.replaceChildren();
         const cur = appState.settings.get();
         const active = cur.themeMode === 'CUSTOM'
             ? presets.find(p => samePalette(appState.customColors.get(), p.colors)) : null;
-        for (const m of THEME_MODES) {
-            // Готовая тема хранится как «Своя», но студент ничего своего не
-            // делал — отметка стоит на готовой теме ниже, а не здесь.
-            const selected = cur.themeMode === m.id && !(m.id === 'CUSTOM' && active);
-            themeSection.appendChild(
-                pickerRow(t(m.labelKey), selected, () => {
-                    appState.settings.update(s => ({ ...s, themeMode: m.id }));
-                    rerender();
-                }),
-            );
-        }
-        if (cur.themeMode === 'CUSTOM') {
-            themeSection.appendChild(
-                el('div.card.clickable', { onClick: () => navigate('#/settings/appearance/editor') },
-                    el('div.settings-row-title', null, t('customizeColors')),
-                ),
-            );
+        // Режим — капсулой; «Своя» и готовые темы выбираются ниже, плитками.
+        const modeIndex = MODE_IDS.indexOf(cur.themeMode);
+        // Подписи капсулы — на языке интерфейса: сменили язык — собираем заново.
+        if (modeTabs?.dataset.lang !== cur.language) modeTabs = null;
+        if (!modeTabs) {
+            modeTabs = pillSegments(MODE_IDS.map(id => [t(THEME_MODES.find(m => m.id === id).labelKey)]), modeIndex, (i) => {
+                appState.settings.update(s => ({ ...s, themeMode: MODE_IDS[i] }));
+                rerender();
+            });
+            modeTabs.dataset.lang = cur.language;
+            themeSection.replaceChildren(modeTabs);
+        } else {
+            modeTabs.select(modeIndex);
         }
         presetsTitle.textContent = t('themePresets');
         // Раскрытая тема — та, чья вариация выбрана; смена выбора раскрывает
@@ -100,6 +88,10 @@ export async function renderAppearance() {
             rerender();
         };
         presetGrid.replaceChildren();
+        const variants = () => el('div.preset-variants', null,
+            ...presets.filter(p => p.family === openFamily).map(p => presetCard(p, presetName(p.variant), p === active, () => apply(p))));
+        let inRow = 0;
+        let rowHasOpen = false;
         for (const family of [...new Set(presets.map(p => p.family))]) {
             const own = presets.filter(p => p.family === family);
             // Карточка темы показывает выбранную вариацию, иначе первую.
@@ -114,32 +106,47 @@ export async function renderAppearance() {
                 if (active?.family !== family) return apply(own[0]);
                 rerender();
             }, openFamily === family);
-            if (own.length === 1) card.classList.add('preset-wide');
+            if (own.length === 1) {
+                card.classList.add('preset-wide');
+                presetGrid.appendChild(card);
+                continue;
+            }
             presetGrid.appendChild(card);
+            rowHasOpen ||= openFamily === family;
+            // Вариации раскрытой темы — сразу под её рядом из трёх.
+            if (++inRow % 3 === 0 && rowHasOpen) { presetGrid.appendChild(variants()); rowHasOpen = false; }
         }
-        variantGrid.replaceChildren();
-        variantGrid.hidden = !openFamily;
-        for (const p of presets.filter(p => p.family === openFamily)) {
-            variantGrid.appendChild(presetCard(p, presetName(p.variant), p === active, () => apply(p)));
-        }
+        if (rowHasOpen) presetGrid.appendChild(variants());
+        // Своя палитра — плиткой в конце: выбирает «Свою» и открывает редактор.
+        const own = cur.themeMode === 'CUSTOM' && !active;
+        presetGrid.appendChild(el(`button.preset-own${own ? '.selected' : ''}`, {
+            type: 'button',
+            onClick: () => {
+                if (cur.themeMode !== 'CUSTOM') appState.settings.update(s => ({ ...s, themeMode: 'CUSTOM' }));
+                navigate('#/settings/appearance/editor');
+            },
+        }, el('span.preset-own-dot'), el('span', null, t('customThemeTile')), own ? icons.check() : icons.msChevronRight()));
         for (const l of LANGUAGES) {
-            langSection.appendChild(
-                pickerRow(t(l.labelKey), cur.language === l.code, () => {
+            langSection.appendChild(el('button.wizard-option.lang-option', {
+                type: 'button',
+                role: 'radio',
+                'aria-checked': String(cur.language === l.code),
+                onClick: () => {
                     appState.settings.update(s => ({ ...s, language: l.code }));
                     setLanguage(l.code);
                     rerender();
-                }),
-            );
+                },
+            }, el('span', null, t(l.labelKey)), el('span.radio')));
         }
     }
 
     const themeSection = el('div');
-    const langSection = el('div');
+    const langSection = el('div.menu-group.lang-group', { role: 'radiogroup' });
     const themeTitle = sectionTitle(t('themeSection'));
     const langTitle = sectionTitle(t('languageSection'));
     const presetsTitle = sectionTitle(t('themePresets'));
     const presetGrid = el('div.preset-grid');
-    const variantGrid = el('div.preset-grid.preset-variants');
+    let modeTabs = null;
     let openFamily = null;
     let shownActive;
     const bar = topBar({ title: t('appearanceMenu'), onBack: back });
@@ -147,7 +154,7 @@ export async function renderAppearance() {
 
     return scaffold({
         topBar: bar,
-        children: [themeTitle, themeSection, presetsTitle, presetGrid, variantGrid, langTitle, langSection],
+        children: [themeTitle, themeSection, presetsTitle, presetGrid, langTitle, langSection],
     });
 }
 
@@ -250,20 +257,18 @@ export async function renderThemeEditor() {
             el('div.tp-hint', null, t('colorPreviewHint')),
             themePreview({ ...defaultDark, ...palette }, openColorPicker),
         );
+        // Цвета группами на общей подложке, у каждого — образец и HEX.
         for (const group of COLOR_GROUPS) {
-            body.appendChild(el('div.section-title', null, t(group.titleKey)));
-            for (const key of group.keys) {
-                body.appendChild(
-                    el('div.card.clickable.color-row', { onClick: () => openColorPicker(key) },
-                        el('div.color-swatch', { style: { background: palette[key] } }),
-                        el('div.color-row-text', null,
-                            el('div.color-row-label', null, colorLabel(key)),
-                            el('div.color-row-hint', null, colorHint(key)),
-                        ),
-                        el('div.color-row-value', null, palette[key]),
+            body.appendChild(el('h2.menu-section-title', null, t(group.titleKey)));
+            body.appendChild(el('div.menu-group', null, ...group.keys.map(key =>
+                el('button.color-row', { type: 'button', onClick: () => openColorPicker(key) },
+                    el('div.color-swatch', { style: { background: palette[key] } }),
+                    el('div.color-row-text', null,
+                        el('div.color-row-label', null, colorLabel(key)),
+                        el('div.color-row-hint', null, colorHint(key)),
                     ),
-                );
-            }
+                    el('div.color-row-value', null, (palette[key] || '').toUpperCase()),
+                ))));
         }
     }
     rerender();
@@ -375,26 +380,26 @@ function themeFromText(text, defaults) {
     return Object.keys(parsed).length ? { ...defaults, ...parsed } : null;
 }
 
+/**
+ * Шторка выбора цвета: «было / стало», круг оттенков, ползунки яркости и
+ * насыщенности и HEX. Зеркало ColorPickerDialog в приложении.
+ */
 function showColorPickerDialog(title, initial, onApply) {
-    let { r, g, b } = hexToRgb(initial) || { r: 91, g: 155, b: 213 };
-    // Круг и яркость правят HSV, ползунки и HEX — RGB; держим оба и
-    // пересчитываем одно из другого, чтобы у серого не терялся оттенок.
-    let [h, s, v] = rgbToHsv(r, g, b);
-    let hex = rgbToHex(r, g, b);
+    const start = hexToRgb(initial) || { r: 91, g: 155, b: 213 };
+    // Круг и ползунки правят HSV, HEX — RGB; у серого оттенок не теряется.
+    let [h, s, v] = rgbToHsv(start.r, start.g, start.b);
+    let hex = rgbToHex(start.r, start.g, start.b);
 
     const sheet = el('div.bottom-sheet.color-picker');
     const close = openSheet(sheet, { onClose: () => setVerticalSwipes(true) });
     // Было → стало
-    const newSwatch = el('div', { style: { background: hex } });
-    const swatch = el('div.color-preview', null, el('div', { style: { background: hex } }), newSwatch);
-    const hexInput = el('input.text-field.hex-input', { value: hex.toUpperCase(), maxlength: 7 });
-    const sliderRow = (label, value, onChange, cls = '') => {
-        const sl = el('input', { type: 'range', min: 0, max: 255, value, onInput: (e) => onChange(parseInt(e.target.value, 10)) });
-        return el(`div.slider-row${cls}`, null,
-            el('span', null, label),
-            sl,
-            el('span.slider-value', null, value),
-        );
+    const label = (text, color) => el('span', { style: { background: color, color: contrastOn(color) } }, text);
+    const newSwatch = label(t('colorNow'), hex);
+    const swatch = el('div.color-preview', null, label(t('colorWas'), hex), newSwatch);
+    const hexInput = el('input.bug-field.hex-input', { value: hex.toUpperCase(), maxlength: 7, 'aria-label': 'HEX' });
+    const sliderRow = (text, value, onChange) => {
+        const sl = el('input', { type: 'range', min: 0, max: 100, value, 'aria-label': text, onInput: (e) => onChange(parseInt(e.target.value, 10)) });
+        return el('div.slider-row', null, el('span', null, text), sl, el('span.slider-value', null, value));
     };
 
     // Круг оттенков: угол — оттенок (0° справа, по часовой), расстояние
@@ -408,71 +413,63 @@ function showColorPickerDialog(title, initial, onApply) {
         const dy = e.clientY - rect.top - rect.height / 2;
         h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
         s = Math.min(1, Math.hypot(dx, dy) / (rect.width / 2));
-        fromHsv();
+        refreshUi();
     };
     wheel.addEventListener('pointerdown', (e) => { wheel.setPointerCapture(e.pointerId); pick(e); });
     wheel.addEventListener('pointermove', (e) => { if (wheel.hasPointerCapture(e.pointerId)) pick(e); });
 
-    let rSlider, gSlider, bSlider, vSlider;
-    function refreshUi() {
-        hex = rgbToHex(r, g, b);
+    const vSlider = sliderRow(t('colorBrightness'), Math.round(v * 100), (x) => { v = x / 100; refreshUi(); });
+    const sSlider = sliderRow(t('colorSaturation'), Math.round(s * 100), (x) => { s = x / 100; refreshUi(); });
+    function refreshUi({ fromHex = false } = {}) {
+        hex = rgbToHex(...hsvToRgb(h, s, v));
         newSwatch.style.background = hex;
-        hexInput.value = hex.toUpperCase();
+        newSwatch.style.color = contrastOn(hex);
+        if (!fromHex) hexInput.value = hex.toUpperCase();
         const rad = h * Math.PI / 180;
         thumb.style.left = `${50 + Math.cos(rad) * s * 50}%`;
         thumb.style.top = `${50 + Math.sin(rad) * s * 50}%`;
         thumb.style.background = hex;
         wheelShade.style.opacity = 1 - v;
-        if (rSlider) {
-            rSlider.children[1].value = r; rSlider.children[2].textContent = r;
-            gSlider.children[1].value = g; gSlider.children[2].textContent = g;
-            bSlider.children[1].value = b; bSlider.children[2].textContent = b;
-            const vv = Math.round(v * 255);
-            vSlider.children[1].value = vv; vSlider.children[2].textContent = vv;
+        for (const [row, x] of [[vSlider, v], [sSlider, s]]) {
+            row.children[1].value = Math.round(x * 100);
+            row.children[2].textContent = Math.round(x * 100);
         }
-    }
-    function fromHsv() {
-        [r, g, b] = hsvToRgb(h, s, v);
-        refreshUi();
-    }
-    function fromRgb() {
-        const [hh, ss, vv] = rgbToHsv(r, g, b);
-        if (ss > 0) h = hh;
-        if (vv > 0) s = ss;
-        v = vv;
-        refreshUi();
     }
 
     hexInput.addEventListener('input', () => {
         const parsed = hexToRgb(hexInput.value);
-        if (parsed) { r = parsed.r; g = parsed.g; b = parsed.b; fromRgb(); }
+        if (!parsed) return;
+        const [hh, ss, vv] = rgbToHsv(parsed.r, parsed.g, parsed.b);
+        if (ss > 0) h = hh;
+        s = ss;
+        v = vv;
+        refreshUi({ fromHex: true });
     });
-
-    vSlider = sliderRow(t('colorBrightness'), Math.round(v * 255), (x) => { v = x / 255; fromHsv(); }, '.slider-row-wide');
-    rSlider = sliderRow('R', r, (x) => { r = x; fromRgb(); });
-    gSlider = sliderRow('G', g, (x) => { g = x; fromRgb(); });
-    bSlider = sliderRow('B', b, (x) => { b = x; fromRgb(); });
     refreshUi();
 
-    sheet.appendChild(el('div.bottom-sheet-handle'));
-    // Заголовок с именем цвета — иначе непонятно, какой из двух десятков
-    // сейчас правится: в мобильном диалоге он есть.
-    sheet.appendChild(el('div.note-dialog-title', null, title));
-    sheet.appendChild(swatch);
-    sheet.appendChild(wheel);
-    sheet.appendChild(vSlider);
-    sheet.appendChild(hexInput);
-    sheet.appendChild(rSlider);
-    sheet.appendChild(gSlider);
-    sheet.appendChild(bSlider);
-    sheet.appendChild(
-        el('div.color-picker-actions', null,
-            el('button.btn.btn-text', { onClick: () => close() }, t('colorCancel')),
-            el('button.btn.btn-primary', { onClick: () => { onApply(hex); close(); } }, t('colorApply')),
+    sheet.append(
+        el('div.bottom-sheet-handle'),
+        // Заголовок с именем цвета — иначе непонятно, какой из двух десятков сейчас правится.
+        el('h2.sheet-title', null, title),
+        el('p.sheet-sub', null, t('colorPickerHint')),
+        swatch,
+        wheel,
+        vSlider,
+        sSlider,
+        el('div.slider-row', null, el('span', null, 'HEX'), hexInput),
+        el('div.sheet-actions', null,
+            el('button.btn.btn-text', { type: 'button', onClick: () => close() }, t('colorCancel')),
+            el('button.btn.btn-primary', { type: 'button', onClick: () => { onApply(hex); close(); } }, t('colorApply')),
         ),
     );
     // Вертикальный жест по кругу иначе сворачивает Telegram.
     setVerticalSwipes(false);
+}
+
+/** Чёрный или белый текст поверх цвета — что читается лучше. */
+function contrastOn(hex) {
+    const c = hexToRgb(hex);
+    return c && (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 150 ? '#000' : '#fff';
 }
 
 function hexToRgb(h) {
