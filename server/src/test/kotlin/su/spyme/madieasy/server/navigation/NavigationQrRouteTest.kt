@@ -12,11 +12,13 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import su.spyme.madieasy.data.export.QrEncoder
 import su.spyme.madieasy.data.export.QrSvgRenderer
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class NavigationQrRouteTest {
@@ -52,7 +54,11 @@ class NavigationQrRouteTest {
         assertTrue(hrefs.isNotEmpty(), "логотип должен подключаться через href")
         assertTrue(hrefs.all { it.startsWith("data:") }, "внешние ссылки в SVG: $hrefs")
 
-        assertNotNull(response.headers[HttpHeaders.CacheControl], "ответ детерминирован — надо кэшировать")
+        assertEquals(
+            "public, max-age=604800, immutable",
+            response.headers[HttpHeaders.CacheControl],
+            "ответ детерминирован — надо кэшировать",
+        )
     }
 
     /**
@@ -75,8 +81,8 @@ class NavigationQrRouteTest {
         val response = client.get("/api/navigation/qr?from=Б-317&to=Актовый&client=web")
         assertEquals(HttpStatusCode.OK, response.status)
 
-        val expectedUrl = navShareUrl(baseUrl, "Б-317", "Актовый")
-        assertTrue("%D0%91-317" in expectedUrl, "кириллица должна уйти в percent-encoding: $expectedUrl")
+        val expectedUrl = "$baseUrl/?from=%D0%91-317" +
+            "&to=%D0%90%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9&ref=nav-qr"
         assertEquals(
             QrSvgRenderer.render(QrEncoder.encode(expectedUrl), logoDataUri = QrLogo.dataUri),
             response.bodyAsText(),
@@ -97,14 +103,23 @@ class NavigationQrRouteTest {
     }
 
     @Test
-    fun `слишком длинный параметр возвращает 400`() = testApplication {
+    fun `слишком длинный параметр возвращает 400 и называет его в unresolved`() = testApplication {
         configure()
         val long = "я".repeat(65)
-        assertEquals(
-            HttpStatusCode.BadRequest,
-            client.get("/api/navigation/qr?from=$long&to=room-201-glk&client=web").status,
-        )
+        val longFrom = client.get("/api/navigation/qr?from=$long&to=room-201-glk&client=web")
+        assertEquals(HttpStatusCode.BadRequest, longFrom.status)
+        assertEquals("from", unresolvedOf(longFrom.bodyAsText()))
+
+        val longTo = client.get("/api/navigation/qr?from=room-101-glk&to=$long&client=web")
+        assertEquals(HttpStatusCode.BadRequest, longTo.status)
+        assertEquals("to", unresolvedOf(longTo.bodyAsText()))
+
+        val noTo = client.get("/api/navigation/qr?from=room-101-glk&client=web")
+        assertEquals("to", unresolvedOf(noTo.bodyAsText()))
     }
+
+    private fun unresolvedOf(body: String): String? =
+        Json.parseToJsonElement(body).jsonObject["unresolved"]?.jsonPrimitive?.content
 
     /** Гейт демо-фазы: навигация отдаётся только webapp-клиенту. */
     @Test

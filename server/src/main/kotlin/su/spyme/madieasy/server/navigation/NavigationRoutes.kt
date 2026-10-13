@@ -122,7 +122,10 @@ fun Route.navigationRoutes(
             ) {
                 call.respond(
                     HttpStatusCode.BadRequest,
-                    RouteError("invalid_room", unresolved = if (from.isNullOrBlank()) "from" else "to"),
+                    RouteError(
+                        "invalid_room",
+                        unresolved = if (from.isNullOrBlank() || from.length > QR_PARAM_MAX_LENGTH) "from" else "to",
+                    ),
                 )
                 return@get
             }
