@@ -32,6 +32,10 @@ class SettingsViewModel(
         initialValue = AppSettings()
     )
 
+    /** Палитра «Своей» темы — по ней строка «Оформление» узнаёт готовую тему. */
+    val customColors: StateFlow<su.spyme.madieasy.data.model.CustomThemeColors?> =
+        settingsRepository.customColorsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val selectedSubject: StateFlow<ScheduleSubject?> = scheduleRepository.selectedSubjectFlow().stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,

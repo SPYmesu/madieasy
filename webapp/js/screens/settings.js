@@ -1,9 +1,10 @@
 import { el, topBar, scaffold, openSheet } from '../components.js';
-import { t } from '../i18n.js';
+import { t, currentStrings } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { api } from '../api.js';
 import { icons } from '../icons.js';
+import { loadTheme } from '../theme.js';
 import {
     isShareAnalyticsEnabled, setShareAnalytics, event as analyticsEvent, appVersionName,
 } from '../analytics.js';
@@ -17,21 +18,28 @@ import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth } from '../
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
+const THEME_MODE_KEYS = { SYSTEM: 'themeSystem', LIGHT: 'themeLight', DARK: 'themeDark', CUSTOM: 'themeCustom' };
+
+/** Пункт меню: значок в плашке, название, подпись. `tint` — плашка цвета акцента. */
+function menuRow({ icon, title, subtitle, onClick, tint = false, chevron = true, accent = false }) {
+    return el('button.menu-row', { type: 'button', onClick },
+        el(`span.menu-row-ic${tint ? '.tint' : ''}`, null, icon),
+        el('span.menu-row-text', null,
+            el(`b${accent ? '.accent' : ''}`, null, title),
+            subtitle ? el('span', null, subtitle) : null,
+        ),
+        chevron ? el('span.menu-row-chev', null, icons.msChevronRight()) : null,
+    );
+}
+
+const menuGroup = (...rows) => el('div.menu-group', null, ...rows);
+const menuTitle = (text) => el('h2.menu-section-title', null, text);
+
+/**
+ * «Меню»: карточка группы и пункты группами — «Учёба», «Приложение»,
+ * «Уведомления», «О приложении». Зеркало SettingsScreen.kt.
+ */
 export async function renderSettings() {
-    // Вид — как в мобильном меню: синие заголовки секций, пункты с иконкой
-    // полужирные, в «О приложении» без шевронов.
-    const sectionTitle = (text) => el('div.section-title.settings-section-title', null, text);
-
-    const settingsRow = ({ icon, title, subtitle, onClick, chevron = true, accent = false }) =>
-        el('div.card.clickable.settings-row', { onClick },
-            icon ? el('div.settings-row-icon', null, icon) : null,
-            el('div.settings-row-text', null,
-                el(`div.settings-row-title${accent ? '.accent' : ''}`, null, title),
-                subtitle ? el('div.settings-row-sub', null, subtitle) : null,
-            ),
-            chevron ? el('div.settings-row-chev', null, icons.chevronRight()) : null,
-        );
-
     // Перед выгрузкой объясняем, что попадёт в календарь: без этого файл
     // открывался молча, и было непонятно, на какой срок и с какими неделями.
     const onExport = () => {
@@ -58,130 +66,102 @@ export async function renderSettings() {
         ));
     };
 
-    // Подписи «настроено / не настроено» под графиком и учебным планом —
-    // как в мобильных настройках.
-    const [cachedCalendar, cachedCurriculum, cachedSchedule] = await Promise.all([
+    const [cachedCalendar, cachedCurriculum, cachedSchedule, theme] = await Promise.all([
         store.getJson(CACHE_KEYS.calendar, null).catch(() => null),
         store.getJson(CACHE_KEYS.curriculum, null).catch(() => null),
         store.getJson(CACHE_KEYS.schedule, null).catch(() => null),
+        loadTheme(),
     ]);
-    // Состояние сессии видно сразу под пунктом — без захода внутрь, как в
-    // мобильных настройках.
+    // Состояние сессии, графика и плана видно сразу под пунктом — без захода внутрь.
     const examSubtitle = examMenuSubtitle(cachedSchedule?.examState);
-    // Вместо «Настроен» — что идёт сейчас и какой план выбран: студент
-    // ничего не настраивал, а «сейчас занятия, до 29 декабря» ему полезно.
+    // Вместо «Настроен» — что идёт сейчас: студент ничего не настраивал,
+    // а «сейчас занятия, до 29 декабря» ему полезно.
     const calendarSubtitle = cachedCalendar
         ? (periodText(cachedCalendar.calendar, new Date()) || t('academicCalendarConfigured'))
         : t('academicCalendarNotConfigured');
     const curriculumSubtitle = cachedCurriculum
         ? (cachedCurriculum.curriculum?.meta?.courseSemester || t('academicCalendarConfigured'))
         : t('curriculumNotConfigured');
+    const center = centerInfo();
 
     return scaffold({
         topBar: topBar({ title: t('settingsTitle'), onBack: isTabRoot() ? null : back }),
         children: [
-            // Новости — перед разделом оформления
-            settingsRow({
-                icon: icons.newspaper(),
-                title: t('newsMenu'),
-                onClick: () => navigate('#/news'),
-            }),
-            settingsRow({
-                icon: icons.leaderboard(),
-                title: t('ratingsMenu'),
-                onClick: () => navigate('#/ratings'),
-            }),
-
-            // Раздел оформления. Заголовка секции нет — он дублировал бы
-            // строку под собой, в мобильных настройках его тоже нет.
-            settingsRow({
-                icon: icons.palette(),
-                title: t('appearanceMenu'),
-                onClick: () => navigate('#/settings/appearance'),
-            }),
-            settingsRow({
-                icon: icons[centerInfo().icon](),
-                title: t('centerActionTitle'),
-                subtitle: t(centerInfo().title),
-                onClick: openCenterActionSheet,
-            }),
-
-            // Уведомления — как в мобилке, но присылает их бот: только в
-            // Telegram и для очной группы.
-            ...(notificationsAvailable() ? [sectionTitle(t('notificationsSection')), notificationsSection()] : []),
-
-            // Раздел группы
-            sectionTitle(t('groupSection')),
-            // Группа: подпись сверху, имя крупно, значок смены справа.
-            el('div.card.clickable.settings-row', { onClick: () => navigate('#/groups') },
-                el('div.settings-row-text', null,
-                    el('div.settings-row-sub', null, t('currentGroup')),
-                    el('div.settings-group-name', null, subjectDisplayName(appState.selectedSubject.get()) || '—'),
+            el('button.group-card', { type: 'button', onClick: () => navigate('#/groups') },
+                el('span.group-card-text', null,
+                    el('b', null, subjectDisplayName(appState.selectedSubject.get()) || '—'),
+                    el('span', null, t('yourGroup')),
                 ),
-                el('div.settings-row-icon', { 'aria-label': t('changeGroup') }, icons.swapHoriz()),
+                el('span.group-card-act', null, t('changeShort'), icons.msChevronRight()),
             ),
 
-            // Дополнительно
-            sectionTitle(t('extraSection')),
-            settingsRow({ icon: icons.eventNote(),     title: t('examScheduleMenu'),     subtitle: examSubtitle, onClick: () => navigate('#/settings/exams') }),
-            settingsRow({ icon: icons.person(),        title: t('teacherScheduleMenu'),  onClick: () => navigate('#/settings/teacher-search') }),
-            settingsRow({ icon: icons.place(),         title: t('roomSearchMenu'),       onClick: () => navigate('#/settings/room') }),
-            settingsRow({ icon: icons.swapHoriz(),     title: t('compareMenu'),          onClick: () => navigate('#/settings/compare') }),
-            settingsRow({ icon: icons.dateRange(),     title: t('exportSchedule'),       onClick: onExport }),
-            settingsRow({ icon: icons.calendarMonth(), title: t('academicCalendarMenu'), subtitle: calendarSubtitle,   onClick: () => navigate('#/settings/calendar') }),
-            settingsRow({ icon: icons.menuBook(),      title: t('curriculumMenu'),       subtitle: curriculumSubtitle, onClick: () => navigate('#/settings/curriculum') }),
+            menuTitle(t('menuStudy')),
+            menuGroup(
+                menuRow({ icon: icons.msPersonSearch(), tint: true, title: t('teacherScheduleMenu'), onClick: () => navigate('#/settings/teacher-search') }),
+                menuRow({ icon: icons.msMeetingRoom(), tint: true, title: t('roomSearchMenu'), onClick: () => navigate('#/settings/room') }),
+                menuRow({ icon: icons.msEventNote(), tint: true, title: t('examScheduleMenu'), subtitle: examSubtitle, onClick: () => navigate('#/settings/exams') }),
+                menuRow({ icon: icons.msCompareArrows(), tint: true, title: t('compareMenu'), onClick: () => navigate('#/settings/compare') }),
+                menuRow({ icon: icons.msCalendarAddOn(), tint: true, title: t('exportSchedule'), onClick: onExport }),
+                menuRow({ icon: icons.msDateRange(), tint: true, title: t('academicCalendarMenu'), subtitle: calendarSubtitle, onClick: () => navigate('#/settings/calendar') }),
+                menuRow({ icon: icons.msMenuBook(), tint: true, title: t('curriculumMenu'), subtitle: curriculumSubtitle, onClick: () => navigate('#/settings/curriculum') }),
+            ),
 
-            // Конфиденциальность
-            sectionTitle(t('privacySection')),
-            (() => {
-                const checkbox = el('input', {
-                    type: 'checkbox',
-                    checked: isShareAnalyticsEnabled() ? 'checked' : null,
-                    onChange: (e) => {
-                        setShareAnalytics(e.target.checked);
+            menuTitle(t('menuApp')),
+            menuGroup(
+                menuRow({ icon: icons[center.icon](), title: t('centerActionTitle'), subtitle: t(center.title), onClick: openCenterActionSheet }),
+                menuRow({ icon: icons.msPalette(), title: t('appearanceMenu'), subtitle: themeLabel(theme?.presets || []), onClick: () => navigate('#/settings/appearance') }),
+                menuRow({ icon: icons.msNewspaper(), title: t('newsMenu'), onClick: () => navigate('#/news') }),
+                menuRow({ icon: icons.msLeaderboard(), title: t('ratingsMenu'), onClick: () => navigate('#/ratings') }),
+            ),
+
+            // Уведомления присылает бот: только в Telegram и для очной группы.
+            ...(notificationsAvailable() ? [menuTitle(t('notificationsSection')), notificationsSection()] : []),
+
+            menuTitle(t('aboutSection')),
+            menuGroup(
+                menuRow({ icon: icons.msBugReport(), title: t('bugReportMenu'), chevron: false, onClick: () => openBugReportDialog('Settings') }),
+                menuRow({
+                    icon: icons.msShield(), title: t('privacyPolicy'), chevron: false,
+                    onClick: () => {
+                        analyticsEvent('privacy_policy_opened', 'Settings');
+                        navigate('#/settings/privacy');
                     },
-                    class: 'analytics-toggle',
-                });
-                checkbox.checked = isShareAnalyticsEnabled();
-                const row = el('label.card.analytics-row', null,
-                    el('div.settings-row-text', null,
-                        el('div.settings-row-title', null, t('shareAnalyticsTitle')),
-                        el('div.settings-row-sub', null, t('shareAnalyticsDescription')),
-                    ),
-                    checkbox,
-                );
-                return row;
-            })(),
-
-            // О приложении
-            sectionTitle(t('aboutSection')),
-            settingsRow({
-                title: t('bugReportMenu'),
-                chevron: false,
-                onClick: () => openBugReportDialog('Settings'),
-            }),
-            settingsRow({
-                title: t('privacyPolicy'),
-                chevron: false,
-                onClick: () => {
-                    analyticsEvent('privacy_policy_opened', 'Settings');
-                    navigate('#/settings/privacy');
-                },
-            }),
-            settingsRow({
-                title: t('supportAuthor'),
-                chevron: false,
-                accent: true,
-                onClick: () => {
-                    analyticsEvent('support_author_clicked', 'Settings');
-                    openLink(DONATE_URL);
-                },
-            }),
+                }),
+                switchRow(t('shareAnalyticsTitle'), t('shareAnalyticsDescription'), isShareAnalyticsEnabled(),
+                    (on) => setShareAnalytics(on)),
+                menuRow({
+                    icon: icons.msFavorite(), title: t('supportAuthor'), chevron: false, accent: true,
+                    onClick: () => {
+                        analyticsEvent('support_author_clicked', 'Settings');
+                        openLink(DONATE_URL);
+                    },
+                }),
+            ),
             // Номер сборки студенту ничего не говорит; он уходит в форму обращения.
-            el('div.settings-version', null, `${t('appVersion')} ${appVersionName()}`),
+            el('div.settings-version', null, `MadiEasy ${appVersionName()}`),
         ],
     });
 }
+
+/** Строка с тумблером: подпись слева, переключатель справа. */
+function switchRow(title, subtitle, checked, onChange) {
+    const toggle = el('input', { type: 'checkbox', class: 'analytics-toggle', onChange: (e) => onChange(e.target.checked) });
+    toggle.checked = checked;
+    return el('label.menu-switch-row', null,
+        el('span.menu-row-text', null, el('b', null, title), subtitle ? el('span', null, subtitle) : null),
+        toggle,
+    );
+}
+
+/** Подпись под «Оформлением»: режим или имя готовой темы (она хранится как «Своя»). */
+function themeLabel(presets) {
+    const { themeMode } = appState.settings.get();
+    if (themeMode !== 'CUSTOM') return t(THEME_MODE_KEYS[themeMode] || 'themeDark');
+    const colors = appState.customColors.get();
+    const preset = colors && presets.find(p => Object.keys(p.colors).every(k => p.colors[k] === colors[k]));
+    return (preset && currentStrings()?.themePresetNames?.[preset.family]) || t('themeCustom');
+}
+
 
 /**
  * Две карточки как в мобильных настройках: «Первая пара дня» (до 240 минут)

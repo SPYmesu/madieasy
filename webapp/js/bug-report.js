@@ -16,60 +16,83 @@ import { sendBugReport, recentErrors, isShareAnalyticsEnabled } from './analytic
 import { store, CACHE_KEYS } from './cache.js';
 import { appState } from './main.js';
 import { platformName, vkLaunchParams, colorScheme } from './platform.js';
+import { icons } from './icons.js';
 
 const MAX_TEXT = 1000;
 
 export function openBugReportDialog(route) {
-    const dialog = el('div.note-dialog.bug-report-dialog');
-    const close = openSheet(dialog);
+    const sheet = el('div.bottom-sheet.bug-sheet');
+    const close = openSheet(sheet);
 
-    const textarea = el('textarea.note-textarea', {
-        placeholder: t('bugReportHint'),
-        rows: 5,
+    const textarea = el('textarea.bug-field', {
+        placeholder: t('bugReportWhatHint'),
+        rows: 4,
         maxlength: String(MAX_TEXT),
+        'aria-label': t('bugReportWhat'),
     });
+    const counter = el('div.bug-count', null, `0 / ${MAX_TEXT}`);
 
     // Без контакта студент не знает, ответят ли ему.
-    const contactInput = el('input.note-textarea.bug-report-contact', {
+    const contactInput = el('input.bug-field', {
         type: 'text',
-        placeholder: t('bugReportContactHint'),
+        placeholder: t('bugReportContactPlaceholder'),
         maxlength: '100',
+        'aria-label': t('bugReportContactLabel'),
     });
 
     const attach = el('input', { type: 'checkbox', class: 'analytics-toggle' });
     attach.checked = true;
-    const attachRow = el('label.analytics-row.bug-report-attach', null,
-        el('div.settings-row-text', null,
-            el('div.settings-row-title', null, t('bugReportAttachTitle')),
-            el('div.settings-row-sub', null, t('bugReportAttachDescription')),
+    const attachRow = el('label.bug-attach', null,
+        el('span.menu-row-text', null,
+            el('b', null, t('bugReportAttachTitle')),
+            el('span', null, t('bugReportAttachDescription')),
         ),
         attach,
     );
 
-    const status = el('div.settings-row-sub.bug-report-status');
-    const cancelBtn = el('button.btn.btn-text', { onClick: close }, t('colorCancel'));
-    const sendBtn = el('button.btn.btn-text', {
+    const status = el('div.bug-status');
+    const cancelBtn = el('button.btn.btn-text', { type: 'button', onClick: close }, t('colorCancel'));
+    const sendBtn = el('button.btn.btn-primary.bug-send', {
+        type: 'button',
         onClick: async () => {
             const text = textarea.value.trim();
             if (!text) { textarea.focus(); return; }
             sendBtn.disabled = true;
+            status.textContent = '';
+            const contact = contactInput.value.trim();
             const diagnostics = attach.checked ? await collectDiagnostics(route) : null;
-            const ok = await sendBugReport({ text, screen: route, diagnostics, contact: contactInput.value.trim() });
-            status.textContent = ok ? t('bugReportSent') : t('bugReportFailed');
-            if (ok) setTimeout(close, 1500);
-            else sendBtn.disabled = false;
+            const ok = await sendBugReport({ text, screen: route, diagnostics, contact });
+            if (!ok) {
+                status.textContent = t('bugReportFailed');
+                sendBtn.disabled = false;
+                return;
+            }
+            // Отправилось — благодарность вместо формы, закрываем сами.
+            sheet.replaceChildren(el('div.bottom-sheet-handle'), el('div.bug-sent', null,
+                el('span.bug-sent-ic', null, icons.msCheck()),
+                el('b', null, t('bugReportSent')),
+                el('span', null, t(contact ? 'bugReportThanksContact' : 'bugReportThanksNoContact')),
+            ));
+            setTimeout(close, 2500);
         },
-    }, t('bugReportSend'));
+    }, icons.msSend(), t('bugReportSend'));
     // Пустое обращение не отправить — кнопка неактивна, а не молчит при нажатии.
     sendBtn.disabled = true;
-    textarea.addEventListener('input', () => { sendBtn.disabled = !textarea.value.trim(); });
+    textarea.addEventListener('input', () => {
+        sendBtn.disabled = !textarea.value.trim();
+        counter.textContent = `${textarea.value.length} / ${MAX_TEXT}`;
+    });
 
-    dialog.appendChild(el('div.note-dialog-title', null, t('bugReportMenu')));
-    dialog.appendChild(textarea);
-    dialog.appendChild(contactInput);
-    dialog.appendChild(attachRow);
-    dialog.appendChild(status);
-    dialog.appendChild(el('div.note-dialog-actions', null, cancelBtn, sendBtn));
+    sheet.append(
+        el('div.bottom-sheet-handle'),
+        el('h2.sheet-title', null, t('bugReportMenu')),
+        el('p.sheet-sub', null, t('bugReportIntro')),
+        el('label.bug-label', null, el('span', null, t('bugReportWhat')), textarea, counter),
+        el('label.bug-label', null, el('span', null, t('bugReportContactLabel')), contactInput),
+        attachRow,
+        status,
+        el('div.sheet-actions', null, cancelBtn, sendBtn),
+    );
     queueMicrotask(() => textarea.focus());
 }
 
