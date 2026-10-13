@@ -182,6 +182,11 @@ export function currentPeriod(calendar, today) {
     if (now) return { activity: now, isNow: true };
     if (calendar && inSemesterWithoutRanges(iso, calendar)) return null;
     const next = periods.filter(a => a.start > iso).sort((a, b) => a.start.localeCompare(b.start))[0];
+    // Ближайший семестр без интервалов: занятия там идут с его начала, раньше любого найденного периода.
+    const bareStart = calendar && semesterStarts(calendar).find(s => s > iso && inSemesterWithoutRanges(s, calendar));
+    if (bareStart && (!next || bareStart < next.start)) {
+        return { activity: { start: bareStart, end: null, type: 'THEORY', rawTitle: '' }, isNow: false };
+    }
     return next ? { activity: next, isNow: false } : null;
 }
 
@@ -288,6 +293,16 @@ export function resolveDayStatus(date, calendar) {
     }
 }
 
+/** Зеркало DayStatusResolver.semesterStarts: маркеры «Начало N-го семестра» и шапка графика, по возрастанию. */
+function semesterStarts(calendar) {
+    const activities = (calendar.semesters || []).flatMap(s => s.activities || []);
+    return [...new Set([
+        ...activities.filter(a => a.type === 'SEMESTER_START').map(a => a.start),
+        calendar.meta?.semester1Start,
+        calendar.meta?.semester2Start,
+    ].filter(Boolean))].sort();
+}
+
 /**
  * Зеркалит `DayStatusResolver.inSemesterWithoutRanges()`: по части
  * специальностей МАДИ не выкладывает на семестр интервалов теории и
@@ -298,11 +313,7 @@ export function resolveDayStatus(date, calendar) {
  */
 function inSemesterWithoutRanges(iso, calendar) {
     const activities = (calendar.semesters || []).flatMap(s => s.activities || []);
-    const starts = [...new Set([
-        ...activities.filter(a => a.type === 'SEMESTER_START').map(a => a.start),
-        calendar.meta?.semester1Start,
-        calendar.meta?.semester2Start,
-    ].filter(Boolean))].sort();
+    const starts = semesterStarts(calendar);
     const start = starts.filter(s => s <= iso).pop();
     if (start == null) return false;
     // У последнего семестра следующего начала нет, поэтому его край —
