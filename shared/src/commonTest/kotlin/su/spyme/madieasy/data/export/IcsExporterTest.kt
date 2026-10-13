@@ -60,6 +60,69 @@ class IcsExporterTest {
     }
 
     @Test
+    fun fileFollowsRfc5545() {
+        val ics = export(calendar)
+        assertTrue(ics.endsWith("END:VCALENDAR\r\n"))
+        val lines = ics.removeSuffix("\r\n").split("\r\n")
+        assertTrue(lines.none { '\n' in it }, "строки только через CRLF")
+        assertTrue(lines.all { it.encodeToByteArray().size <= 75 }, "строка длиннее 75 байт")
+        val uids = lines.filter { it.startsWith("UID:") }
+        assertEquals(ics.split("BEGIN:VEVENT").size - 1, uids.size, "по одному UID на событие")
+        assertEquals(uids.size, uids.toSet().size, "UID различаются")
+    }
+
+    @Test
+    fun foldingKeepsLogicalLineAndLimitsOctets() {
+        // Эмодзи (суррогатная пара, 4 байта) и кириллица (2 байта) проходят
+        // через каждую позицию возле границы в 75 октетов.
+        for (pad in 55..80) {
+            val line = "a".repeat(pad) + "😀я😀яz"
+            val folded = IcsExporter.fold(line)
+            val physical = folded.split("\r\n")
+            assertTrue(physical.all { it.encodeToByteArray().size <= 75 }, "pad=$pad")
+            assertTrue(physical.drop(1).all { it.startsWith(" ") }, "pad=$pad")
+            assertEquals(line, folded.replace("\r\n ", ""), "pad=$pad")
+        }
+    }
+
+    @Test
+    fun longEmojiSubjectSurvivesUnfolding() {
+        val subject = "Экзамен 😀 по информатике и вычислительной технике 😀 для групп бакалавриата"
+        val one = WeekSchedule(listOf(DaySchedule("Понедельник", listOf(lesson("08:15 - 09:45", subject, Frequency.WEEKLY)))))
+        val ics = IcsExporter.export(
+            one, "2бИВТ1", today = LocalDate(2026, 10, 7), currentWeekType = WeekType.DENOMINATOR,
+            weekCalendar = emptyList(), calendar = calendar, stamp = Instant.parse("2026-10-07T09:00:00Z"),
+        )
+        assertTrue(ics.removeSuffix("\r\n").split("\r\n").all { it.encodeToByteArray().size <= 75 })
+        assertTrue(ics.replace("\r\n ", "").contains("\r\nSUMMARY:$subject\r\n"))
+    }
+
+    @Test
+    fun textValuesAreEscapedPerRfc5545() {
+        // Обратный слэш экранируется первым, иначе слэши, добавленные
+        // экранированием запятой и точки с запятой, удвоились бы.
+        val subject = "a\\,b;c\nd"
+        val one = WeekSchedule(listOf(DaySchedule("Понедельник", listOf(
+            Lesson("08:15 - 09:45", subject, LessonType.PRACTICE, Frequency.WEEKLY, "617л, 618л", "Фурсов С.Б."),
+        ))))
+        val lines = IcsExporter.export(
+            one, "2бИВТ1", today = LocalDate(2026, 10, 7), currentWeekType = WeekType.DENOMINATOR,
+            weekCalendar = emptyList(), calendar = calendar, stamp = Instant.parse("2026-10-07T09:00:00Z"),
+        ).replace("\r\n ", "").split("\r\n")
+        assertTrue("SUMMARY:a\\\\\\,b\\;c\\nd" in lines, lines.filter { it.startsWith("SUMMARY") }.toString())
+        assertTrue("LOCATION:617л\\, 618л" in lines)
+        assertTrue("DESCRIPTION:Преподаватель: Фурсов С.Б.\\nАудитория: 617л\\, 618л" in lines)
+    }
+
+    @Test
+    fun lessonStartsAndEndsInMoscowTime() {
+        val ics = export(calendar)
+        assertTrue("DTSTART;TZID=Europe/Moscow:20261012T081500\r\n" in ics)
+        assertTrue("DTEND;TZID=Europe/Moscow:20261012T094500\r\n" in ics)
+        assertTrue("DTEND;TZID=Europe/Moscow:20261012T112500\r\n" in ics, "вторая пара 09:55 - 11:25")
+    }
+
+    @Test
     fun exportEndIsNeverBeforeToday() {
         var day = LocalDate(2026, 1, 1)
         while (day.year == 2026) {
@@ -78,15 +141,16 @@ class IcsExporterTest {
     }
 
     @Test
-    fun fileFollowsRfc5545() {
-        val ics = export(calendar)
-        assertTrue(ics.endsWith("END:VCALENDAR\r\n"))
-        val lines = ics.removeSuffix("\r\n").split("\r\n")
-        assertTrue(lines.none { '\n' in it }, "строки только через CRLF")
-        assertTrue(lines.all { it.encodeToByteArray().size <= 75 }, "строка длиннее 75 байт")
-        val uids = lines.filter { it.startsWith("UID:") }
-        assertEquals(uids.size, uids.toSet().size)
-        assertEquals(6, uids.size)
+    fun lastTheoryDayIsIncluded() {
+        // 30 октября — последний день теории, на него приходится пара.
+        val withFriday = WeekSchedule(listOf(
+            DaySchedule("Пятница", listOf(lesson("08:15 - 09:45", "Последняя", Frequency.WEEKLY))),
+        ))
+        val ics = IcsExporter.export(
+            withFriday, "2бИВТ1", today = LocalDate(2026, 10, 7), currentWeekType = WeekType.DENOMINATOR,
+            weekCalendar = emptyList(), calendar = calendar, stamp = Instant.parse("2026-10-07T09:00:00Z"),
+        )
+        assertEquals(listOf("20261009", "20261016", "20261023", "20261030"), starts(ics, "Последняя"))
     }
 
     @Test
