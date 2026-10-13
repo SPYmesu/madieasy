@@ -45,6 +45,44 @@ class ExamScheduleParserTest {
         assertEquals("Петров П.П.", physics.teacher)
     }
 
+    // Экзамены преподавателя (tab=4): [группа, дата, аудитория, дисциплина].
+    @Test
+    fun parse_teacher_layout() {
+        val html = """
+            <table class="timetable">
+                <tr><th>Группа</th><th>Дата</th><th>Аудитория</th><th>Дисциплина</th></tr>
+                <tr>
+                    <td>1бИТСн1</td>
+                    <td>06-06-2026 10:00</td>
+                    <td>101</td>
+                    <td>Математика</td>
+                </tr>
+            </table>
+        """.trimIndent()
+
+        val state = ExamScheduleParser.parse(html, teacherLayout = true)
+        assertIs<ExamScheduleState.Ready>(state)
+        val exam = state.exams.single()
+        assertEquals("Математика", exam.subject)
+        assertEquals("1бИТСн1", exam.teacher)
+        assertEquals("101", exam.room)
+        assertEquals(LocalDateTime(2026, 6, 6, 10, 0), exam.dateTime)
+    }
+
+    @Test
+    fun parse_skips_unparseable_row_and_keeps_the_rest() {
+        val html = """
+            <table class="timetable">
+                <tr><td>Математика</td><td>06-06-2026 10:00</td><td>101</td><td>Иванов И.И.</td></tr>
+                <tr><td>Физика</td><td>по договорённости</td><td>202</td><td>Петров П.П.</td></tr>
+            </table>
+        """.trimIndent()
+
+        val state = ExamScheduleParser.parse(html)
+        assertIs<ExamScheduleState.Ready>(state)
+        assertEquals(listOf("Математика"), state.exams.map { it.subject })
+    }
+
     @Test
     fun parse_sorted_by_datetime() {
         val html = """
