@@ -1,10 +1,13 @@
 package su.spyme.madieasy.server.service
 
 import okhttp3.Dns
+import java.io.File
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.time.Duration
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,6 +26,36 @@ class HttpClientFactoryTest {
             val cert = stream.use { cf.generateCertificate(it) }
             assertTrue(cert is X509Certificate, "$path — не X.509")
         }
+    }
+
+    // Часы здесь настоящие намеренно: тест должен покраснеть заранее, пока вшитые
+    // промежуточные ещё действуют и есть время положить новые.
+    @Test
+    fun `trust anchors действуют ещё минимум 60 дней`() {
+        val deadline = Instant.now().plus(Duration.ofDays(60))
+        val expiring = serverAnchors().filterValues { it.notAfter.toInstant() < deadline }
+            .map { (name, cert) -> "$name до ${cert.notAfter.toInstant()}" }
+        assertTrue(
+            expiring.isEmpty(),
+            "Истекают вшитые сертификаты: $expiring. Взять актуальные промежуточные Let's Encrypt " +
+                "(letsencrypt.org/certificates), положить в server/src/main/resources/certs и " +
+                "composeApp/src/androidMain/res/raw, обновить TRUST_ANCHOR_RESOURCES и BUNDLED_ANCHORS.",
+        )
+    }
+
+    @Test
+    fun `у мобилки те же trust anchors, что у сервера`() {
+        val raw = File("../composeApp/src/androidMain/res/raw")
+        val mobile = raw.listFiles { f -> f.extension == "pem" }.orEmpty()
+            .associate { it.name to it.inputStream().use { s -> x509.generateCertificate(s) as X509Certificate } }
+        assertEquals(serverAnchors(), mobile)
+    }
+
+    private val x509 = CertificateFactory.getInstance("X.509")
+
+    private fun serverAnchors(): Map<String, X509Certificate> = TRUST_ANCHOR_RESOURCES.associate { path ->
+        path.substringAfterLast('/') to
+            javaClass.classLoader.getResourceAsStream(path)!!.use { x509.generateCertificate(it) as X509Certificate }
     }
 
     @Test
