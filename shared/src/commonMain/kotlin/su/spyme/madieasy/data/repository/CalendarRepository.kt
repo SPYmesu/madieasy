@@ -68,34 +68,46 @@ class CalendarRepository(
      * группы и сразу загрузить календарь. Возвращает true, если
      * получилось.
      */
-    suspend fun tryAutoSetup(groupName: String): Boolean {
-        val info = GroupNameParser.parse(groupName) ?: return false
-        val selectorsHtml = api.getCalendarSelectorsHtml(info.level.id)
-        val selectors = CalendarParser.parseSelectors(selectorsHtml)
-        if (selectors.years.isEmpty()) return false
+    suspend fun tryAutoSetup(groupName: String): Boolean =
+        findGroupCalendar(groupName, ::getSelectors) { runCatching { loadCalendar(it) }.getOrNull() } != null
+}
 
-        val formId = info.pickFormId(selectors.forms) ?: return false
-        val specialties = info.pickSpecialties(selectors.specialties).ifEmpty { return false }
+/**
+ * Подбирает график учебного процесса по имени группы: уровень, форма,
+ * специальность и курс — из имени, год — свежий или предыдущий. Общая
+ * для автонастройки в приложении и для бота на сервере. [load]
+ * возвращает `null`, если на такую выборку графика нет.
+ */
+suspend fun findGroupCalendar(
+    groupName: String,
+    selectors: suspend (levelId: Int) -> CalendarSelectors,
+    load: suspend (CalendarSelection) -> AcademicCalendar?,
+): CalendarSelection? {
+    val info = GroupNameParser.parse(groupName) ?: return null
+    val options = selectors(info.level.id)
+    if (options.years.isEmpty()) return null
 
-        val courseNo = selectors.courses.firstOrNull { it == info.course }
-            ?: selectors.courses.firstOrNull()
-            ?: return false
+    val formId = info.pickFormId(options.forms) ?: return null
+    val specialties = info.pickSpecialties(options.specialties).ifEmpty { return null }
 
-        // У МАДИ годы идут по убыванию — самый свежий первым. Часто
-        // на самый новый год возвращается пустая страница (данных там
-        // ещё нет), поэтому берём предыдущий. Глубже одного года не
-        // отступаем — график позапрошлого года выглядит как настоящий,
-        // и отличить его в интерфейсе нельзя.
-        for (year in selectors.years.take(2)) for (specialty in specialties) {
-            val selection = CalendarSelection(
-                levelId = info.level.id,
-                yearId = year.id,
-                formId = formId,
-                specialtyId = specialty.id,
-                courseNo = courseNo
-            )
-            if (runCatching { loadCalendar(selection) }.getOrNull() != null) return true
-        }
-        return false
+    val courseNo = options.courses.firstOrNull { it == info.course }
+        ?: options.courses.firstOrNull()
+        ?: return null
+
+    // У МАДИ годы идут по убыванию — самый свежий первым. Часто
+    // на самый новый год возвращается пустая страница (данных там
+    // ещё нет), поэтому берём предыдущий. Глубже одного года не
+    // отступаем — график позапрошлого года выглядит как настоящий,
+    // и отличить его в интерфейсе нельзя.
+    for (year in options.years.take(2)) for (specialty in specialties) {
+        val selection = CalendarSelection(
+            levelId = info.level.id,
+            yearId = year.id,
+            formId = formId,
+            specialtyId = specialty.id,
+            courseNo = courseNo
+        )
+        if (load(selection) != null) return selection
     }
+    return null
 }
