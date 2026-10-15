@@ -54,6 +54,10 @@ export const appState = {
     // error }`. Нужен только форме «Сообщить об ошибке» — по нему сразу
     // видно, пустое расписание пришло или полное. Не сохраняется.
     lastLoad:        atom(null),
+    // Дата из ссылки карточки бота (`d20261024-group-…`): расписание при
+    // первом показе открывается на ней, а не на сегодня. Одноразовая —
+    // экран расписания её забирает и сбрасывает. Не сохраняется.
+    openDate:        atom(null),
 };
 
 const STORE_KEYS = {
@@ -304,21 +308,37 @@ async function main() {
         history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
     }
 
-    const deepLink = startParam();
+    // Карточка бота несёт свою дату спереди: `d20261024-group-1234`.
+    // Спереди — потому что в base64 имени заочной группы бывают `-` и `_`.
+    let deepLink = startParam();
+    const dated = /^d(\d{4})(\d{2})(\d{2})-/.exec(deepLink || '');
+    if (dated) deepLink = deepLink.slice(dated[0].length);
+    // Группа из ссылки: выставляем, если своей ещё нет. Дату применяем,
+    // только если в итоге выбрана именно эта группа — иначе человек из
+    // другой группы увидел бы своё расписание на чужую дату.
+    let linked = null;
     if (deepLink && deepLink.startsWith('group-')) {
         const id = parseInt(deepLink.slice('group-'.length), 10);
-        if (Number.isFinite(id) && !appState.selectedSubject.get()) {
-            appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
+        if (Number.isFinite(id)) {
+            linked = s => s?.kind === 'group' && s.id === id;
+            if (!appState.selectedSubject.get()) appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
         }
     }
     // Заочная группа со страницы /raspisanie: имя кириллическое, а Telegram
     // пропускает в startapp только латиницу — поэтому оно в base64url.
-    if (deepLink && deepLink.startsWith('zgroup-') && !appState.selectedSubject.get()) {
+    if (deepLink && deepLink.startsWith('zgroup-')) {
         try {
             const b64 = deepLink.slice('zgroup-'.length).replace(/-/g, '+').replace(/_/g, '/');
             const name = new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
-            if (name) appState.selectedSubject.set({ kind: 'extramural', name });
+            if (name) {
+                linked = s => s?.kind === 'extramural' && s.name === name;
+                if (!appState.selectedSubject.get()) appState.selectedSubject.set({ kind: 'extramural', name });
+            }
         } catch { /* битая ссылка — открываем как обычно */ }
+    }
+    if (dated && linked?.(appState.selectedSubject.get())) {
+        const date = new Date(+dated[1], +dated[2] - 1, +dated[3]);
+        if (date.getDate() === +dated[3]) appState.openDate.set(date);
     }
     if (deepLink && deepLink.startsWith('teacher-')) {
         const id = parseInt(deepLink.slice('teacher-'.length), 10);

@@ -397,7 +397,7 @@ private fun JsonArrayBuilder.addScheduleArticle(
                 put("skip_entity_detection", JsonPrimitive(true))
             })
         })
-        put("reply_markup", openAppKeyboard(bot, "group-${group.id}"))
+        put("reply_markup", openAppKeyboard(bot, datedStartParam(date, "group-${group.id}")))
     })
 }
 
@@ -427,7 +427,7 @@ private fun JsonArrayBuilder.addZaochArticle(
                 put("skip_entity_detection", JsonPrimitive(true))
             })
         })
-        put("reply_markup", openAppKeyboard(bot, zaochStartParam(name)))
+        put("reply_markup", openAppKeyboard(bot, datedStartParam(shown, zaochStartParam(name))))
     })
 }
 
@@ -590,6 +590,14 @@ private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
         })
     })
 }
+
+/**
+ * start_param с датой карточки: `d20261024-group-1234` — webapp откроет
+ * расписание на этот день (`main.js`). Дата спереди: в base64 имени
+ * заочной группы бывают `-` и `_`, с конца её не отделить.
+ */
+internal fun datedStartParam(date: LocalDate?, param: String): String =
+    if (date == null) param else "d%04d%02d%02d-%s".format(date.year, date.monthNumber, date.dayOfMonth, param)
 
 private fun openAppKeyboard(bot: TelegramBot, startParam: String): JsonObject {
     // Deep-link, который открывает основной mini app бота с

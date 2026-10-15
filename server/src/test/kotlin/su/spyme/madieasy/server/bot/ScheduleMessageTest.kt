@@ -175,6 +175,14 @@ class ScheduleMessageTest {
     }
 
     @Test
+    fun `кнопка несёт дату карточки спереди и влезает в лимит Telegram`() {
+        assertEquals("d20261024-group-1234", datedStartParam(LocalDate(2026, 10, 24), "group-1234"))
+        assertEquals("group-1234", datedStartParam(null, "group-1234"))
+        val zaoch = datedStartParam(LocalDate(2026, 1, 5), zaochStartParam("3ЗбМСДс1"))
+        assertTrue(zaoch.startsWith("d20260105-zgroup-") && zaoch.length <= 64, zaoch)
+    }
+
+    @Test
     fun `имя заочной группы восстанавливается из id карточки`() {
         assertEquals("1ЗбУТПс1", zaochNameFromResultId("${zaochStartParam("1ЗбУТПс1")}:next"))
         assertEquals(null, zaochNameFromResultId("1234-today"))

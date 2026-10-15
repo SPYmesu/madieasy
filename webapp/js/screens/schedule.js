@@ -45,7 +45,9 @@ const WEEK_SWIPE_PX = 48;
 
 export async function renderSchedule() {
     const today = todayLocal();
-    let pivot = new Date(today);
+    // Открыли из карточки бота — стартуем с её даты, один раз.
+    let pivot = new Date(appState.openDate.get() ?? today);
+    appState.openDate.set(null);
 
     const state = {
         schedule: null,
@@ -1082,10 +1084,11 @@ export async function renderSchedule() {
         dateInput,
     );
     // Как в Compose: кнопка Home видна только когда мы не на сегодняшнем дне.
-    homeBtn.style.display = 'none';
     function updateHomeBtnVisibility() {
         homeBtn.style.display = isSameDate(pivot, today) ? 'none' : '';
     }
+    // Стартовать можно и не с сегодня — с даты из карточки бота.
+    updateHomeBtnVisibility();
     const refreshBtn = iconButton({ label: t('refresh'), glyph: icons.refresh(), onClick: () => loadAll(true) });
 
     const screen = scaffold({
