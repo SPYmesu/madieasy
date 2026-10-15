@@ -169,20 +169,30 @@ export function openDayEventDialog({ date, event = null }) {
 
     const textarea = el('textarea.note-textarea', { placeholder: t('dayEventHint'), rows: 3 });
     textarea.value = event?.text || '';
-    const time = el('input.day-event-input', { type: 'time', required: true });
-    time.value = event?.time || '12:00';
+    // Часы и минуты двумя списками: <input type="time"> рисует AM/PM по
+    // языку браузера, а нам нужны 24 часа при любом языке.
+    const [hh, mm] = (event?.time || '12:00').split(':');
+    const pad = n => String(n).padStart(2, '0');
+    const numberSelect = (count, value) => {
+        const select = el('select.day-event-input.day-event-time', null,
+            ...Array.from({ length: count }, (_, i) => el('option', { value: pad(i) }, pad(i))));
+        select.value = pad(+value || 0);
+        return select;
+    };
+    const hours = numberSelect(24, hh);
+    const minutes = numberSelect(60, mm);
     const room = el('input.day-event-input', { type: 'text', placeholder: t('dayEventRoom') });
     room.value = event?.room || '';
 
     const saveBtn = el('button.btn.btn-text', {
         onClick: async () => {
             const text = textarea.value.trim();
-            if (!text || !time.value) { textarea.focus(); return; }
+            if (!text) { textarea.focus(); return; }
             await saveEvent({
                 id: event?.id ?? Date.now(),
                 owner: event?.owner ?? noteOwner(appState.selectedSubject.get()),
                 date: isoDate(date),
-                time: time.value,
+                time: `${hours.value}:${minutes.value}`,
                 text,
                 room: room.value.trim(),
             });
@@ -198,7 +208,8 @@ export function openDayEventDialog({ date, event = null }) {
     dialog.appendChild(el('div.note-dialog-title', null, t(event ? 'dayEventTitle' : 'dayEventAdd')));
     dialog.appendChild(el('div.day-event-date', null, dayMonth(date)));
     dialog.appendChild(textarea);
-    dialog.appendChild(el('label.day-event-label', null, t('dayEventTime'), time));
+    dialog.appendChild(el('div.day-event-label', null, t('dayEventTime'),
+        el('span.day-event-time-fields', null, hours, ':', minutes)));
     dialog.appendChild(room);
     dialog.appendChild(el('div.note-dialog-actions', null, secondBtn, saveBtn));
     queueMicrotask(() => textarea.focus());

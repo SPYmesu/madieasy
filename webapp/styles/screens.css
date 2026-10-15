@@ -1503,4 +1503,20 @@ html.native-embed .nav-screen {
     outline: none;
 }
 .day-event-input:focus { border-color: var(--md-primary); }
+.day-event-time-fields {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+}
+.day-event-time {
+    appearance: none;
+    -webkit-appearance: none;
+    min-width: 56px;
+    padding: 10px 12px;
+    text-align: center;
+    text-align-last: center;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
 .note-dialog > .day-event-input { width: 100%; margin-top: 12px; }
