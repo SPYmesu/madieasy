@@ -15,6 +15,7 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
@@ -162,7 +163,8 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
         bot.sendMessage(
             chatId,
             "Привет! Я бот <b>MadiEasy</b> — открой WebApp кнопкой ниже, чтобы увидеть своё расписание.\n\n" +
-                "В любом чате введи <code>@${bot.username} группа</code> — найду расписание и пришлю на сегодня или завтра.",
+                "В любом чате введи <code>@${bot.username} группа</code> — найду расписание и пришлю на сегодня или завтра. " +
+                "Нужен другой день — допиши дату: <code>@${bot.username} группа 24.10</code>.",
             replyMarkup,
         )
     }
@@ -204,16 +206,20 @@ private suspend fun handleInlineQuery(
         return
     }
 
-    // На очную группу делаем 2 карточки (сегодня + завтра); лимит Telegram — 50 результатов.
-    val matches: List<Group> = if (q.isBlank()) emptyList() else {
+    val today = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date
+    // «1бИТСн3 24.10» — расписание на дату, просто «1бИТСн3» — на сегодня и завтра.
+    val (name, date) = parseInlineQuery(q, today)
+
+    // На очную группу делаем до 2 карточек (сегодня + завтра); лимит Telegram — 50 результатов.
+    val matches: List<Group> = if (name.isBlank()) emptyList() else {
         runCatching { service.getGroups() }.getOrDefault(emptyList())
-            .filter { it.name.contains(q, ignoreCase = true) }
+            .filter { it.name.contains(name, ignoreCase = true) }
             .take(MAX_INLINE_GROUPS)
     }
     // Заочных групп у МАДИ в списке нет — они из статики скрапера, как на страницах /groups.
-    val extramural = if (q.isBlank()) emptyList() else {
+    val extramural = if (name.isBlank()) emptyList() else {
         runCatching { zaoch().groups }.getOrDefault(emptyMap())
-            .filterKeys { it.contains(q, ignoreCase = true) }
+            .filterKeys { it.contains(name, ignoreCase = true) }
             .toSortedMap().entries.take(MAX_INLINE_GROUPS - matches.size)
     }
 
@@ -231,17 +237,19 @@ private suspend fun handleInlineQuery(
     // Реальный сигнал «пользователь выбрал группу» приходит отдельно —
     // в chosen_inline_result, см. ниже.
 
-    val today = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date
-    val tomorrow = today.plus(1, DateTimeUnit.DAY)
+    val days = if (date != null) listOf(date to "d$date") else listOf(today to "today", today.plus(1, DateTimeUnit.DAY) to "tomorrow")
     val weekType = runCatching { service.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
+    // Для даты через месяц чередование недель от сегодняшней ошибается на переносах — берём календарь МАДИ.
+    val weekCalendar = if (matches.isEmpty()) emptyList() else runCatching { service.getWeekCalendar() }.getOrDefault(emptyList())
 
     val results = buildJsonArray {
         matches.forEach { group ->
             val schedule = runCatching { service.getSchedule(group.id) }.getOrNull()
-            addScheduleArticle(group, today, weekType, schedule, "today", bot)
-            addScheduleArticle(group, tomorrow, weekTypeForDate(today, tomorrow, weekType), schedule, "tomorrow", bot)
+            for ((day, kind) in days) {
+                addScheduleArticle(group, day, weekTypeForDate(today, day, weekType, weekCalendar), schedule, kind, bot)
+            }
         }
-        extramural.forEach { (name, lessons) -> addZaochArticle(name, lessons, today, bot) }
+        extramural.forEach { (groupName, lessons) -> addZaochArticle(groupName, lessons, today, date, bot) }
     }
     bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
 }
@@ -288,7 +296,11 @@ private fun JsonArrayBuilder.addScheduleArticle(
     kind: String,
     bot: TelegramBot,
 ) {
-    val dayLabel = if (kind == "today") "сегодня" else "завтра"
+    val dayLabel = when (kind) {
+        "today" -> "сегодня"
+        "tomorrow" -> "завтра"
+        else -> "на ${RU.dayMonth(date)}"
+    }
     val dayName = RU.daysShort[date.dayOfWeek.isoDayNumber - 1].lowercase()
     val dateText = "${RU.dayMonth(date)}, $dayName"
     val title = "Расписание $dayLabel — ${group.name}"
@@ -315,25 +327,27 @@ private fun JsonArrayBuilder.addScheduleArticle(
 
 /**
  * Карточка заочной группы. Занятия у заочников идут редкими блоками,
- * поэтому вместо «сегодня/завтра» — ближайший день с парами.
- * id — `zgroup-<base64 имени>:next`: по нему [handleChosenInlineResult]
+ * поэтому вместо «сегодня/завтра» — ближайший день с парами, а если
+ * в запросе была [date] — она.
+ * id — `zgroup-<base64 имени>:next` (или `:d<дата>`): по нему [handleChosenInlineResult]
  * узнаёт группу без поиска. Имена короткие, в 64 байта id влезают.
  */
 private fun JsonArrayBuilder.addZaochArticle(
     name: String,
     lessons: List<ZaochLesson>,
     today: LocalDate,
+    date: LocalDate?,
     bot: TelegramBot,
 ) {
-    val next = lessons.filter { it.date >= today }.minOfOrNull { it.date }
+    val shown = date ?: lessons.filter { it.date >= today }.minOfOrNull { it.date }
     add(buildJsonObject {
         put("type", JsonPrimitive("article"))
-        put("id", JsonPrimitive("${zaochStartParam(name)}:next"))
-        put("title", JsonPrimitive("Ближайшие занятия — $name"))
-        put("description", JsonPrimitive(next?.let { "${RU.dayMonth(it)}, ${RU.daysShort[it.dayOfWeek.isoDayNumber - 1].lowercase()}" } ?: "В этом семестре занятий больше нет"))
+        put("id", JsonPrimitive("${zaochStartParam(name)}:${date?.let { "d$it" } ?: "next"}"))
+        put("title", JsonPrimitive(if (date != null) "Расписание на ${RU.dayMonth(date)} — $name" else "Ближайшие занятия — $name"))
+        put("description", JsonPrimitive(shown?.let { "${RU.dayMonth(it)}, ${RU.daysShort[it.dayOfWeek.isoDayNumber - 1].lowercase()}" } ?: "В этом семестре занятий больше нет"))
         put("input_message_content", buildJsonObject {
             put("rich_message", buildJsonObject {
-                put("html", JsonPrimitive(formatZaochMessage(name, next, lessons)))
+                put("html", JsonPrimitive(formatZaochMessage(name, shown, lessons)))
                 put("skip_entity_detection", JsonPrimitive(true))
             })
         })
@@ -349,6 +363,54 @@ internal fun zaochNameFromResultId(resultId: String): String? {
 }
 
 private const val ZGROUP_PREFIX = "zgroup-"
+
+// ---- Дата в конце inline-запроса ----
+
+/** Inline-запрос, разобранный на группу и дату в его конце; [date] `null` — даты не было. */
+internal data class InlineQuery(val group: String, val date: LocalDate?)
+
+// «24.10», «24/10/26», «24.10.2026».
+private val NUMERIC_DATE = Regex("""(?:^|\s)(\d{1,2})[./](\d{1,2})(?:[./](\d{4}|\d{2}))?$""")
+// «24 октября», «24 окт.», «24 октябрь».
+private val WORD_DATE = Regex("""(?:^|\s)(\d{1,2})\s+(\p{L}{3,})\.?$""")
+// «мар» раньше «ма», иначе март станет маем.
+private val MONTH_STEMS = listOf("янв", "фев", "мар", "апр", "ма", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+private val RELATIVE_DAYS = mapOf("сегодня" to 0, "завтра" to 1, "послезавтра" to 2)
+private val WEEKDAYS = listOf(
+    setOf("пн", "понедельник"), setOf("вт", "вторник"), setOf("ср", "среда", "среду"), setOf("чт", "четверг"),
+    setOf("пт", "пятница", "пятницу"), setOf("сб", "суббота", "субботу"), setOf("вс", "воскресенье"),
+)
+// «1бИТСн3 на 24.10», «1бИТСн3 в пятницу».
+private val PREPOSITION = Regex("""(?:^|\s+)(?:на|в|во)$""", RegexOption.IGNORE_CASE)
+
+/**
+ * Отрезает от запроса дату в конце. Одиночное число датой не считается:
+ * иначе «2бИТСн 3» искал бы по дате. Невозможная дата («32.10») тоже —
+ * тогда запрос целиком ищется как имя группы.
+ */
+internal fun parseInlineQuery(q: String, today: LocalDate): InlineQuery {
+    val lower = q.lowercase()
+    val found: Pair<String, LocalDate?>? = NUMERIC_DATE.find(lower)?.let { m ->
+        val (d, mo, y) = m.destructured
+        m.value to dateOf(d.toInt(), mo.toInt(), y.toIntOrNull()?.let { if (it < 100) 2000 + it else it }, today)
+    } ?: WORD_DATE.find(lower)?.let { m ->
+        val month = MONTH_STEMS.indexOfFirst { m.groupValues[2].startsWith(it) }
+        if (month < 0) null else m.value to dateOf(m.groupValues[1].toInt(), month + 1, null, today)
+    } ?: lower.substringAfterLast(' ').let { word ->
+        val weekday = WEEKDAYS.indexOfFirst { word in it }
+        val shift = RELATIVE_DAYS[word] ?: if (weekday < 0) null else (weekday + 1 - today.dayOfWeek.isoDayNumber + 7) % 7
+        shift?.let { word to today.plus(it, DateTimeUnit.DAY) }
+    }
+    val (match, date) = found ?: return InlineQuery(q, null)
+    if (date == null) return InlineQuery(q, null)
+    return InlineQuery(q.dropLast(match.length).trim().replace(PREPOSITION, ""), date)
+}
+
+private fun dateOf(day: Int, month: Int, year: Int?, today: LocalDate): LocalDate? {
+    val date = runCatching { LocalDate(year ?: today.year, month, day) }.getOrNull() ?: return null
+    // Без года дата, прошедшая больше недели назад, — это уже следующий год: в декабре «15.01» — январь.
+    return if (year == null && date < today.minus(7, DateTimeUnit.DAY)) date.plus(1, DateTimeUnit.YEAR) else date
+}
 
 /** Ключевые возможности приложения — для рекламной карточки, без номера версии. */
 private val PROMO_FEATURES = listOf(
