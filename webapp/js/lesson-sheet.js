@@ -5,7 +5,7 @@
 import { el, openSheet } from './components.js';
 import { t } from './i18n.js';
 import {
-    saveNote, deleteNote, findNote, noteOwner,
+    saveNote, deleteNote, findNote, noteOwner, saveEvent, deleteEvent,
     pinLesson, unpinLesson, isLessonPinned,
 } from './notes-pins.js';
 import { epochDays, startOfWeek, isoDayNumber, isoDate, dayMonth } from './dateutil.js';
@@ -156,5 +156,50 @@ function openNoteDialog({ lesson, date }) {
     dialog.appendChild(textarea);
     dialog.appendChild(repeatTabs);
     dialog.appendChild(el('div.note-dialog-actions', null, deleteBtn, saveBtn));
+    queueMicrotask(() => textarea.focus());
+}
+
+/**
+ * Диалог своего события на день `date` — зеркало `DayEventDialog` из
+ * ScheduleScreen.kt. `event` — правимое событие, без него — новое.
+ */
+export function openDayEventDialog({ date, event = null }) {
+    const dialog = el('div.note-dialog');
+    const close = openSheet(dialog);
+
+    const textarea = el('textarea.note-textarea', { placeholder: t('dayEventHint'), rows: 3 });
+    textarea.value = event?.text || '';
+    const time = el('input.day-event-input', { type: 'time', required: true });
+    time.value = event?.time || '12:00';
+    const room = el('input.day-event-input', { type: 'text', placeholder: t('dayEventRoom') });
+    room.value = event?.room || '';
+
+    const saveBtn = el('button.btn.btn-text', {
+        onClick: async () => {
+            const text = textarea.value.trim();
+            if (!text || !time.value) { textarea.focus(); return; }
+            await saveEvent({
+                id: event?.id ?? Date.now(),
+                owner: event?.owner ?? noteOwner(appState.selectedSubject.get()),
+                date: isoDate(date),
+                time: time.value,
+                text,
+                room: room.value.trim(),
+            });
+            close();
+        },
+    }, t('noteSave'));
+    const secondBtn = event
+        ? el('button.btn.btn-text.action-danger', {
+            onClick: async () => { await deleteEvent(event); close(); },
+        }, t('noteDelete'))
+        : el('button.btn.btn-text', { onClick: close }, t('colorCancel'));
+
+    dialog.appendChild(el('div.note-dialog-title', null, t(event ? 'dayEventTitle' : 'dayEventAdd')));
+    dialog.appendChild(el('div.day-event-date', null, dayMonth(date)));
+    dialog.appendChild(textarea);
+    dialog.appendChild(el('label.day-event-label', null, t('dayEventTime'), time));
+    dialog.appendChild(room);
+    dialog.appendChild(el('div.note-dialog-actions', null, secondBtn, saveBtn));
     queueMicrotask(() => textarea.focus());
 }

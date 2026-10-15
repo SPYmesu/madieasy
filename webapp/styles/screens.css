@@ -1437,3 +1437,70 @@ html.native-embed .nav-screen {
 .rating-donor svg { width: 16px; height: 16px; color: var(--md-error); }
 .rating-empty { text-align: center; padding: 20px 16px; color: var(--md-on-surface-variant); }
 .rating-loading { opacity: .5; transition: opacity 120ms; }
+
+/* ---------- Своё событие дня: карточка, «+» и поля диалога ---------- */
+
+.day-pager .lesson-card.day-event-card {
+    box-shadow: inset 0 0 0 1px var(--md-outline-variant);
+    cursor: pointer;
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+    .day-pager .lesson-card.day-event-card { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-tertiary) 45%, transparent); }
+}
+.day-event-card .lesson-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--md-tertiary);
+}
+.day-event-card .lesson-time svg { width: 16px; height: 16px; }
+.day-event-add {
+    align-self: center;
+    width: 40px;
+    height: 40px;
+    margin-top: 4px;
+    border: none;
+    border-radius: 50%;
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+/* На странице без пар (выходной, каникулы…) события и «+» под текстом статуса. */
+.day-events {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 568px;
+    margin: 16px auto 0;
+    text-align: left;
+}
+.day-event-date {
+    margin: -6px 0 12px;
+    font-size: 13px;
+    color: var(--md-on-surface-variant);
+}
+.day-event-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+    font-size: 14px;
+}
+.day-event-input {
+    box-sizing: border-box;
+    padding: 10px 14px;
+    background: var(--md-surface-variant);
+    color: var(--md-on-surface);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    font: inherit;
+    font-size: 14px;
+    outline: none;
+}
+.day-event-input:focus { border-color: var(--md-primary); }
+.note-dialog > .day-event-input { width: 100%; margin-top: 12px; }

@@ -9,11 +9,13 @@ import { epochDays, startOfWeek, isoDayNumber, isoDate } from './dateutil.js';
 
 const NOTES_KEY = 'app.lessonNotes';
 const PINS_KEY  = 'app.lessonPins';
+const EVENTS_KEY = 'app.dayEvents';
 
 // Реактивные атомы — на них подписан экран расписания, чтобы при
 // добавлении/удалении заметки или пина перерисовка случалась сама.
 export const notesAtom = atom([]);
 export const pinsAtom  = atom([]);
+export const eventsAtom = atom([]);
 
 let booted = false;
 
@@ -22,6 +24,7 @@ export async function bootNotesPins() {
     booted = true;
     notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
     pinsAtom.set(await pruneOldPins(await store.getJson(PINS_KEY, []) || []));
+    eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
 }
 
 /**
@@ -68,6 +71,37 @@ export function findNote(owner, subject, date) {
     const matches = (notesAtom.get() || []).filter(n => (n.owner || '') === owner && n.subject === subject
         && n.dayOfWeek === isoDayNumber(date) && (!n.date || n.date === iso));
     return matches.find(n => n.date) || matches[0] || null;
+}
+
+/**
+ * Свои события дня `date` в расписании `owner` по времени — зеркало
+ * `eventsFor` из DayEvent.kt. Событие: { id, owner, date, time 'HH:MM', text, room }.
+ */
+export function eventsFor(owner, date) {
+    const iso = isoDate(date);
+    return (eventsAtom.get() || []).filter(e => e.owner === owner && e.date === iso)
+        .sort((a, b) => a.time.localeCompare(b.time));
+}
+
+/** Минуты от начала суток для `event.time`; `null`, если не разобралось. */
+export function eventStartMinutes(event) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(event.time || '');
+    if (!m || +m[1] > 23 || +m[2] > 59) return null;
+    return +m[1] * 60 + +m[2];
+}
+
+async function setEvents(list) {
+    eventsAtom.set(list);
+    await store.setJson(EVENTS_KEY, list);
+}
+
+/** Новое событие или правка прежнего с тем же `id`. */
+export async function saveEvent(event) {
+    await setEvents([...(eventsAtom.get() || []).filter(e => e.id !== event.id), event]);
+}
+
+export async function deleteEvent(event) {
+    await setEvents((eventsAtom.get() || []).filter(e => e.id !== event.id));
 }
 
 // Пин принадлежит расписанию, как заметка (`noteOwner`): иначе после смены

@@ -11,12 +11,12 @@ import {
 } from '../dateutil.js';
 import { store, CACHE_KEYS } from '../cache.js';
 import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
-import { pickNavFrom, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
+import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, claimLegacyNotes, claimLegacyPins,
-    applyPinRotation, isLessonPinned,
+    applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
 } from '../notes-pins.js';
-import { openLessonSheet } from '../lesson-sheet.js';
+import { openLessonSheet, openDayEventDialog } from '../lesson-sheet.js';
 import {
     detectYearTransition, getSeenYear, markSeenYear,
 } from '../year-transition.js';
@@ -309,6 +309,59 @@ export async function renderSchedule() {
         );
     }
 
+    // Свои события дня — зеркало DayEventCard / AddEventButton из ScheduleScreen.kt.
+    function dayEventCard(event, date, from) {
+        const card = el('div.lesson-card.day-event-card', null,
+            el('div.lesson-time-row', null,
+                el('span.lesson-time', null, icons.msStickyNote(), event.time),
+                el('span.lesson-time-hint'),
+                event.room ? roomBadge(event.room, from) : null,
+            ),
+            el('div.lesson-subject', null, event.text),
+        );
+        card.addEventListener('click', () => openDayEventDialog({ date, event }));
+        return card;
+    }
+
+    function addEventButton(date) {
+        return el('button.day-event-add', {
+            'aria-label': t('dayEventAdd'),
+            title: t('dayEventAdd'),
+            onClick: () => openDayEventDialog({ date }),
+        }, icons.msAdd());
+    }
+
+    /** Страница без списка пар: свои события и «+» под ней. */
+    function withDayEvents(page, date) {
+        const events = eventsFor(noteOwner(appState.selectedSubject.get()), date);
+        page.appendChild(el('div.day-events', null,
+            ...events.map(e => dayEventCard(e, date, DEFAULT_NAV_FROM)),
+            addEventButton(date),
+        ));
+        return page;
+    }
+
+    /**
+     * Свои события встают в список пар по времени начала: `before(start)` —
+     * перед парой, которая начинается позже них, `finish()` — оставшиеся и «+».
+     */
+    function dayEventsInList(list, date, lessons) {
+        const events = eventsFor(noteOwner(appState.selectedSubject.get()), date);
+        let shown = 0;
+        const put = e => list.appendChild(
+            dayEventCard(e, date, pickNavFromForEvent(eventStartMinutes(e), e.room, lessons)));
+        return {
+            before(startMin) {
+                while (startMin != null && shown < events.length
+                    && (eventStartMinutes(events[shown]) ?? Infinity) < startMin) put(events[shown++]);
+            },
+            finish() {
+                events.slice(shown).forEach(put);
+                list.appendChild(addEventButton(date));
+            },
+        };
+    }
+
     function renderExamPageContent(date) {
         const s = currentStrings();
         // ExamScheduleState приходит как { type: 'Ready' | 'NotYet' | 'NoData', … } —
@@ -488,7 +541,7 @@ export async function renderSchedule() {
                     el('div.next-exam-when', null, dayMonth(nextDate)),
                 ));
             }
-            return wrap;
+            return withDayEvents(wrap, date);
         }
         return subjectLessonList(date, lessons);
     }
@@ -503,6 +556,7 @@ export async function renderSchedule() {
             ? lessons.findIndex(l => { const r = parseTimeRange(l.time); return r && dayMinutesNow < r.start; })
             : -1;
         const list = el('div.lesson-list');
+        const events = dayEventsInList(list, date, lessons);
         let prevEnd = null;
         lessons.forEach((lesson, index) => {
             const range = parseTimeRange(lesson.time);
@@ -510,6 +564,7 @@ export async function renderSchedule() {
                 list.appendChild(el('div.lesson-gap', null,
                     el('span', null, `${s.lessonGap} ${formatDuration(range.start - prevEnd)}`)));
             }
+            events.before(range?.start);
             const note = findNote(owner, lesson.subject, date)?.text || null;
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow, isLessonToday: isToday, isFirstUpcoming: index === firstUpcomingIdx,
@@ -517,6 +572,7 @@ export async function renderSchedule() {
             }));
             if (range) prevEnd = range.end;
         });
+        events.finish();
         return list;
     }
 
@@ -538,17 +594,17 @@ export async function renderSchedule() {
         const status = resolveDayStatus(date, state.academicCalendar);
         switch (status.kind) {
             case 'Weekend':
-                return statusPage(date, { title: s.daySunday,             subtitle: s.dayOff,           colorClass: 'primary' });
+                return withDayEvents(statusPage(date, { title: s.daySunday,             subtitle: s.dayOff,           colorClass: 'primary' }), date);
             case 'Holiday':
-                return statusPage(date, { title: s.dayStatusHoliday,      subtitle: status.rangeText,   colorClass: 'error' });
+                return withDayEvents(statusPage(date, { title: s.dayStatusHoliday,      subtitle: status.rangeText,   colorClass: 'error' }), date);
             case 'Vacation':
-                return statusPage(date, { title: s.dayStatusVacation,     subtitle: status.rawTitle,    colorClass: 'secondary-color' });
+                return withDayEvents(statusPage(date, { title: s.dayStatusVacation,     subtitle: status.rawTitle,    colorClass: 'secondary-color' }), date);
             case 'Internship':
-                return statusPage(date, { title: s.dayStatusInternship,   subtitle: status.rawTitle,    colorClass: 'tertiary-color' });
+                return withDayEvents(statusPage(date, { title: s.dayStatusInternship,   subtitle: status.rawTitle,    colorClass: 'tertiary-color' }), date);
             case 'NotInSemester':
-                return statusPage(date, { title: s.dayStatusNotInSemester, subtitle: null,              colorClass: 'muted' });
+                return withDayEvents(statusPage(date, { title: s.dayStatusNotInSemester, subtitle: null,              colorClass: 'muted' }), date);
             case 'ExamSession':
-                return renderExamPageContent(date);
+                return withDayEvents(renderExamPageContent(date), date);
         }
 
         // Обычный день
@@ -560,7 +616,7 @@ export async function renderSchedule() {
             const subtitle = allDay.length ? null : s.noLessons;
             const page = statusPage(date, { title: s.daysFull[di], subtitle, colorClass: 'primary' });
             allDay.forEach(a => page.appendChild(allDayCard(a)));
-            return page;
+            return withDayEvents(page, date);
         }
 
         const owner = noteOwner(appState.selectedSubject.get());
@@ -575,6 +631,7 @@ export async function renderSchedule() {
             : -1;
         const list = el('div.lesson-list');
         allDay.forEach(a => list.appendChild(allDayCard(a)));
+        const events = dayEventsInList(list, date, lessons);
         let prevEnd = null;
         lessons.forEach((lesson, index) => {
             const range = parseTimeRange(lesson.time);
@@ -585,6 +642,7 @@ export async function renderSchedule() {
                     ),
                 );
             }
+            events.before(range?.start);
             const conflicts = freqFiltered.filter(l => l.time === lesson.time);
             const isPinned = isLessonPinned(lesson, conflicts, pins, weekStart, dayIso);
             const note = findNote(owner, lesson.subject, date)?.text || null;
@@ -597,6 +655,7 @@ export async function renderSchedule() {
             }));
             if (range) prevEnd = range.end;
         });
+        events.finish();
         return list;
     }
 
@@ -1118,6 +1177,7 @@ export async function renderSchedule() {
         .then(() => claimLegacyPins(noteOwner(appState.selectedSubject.get())))
         .then(() => refillPagerSlots());
     const unsubNotes = notesAtom.subscribe(() => refillPagerSlots());
+    const unsubEvents = eventsAtom.subscribe(() => refillPagerSlots());
     const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });
 
     let detachPullRefresh = null;
@@ -1129,7 +1189,7 @@ export async function renderSchedule() {
     // Роутер зовёт dispose, когда снимает экран (router.js).
     screen.dispose = () => {
         clearInterval(tick);
-        unsubNotes(); unsubPins();
+        unsubNotes(); unsubPins(); unsubEvents();
         detachPullRefresh?.();
     };
 

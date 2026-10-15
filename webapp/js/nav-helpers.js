@@ -86,14 +86,32 @@ export function firstRoomToken(raw) {
  * и он не тот же, что у текущей; иначе — главный вход.
  */
 export function pickNavFrom(previousLesson, currentLesson) {
+    const curRange = parseTimeRange(currentLesson.time);
+    if (!curRange) return DEFAULT_NAV_FROM;
+    return navFromPrevious(previousLesson, curRange.start, currentLesson.room);
+}
+
+/**
+ * `from` для своего события дня, начинающегося в `startMin`: по тем же
+ * правилам, что у пары, от последней пары, закончившейся до него.
+ */
+export function pickNavFromForEvent(startMin, room, dayLessons) {
+    if (startMin == null) return DEFAULT_NAV_FROM;
+    const prev = [...dayLessons].reverse().find(l => {
+        const r = parseTimeRange(l.time);
+        return r && r.end <= startMin;
+    });
+    return navFromPrevious(prev, startMin, room);
+}
+
+function navFromPrevious(previousLesson, startMin, room) {
     if (!previousLesson?.room) return DEFAULT_NAV_FROM;
     const prevRange = parseTimeRange(previousLesson.time);
-    const curRange = parseTimeRange(currentLesson.time);
-    if (!prevRange || !curRange) return DEFAULT_NAV_FROM;
-    if (curRange.start - prevRange.end > NAV_PREV_LESSON_MAX_GAP_MIN) return DEFAULT_NAV_FROM;
+    if (!prevRange) return DEFAULT_NAV_FROM;
+    if (startMin - prevRange.end > NAV_PREV_LESSON_MAX_GAP_MIN) return DEFAULT_NAV_FROM;
     const prevRoom = firstRoomToken(previousLesson.room);
     // Пара в том же кабинете: маршрут «из 534 в 534» навигация не строит.
-    if (!prevRoom || prevRoom.toLowerCase() === (firstRoomToken(currentLesson.room) || '').toLowerCase()) {
+    if (!prevRoom || prevRoom.toLowerCase() === (firstRoomToken(room) || '').toLowerCase()) {
         return DEFAULT_NAV_FROM;
     }
     return prevRoom;
