@@ -100,12 +100,13 @@ function render() {
         onPointerleave: () => clearTimeout(timer),
         onContextmenu: (e) => e.preventDefault(),
     });
-    bar.replaceChildren(
+    // replaceChildren пишет null текстом — без навигации на панели было «null».
+    bar.replaceChildren(...[
         tabButton('schedule', 'msCalendarMonth', t('tabSchedule')),
         appState.navAvailable.get() ? tabButton('nav', 'msMap', t('tabNavigator')) : null,
         centerBtn,
         tabButton('menu', 'msMenu', t('settingsTitle')),
-    );
+    ].filter(Boolean));
     for (const btn of bar.children) {
         btn.addEventListener('click', () => {
             if (btn === centerBtn && held) { held = false; return; }
