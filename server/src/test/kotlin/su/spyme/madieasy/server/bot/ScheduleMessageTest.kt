@@ -1,6 +1,10 @@
 package su.spyme.madieasy.server.bot
 
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import su.spyme.madieasy.data.model.DayStatus
+import su.spyme.madieasy.data.model.Exam
+import su.spyme.madieasy.data.model.ExamScheduleState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -111,6 +115,39 @@ class ScheduleMessageTest {
 
         val denominator = formatScheduleMessage(group, LocalDate(2026, 9, 7), WeekType.DENOMINATOR, selfStudy)
         assertTrue("Нет занятий." in denominator, denominator)
+    }
+
+    @Test
+    fun `в каникулы, праздник и вне семестра вместо пар — тип дня`() {
+        val monday = LocalDate(2026, 9, 7)
+        fun msg(status: DayStatus) = formatScheduleMessage(group, monday, WeekType.NUMERATOR, schedule, status)
+
+        val vacation = msg(DayStatus.Vacation("Каникулы зимние"))
+        assertTrue("<b>Каникулы</b><br>Каникулы зимние" in vacation, vacation)
+        assertTrue("<table" !in vacation && "числитель" !in vacation, vacation)
+        assertTrue("<p><b>Каникулы</b></p>" in msg(DayStatus.Vacation("каникулы")))
+        assertTrue("Праздничный день" in msg(DayStatus.Holiday("2026-09-07")))
+        assertTrue("Семестр ещё не начался" in msg(DayStatus.NotInSemester))
+    }
+
+    @Test
+    fun `день сессии — экзамены этого дня или ближайший`() {
+        val exams = ExamScheduleState.Ready(listOf(
+            Exam("Физика", LocalDateTime(2026, 1, 14, 9, 0), "402", "Петров П.П."),
+            Exam("Матанализ", LocalDateTime(2026, 1, 12, 10, 0), "1008л", ""),
+        ))
+        fun msg(day: LocalDate, state: ExamScheduleState?) =
+            formatScheduleMessage(group, day, WeekType.NUMERATOR, schedule, DayStatus.ExamSession, state)
+
+        val examDay = msg(LocalDate(2026, 1, 12), exams)
+        assertTrue("Экзаменационная сессия" in examDay, examDay)
+        assertTrue("<b>10:00</b></td><td><b>Матанализ</b></td>" in examDay, examDay)
+        assertTrue("Физика" !in examDay && "Иванов" !in examDay, examDay)
+
+        val gap = msg(LocalDate(2026, 1, 13), exams)
+        assertTrue("В этот день экзаменов нет. Ближайший — 14 января: <b>Физика</b>." in gap, gap)
+        assertTrue("откроет расписание экзаменов 20 декабря" in msg(LocalDate(2026, 1, 13), ExamScheduleState.NotYet(LocalDate(2025, 12, 20))))
+        assertTrue("не загрузилось" in msg(LocalDate(2026, 1, 13), null))
     }
 
     private val zaoch = listOf(

@@ -13,6 +13,7 @@ import su.spyme.madieasy.data.parser.ExamScheduleParser
 import su.spyme.madieasy.data.parser.ScheduleParser
 import su.spyme.madieasy.data.parser.TeacherScheduleParser
 import su.spyme.madieasy.data.parser.WeekCalendarParser
+import su.spyme.madieasy.data.repository.findGroupCalendar
 import su.spyme.madieasy.server.cache.CacheService
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -136,6 +137,19 @@ class MadiService(
             return null
         }
         return result
+    }
+
+    /**
+     * График группы, подобранный по её имени — как автонастройка в
+     * приложении. Выбор держим в кэше отдельно: пустые годы [getCalendar]
+     * не кэширует, и без этого каждый запрос заново ходил бы за ними в МАДИ.
+     * Сбой сети до кэша не доходит — исключение летит наверх.
+     */
+    suspend fun getGroupCalendar(groupName: String): AcademicCalendar? {
+        val selection = cache.getOrLoad("groupCalendar:$groupName", 12.hours) {
+            listOfNotNull(findGroupCalendar(groupName, ::getCalendarSelectors, ::getCalendar))
+        }.firstOrNull() ?: return null
+        return getCalendar(selection)
     }
 
     // ---- Учебный план (curriculum) ----

@@ -7,7 +7,13 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
@@ -27,6 +33,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import net.logstash.logback.marker.Markers
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.data.model.AcademicCalendar
+import su.spyme.madieasy.data.model.DayStatus
+import su.spyme.madieasy.data.model.DayStatusResolver
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.LessonType
@@ -44,6 +54,8 @@ import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
 import java.security.MessageDigest
 import java.util.Base64
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 private val log = LoggerFactory.getLogger("WebhookRoute")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -93,7 +105,7 @@ fun Route.botRoutes(
         call.application.launch {
             runCatching {
                 val update = json.parseToJsonElement(raw).jsonObject
-                handleUpdate(update, bot, service, registry, promoMedia, zaoch)
+                handleUpdate(update, bot, service, registry, promoMedia, zaoch, call.application)
             }.onFailure {
                 log.warn("Хэндлер update'а упал: ${it.message}", it)
             }
@@ -108,6 +120,7 @@ private suspend fun handleUpdate(
     registry: MeterRegistry,
     promoMedia: PromoMedia,
     zaoch: () -> ZaochPages,
+    background: CoroutineScope,
 ) {
     val type = UPDATE_TYPES.firstOrNull { update[it] != null } ?: "unknown"
     registry.counter("bot_updates_total", "type", type).increment()
@@ -116,7 +129,7 @@ private suspend fun handleUpdate(
     timed(registry, type) {
         when (type) {
             "message" -> handleMessage(payload, bot)
-            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch)
+            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch, background)
             "chosen_inline_result" -> handleChosenInlineResult(payload, service)
         }
     }
@@ -177,6 +190,7 @@ private suspend fun handleInlineQuery(
     registry: MeterRegistry,
     promoMedia: PromoMedia,
     zaoch: () -> ZaochPages,
+    background: CoroutineScope,
 ) {
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
@@ -242,16 +256,75 @@ private suspend fun handleInlineQuery(
     // Для даты через месяц чередование недель от сегодняшней ошибается на переносах — берём календарь МАДИ.
     val weekCalendar = if (matches.isEmpty()) emptyList() else runCatching { service.getWeekCalendar() }.getOrDefault(emptyList())
 
+    val loaded = loadGroupDays(matches, days.map { it.first }, service, background)
+
     val results = buildJsonArray {
-        matches.forEach { group ->
-            val schedule = runCatching { service.getSchedule(group.id) }.getOrNull()
-            for ((day, kind) in days) {
-                addScheduleArticle(group, day, weekTypeForDate(today, day, weekType, weekCalendar), schedule, kind, bot)
-            }
+        matches.zip(loaded).forEach { (group, d) ->
+            for (c in fullTimeCards(days, date != null, today, d.calendar, d.exams)) addScheduleArticle(
+                group, c.date, weekTypeForDate(today, c.date, weekType, weekCalendar), d.schedule, c.kind, bot, c.status, d.exams,
+            )
         }
         extramural.forEach { (groupName, lessons) -> addZaochArticle(groupName, lessons, today, date, bot) }
     }
     bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
+}
+
+internal data class DayCard(val date: LocalDate, val kind: String, val status: DayStatus)
+
+/**
+ * Карточки очной группы: [days] с типом дня из графика. Идёт сессия, а
+ * дата в запросе не указана ([dated]) — вместо них одна, как у заочников:
+ * ближайший день с экзаменом. Экзаменов МАДИ ещё не выложил — карточка
+ * сессии с объяснением; все экзамены прошли — обычные дни.
+ */
+internal fun fullTimeCards(
+    days: List<Pair<LocalDate, String>>,
+    dated: Boolean,
+    today: LocalDate,
+    calendar: AcademicCalendar?,
+    exams: ExamScheduleState?,
+): List<DayCard> {
+    val status = { day: LocalDate -> DayStatusResolver.resolve(day, calendar) }
+    val sessionDay = if (dated) null else days.map { it.first }.firstOrNull { status(it) == DayStatus.ExamSession }
+    val nextExam = (exams as? ExamScheduleState.Ready)?.exams?.filter { it.date >= today }?.minByOrNull { it.dateTime }
+    return when {
+        sessionDay != null && nextExam != null -> listOf(DayCard(nextExam.date, "exam", DayStatus.ExamSession))
+        sessionDay != null && exams !is ExamScheduleState.Ready -> listOf(DayCard(sessionDay, "session", DayStatus.ExamSession))
+        else -> days.map { (day, kind) -> DayCard(day, kind, status(day)) }
+    }
+}
+
+/** Пары, график учебного процесса и — если нужны — экзамены очной группы. */
+private class GroupDays(val schedule: WeekSchedule?, val calendar: AcademicCalendar?, val exams: ExamScheduleState?)
+
+/** Сколько inline-запрос ждёт график и экзамены, прежде чем ответить без них. */
+private val SESSION_INFO_BUDGET = 3.seconds
+
+/**
+ * Грузит для групп пары, график и экзамены — параллельно. График и
+ * экзамены ждём не дольше [SESSION_INFO_BUDGET]: на холодном кэше подбор
+ * графика — несколько запросов к МАДИ. Не дождались — карточка покажет
+ * обычную неделю, а загрузка доработает в [background] и прогреет кэш к
+ * следующему запросу. Экзамены нужны, только если среди [days] есть сессия.
+ */
+private suspend fun loadGroupDays(
+    groups: List<Group>,
+    days: List<LocalDate>,
+    service: MadiService,
+    background: CoroutineScope,
+): List<GroupDays> = coroutineScope {
+    val started = TimeSource.Monotonic.markNow()
+    suspend fun <T> inBudget(d: Deferred<T>): T? = withTimeoutOrNull(SESSION_INFO_BUDGET - started.elapsedNow()) { d.await() }
+    groups.map { group ->
+        val schedule = async { runCatching { service.getSchedule(group.id) }.getOrNull() }
+        val calendar = background.async { runCatching { service.getGroupCalendar(group.name) }.getOrNull() }
+        async {
+            val cal = inBudget(calendar)
+            val exams = if (days.none { DayStatusResolver.resolve(it, cal) == DayStatus.ExamSession }) null
+            else inBudget(background.async { runCatching { service.getExamSchedule(group.id) }.getOrNull() })
+            GroupDays(schedule.await(), cal, exams)
+        }
+    }.awaitAll()
 }
 
 /**
@@ -295,16 +368,19 @@ private fun JsonArrayBuilder.addScheduleArticle(
     schedule: WeekSchedule?,
     kind: String,
     bot: TelegramBot,
+    status: DayStatus,
+    exams: ExamScheduleState?,
 ) {
-    val dayLabel = when (kind) {
-        "today" -> "сегодня"
-        "tomorrow" -> "завтра"
-        else -> "на ${RU.dayMonth(date)}"
-    }
+    val title = when (kind) {
+        "today" -> "Расписание сегодня"
+        "tomorrow" -> "Расписание завтра"
+        "exam" -> "Ближайший экзамен"
+        "session" -> RU.dayStatusExamSession
+        else -> "Расписание на ${RU.dayMonth(date)}"
+    } + " — ${group.name}"
     val dayName = RU.daysShort[date.dayOfWeek.isoDayNumber - 1].lowercase()
     val dateText = "${RU.dayMonth(date)}, $dayName"
-    val title = "Расписание $dayLabel — ${group.name}"
-    val body = formatScheduleMessage(group, date, weekType, schedule)
+    val body = formatScheduleMessage(group, date, weekType, schedule, status, exams)
 
     add(buildJsonObject {
         put("type", JsonPrimitive("article"))
@@ -541,10 +617,13 @@ internal fun formatScheduleMessage(
     date: LocalDate,
     weekType: WeekType,
     schedule: WeekSchedule?,
+    status: DayStatus = DayStatus.Regular,
+    exams: ExamScheduleState? = null,
 ): String {
     val dayName = RU.daysFull[date.dayOfWeek.isoDayNumber - 1]
     val dateText = RU.dayMonth(date)
-    val weekLabel = when (weekType) {
+    // Числитель/знаменатель имеет смысл только в учебный день.
+    val weekLabel = if (status != DayStatus.Regular) "" else when (weekType) {
         WeekType.NUMERATOR -> " · <i>числитель</i>"
         WeekType.DENOMINATOR -> " · <i>знаменатель</i>"
         WeekType.UNKNOWN -> ""
@@ -554,6 +633,15 @@ internal fun formatScheduleMessage(
 
     if (date.dayOfWeek == DayOfWeek.SUNDAY) {
         return "$header<p>Выходной день.</p>"
+    }
+    // Тип дня — из графика учебного процесса, как в приложении (ScheduleScreen).
+    when (status) {
+        is DayStatus.Holiday -> return "$header<p><b>${RU.dayStatusHoliday}</b></p>"
+        is DayStatus.Vacation -> return header + statusText(RU.dayStatusVacation, status.rawTitle)
+        is DayStatus.Internship -> return header + statusText(RU.dayStatusInternship, status.rawTitle)
+        DayStatus.NotInSemester -> return "$header<p>${RU.dayStatusNotInSemester}.</p>"
+        DayStatus.ExamSession -> return "$header<p><b>${RU.dayStatusExamSession}</b></p>${examDay(date, exams)}"
+        DayStatus.Weekend, DayStatus.Regular -> Unit
     }
 
     // Занятия на весь день из блока МАДИ «Полнодневные занятия»: «День самостоятельной работы» и т. п.
@@ -579,6 +667,36 @@ internal fun formatScheduleMessage(
         }
         append("</table>")
     }
+}
+
+/** «Каникулы» и, если в графике МАДИ своё название периода, оно строкой ниже. */
+private fun statusText(title: String, raw: String): String {
+    val detail = raw.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
+    return "<p><b>$title</b>${detail?.let { "<br>${escape(it)}" }.orEmpty()}</p>"
+}
+
+/** Экзамены дня сессии; `null` в [exams] — расписание экзаменов не загрузилось. */
+private fun examDay(date: LocalDate, exams: ExamScheduleState?): String = when (exams) {
+    is ExamScheduleState.Ready -> {
+        val day = exams.exams.filter { it.date == date }.sortedBy { it.dateTime }
+        if (day.isEmpty()) {
+            val next = exams.exams.filter { it.date > date }.minByOrNull { it.dateTime }
+            "<p>В этот день экзаменов нет." +
+                next?.let { " Ближайший — ${RU.dayMonth(it.date)}: <b>${escape(it.subject)}</b>." }.orEmpty() + "</p>"
+        } else buildString {
+            append("<table bordered striped compact>")
+            append("""<tr><th align="left">Время</th><th align="left">Экзамен</th><th align="center">Ауд.</th></tr>""")
+            for (exam in day) {
+                append("""<tr><td valign="top"><b>${exam.dateTime.time}</b></td><td><b>${escape(exam.subject)}</b>""")
+                if (exam.teacher.isNotBlank()) append("<br>${escape(exam.teacher)}")
+                append("""</td><td align="center" valign="top">${escape(exam.room)}</td></tr>""")
+            }
+            append("</table>")
+        }
+    }
+    is ExamScheduleState.NotYet -> "<p>${RU.examsAvailableFrom.replace("{date}", RU.dayMonth(exams.availableFrom))}</p>"
+    ExamScheduleState.NoData -> "<p>${RU.dayStatusExamSessionStub}</p>"
+    null -> "<p>Расписание экзаменов сейчас не загрузилось — посмотри его в приложении.</p>"
 }
 
 /** Пары заочной группы на [date]; `null` — дат с парами впереди нет. */
