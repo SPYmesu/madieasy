@@ -12,6 +12,8 @@ import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.ZaochLesson
+import su.spyme.madieasy.server.webapp.zaochStartParam
 
 class ScheduleMessageTest {
 
@@ -109,5 +111,35 @@ class ScheduleMessageTest {
 
         val denominator = formatScheduleMessage(group, LocalDate(2026, 9, 7), WeekType.DENOMINATOR, selfStudy)
         assertTrue("Нет занятий." in denominator, denominator)
+    }
+
+    private val zaoch = listOf(
+        ZaochLesson(LocalDate(2026, 10, 24), "16:00", "Философия (зач)", "Дремлюгин Д.М.", "808н", isExam = true),
+        ZaochLesson(LocalDate(2026, 10, 24), "10:00", "Матанализ", "", "1008л"),
+        ZaochLesson(LocalDate(2026, 10, 26), "10:00", "Физика", "", ""),
+    )
+
+    @Test
+    fun `заочная карточка — пары только своего дня, по времени, сессия помечена`() {
+        val html = formatZaochMessage("1ЗА1", LocalDate(2026, 10, 24), zaoch)
+        val rows = Regex("<tr>.*?</tr>").findAll(html).map { it.value }.toList()
+
+        assertTrue(html.startsWith("<h3>📚 1ЗА1</h3><p>Суббота, 24 октября · <i>заочное</i></p>"), html)
+        assertEquals(3, rows.size, html)
+        assertTrue("Матанализ</b></td>" in rows[1], rows[1])
+        assertTrue("<b>Философия (зач)</b><br>сессия · Дремлюгин Д.М.</td>" in rows[2], rows[2])
+        assertTrue("Физика" !in html, html)
+    }
+
+    @Test
+    fun `заочная карточка без пар впереди`() {
+        assertTrue("Нет занятий." in formatZaochMessage("1ЗА1", LocalDate(2026, 10, 25), zaoch))
+        assertTrue("занятий больше нет" in formatZaochMessage("1ЗА1", null, zaoch))
+    }
+
+    @Test
+    fun `имя заочной группы восстанавливается из id карточки`() {
+        assertEquals("1ЗбУТПс1", zaochNameFromResultId("${zaochStartParam("1ЗбУТПс1")}:next"))
+        assertEquals(null, zaochNameFromResultId("1234-today"))
     }
 }

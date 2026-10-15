@@ -115,7 +115,7 @@ fun Application.configureRouting(
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
         if (bot != null) {
-            botRoutes(config, bot, service, registry)
+            botRoutes(config, bot, service, registry, zaoch)
         }
 
         // Статика WebApp, robots.txt и sitemap.xml со страницами выше.

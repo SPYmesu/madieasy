@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
@@ -30,6 +31,7 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.model.allDayOn
 import su.spyme.madieasy.data.model.lessonsOn
 import su.spyme.madieasy.data.model.weekTypeForDate
@@ -37,7 +39,10 @@ import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
 import su.spyme.madieasy.server.service.MadiService
+import su.spyme.madieasy.server.webapp.ZaochPages
+import su.spyme.madieasy.server.webapp.zaochStartParam
 import java.security.MessageDigest
+import java.util.Base64
 
 private val log = LoggerFactory.getLogger("WebhookRoute")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -52,6 +57,8 @@ private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.mad
 // Лендинг лежит в webapp/promo и отдаётся той же статикой, что и приложение.
 private const val LANDING_URL = "https://madieasy.ru/promo/"
 
+private const val MAX_INLINE_GROUPS = 8
+
 // Те же типы, что бот запрашивает в allowed_updates при setWebhook.
 private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result")
 
@@ -63,6 +70,7 @@ fun Route.botRoutes(
     bot: TelegramBot,
     service: MadiService,
     registry: MeterRegistry,
+    zaoch: () -> ZaochPages = { ZaochPages(emptyMap(), Instant.DISTANT_PAST) },
 ) {
     val promoMedia = PromoMedia(
         bot = bot,
@@ -84,7 +92,7 @@ fun Route.botRoutes(
         call.application.launch {
             runCatching {
                 val update = json.parseToJsonElement(raw).jsonObject
-                handleUpdate(update, bot, service, registry, promoMedia)
+                handleUpdate(update, bot, service, registry, promoMedia, zaoch)
             }.onFailure {
                 log.warn("Хэндлер update'а упал: ${it.message}", it)
             }
@@ -98,6 +106,7 @@ private suspend fun handleUpdate(
     service: MadiService,
     registry: MeterRegistry,
     promoMedia: PromoMedia,
+    zaoch: () -> ZaochPages,
 ) {
     val type = UPDATE_TYPES.firstOrNull { update[it] != null } ?: "unknown"
     registry.counter("bot_updates_total", "type", type).increment()
@@ -106,7 +115,7 @@ private suspend fun handleUpdate(
     timed(registry, type) {
         when (type) {
             "message" -> handleMessage(payload, bot)
-            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia)
+            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch)
             "chosen_inline_result" -> handleChosenInlineResult(payload, service)
         }
     }
@@ -165,6 +174,7 @@ private suspend fun handleInlineQuery(
     service: MadiService,
     registry: MeterRegistry,
     promoMedia: PromoMedia,
+    zaoch: () -> ZaochPages,
 ) {
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
@@ -194,19 +204,26 @@ private suspend fun handleInlineQuery(
         return
     }
 
+    // На очную группу делаем 2 карточки (сегодня + завтра); лимит Telegram — 50 результатов.
     val matches: List<Group> = if (q.isBlank()) emptyList() else {
         runCatching { service.getGroups() }.getOrDefault(emptyList())
             .filter { it.name.contains(q, ignoreCase = true) }
-            .take(8) // На каждую группу делаем 2 карточки (сегодня + завтра); лимит Telegram — 50 результатов.
+            .take(MAX_INLINE_GROUPS)
+    }
+    // Заочных групп у МАДИ в списке нет — они из статики скрапера, как на страницах /groups.
+    val extramural = if (q.isBlank()) emptyList() else {
+        runCatching { zaoch().groups }.getOrDefault(emptyMap())
+            .filterKeys { it.contains(q, ignoreCase = true) }
+            .toSortedMap().entries.take(MAX_INLINE_GROUPS - matches.size)
     }
 
-    if (matches.isEmpty()) {
+    if (matches.isEmpty() && extramural.isEmpty()) {
         registry.counter("bot_inline_query_results_total", "outcome", "no_match").increment()
         bot.answerInlineQuery(queryId, buildJsonArray { /* пусто */ }, cacheTimeSec = 5)
         return
     }
     registry.counter("bot_inline_query_results_total", "outcome", "match").increment()
-    registry.summary("bot_inline_query_matches").record(matches.size.toDouble())
+    registry.summary("bot_inline_query_matches").record((matches.size + extramural.size).toDouble())
 
     // Здесь `inline_match` НЕ пишем. Каждое нажатие клавиши — это новый
     // inline_query, и если логировать здесь, любая «промежуточная»
@@ -224,6 +241,7 @@ private suspend fun handleInlineQuery(
             addScheduleArticle(group, today, weekType, schedule, "today", bot)
             addScheduleArticle(group, tomorrow, weekTypeForDate(today, tomorrow, weekType), schedule, "tomorrow", bot)
         }
+        extramural.forEach { (name, lessons) -> addZaochArticle(name, lessons, today, bot) }
     }
     bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
 }
@@ -247,17 +265,16 @@ private suspend fun handleChosenInlineResult(
     service: MadiService,
 ) {
     val resultId = (chosen["result_id"] as? JsonPrimitive)?.content ?: return
-    val groupId = resultId.substringBefore('-').toIntOrNull() ?: return
-    val group = runCatching { service.getGroups() }.getOrDefault(emptyList())
-        .firstOrNull { it.id == groupId } ?: return
+    // Заочная карточка: id несёт само имя группы (см. [addZaochArticle]),
+    // поля — как у событий webapp для заочника: имя и extramural, без groupId.
+    val group = zaochNameFromResultId(resultId)?.let { mapOf("groupName" to it, "extramural" to "true") } ?: run {
+        val groupId = resultId.substringBefore('-').toIntOrNull() ?: return
+        val group = runCatching { service.getGroups() }.getOrDefault(emptyList())
+            .firstOrNull { it.id == groupId } ?: return
+        mapOf("groupId" to group.id.toString(), "groupName" to group.name)
+    }
 
-    val fields = mapOf(
-        "name" to "inline_match",
-        "app" to "bot",
-        "groupId" to group.id.toString(),
-        "groupName" to group.name,
-        "kind" to "event",
-    )
+    val fields = mapOf("name" to "inline_match", "app" to "bot") + group + ("kind" to "event")
     LoggerFactory.getLogger("AppEvents").info(Markers.appendEntries(fields), "inline_match")
 }
 
@@ -292,9 +309,46 @@ private fun JsonArrayBuilder.addScheduleArticle(
                 put("skip_entity_detection", JsonPrimitive(true))
             })
         })
-        put("reply_markup", openAppKeyboard(bot, group))
+        put("reply_markup", openAppKeyboard(bot, "group-${group.id}"))
     })
 }
+
+/**
+ * Карточка заочной группы. Занятия у заочников идут редкими блоками,
+ * поэтому вместо «сегодня/завтра» — ближайший день с парами.
+ * id — `zgroup-<base64 имени>:next`: по нему [handleChosenInlineResult]
+ * узнаёт группу без поиска. Имена короткие, в 64 байта id влезают.
+ */
+private fun JsonArrayBuilder.addZaochArticle(
+    name: String,
+    lessons: List<ZaochLesson>,
+    today: LocalDate,
+    bot: TelegramBot,
+) {
+    val next = lessons.filter { it.date >= today }.minOfOrNull { it.date }
+    add(buildJsonObject {
+        put("type", JsonPrimitive("article"))
+        put("id", JsonPrimitive("${zaochStartParam(name)}:next"))
+        put("title", JsonPrimitive("Ближайшие занятия — $name"))
+        put("description", JsonPrimitive(next?.let { "${RU.dayMonth(it)}, ${RU.daysShort[it.dayOfWeek.isoDayNumber - 1].lowercase()}" } ?: "В этом семестре занятий больше нет"))
+        put("input_message_content", buildJsonObject {
+            put("rich_message", buildJsonObject {
+                put("html", JsonPrimitive(formatZaochMessage(name, next, lessons)))
+                put("skip_entity_detection", JsonPrimitive(true))
+            })
+        })
+        put("reply_markup", openAppKeyboard(bot, zaochStartParam(name)))
+    })
+}
+
+/** Имя заочной группы из id её карточки, `null` — карточка очной. */
+internal fun zaochNameFromResultId(resultId: String): String? {
+    if (!resultId.startsWith(ZGROUP_PREFIX)) return null
+    val b64 = resultId.removePrefix(ZGROUP_PREFIX).substringBefore(':')
+    return runCatching { String(Base64.getUrlDecoder().decode(b64)) }.getOrNull()
+}
+
+private const val ZGROUP_PREFIX = "zgroup-"
 
 /** Ключевые возможности приложения — для рекламной карточки, без номера версии. */
 private val PROMO_FEATURES = listOf(
@@ -399,13 +453,13 @@ private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
     })
 }
 
-private fun openAppKeyboard(bot: TelegramBot, group: Group): JsonObject {
+private fun openAppKeyboard(bot: TelegramBot, startParam: String): JsonObject {
     // Deep-link, который открывает основной mini app бота с
-    // start_param=group-NNNN. Чтобы это работало, у бота должен быть
+    // start_param=group-NNNN (или zgroup-… у заочной). Чтобы это работало, у бота должен быть
     // настроен «main mini app» через BotFather (/setmainminiapp). Если
     // клиент пользователя такой deep-link не понимает, откроется
     // обычным URL.
-    val deepLink = "https://t.me/${bot.username}?startapp=group-${group.id}"
+    val deepLink = "https://t.me/${bot.username}?startapp=$startParam"
     return buildJsonObject {
         put("inline_keyboard", buildJsonArray {
             add(buildJsonArray {
@@ -459,6 +513,29 @@ internal fun formatScheduleMessage(
             freqLabel(lesson.frequency).takeIf { it.isNotEmpty() }?.let { append(" <i>($it)</i>") }
             append("<br>${shortType(lesson.type)}")
             if (lesson.teacher.isNotBlank()) append(" · ${escape(lesson.teacher)}")
+            append("""</td><td align="center" valign="top">${escape(lesson.room)}</td></tr>""")
+        }
+        append("</table>")
+    }
+}
+
+/** Пары заочной группы на [date]; `null` — дат с парами впереди нет. */
+internal fun formatZaochMessage(name: String, date: LocalDate?, lessons: List<ZaochLesson>): String {
+    val head = "<h3>📚 ${escape(name)}</h3>"
+    if (date == null) return "$head<p>В этом семестре занятий больше нет.</p>"
+    val header = "$head<p>${RU.daysFull[date.dayOfWeek.isoDayNumber - 1]}, ${RU.dayMonth(date)} · <i>заочное</i></p>"
+    val day = lessons.filter { it.date == date }.sortedBy { it.time }
+    if (day.isEmpty()) return "$header<p>Нет занятий.</p>"
+
+    return buildString {
+        append(header)
+        append("<table bordered striped compact>")
+        append("""<tr><th align="left">Время</th><th align="left">Пара</th><th align="center">Ауд.</th></tr>""")
+        for (lesson in day) {
+            append("""<tr><td valign="top"><b>${escape(lesson.time)}</b></td><td>""")
+            append("<b>${escape(lesson.subject)}</b>")
+            val meta = listOfNotNull("сессия".takeIf { lesson.isExam }, lesson.who.takeIf { it.isNotBlank() }?.let(::escape))
+            if (meta.isNotEmpty()) append("<br>${meta.joinToString(" · ")}")
             append("""</td><td align="center" valign="top">${escape(lesson.room)}</td></tr>""")
         }
         append("</table>")
