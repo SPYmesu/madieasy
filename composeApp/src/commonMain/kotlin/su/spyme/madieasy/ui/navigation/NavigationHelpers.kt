@@ -53,13 +53,28 @@ fun pickNavFromForLesson(currentLesson: Lesson, dayLessons: List<Lesson>, index:
     // indexOf у data-класса вернул бы первую структурно равную пару, и при
     // двух одинаковых парах в дне «откуда» бралось бы от чужой.
     if (index <= 0) return DEFAULT_NAV_FROM
-    val prev = dayLessons[index - 1]
-    val prevRange = parseTimeRange(prev.time) ?: return DEFAULT_NAV_FROM
-    val curRange = parseTimeRange(currentLesson.time) ?: return DEFAULT_NAV_FROM
-    if (curRange.first - prevRange.second > NAV_PREV_LESSON_MAX_GAP_MIN) return DEFAULT_NAV_FROM
+    val curStart = parseTimeRange(currentLesson.time)?.first ?: return DEFAULT_NAV_FROM
+    return navFromPrevious(dayLessons[index - 1], curStart, currentLesson.room)
+}
+
+/**
+ * `from` для своего события дня, начинающегося в [startMin]: по тем же
+ * правилам, что у пары, от последней пары, закончившейся до него.
+ */
+fun pickNavFromForEvent(startMin: Int?, room: String, dayLessons: List<Lesson>): String {
+    if (startMin == null) return DEFAULT_NAV_FROM
+    val prev = dayLessons.lastOrNull { lesson ->
+        parseTimeRange(lesson.time)?.let { it.second <= startMin } == true
+    } ?: return DEFAULT_NAV_FROM
+    return navFromPrevious(prev, startMin, room)
+}
+
+private fun navFromPrevious(prev: Lesson, startMin: Int, room: String): String {
+    val prevEnd = parseTimeRange(prev.time)?.second ?: return DEFAULT_NAV_FROM
+    if (startMin - prevEnd > NAV_PREV_LESSON_MAX_GAP_MIN) return DEFAULT_NAV_FROM
     val prevRoom = firstRoomToken(prev.room) ?: return DEFAULT_NAV_FROM
     // Пара в том же кабинете: маршрут «из 534 в 534» навигация не строит.
-    if (prevRoom.equals(firstRoomToken(currentLesson.room), ignoreCase = true)) return DEFAULT_NAV_FROM
+    if (prevRoom.equals(firstRoomToken(room), ignoreCase = true)) return DEFAULT_NAV_FROM
     return prevRoom
 }
 

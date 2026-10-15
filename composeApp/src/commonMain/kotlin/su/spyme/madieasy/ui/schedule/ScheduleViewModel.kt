@@ -112,6 +112,30 @@ class ScheduleViewModel(
         viewModelScope.launch { noteRepository.deleteNote(note) }
     }
 
+    /** Свои события всех расписаний; страница берёт события своего владельца через [eventsFor]. */
+    val dayEvents: StateFlow<List<DayEvent>> = noteRepository.eventsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
+
+    /** Новое событие на [date] или правка [replacing]. */
+    fun saveEvent(date: LocalDate, time: String, text: String, room: String, replacing: DayEvent?) {
+        val event = DayEvent(
+            id = replacing?.id ?: Clock.System.now().toEpochMilliseconds(),
+            owner = replacing?.owner ?: noteOwner,
+            date = date.toString(),
+            time = time,
+            text = text.trim(),
+            room = room.trim(),
+        )
+        viewModelScope.launch { noteRepository.saveEvent(event) }
+    }
+
+    fun deleteEvent(event: DayEvent) {
+        viewModelScope.launch { noteRepository.deleteEvent(event) }
+    }
+
     val lessonPins: StateFlow<List<LessonPin>> = combine(pinRepository.pinsFlow, _selectedSubject) { pins, subject ->
         pins.ownedBy(subject?.noteOwner.orEmpty())
     }.stateIn(

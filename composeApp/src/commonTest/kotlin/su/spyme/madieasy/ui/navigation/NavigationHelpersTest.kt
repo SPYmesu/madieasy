@@ -30,6 +30,15 @@ class NavigationHelpersTest {
     }
 
     @Test
+    fun `своё событие — из кабинета пары, закончившейся до него`() {
+        val day = listOf(lesson("08:15 - 09:45", "214"), lesson("09:55 - 11:25", "534"))
+        // В 10:15 идёт вторая пара — отправная точка всё равно первая, закончившаяся раньше.
+        assertEquals("214", pickNavFromForEvent(10 * 60 + 15, "301", day))
+        assertEquals("534", pickNavFromForEvent(11 * 60 + 40, "301", day))
+        assertEquals(DEFAULT_NAV_FROM, pickNavFromForEvent(8 * 60, "301", day))
+    }
+
+    @Test
     fun `адрес из мостика webapp становится экраном навигатора`() {
         assertEquals(
             NavigationRoute(from = "main-entrance-glk", to = "913н"),

@@ -14,11 +14,15 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -49,6 +53,7 @@ import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.icons.LocalIcons
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
+import su.spyme.madieasy.ui.navigation.pickNavFromForEvent
 import su.spyme.madieasy.ui.navigation.pickNavFromForLesson
 import su.spyme.madieasy.ui.navigation.routableRoom
 import su.spyme.madieasy.ui.strings.LocalStrings
@@ -141,6 +146,31 @@ fun ScheduleScreen(
                 }
             } else null,
             onDismiss = { noteDialogLesson = null }
+        )
+    }
+
+    // Диалог своего события: дата страницы и правимое событие (null — новое).
+    val dayEvents by viewModel.dayEvents.collectAsState()
+    var eventDialogDate by remember { mutableStateOf<LocalDate?>(null) }
+    var eventDialogEditing by remember { mutableStateOf<DayEvent?>(null) }
+
+    eventDialogDate?.let { date ->
+        val editing = eventDialogEditing
+        DayEventDialog(
+            initial = editing,
+            dateText = s.dayMonth(date),
+            strings = s,
+            onSave = { time, text, room ->
+                viewModel.saveEvent(date, time, text, room, editing)
+                eventDialogDate = null
+            },
+            onDelete = editing?.let { event ->
+                {
+                    viewModel.deleteEvent(event)
+                    eventDialogDate = null
+                }
+            },
+            onDismiss = { eventDialogDate = null }
         )
     }
 
@@ -426,6 +456,12 @@ fun ScheduleScreen(
                         val dayIndex = dayOfWeekIndex(date) // 0=Mon, 6=Sun
                         val isToday = date == today
                         val status = DayStatusResolver.resolve(date, calendar)
+                        val events = DayEventsUi(
+                            events = dayEvents.eventsFor(noteOwner, date),
+                            onAdd = { eventDialogEditing = null; eventDialogDate = date },
+                            onEdit = { eventDialogEditing = it; eventDialogDate = date },
+                            onOpenRoute = if (navAvailable) onOpenRoute else null,
+                        )
 
                         if (nonGroupSubject) {
                             // Заочные сессии и экзамены препода кладём на их даты
@@ -461,23 +497,25 @@ fun ScheduleScreen(
                                 // расписание на этот учебный год.
                                 val notPublished = zaochLessons.isEmpty() &&
                                     teacherWeek == null && teacherExams.isEmpty()
-                                StatusPage(
-                                    title = null,
-                                    subtitle = when {
-                                        !notPublished -> s.noLessons
-                                        selectedSubject is su.spyme.madieasy.data.model.ScheduleSubject.Teacher ->
-                                            s.text("zaochNotPublishedTeacher")
-                                        else -> s.text("zaochNotPublishedGroup")
-                                    },
-                                    date = date,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    strings = s,
-                                    next = nextDate?.let { next ->
-                                        {
-                                            NextLessonDayCard(next, s) { scrollToDate(next) }
+                                WithDayEvents(events, s) {
+                                    StatusPage(
+                                        title = null,
+                                        subtitle = when {
+                                            !notPublished -> s.noLessons
+                                            selectedSubject is su.spyme.madieasy.data.model.ScheduleSubject.Teacher ->
+                                                s.text("zaochNotPublishedTeacher")
+                                            else -> s.text("zaochNotPublishedGroup")
+                                        },
+                                        date = date,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        strings = s,
+                                        next = nextDate?.let { next ->
+                                            {
+                                                NextLessonDayCard(next, s) { scrollToDate(next) }
+                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             } else DayPage(
                                 daySchedule = DaySchedule(s.daysFull[dayIndex], subjectLessons),
                                 dayName = s.daysFull[dayIndex],
@@ -499,74 +537,78 @@ fun ScheduleScreen(
                                 },
                                 onOpenRoute = onOpenRoute,
                                 navAvailable = navAvailable,
+                                events = events,
                             )
-                        } else when (status) {
-                            is DayStatus.Weekend -> StatusPage(
-                                title = s.daySunday,
-                                subtitle = s.dayOff,
-                                date = date,
-                                color = MaterialTheme.colorScheme.primary,
-                                strings = s,
-                                subtitleStyle = MaterialTheme.typography.bodyLarge
-                            )
-                            is DayStatus.Holiday -> StatusPage(
-                                title = s.dayStatusHoliday,
-                                subtitle = status.rangeText,
-                                date = date,
-                                color = MaterialTheme.colorScheme.error,
-                                strings = s
-                            )
-                            is DayStatus.Vacation -> StatusPage(
-                                title = s.dayStatusVacation,
-                                subtitle = status.rawTitle,
-                                date = date,
-                                color = MaterialTheme.colorScheme.secondary,
-                                strings = s
-                            )
-                            is DayStatus.Internship -> StatusPage(
-                                title = s.dayStatusInternship,
-                                subtitle = status.rawTitle,
-                                date = date,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                strings = s
-                            )
-                            DayStatus.ExamSession -> ExamPage(
-                                date = date,
-                                examState = examState,
-                                strings = s,
-                                onOpenRoute = if (navAvailable) onOpenRoute else null,
-                                onNavigateToDate = scrollToDate
-                            )
-                            DayStatus.NotInSemester -> StatusPage(
-                                title = s.dayStatusNotInSemester,
-                                subtitle = null,
-                                date = date,
-                                color = MaterialTheme.colorScheme.outline,
-                                strings = s
-                            )
-                            DayStatus.Regular -> {
-                                val daySchedule = schedule!!.dayFor(date)
-                                val pageWeekType = weekTypeForDate(today, date, weekType, weekCalendarEntries)
-                                DayPage(
-                                    daySchedule = daySchedule,
-                                    dayName = s.daysFull[dayIndex],
-                                    weekType = pageWeekType,
-                                    isToday = isToday,
-                                    currentTime = currentTime,
-                                    strings = s,
-                                    pins = lessonPins,
-                                    notes = lessonNotes,
-                                    noteOwner = noteOwner,
+                        } else if (status != DayStatus.Regular) WithDayEvents(events, s) {
+                            when (status) {
+                                is DayStatus.Weekend -> StatusPage(
+                                    title = s.daySunday,
+                                    subtitle = s.dayOff,
                                     date = date,
-                                    onLessonLongPress = { lesson, conflicts ->
-                                        sheetLesson = lesson
-                                        sheetConflicts = conflicts
-                                        sheetDate = date
-                                    },
-                                    onOpenRoute = onOpenRoute,
-                                    navAvailable = navAvailable,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strings = s,
+                                    subtitleStyle = MaterialTheme.typography.bodyLarge
                                 )
+                                is DayStatus.Holiday -> StatusPage(
+                                    title = s.dayStatusHoliday,
+                                    subtitle = status.rangeText,
+                                    date = date,
+                                    color = MaterialTheme.colorScheme.error,
+                                    strings = s
+                                )
+                                is DayStatus.Vacation -> StatusPage(
+                                    title = s.dayStatusVacation,
+                                    subtitle = status.rawTitle,
+                                    date = date,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    strings = s
+                                )
+                                is DayStatus.Internship -> StatusPage(
+                                    title = s.dayStatusInternship,
+                                    subtitle = status.rawTitle,
+                                    date = date,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    strings = s
+                                )
+                                DayStatus.ExamSession -> ExamPage(
+                                    date = date,
+                                    examState = examState,
+                                    strings = s,
+                                    onOpenRoute = if (navAvailable) onOpenRoute else null,
+                                    onNavigateToDate = scrollToDate
+                                )
+                                DayStatus.NotInSemester -> StatusPage(
+                                    title = s.dayStatusNotInSemester,
+                                    subtitle = null,
+                                    date = date,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    strings = s
+                                )
+                                DayStatus.Regular -> Unit
                             }
+                        } else {
+                            val daySchedule = schedule!!.dayFor(date)
+                            val pageWeekType = weekTypeForDate(today, date, weekType, weekCalendarEntries)
+                            DayPage(
+                                daySchedule = daySchedule,
+                                dayName = s.daysFull[dayIndex],
+                                weekType = pageWeekType,
+                                isToday = isToday,
+                                currentTime = currentTime,
+                                strings = s,
+                                pins = lessonPins,
+                                notes = lessonNotes,
+                                noteOwner = noteOwner,
+                                date = date,
+                                onLessonLongPress = { lesson, conflicts ->
+                                    sheetLesson = lesson
+                                    sheetConflicts = conflicts
+                                    sheetDate = date
+                                },
+                                onOpenRoute = onOpenRoute,
+                                navAvailable = navAvailable,
+                                events = events,
+                            )
                         }
                     }
                     }
@@ -1002,6 +1044,7 @@ private fun DayPage(
     onLessonLongPress: ((Lesson, List<Lesson>) -> Unit)? = null,
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
     navAvailable: Boolean = false,
+    events: DayEventsUi,
 ) {
     val freqFiltered = daySchedule?.lessons?.filter { it.frequency.occursIn(weekType) }
     val filteredLessons = if (freqFiltered != null && date != null) {
@@ -1012,38 +1055,40 @@ private fun DayPage(
     val allDay = daySchedule?.allDay?.filter { it.frequency.occursIn(weekType) }.orEmpty()
 
     if (filteredLessons.isNullOrEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = dayName,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                if (date != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
+        WithDayEvents(events, strings) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = strings.dayMonth(date),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = dayName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
                     )
-                }
-                // День самостоятельной работы и т. п. — это и есть содержимое
-                // дня, «Нет занятий» рядом с ним спорило бы с карточкой.
-                if (allDay.isEmpty()) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = strings.noLessons,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                allDay.forEach {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    AllDayCard(it, strings, Modifier.padding(horizontal = 16.dp))
+                    if (date != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = strings.dayMonth(date),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    // День самостоятельной работы и т. п. — это и есть содержимое
+                    // дня, «Нет занятий» рядом с ним спорило бы с карточкой.
+                    if (allDay.isEmpty()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = strings.noLessons,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    allDay.forEach {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        AllDayCard(it, strings, Modifier.padding(horizontal = 16.dp))
+                    }
                 }
             }
         }
@@ -1065,11 +1110,14 @@ private fun DayPage(
         allDay.forEachIndexed { index, activity ->
             item(key = "allday_$index") { AllDayCard(activity, strings) }
         }
+        // Свои события встают между парами по времени начала: перед первой
+        // парой, которая начинается позже события.
+        var eventsShown = 0
         filteredLessons.forEachIndexed { index, lesson ->
+            val curStart = parseTimeRange(lesson.time)?.first
             // Между парами рисуем «окно» (если перерыв >= 30 минут).
             if (index > 0) {
                 val prevEnd = parseTimeRange(filteredLessons[index - 1].time)?.second
-                val curStart = parseTimeRange(lesson.time)?.first
                 if (prevEnd != null && curStart != null) {
                     val gap = curStart - prevEnd
                     if (gap >= 30) {
@@ -1079,6 +1127,9 @@ private fun DayPage(
                     }
                 }
             }
+            while (curStart != null && eventsShown < events.events.size &&
+                (events.events[eventsShown].startMinutes ?: Int.MAX_VALUE) < curStart
+            ) dayEventItem(events.events[eventsShown++], filteredLessons, events)
 
             item(key = "lesson_$index") {
                 val timeHint = if (isToday) computeTimeHint(
@@ -1116,6 +1167,8 @@ private fun DayPage(
                 )
             }
         }
+        events.events.drop(eventsShown).forEach { dayEventItem(it, filteredLessons, events) }
+        item(key = "add_event") { AddEventButton(strings, events.onAdd) }
     }
 }
 
@@ -1280,6 +1333,150 @@ private fun LessonCard(
             }
         }
     }
+}
+
+/** Свои события дня и что с ними делать — общее для всех видов страницы. */
+private class DayEventsUi(
+    val events: List<DayEvent>,
+    val onAdd: () -> Unit,
+    val onEdit: (DayEvent) -> Unit,
+    /** `null` — навигация недоступна, кабинет без стрелки. */
+    val onOpenRoute: ((from: String, to: String) -> Unit)?,
+)
+
+/** Страница без списка пар: свои события и «+» под ней. */
+@Composable
+private fun WithDayEvents(ui: DayEventsUi, strings: Strings, page: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) { page() }
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ui.events.forEach { DayEventCard(it, DEFAULT_NAV_FROM, ui) }
+            AddEventButton(strings, ui.onAdd)
+        }
+    }
+}
+
+private fun LazyListScope.dayEventItem(event: DayEvent, dayLessons: List<Lesson>, ui: DayEventsUi) =
+    item(key = "event_${event.id}") {
+        DayEventCard(event, pickNavFromForEvent(event.startMinutes, event.room, dayLessons), ui)
+    }
+
+@Composable
+private fun DayEventCard(event: DayEvent, navFrom: String, ui: DayEventsUi) {
+    val colors = MaterialTheme.colorScheme
+    val navTo = if (ui.onOpenRoute != null) routableRoom(event.room) else null
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { ui.onEdit(event) },
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, colors.tertiary.copy(alpha = 0.45f)),
+    ) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painterResource(Res.drawable.ms_sticky_note),
+                    contentDescription = null,
+                    tint = colors.tertiary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = event.time,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.tertiary
+                )
+                Spacer(Modifier.weight(1f))
+                if (event.room.isNotEmpty()) {
+                    RoomChip(event.room, navTo?.let { to -> { ui.onOpenRoute?.invoke(navFrom, to) } })
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = event.text,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddEventButton(strings: Strings, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        FilledTonalIconButton(onClick = onClick) {
+            Icon(Icons.Default.Add, contentDescription = strings.text("dayEventAdd"))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayEventDialog(
+    initial: DayEvent?,
+    dateText: String,
+    strings: Strings,
+    onSave: (time: String, text: String, room: String) -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    var text by remember { mutableStateOf(initial?.text.orEmpty()) }
+    var room by remember { mutableStateOf(initial?.room.orEmpty()) }
+    val start = initial?.startMinutes ?: (12 * 60)
+    val time = rememberTimePickerState(initialHour = start / 60, initialMinute = start % 60, is24Hour = true)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.text(if (initial == null) "dayEventAdd" else "dayEventTitle")) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(dateText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(strings.text("dayEventHint")) },
+                    minLines = 2,
+                    maxLines = 4
+                )
+                Text(strings.text("dayEventTime"), style = MaterialTheme.typography.labelLarge)
+                TimeInput(state = time)
+                OutlinedTextField(
+                    value = room,
+                    onValueChange = { room = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(strings.text("dayEventRoom")) },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(formatTime(time.hour, time.minute), text, room) }, enabled = text.isNotBlank()) {
+                Text(strings.noteSave)
+            }
+        },
+        dismissButton = {
+            if (onDelete != null) {
+                TextButton(onClick = onDelete) {
+                    Text(strings.noteDelete, color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text(strings.colorCancel)
+                }
+            }
+        }
+    )
 }
 
 @Composable
