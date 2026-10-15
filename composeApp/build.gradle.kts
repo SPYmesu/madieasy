@@ -100,6 +100,7 @@ kotlin {
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.appcompat)
+            implementation(libs.androidx.glance.appwidget)
             implementation(libs.ktor.client.okhttp)
             // Направляет вывод SLF4J (Ktor client, OkHttp, kotlinx) в android.util.Log
             // чтобы запросы/ответы HttpClient и трейсы исключений были видны в logcat

@@ -1,178 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Картинка в списке виджетов лаунчера (Android 12+): средний виджет с примером пар. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="10dp"
-    android:background="#DD1A1A1A">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="12dp"
+    android:background="@drawable/widget_preview_bg">
 
-    <!-- Шапка: группа + (день) тип недели -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/widget_group"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:text="1бАД1"
             android:textColor="#5B9BD5"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_week_type"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:text="Числитель"
             android:textColor="#B0B0B0"
-            android:textSize="10sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- Пустое состояние (нет пар / ошибка / открой приложение) -->
     <TextView
-        android:id="@+id/widget_empty"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="09:55–11:25  ·  Сейчас"
+        android:textColor="#5B9BD5"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <TextView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:gravity="center"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:text="Высшая математика"
         android:textColor="#E8E8E8"
-        android:textSize="14sp"
-        android:visibility="gone" />
+        android:textSize="14sp" />
 
-    <!-- Пара 1 -->
-    <LinearLayout
-        android:id="@+id/widget_lesson1"
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="534"
+        android:textColor="#4CAF50"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:layout_marginTop="6dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_time1"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#8BBFEA"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_countdown1"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#B0B0B0"
-                android:textSize="10sp"
-                android:layout_marginStart="8dp"
-                android:layout_gravity="center_vertical" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/widget_subject1"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#E8E8E8"
-            android:textSize="13sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_room1"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#4CAF50"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_teacher1"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:textColor="#B0B0B0"
-                android:textSize="11sp"
-                android:layout_marginStart="8dp"
-                android:maxLines="1"
-                android:ellipsize="end" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Пара 2 -->
-    <LinearLayout
-        android:id="@+id/widget_lesson2"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:layout_marginTop="8dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_time2"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#8BBFEA"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_countdown2"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#B0B0B0"
-                android:textSize="10sp"
-                android:layout_marginStart="8dp"
-                android:layout_gravity="center_vertical" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/widget_subject2"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#E8E8E8"
-            android:textSize="13sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_room2"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#4CAF50"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_teacher2"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:textColor="#B0B0B0"
-                android:textSize="11sp"
-                android:layout_marginStart="8dp"
-                android:maxLines="1"
-                android:ellipsize="end" />
-        </LinearLayout>
-    </LinearLayout>
-
+        android:layout_marginTop="8dp"
+        android:maxLines="1"
+        android:text="Далее   11:35   214   Физика"
+        android:textColor="#E8E8E8"
+        android:textSize="13sp" />
 </LinearLayout>

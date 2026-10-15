@@ -1,514 +1,370 @@
 package su.spyme.madieasy.widget
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
-import android.util.TypedValue
-import android.view.View
-import android.widget.RemoteViews
+import android.os.Build
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.itemsIndexed
+import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import androidx.glance.background
+import androidx.glance.color.ColorProvider
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.MainActivity
-import su.spyme.madieasy.R
 import su.spyme.madieasy.analytics.extraOf
+import su.spyme.madieasy.data.model.CustomThemeColors
 import su.spyme.madieasy.di.AppDependencies
-import su.spyme.madieasy.data.model.AcademicCalendar
-import su.spyme.madieasy.data.model.DayStatus
-import su.spyme.madieasy.data.model.DayStatusResolver
-import su.spyme.madieasy.data.model.Exam
-import su.spyme.madieasy.data.model.ExamScheduleState
-import su.spyme.madieasy.data.model.Lesson
-import su.spyme.madieasy.data.model.WeekSchedule
-import su.spyme.madieasy.data.model.WeekType
-import su.spyme.madieasy.data.model.allDayOn
-import su.spyme.madieasy.data.model.lessonMinutes
-import su.spyme.madieasy.data.model.lessonsOn
-import su.spyme.madieasy.ui.schedule.allDayLabel
-import su.spyme.madieasy.ui.strings.stringsRu
-import kotlinx.datetime.*
-import su.spyme.madieasy.ui.strings.dayMonth
-import su.spyme.madieasy.ui.formatTime
 
-class ScheduleWidget : AppWidgetProvider() {
+/**
+ * Приёмник виджета. Имя класса не менять: по нему лаунчер находит уже
+ * поставленные виджеты.
+ */
+class ScheduleWidget : GlanceAppWidgetReceiver() {
 
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        updateAll(context, trigger = "onUpdate") { manager to ids }
-    }
+    override val glanceAppWidget: GlanceAppWidget = ScheduleGlanceWidget()
 
-    override fun onAppWidgetOptionsChanged(
-        context: Context,
-        manager: AppWidgetManager,
-        appWidgetId: Int,
-        newOptions: Bundle
-    ) {
-        // Пользователь изменил размер — перерисовать (высота 1 → одна пара).
-        val pendingResult = goAsync()
-        scope.launch {
-            try {
-                updateWidget(context, manager, appWidgetId)
-            } finally {
-                pendingResult.finish()
-            }
-        }
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        reportWidgetUpdate("onUpdate", appWidgetIds.size)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH) {
-            updateAll(context, trigger = "manual") {
-                val manager = AppWidgetManager.getInstance(context)
-                manager to manager.getAppWidgetIds(ComponentName(context, ScheduleWidget::class.java))
-            }
-        }
-    }
-
-    /** Перерисовывает виджеты из [widgets] и перевзводит одноразовый алярм на следующую границу. */
-    private fun updateAll(context: Context, trigger: String, widgets: () -> Pair<AppWidgetManager, IntArray>) {
-        val pendingResult = goAsync()
+        if (intent.action != ACTION_REFRESH) return super.onReceive(context, intent)
+        val pending = goAsync()
         scope.launch {
             try {
-                val (manager, ids) = widgets()
-                ids.forEach { id -> updateWidget(context, manager, id) }
-                runCatching { scheduleNextRefresh(context) }
-                reportWidgetUpdate(trigger = trigger, outcome = "ok", count = ids.size)
+                reload(context)
+                ScheduleGlanceWidget().updateAll(context)
+                reportWidgetUpdate("manual", 0)
             } finally {
-                pendingResult.finish()
+                pending.finish()
             }
         }
-    }
-
-    private fun reportWidgetUpdate(trigger: String, outcome: String, count: Int) {
-        runCatching {
-            AppDependencies.analytics.event(
-                name = "widget_updated",
-                extra = extraOf("trigger" to trigger, "outcome" to outcome, "count" to count),
-            )
-        }
-    }
-
-    private suspend fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
-        val views = RemoteViews(context.packageName, R.layout.widget_schedule)
-
-        val openIntent = Intent(context, MainActivity::class.java)
-        val openPi = PendingIntent.getActivity(
-            context, 0, openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        views.setOnClickPendingIntent(R.id.widget_root, openPi)
-
-        try {
-            val repo = AppDependencies.scheduleRepository
-            val group = repo.getSelectedGroup()
-            val schedule = repo.getCachedSchedule()?.schedule
-
-            views.setTextViewText(R.id.widget_group, group?.name ?: "MadiEasy")
-
-            // Размер известен только в рантайме — подбираем кегль под
-            // объём. Считаем до ветвлений, чтобы масштаб достался и пустым
-            // состояниям.
-            // Портрет: ширина ≈ MAX_WIDTH, высота ≈ MIN_HEIGHT (ландшафтные
-            // MIN_WIDTH/MAX_HEIGHT нам не годятся — в них текст вылезает).
-            // Классифицируем 1/2 строки по MAX_HEIGHT — верхняя граница
-            // надёжно отличает 1 клетку от 2.
-            val opts = manager.getAppWidgetOptions(widgetId)
-            val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
-            val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            val maxW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
-            val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-            val singleRow = maxH in 1 until SINGLE_ROW_MAX_DP
-            val portraitH = if (minH > 0) minH else maxH
-            val portraitW = if (maxW > 0) maxW else minW
-            applyTextScale(views, textScale(portraitH, portraitW, singleRow))
-
-            if (schedule == null) {
-                setEmpty(views, "Откройте приложение", "")
-                manager.updateAppWidget(widgetId, views)
-                return
-            }
-
-            val weekCalendar = repo.getCachedWeekCalendar()
-            val cachedType = repo.getCachedWeekType()
-            fun typeFor(date: LocalDate): WeekType =
-                if (!weekCalendar.isNullOrEmpty()) repo.getWeekTypeFromCalendar(date, weekCalendar) else cachedType
-
-            // График учебного процесса — сессия/каникулы/практика/праздники.
-            // Если не настроен, resolveDay всё сведёт к Regular — поведение
-            // остаётся прежним.
-            val academicCal = AppDependencies.calendarRepository.getCachedCalendar()?.calendar
-
-            val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-            val today = now.date
-            val currentMin = now.hour * 60 + now.minute
-
-            when (val todayView = resolveDay(today, schedule, academicCal, typeFor(today))) {
-                // Сегодня особый день — сессия/каникулы/практика/праздник/вне семестра.
-                is DayView.Status -> renderStatus(views, "", enrichStatus(todayView, today, academicCal))
-
-                is DayView.AllDay -> setEmpty(views, "${todayView.title}\n${todayView.label}", headerLabel("", typeFor(today)))
-
-                is DayView.Pairs -> {
-                    val slots = todayView.slots
-                    val ongoing = slots.firstOrNull { currentMin in it.startMin..it.endMin }
-                    val upcoming = slots.filter { it.startMin > currentMin }
-                    val header = headerLabel("", typeFor(today))
-                    when {
-                        // Идёт пара — текущая + следующая.
-                        ongoing != null ->
-                            renderPairs(views, listOf(ongoing) + upcoming.take(1), currentMin, true, singleRow, header)
-                        // Ещё не начались (или окно между парами) — две следующие.
-                        upcoming.isNotEmpty() ->
-                            renderPairs(views, upcoming.take(2), currentMin, true, singleRow, header)
-                        // Пары кончились: первый час держим «сегодня», потом — что дальше.
-                        currentMin < slots.maxOf { it.endMin } + GRACE_MIN ->
-                            setEmpty(views, "Пары закончились", header)
-                        else ->
-                            renderNextDay(views, today, schedule, academicCal, ::typeFor, currentMin, singleRow)
-                    }
-                }
-
-                // Сегодня без пар (выходной / пустой день) — показываем, что дальше.
-                DayView.Empty ->
-                    renderNextDay(views, today, schedule, academicCal, ::typeFor, currentMin, singleRow)
-            }
-
-        } catch (_: Exception) {
-            views.setTextViewText(R.id.widget_group, "MadiEasy")
-            setEmpty(views, "Ошибка загрузки", "")
-        }
-
-        manager.updateAppWidget(widgetId, views)
-    }
-
-    private fun bindSlot(
-        views: RemoteViews,
-        timeId: Int, countdownId: Int, subjectId: Int, roomId: Int, teacherId: Int,
-        slot: Slot, currentMin: Int, sameDay: Boolean
-    ) {
-        views.setTextViewText(timeId, slot.lesson.time)
-        val countdown = when {
-            !sameDay -> ""
-            currentMin in slot.startMin..slot.endMin -> "осталось ${formatMin(slot.endMin - currentMin)}"
-            slot.startMin > currentMin -> "через ${formatMin(slot.startMin - currentMin)}"
-            else -> ""
-        }
-        views.setTextViewText(countdownId, countdown)
-        views.setTextViewText(subjectId, slot.lesson.subject)
-        views.setTextViewText(roomId, slot.lesson.room)
-        views.setTextViewText(teacherId, slot.lesson.teacher.replace(Regex("\\s+"), " "))
-    }
-
-    private fun setEmpty(views: RemoteViews, msg: String, weekLabel: String) {
-        views.setViewVisibility(R.id.widget_lesson1, View.GONE)
-        views.setViewVisibility(R.id.widget_lesson2, View.GONE)
-        views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-        views.setTextViewText(R.id.widget_empty, msg)
-        views.setTextViewText(R.id.widget_week_type, weekLabel)
-    }
-
-    private fun renderPairs(
-        views: RemoteViews, slots: List<Slot>, currentMin: Int,
-        sameDay: Boolean, singleRow: Boolean, weekLabel: String
-    ) {
-        // Высота 1 клетка — только первая пара (текущая / первая следующая).
-        val display = if (singleRow) slots.take(1) else slots.take(2)
-        views.setTextViewText(R.id.widget_week_type, weekLabel)
-        views.setViewVisibility(R.id.widget_empty, View.GONE)
-        bindSlot(
-            views, R.id.widget_time1, R.id.widget_countdown1, R.id.widget_subject1,
-            R.id.widget_room1, R.id.widget_teacher1, display[0], currentMin, sameDay
-        )
-        views.setViewVisibility(R.id.widget_lesson1, View.VISIBLE)
-        if (display.size >= 2) {
-            bindSlot(
-                views, R.id.widget_time2, R.id.widget_countdown2, R.id.widget_subject2,
-                R.id.widget_room2, R.id.widget_teacher2, display[1], currentMin, sameDay
-            )
-            views.setViewVisibility(R.id.widget_lesson2, View.VISIBLE)
-        } else {
-            views.setViewVisibility(R.id.widget_lesson2, View.GONE)
-        }
-    }
-
-    private fun renderStatus(views: RemoteViews, dayLabel: String, status: DayView.Status) {
-        val head = if (dayLabel.isEmpty()) status.title else "$dayLabel — ${status.title}"
-        val msg = if (status.subtitle.isNullOrBlank()) head else "$head\n${status.subtitle}"
-        setEmpty(views, msg, "")
-    }
-
-    /** В день сессии подставляем в подзаголовок ближайший экзамен. */
-    private suspend fun enrichStatus(
-        status: DayView.Status, today: LocalDate, academicCal: AcademicCalendar?
-    ): DayView.Status {
-        if (DayStatusResolver.resolve(today, academicCal) != DayStatus.ExamSession) return status
-        val exams = (AppDependencies.scheduleRepository.getCachedExamSchedule()?.state
-            as? ExamScheduleState.Ready)?.exams.orEmpty()
-        val text = nextExamText(exams, today) ?: return status
-        return status.copy(subtitle = text)
-    }
-
-    /** Ближайший будущий день с содержимым: пары или особый статус. */
-    private fun renderNextDay(
-        views: RemoteViews, today: LocalDate, schedule: WeekSchedule,
-        academicCal: AcademicCalendar?, typeFor: (LocalDate) -> WeekType,
-        currentMin: Int, singleRow: Boolean
-    ) {
-        val nd = nextDay(today, schedule, academicCal, typeFor)
-        if (nd == null) {
-            setEmpty(views, "Нет пар", "")
-            return
-        }
-        val (date, view) = nd
-        val label = dayLabel(today, date)
-        when (view) {
-            is DayView.Status -> renderStatus(views, label, view)
-            is DayView.AllDay -> setEmpty(views, "${view.title}\n${view.label}", headerLabel(label, typeFor(date)))
-            is DayView.Pairs ->
-                renderPairs(views, view.slots, currentMin, false, singleRow, headerLabel(label, typeFor(date)))
-            DayView.Empty -> setEmpty(views, "Нет пар", "")
-        }
-    }
-
-    /** Первый будущий день (до 2 недель), у которого есть что показать. */
-    private fun nextDay(
-        today: LocalDate, schedule: WeekSchedule,
-        academicCal: AcademicCalendar?, typeFor: (LocalDate) -> WeekType
-    ): Pair<LocalDate, DayView>? {
-        for (i in 1..14) {
-            val date = today.plus(i, DateTimeUnit.DAY)
-            val view = resolveDay(date, schedule, academicCal, typeFor(date))
-            if (view !is DayView.Empty) return date to view
-        }
-        return null
-    }
-
-    /**
-     * Множитель кегля. Текст растёт равномерно (и в высоту, и в ширину),
-     * поэтому «влезает» = min(запас по высоте, запас по ширине): узкий 2×2
-     * ограничен шириной → базовый кегль, широкий 2×4 — высотой → крупнее.
-     * Baseline'ы — сколько контент занимает при базовых размерах; их и
-     * подкручиваем по факту на устройстве. Потолок 1.4 — консервативно,
-     * чтобы крупный текст гарантированно не вылезал за 2 клетки.
-     */
-    private fun textScale(portraitH: Int, portraitW: Int, singleRow: Boolean): Float {
-        val hBase = if (singleRow) 92f else 168f
-        val hScale = if (portraitH > 0) portraitH / hBase else 1f
-        val wScale = if (portraitW > 0) portraitW / 190f else 1f
-        return minOf(hScale, wScale).coerceIn(1f, 1.4f)
-    }
-
-    private fun applyTextScale(views: RemoteViews, scale: Float) {
-        fun set(id: Int, baseSp: Float) =
-            views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
-        set(R.id.widget_group, 12f)
-        set(R.id.widget_week_type, 10f)
-        set(R.id.widget_empty, 14f)
-        set(R.id.widget_time1, 13f)
-        set(R.id.widget_countdown1, 10f)
-        set(R.id.widget_subject1, 13f)
-        set(R.id.widget_room1, 12f)
-        set(R.id.widget_teacher1, 11f)
-        set(R.id.widget_time2, 13f)
-        set(R.id.widget_countdown2, 10f)
-        set(R.id.widget_subject2, 13f)
-        set(R.id.widget_room2, 12f)
-        set(R.id.widget_teacher2, 11f)
-    }
-
-    private fun headerLabel(dayLabel: String, type: WeekType): String {
-        val t = when (type) {
-            WeekType.NUMERATOR -> "Числ."
-            WeekType.DENOMINATOR -> "Знам."
-            WeekType.UNKNOWN -> ""
-        }
-        return listOf(dayLabel, t).filter { it.isNotEmpty() }.joinToString(" · ")
-    }
-
-    private fun dayLabel(today: LocalDate, date: LocalDate): String {
-        if (date == today.plus(1, DateTimeUnit.DAY)) return "Завтра"
-        return SHORT_WEEKDAYS[date.dayOfWeek.isoDayNumber - 1]
     }
 
     companion object {
         const val ACTION_REFRESH = "su.spyme.madieasy.WIDGET_REFRESH"
 
-        private const val GRACE_MIN = 60          // сколько «доживает» закончившийся день
-        private const val SINGLE_ROW_MAX_DP = 130 // ниже этой высоты показываем одну пару
-        private val SHORT_WEEKDAYS = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
-
-        /** «Предмет — 15 июня, 10:00» для ближайшего с [date] экзамена. */
-        private fun nextExamText(exams: List<Exam>, date: LocalDate): String? {
-            val next = exams.sortedBy { it.dateTime }.firstOrNull { it.date >= date } ?: return null
-            val t = next.dateTime
-            val time = formatTime(t.hour, t.minute)
-            return "${next.subject} — ${stringsRu().dayMonth(next.date)}, $time"
-        }
-
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** Последний снимок; содержимое виджета подписано на него. */
+        internal val snapshot = MutableStateFlow<WidgetSnapshot?>(null)
 
         // requestUpdate дёргается из нескольких мест за один пользова-
         // тельский экшен: refreshWeekTypeInBackground, конец
         // refreshFromNetwork, любой ручной refresh. Виджету хватает
         // одной перерисовки — поэтому схлопываем пачку вызовов в один
-        // broadcast не чаще раза в 5 секунд. И logcat не будет
-        // забит WIDGET_REFRESH-спамом, и домашний экран не станет
-        // перерисовываться 10 раз в секунду.
-        @Volatile private var lastBroadcastMs: Long = 0L
-        private const val THROTTLE_MS = 5_000L
+        // broadcast через секунду после последнего вызова: последний
+        // (например, вторая смена темы подряд) не теряется.
+        private var pending: Job? = null
 
+        @Synchronized
         fun requestUpdate(context: Context) {
-            val now = System.currentTimeMillis()
-            if (now - lastBroadcastMs < THROTTLE_MS) return
-            lastBroadcastMs = now
-            val intent = Intent(context, ScheduleWidget::class.java).apply {
-                action = ACTION_REFRESH
-            }
-            context.sendBroadcast(intent)
-        }
-
-        /** Пара с распарсенными границами (минуты от начала суток). */
-        private data class Slot(val lesson: Lesson, val startMin: Int, val endMin: Int)
-
-        /** Что показывать за дату: пары, особый статус (сессия/каникулы/…) или ничего. */
-        private sealed interface DayView {
-            data class Pairs(val slots: List<Slot>) : DayView
-            data class Status(val title: String, val subtitle: String?) : DayView
-            /** Полнодневное занятие в день без пар — учебный день, шапка как у пар. */
-            data class AllDay(val title: String, val label: String) : DayView
-            object Empty : DayView
-        }
-
-        /**
-         * Сводит расписание и график учебного процесса к одному ответу.
-         * Особые статусы (сессия/каникулы/практика/праздник/вне семестра)
-         * важнее недельного шаблона: в эти дни пар нет, показываем статус.
-         */
-        private fun resolveDay(
-            date: LocalDate, schedule: WeekSchedule,
-            academicCal: AcademicCalendar?, weekType: WeekType
-        ): DayView = when (val status = DayStatusResolver.resolve(date, academicCal)) {
-            DayStatus.Weekend -> DayView.Empty
-            is DayStatus.Holiday -> DayView.Status("Праздничный день", status.rangeText)
-            is DayStatus.Vacation -> DayView.Status("Каникулы", status.rawTitle)
-            is DayStatus.Internship -> DayView.Status("Практика", status.rawTitle)
-            DayStatus.ExamSession -> DayView.Status("Экзаменационная сессия", null)
-            DayStatus.NotInSemester -> DayView.Status("Семестр ещё не начался или уже закончился", null)
-            DayStatus.Regular -> {
-                val slots = slotsForDate(date, schedule, weekType)
-                // День без пар, но с полнодневным занятием («День самостоятельной
-                // работы») — показываем его. В день с парами места хватает только
-                // на пары.
-                val allDay = schedule.allDayOn(date, weekType).firstOrNull()
-                when {
-                    slots.isNotEmpty() -> DayView.Pairs(slots)
-                    allDay != null -> DayView.AllDay(allDay.title, allDayLabel(allDay, stringsRu()))
-                    else -> DayView.Empty
-                }
+            pending?.cancel()
+            pending = scope.launch {
+                delay(1_000)
+                context.sendBroadcast(Intent(context, ScheduleWidget::class.java).setAction(ACTION_REFRESH))
             }
         }
 
-        /** Отфильтрованные по типу недели пары конкретной даты, по времени. */
-        private fun slotsForDate(date: LocalDate, schedule: WeekSchedule, weekType: WeekType): List<Slot> =
-            schedule.lessonsOn(date, weekType)
-                .mapNotNull { l -> lessonMinutes(l.time)?.let { Slot(l, it.first, it.second) } }
-                .sortedBy { it.startMin }
-
-        private fun formatMin(totalMin: Int): String {
-            val h = totalMin / 60
-            val m = totalMin % 60
-            return if (h > 0) "${h}ч ${m}м" else "${m}м"
+        /**
+         * Пересобирает снимок и ставит будильник на следующую его запись —
+         * момент, когда картинка поменяется (начало/конец пары, полночь).
+         * RemoteViews сам себя не перерисовывает, а updatePeriodMillis
+         * батчится и плавает в Doze — поэтому точный будильник.
+         */
+        internal suspend fun reload(context: Context): WidgetSnapshot {
+            val s = runCatching { loadWidgetSnapshot() }.getOrElse { snapshot.value ?: throw it }
+            snapshot.value = s
+            runCatching { armAlarm(context, s.entries.getOrNull(1)?.at ?: nextMidnightMillis()) }
+            return s
         }
 
-        /**
-         * Одноразовый алярм на ближайший момент, когда содержимое виджета
-         * должно поменяться: начало/конец пары, «час после последней пары»
-         * (переключение на завтра), иначе — на полночь. Перевзводится на
-         * каждый свой же выстрел (onReceive) и на onUpdate.
-         *
-         * Значение current/next и обратный отсчёт считаются в момент
-         * рендера и «замерзают» до следующего триггера — RemoteViews сам
-         * себя не перерисовывает. Поэтому ставим триггер ровно на границу,
-         * а не полагаемся на updatePeriodMillis (батчится, плавает в Doze).
-         */
-        suspend fun scheduleNextRefresh(context: Context) {
+        private fun reportWidgetUpdate(trigger: String, count: Int) {
+            runCatching {
+                AppDependencies.analytics.event(
+                    name = "widget_updated",
+                    extra = extraOf("trigger" to trigger, "outcome" to "ok", "count" to count),
+                )
+            }
+        }
+
+        private fun nextMidnightMillis(): Long {
             val tz = TimeZone.currentSystemDefault()
-            val triggerMillis = runCatching { computeNextRefreshMillis(tz) }
-                .getOrElse { nextMidnightMillis(tz) }
-            armAlarm(context, triggerMillis)
+            val tomorrow = Clock.System.now().toLocalDateTime(tz).date.plus(1, DateTimeUnit.DAY)
+            return tomorrow.atStartOfDayIn(tz).toEpochMilliseconds() + 60_000
         }
 
-        private suspend fun computeNextRefreshMillis(tz: TimeZone): Long {
-            val now = Clock.System.now().toLocalDateTime(tz)
-            val today = now.date
-            val currentMin = now.hour * 60 + now.minute
-
-            val repo = AppDependencies.scheduleRepository
-            val schedule = repo.getCachedSchedule()?.schedule ?: return nextMidnightMillis(tz)
-            val weekCalendar = repo.getCachedWeekCalendar()
-            val todayType = if (!weekCalendar.isNullOrEmpty())
-                repo.getWeekTypeFromCalendar(today, weekCalendar) else repo.getCachedWeekType()
-            val academicCal = AppDependencies.calendarRepository.getCachedCalendar()?.calendar
-
-            // Особый день (сессия/каникулы/…) — границ пар нет, ждём полночь.
-            val slots = when (val view = resolveDay(today, schedule, academicCal, todayType)) {
-                is DayView.Pairs -> view.slots
-                else -> return nextMidnightMillis(tz)
-            }
-
-            // Границы — все начала и концы пар строго после текущей минуты.
-            val boundaries = slots.flatMap { listOf(it.startMin, it.endMin) }
-                .filter { it > currentMin }
-                .sorted()
-
-            val minuteOfDay = boundaries.firstOrNull() ?: run {
-                val lastEnd = slots.maxOfOrNull { it.endMin }
-                if (lastEnd != null && currentMin < lastEnd + GRACE_MIN && lastEnd + GRACE_MIN < 24 * 60)
-                    lastEnd + GRACE_MIN
-                else return nextMidnightMillis(tz)
-            }
-
-            val trigger = LocalDateTime(
-                today.year, today.monthNumber, today.dayOfMonth,
-                minuteOfDay / 60, minuteOfDay % 60
-            ).toInstant(tz).toEpochMilliseconds() + 5_000
-
-            // Страховка от петли: триггер обязан быть в будущем.
-            return if (trigger <= Clock.System.now().toEpochMilliseconds() + 1_000)
-                nextMidnightMillis(tz) else trigger
-        }
-
-        private fun nextMidnightMillis(tz: TimeZone): Long {
-            val now = Clock.System.now().toLocalDateTime(tz)
-            val tomorrow = now.date.plus(1, DateTimeUnit.DAY)
-            return LocalDateTime(tomorrow.year, tomorrow.monthNumber, tomorrow.dayOfMonth, 0, 1)
-                .toInstant(tz).toEpochMilliseconds()
-        }
-
-        private fun armAlarm(context: Context, triggerMillis: Long) {
-            val intent = Intent(context, ScheduleWidget::class.java).apply { action = ACTION_REFRESH }
+        private fun armAlarm(context: Context, atMillis: Long) {
+            // +5 с: будильник на самой границе иногда срабатывает на минуту раньше неё.
+            val trigger = atMillis + 5_000
             val pi = PendingIntent.getBroadcast(
-                context, 9999, intent,
+                context, 9999, Intent(context, ScheduleWidget::class.java).setAction(ACTION_REFRESH),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val alarm = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-
-            val canExact = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
-                alarm.canScheduleExactAlarms()
+            val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms()
             try {
-                if (canExact) {
-                    alarm.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-                } else {
-                    alarm.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-                }
+                if (canExact) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+                else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
             } catch (_: SecurityException) {
-                runCatching {
-                    alarm.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerMillis, pi)
+                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+            }
+        }
+    }
+}
+
+class ScheduleGlanceWidget : GlanceAppWidget() {
+
+    // Glance сам выбирает самый крупный из размеров, что влезает; раскладку
+    // по размеру выбирает WidgetContent.
+    override val sizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(110.dp, 48.dp), DpSize(250.dp, 48.dp),
+            DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp),
+            DpSize(110.dp, 220.dp), DpSize(250.dp, 220.dp),
+        )
+    )
+
+    // Своё состояние Glance не нужно: всё лежит в снимке. Без этого Glance
+    // заводит DataStore на каждый виджет и падает на «multiple DataStores».
+    override val stateDefinition = null
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        ScheduleWidget.reload(context)
+        provideContent {
+            val s by ScheduleWidget.snapshot.collectAsState()
+            s?.let { WidgetContent(it) }
+        }
+    }
+}
+
+/** Цвета палитры приложения; при теме «Системная» день и ночь различаются. */
+private class Palette(private val s: WidgetSnapshot) {
+    private fun of(role: (CustomThemeColors) -> Long) =
+        ColorProvider(day = Color(role(s.light)), night = Color(role(s.dark)))
+
+    val background = of { it.surface }
+    val text = of { it.onSurface }
+    val muted = of { it.onSurfaceVariant }
+    val accent = of { it.primary }
+    val room = of { it.secondary }
+    val highlight = of { it.primaryContainer }
+    val onHighlight = of { it.onPrimaryContainer }
+}
+
+@Composable
+private fun WidgetContent(s: WidgetSnapshot) {
+    val p = Palette(s)
+    val e = s.entries.first()
+    val size = LocalSize.current
+    val compact = size.height < 100.dp
+    val narrow = size.width < 180.dp
+    Column(
+        modifier = GlanceModifier.fillMaxSize()
+            .appWidgetBackground()
+            .background(p.background)
+            .cornerRadius(20.dp)
+            .padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 12.dp)
+            .clickable(actionStartActivity<MainActivity>()),
+        verticalAlignment = if (compact) Alignment.CenterVertically else Alignment.Top,
+    ) {
+        when {
+            compact -> OneLine(s, e, p)
+            e.message != null -> {
+                Header(s, e, p, narrow)
+                Message(e, p, narrow)
+            }
+            size.height < 200.dp -> {
+                Header(s, e, p, narrow)
+                Spacer(GlanceModifier.height(6.dp))
+                // Пара в фокусе крупно; если шире квадрата — следующая одной строкой под ней.
+                LessonBlock(e.lessons[e.focus], label(s, e, e.focus), p, narrow)
+                e.lessons.getOrNull(e.focus + 1)?.takeIf { !narrow }?.let {
+                    Spacer(GlanceModifier.height(8.dp))
+                    LessonLine(it, label(s, e, e.focus + 1), p)
                 }
+            }
+            else -> {
+                Header(s, e, p, narrow)
+                Spacer(GlanceModifier.height(6.dp))
+                // Весь день: прошедшие пары приглушены, пара в фокусе подсвечена.
+                LazyColumn {
+                    itemsIndexed(e.lessons) { i, lesson ->
+                        Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                            DayRow(lesson, label(s, e, i), past = i < e.focus, focused = i == e.focus, p = p)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** «Сейчас» / «Далее» — только для сегодняшних пар; у завтрашних день в шапке. */
+private fun label(s: WidgetSnapshot, e: WidgetEntry, index: Int): String = when {
+    e.day.isNotEmpty() -> ""
+    index == e.focus -> if (e.ongoing) s.nowLabel else s.nextLabel
+    index == e.focus + 1 && e.ongoing -> s.nextLabel
+    else -> ""
+}
+
+private fun style(color: ColorProvider, size: TextUnit, bold: Boolean = false) =
+    TextStyle(color = color, fontSize = size, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+
+@Composable
+private fun Header(s: WidgetSnapshot, e: WidgetEntry, p: Palette, narrow: Boolean) {
+    val subtitle = listOf(e.day, e.week).filter { it.isNotEmpty() }.joinToString(" · ")
+    // В узком виджете день и неделя уходят второй строкой, иначе съедают имя группы.
+    if (narrow) {
+        Text(s.group, style = style(p.accent, 13.sp, bold = true), maxLines = 1)
+        if (subtitle.isNotEmpty()) Text(subtitle, style = style(p.muted, 11.sp), maxLines = 1)
+        return
+    }
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(s.group, GlanceModifier.defaultWeight(), style(p.accent, 13.sp, bold = true), maxLines = 1)
+        Text(subtitle, style = style(p.muted, 11.sp), maxLines = 1)
+    }
+}
+
+@Composable
+private fun Message(e: WidgetEntry, p: Palette, narrow: Boolean) {
+    Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Text(e.message.orEmpty(), style = style(p.text, if (narrow) 14.sp else 15.sp, bold = true), maxLines = 3)
+        e.detail?.takeIf { it.isNotBlank() }?.let {
+            Spacer(GlanceModifier.height(2.dp))
+            Text(it, style = style(p.muted, 12.sp), maxLines = 3)
+        }
+    }
+}
+
+@Composable
+private fun OneLine(s: WidgetSnapshot, e: WidgetEntry, p: Palette) {
+    val lesson = e.lessons.getOrNull(e.focus)
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // «Завтра» / «Пн, 20 октября» — чтобы не принять завтрашнюю пару за сегодняшнюю.
+        if (e.day.isNotEmpty() && lesson != null) {
+            Text(e.day, style = style(p.muted, 13.sp), maxLines = 1)
+            Spacer(GlanceModifier.width(8.dp))
+        }
+        if (lesson == null) {
+            Text(s.group, style = style(p.accent, 13.sp, bold = true), maxLines = 1)
+            Spacer(GlanceModifier.width(8.dp))
+            Text(
+                listOf(e.day, e.message.orEmpty()).filter { it.isNotEmpty() }.joinToString(": "),
+                style = style(p.text, 13.sp), maxLines = 1,
+            )
+        } else {
+            Text(lesson.time.substringBefore('–'), style = style(p.accent, 14.sp, bold = true))
+            Spacer(GlanceModifier.width(8.dp))
+            Text(lesson.room, style = style(p.room, 14.sp, bold = true), maxLines = 1)
+            Spacer(GlanceModifier.width(8.dp))
+            Text(lesson.subject, GlanceModifier.defaultWeight(), style(p.text, 14.sp), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun LessonBlock(lesson: WidgetLesson, label: String, p: Palette, narrow: Boolean) {
+    Column(GlanceModifier.fillMaxWidth()) {
+        // В квадрате метка — своей строкой: рядом со временем «Сейчас» рвётся по буквам.
+        if (narrow && label.isNotEmpty()) Text(label, style = style(p.muted, 11.sp), maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(lesson.time, style = style(p.accent, 13.sp, bold = true), maxLines = 1)
+            if (!narrow && label.isNotEmpty()) {
+                Spacer(GlanceModifier.width(8.dp))
+                Text(label, style = style(p.muted, 11.sp), maxLines = 1)
+            }
+        }
+        Text(lesson.subject, style = style(p.text, 14.sp), maxLines = if (narrow) 3 else 2)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(lesson.room, style = style(p.room, 13.sp, bold = true), maxLines = 1)
+            Spacer(GlanceModifier.width(8.dp))
+            Text(lesson.teacher, style = style(p.muted, 12.sp), maxLines = 1)
+        }
+    }
+}
+
+/** Следующая пара в среднем виджете: «11:35 · 373 · История России» одной строкой. */
+@Composable
+private fun LessonLine(lesson: WidgetLesson, label: String, p: Palette) {
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (label.isNotEmpty()) {
+            Text(label, style = style(p.muted, 11.sp), maxLines = 1)
+            Spacer(GlanceModifier.width(8.dp))
+        }
+        Text(lesson.time.substringBefore('–'), style = style(p.accent, 13.sp, bold = true))
+        Spacer(GlanceModifier.width(8.dp))
+        Text(lesson.room, style = style(p.room, 13.sp, bold = true), maxLines = 1)
+        Spacer(GlanceModifier.width(8.dp))
+        Text(lesson.subject, GlanceModifier.defaultWeight(), style(p.text, 13.sp), maxLines = 1)
+    }
+}
+
+@Composable
+private fun DayRow(lesson: WidgetLesson, label: String, past: Boolean, focused: Boolean, p: Palette) {
+    val main = if (focused) p.onHighlight else if (past) p.muted else p.text
+    val modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+    Row(
+        if (focused) modifier.background(p.highlight).cornerRadius(12.dp) else modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(GlanceModifier.width(52.dp)) {
+            Text(lesson.time.substringBefore('–'), style = style(if (past) p.muted else p.accent, 13.sp, bold = true))
+            Text(lesson.time.substringAfter('–'), style = style(p.muted, 11.sp))
+        }
+        Column(GlanceModifier.defaultWeight()) {
+            Text(lesson.subject, style = style(main, 14.sp, bold = focused), maxLines = 2)
+            Row {
+                Text(lesson.room, style = style(if (past) p.muted else p.room, 12.sp, bold = true), maxLines = 1)
+                Spacer(GlanceModifier.width(8.dp))
+                Text(listOf(label, lesson.teacher).filter { it.isNotEmpty() }.joinToString(" · "), style = style(p.muted, 12.sp), maxLines = 1)
             }
         }
     }

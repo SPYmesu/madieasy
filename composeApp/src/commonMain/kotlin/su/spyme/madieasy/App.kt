@@ -127,6 +127,10 @@ fun App() {
     val customColors by AppDependencies.settingsRepository.customColorsFlow.collectAsState(
         initial = su.spyme.madieasy.data.model.CustomThemeColors()
     )
+    // Виджет красится темой приложения и говорит на его языке.
+    androidx.compose.runtime.LaunchedEffect(settings.themeMode, settings.language, customColors) {
+        runCatching { refreshWidget() }
+    }
 
     // Шлём событие `app_started` один раз при запуске. По этому событию
     // в Loki строятся не только панели DAU (по `name="app_started"`),
