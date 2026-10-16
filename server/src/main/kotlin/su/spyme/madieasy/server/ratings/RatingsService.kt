@@ -4,42 +4,17 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.data.model.RatingEntry
+import su.spyme.madieasy.data.model.Ratings
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
-
-/**
- * Строка рейтинга. Равное число пользователей — одно место, следующее идёт
- * без пропуска (5, 5, 6). [devices] — сколько из них с ПК, Android и iOS;
- * есть только у групп.
- */
-@Serializable
-data class RatingEntry(
-    val name: String,
-    val users: Int,
-    val place: Int,
-    val devices: Map<String, Int>? = null,
-)
-
-/**
- * Ответ `/api/ratings`. [groups], [devices] и [sources] — null, когда
- * статистика недоступна; донатеры от неё не зависят и есть всегда.
- */
-@Serializable
-data class Ratings(
-    val days: Int,
-    val groups: List<RatingEntry>? = null,
-    val devices: List<RatingEntry>? = null,
-    val sources: List<RatingEntry>? = null,
-    val donors: List<String> = emptyList(),
-)
 
 /** Периоды, за которые считаются рейтинги. */
 val RATING_DAYS = setOf(1, 7, 30)
@@ -147,7 +122,8 @@ class RatingsService(
         upstreamUrl != null -> {
             val body = client.get("$upstreamUrl/api/ratings") { parameter("days", days) }.bodyAsText()
             val r = json.decodeFromString<Ratings>(body)
-            if (r.groups != null && r.devices != null && r.sources != null) Stats(r.groups, r.devices, r.sources) else null
+            val (groups, devices, sources) = Triple(r.groups, r.devices, r.sources)
+            if (groups != null && devices != null && sources != null) Stats(groups, devices, sources) else null
         }
         else -> null
     }
