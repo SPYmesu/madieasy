@@ -173,11 +173,12 @@ function createMap({ onSelect, floorsOnly = false }) {
         hidePopup();
         onHide = onClose;
         const btn = (label, fn, cls) => el(`button.btn.${cls}`, { type: 'button', onClick: () => { hidePopup(); fn(); } }, label);
-        // Этаж — если его нет в самом названии («Актовый зал (ГК, 3 этаж)»).
+        // Как у кабинетов: имя, под ним корпус и этаж. У именных помещений
+        // этаж уже в названии («Актовый зал (ГК, 3 этаж)») — его оттуда убираем.
         const where = layerLabel(`${point.building}:${point.floor}`);
         popup.replaceChildren(
-            el('b', null, point.displayName),
-            point.displayName.includes(where) ? null : el('small', null, where),
+            el('b', null, point.displayName.replace(` (${where})`, '')),
+            el('small', null, where),
             el('div.nav-point-acts', null,
                 btn(t('navFromHere'), onFrom, 'btn-tonal'),
                 btn(t('navToHere'), onTo, 'btn-primary'),
