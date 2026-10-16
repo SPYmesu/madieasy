@@ -30,4 +30,22 @@ class FindTeacherTest {
     fun unknownNameIsNull() {
         assertNull(findTeacher(merged, "Нетакого Н.Н."))
     }
+
+    @Test
+    fun fullNameFromDirectoryReplacesShortOne() {
+        val names = mapOf(normalizeTeacherKey("Очный Олег Олегович") to "Очный Олег Олегович")
+        val withNames = mergeTeachers(listOf(Teacher(8, "Очный О.О."), Teacher(9, "Краткий К.К.")), emptyList(), names)
+        val full = withNames.first { it.fullTimeId == 8 }
+        assertEquals("Очный Олег Олегович", full.displayName)
+        // Расписание грузится по короткому имени из списка МАДИ.
+        assertEquals("Очный О.О.", full.fullTimeName)
+        // Нет в словаре (или словарь не загрузился) — короткое имя.
+        assertEquals("Краткий К.К.", withNames.first { it.fullTimeId == 9 }.displayName)
+        assertEquals(full, findTeacher(withNames, "Очный О.О."))
+    }
+
+    @Test
+    fun yoAndYeGiveTheSameKey() {
+        assertEquals(normalizeTeacherKey("Подберезкин А.А."), normalizeTeacherKey("Подберёзкин Александр Александрович"))
+    }
 }

@@ -14,7 +14,7 @@ import { icons } from '../icons.js';
 import { roomBadge } from '../nav-helpers.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
-    mergeTeachers, loadZaochTeacherKeys, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
+    loadAllTeachers, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
     teacherHref,
     searchMatches,
 } from '../subject.js';
@@ -104,14 +104,8 @@ export async function renderTeacherSearch(params) {
         state.error = null;
         renderList();
         try {
-            const [fullTime, extramural, favs] = await Promise.all([
-                api.teachers(),
-                // Заочная статика может быть не выложена — это не повод
-                // терять весь очный список, как было с общим Promise.all.
-                loadZaochTeacherKeys(api).catch(() => []),
-                getFavorites(),
-            ]);
-            state.all = mergeTeachers(fullTime, extramural);
+            const [all, favs] = await Promise.all([loadAllTeachers(api), getFavorites()]);
+            state.all = all;
             state.favs = favs;
         } catch (e) {
             state.error = errorText(e);

@@ -9,9 +9,9 @@ import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.GroupChoice
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.mergeGroupChoices
-import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.repository.ScheduleRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
+import su.spyme.madieasy.data.repository.loadAllTeachers
 import su.spyme.madieasy.data.repository.ZaochRepository
 
 enum class SubjectRole { STUDENT, TEACHER }
@@ -112,9 +112,7 @@ class GroupSelectionViewModel(
             _isLoading.value = true
             _error.value = null
             try {
-                val fullTime = teacherRepository.getTeachers()
-                val extramural = runCatching { zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
-                allTeachers = mergeTeachers(fullTime, extramural)
+                allTeachers = loadAllTeachers(teacherRepository, zaochRepository)
                 teachersLoaded = true
                 applyFilter()
             } catch (e: Exception) {

@@ -51,4 +51,16 @@ class NavigationPoiTest {
         assertEquals("Туалет (М)", service.roomInfo("poi-wc-m-1-glk-1f")?.room?.displayName)
         assertNull(service.roomInfo("999"))
     }
+
+    @Test
+    fun `полные ФИО сотрудников — только однозначные`() {
+        assertEquals(
+            mapOf(
+                "z9_test_nonexistent|ии" to "Z9_TEST_NONEXISTENT Иван Иванович",
+                // Один человек в двух написаниях — одно имя; «ё» в ключе — как «е».
+                "тестов|пи" to "Тестов Пётр Иванович",
+            ),
+            service.teacherFullNames,
+        )
+    }
 }

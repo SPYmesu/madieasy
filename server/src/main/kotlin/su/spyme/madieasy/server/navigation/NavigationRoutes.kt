@@ -36,6 +36,13 @@ fun Route.navigationRoutes(
     service: NavigationService,
     publicBaseUrl: String = "https://madieasy.spyme.su",
 ) {
+    // Полные ФИО преподавателей для списков приложения и webapp. Не за гейтом
+    // client=web: нативное приложение берёт их само, а без ответа живёт
+    // с короткими именами из расписания.
+    get("/api/teachers/full-names") {
+        call.respond(service.teacherFullNames)
+    }
+
     route("/api/navigation") {
         // Демо-фаза: навигация отдаётся только webapp-клиенту (метку client=web
         // шлёт webapp по deep-link). Нативное приложение метку не шлёт → у него

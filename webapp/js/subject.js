@@ -17,8 +17,9 @@ export function stripKafedra(name) {
 
 // Ключ «фамилия|инициалы» для матчинга «Аббасов Э.М.» и
 // «Аббасов Эльшан Магеррам оглы (Кафедра)» (зеркало normalizeTeacherKey).
+// «Ё» — как «е»: madi.ru пишет «Подберёзкин», расписание — «Подберезкин».
 export function normalizeTeacherKey(name) {
-    const clean = name.split('(')[0].trim();
+    const clean = name.split('(')[0].trim().replace(/ё/g, 'е').replace(/Ё/g, 'Е');
     const parts = clean.split(/\s+/).filter(Boolean);
     if (!parts.length) return name.trim().toLowerCase();
     const surname = parts[0].toLowerCase();
@@ -41,12 +42,14 @@ export function mergeGroupChoices(fullTime, extramural) {
 }
 
 // Очные (api.teachers(): {id,name}) + заочные ключи → единый список,
-// матч по ФИО, полное имя из заочного источника.
-export function mergeTeachers(fullTime, extramuralKeys) {
+// матч по ФИО, полное имя из заочного источника, иначе из fullNames
+// (ключ → ФИО с madi.ru), иначе короткое из расписания.
+export function mergeTeachers(fullTime, extramuralKeys, fullNames = {}) {
     const byKey = new Map();
     for (const t of fullTime) {
-        byKey.set(normalizeTeacherKey(t.name), {
-            displayName: t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
+        const key = normalizeTeacherKey(t.name);
+        byKey.set(key, {
+            displayName: fullNames[key] || t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
         });
     }
     for (const raw of extramuralKeys) {
@@ -128,6 +131,19 @@ export async function loadZaochGroupKeys(api) {
 }
 export async function loadZaochTeacherKeys(api) {
     try { return zaochKeysOf(await api.zaochIndex(), ZAOCH_TEACHER_SECTIONS[0]); } catch { return []; }
+}
+
+/**
+ * Единый список преподавателей. Без очного списка — ошибка; заочные и полные
+ * ФИО — по возможности: их нет, и список просто короче или с короткими именами.
+ */
+export async function loadAllTeachers(api) {
+    const [fullTime, extramural, fullNames] = await Promise.all([
+        api.teachers(),
+        loadZaochTeacherKeys(api),
+        api.teacherFullNames().catch(() => ({})),
+    ]);
+    return mergeTeachers(fullTime || [], extramural, fullNames || {});
 }
 
 // Год начала учебного года, в который попадает дата: новый идёт с 1 сентября.

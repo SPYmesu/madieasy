@@ -47,10 +47,11 @@ data class GroupChoice(val name: String, val fullTimeId: Int?) {
  * сматчить очную запись «Аббасов Э.М.» и заочную «Аббасов Эльшан
  * Магеррам оглы (Кафедра)». Кафедра в скобках отбрасывается; из имени и
  * отчества берутся первые буквы (для «оглы/кызы» лишние инициалы
- * отсекаются `take(2)`).
+ * отсекаются `take(2)`). «Ё» — как «е»: madi.ru пишет «Подберёзкин», а
+ * расписание — «Подберезкин».
  */
 fun normalizeTeacherKey(name: String): String {
-    val clean = name.substringBefore('(').trim()
+    val clean = name.substringBefore('(').trim().replace('ё', 'е').replace('Ё', 'Е')
     val parts = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
     if (parts.isEmpty()) return name.trim().lowercase()
     val surname = parts[0].lowercase()
@@ -87,14 +88,20 @@ fun mergeGroupChoices(fullTime: List<Group>, extramural: List<String>): List<Gro
 /**
  * Объединяет очных и заочных преподавателей по ключу [normalizeTeacherKey].
  * Если человек есть в обоих источниках — одна запись с полным ФИО (из
- * заочного) и обоими идентификаторами.
+ * заочного) и обоими идентификаторами. Очному без заочной записи полное
+ * ФИО берётся из [fullNames] (ключ → ФИО, с madi.ru); нет там — остаётся
+ * короткое из расписания.
  */
-fun mergeTeachers(fullTime: List<Teacher>, extramuralKeys: List<String>): List<ScheduleSubject.Teacher> {
+fun mergeTeachers(
+    fullTime: List<Teacher>,
+    extramuralKeys: List<String>,
+    fullNames: Map<String, String> = emptyMap(),
+): List<ScheduleSubject.Teacher> {
     val byKey = LinkedHashMap<String, ScheduleSubject.Teacher>()
     for (t in fullTime) {
         val key = normalizeTeacherKey(t.name)
         byKey[key] = ScheduleSubject.Teacher(
-            displayName = t.name, fullTimeId = t.id, fullTimeName = t.name
+            displayName = fullNames[key] ?: t.name, fullTimeId = t.id, fullTimeName = t.name
         )
     }
     for (raw in extramuralKeys) {

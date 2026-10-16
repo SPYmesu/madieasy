@@ -11,6 +11,8 @@ import kotlinx.datetime.todayIn
 import su.spyme.madieasy.data.model.ZaochIndex
 import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.model.ZaochTable
+import su.spyme.madieasy.data.model.ScheduleSubject
+import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.model.parseZaochLessons
 
 /**
@@ -23,18 +25,30 @@ class ZaochRepository(
     private val client: HttpClient,
     baseUrl: String,
 ) {
-    private val base = baseUrl.trimEnd('/') + "/assets/generated/zaoch"
+    private val origin = baseUrl.trimEnd('/')
+    private val base = "$origin/assets/generated/zaoch"
     // Парсим тело как текст, а не через .body<T>(): статика отдаётся с
     // Content-Type text/html, и ContentNegotiation на неё не срабатывает.
 
     private val mutex = Mutex()
     private var index: ZaochIndex? = null
     private val tables = mutableMapOf<String, Map<String, ZaochTable>>()
+    private var fullNames: Map<String, String>? = null
 
     suspend fun getIndex(): ZaochIndex = mutex.withLock {
         index ?: repoJson.decodeFromString<ZaochIndex>(
             client.get("$base/index.json").bodyAsText()
         ).also { index = it }
+    }
+
+    /**
+     * Полные ФИО преподавателей с madi.ru: ключ `normalizeTeacherKey` → ФИО.
+     * Неудачный запрос не запоминаем — спросим при следующем списке.
+     */
+    suspend fun getTeacherFullNames(): Map<String, String> = mutex.withLock {
+        fullNames ?: repoJson.decodeFromString<Map<String, String>>(
+            client.get("$origin/api/teachers/full-names").bodyAsText()
+        ).also { fullNames = it }
     }
 
     /** Все таблицы секции за период: ключ (группа/препод) → таблица. */
@@ -83,4 +97,16 @@ class ZaochRepository(
         // Экзаменационные (сессионные) секции — помечаем пары как экзамены.
         val EXAM_SECTIONS = setOf("18", "16")
     }
+}
+
+/**
+ * Единый список преподавателей: очные из МАДИ (без них — ошибка), заочные и
+ * полные ФИО с нашего сервера — по возможности. Сервер лежит — список тот же,
+ * только без заочных и с короткими именами.
+ */
+suspend fun loadAllTeachers(teachers: TeacherRepository, zaoch: ZaochRepository): List<ScheduleSubject.Teacher> {
+    val fullTime = teachers.getTeachers()
+    val extramural = runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList())
+    val fullNames = runCatching { zaoch.getTeacherFullNames() }.getOrDefault(emptyMap())
+    return mergeTeachers(fullTime, extramural, fullNames)
 }

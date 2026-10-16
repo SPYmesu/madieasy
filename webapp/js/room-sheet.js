@@ -12,7 +12,7 @@ import { icons } from './icons.js';
 import { openLink } from './platform.js';
 import { todayLocal, dayIndex, currentMinutes, parseTimeRange, shouldShowLesson, currentWeekType } from './dateutil.js';
 import { roomSlotRow, normalizeRoom } from './screens/room-search.js';
-import { findTeacher, loadZaochTeacherKeys, mergeTeachers, teacherHref } from './subject.js';
+import { findTeacher, loadAllTeachers, teacherHref } from './subject.js';
 
 /**
  * @param {object} opts
@@ -106,10 +106,7 @@ let teachersRequest = null;
 
 /** Список преподавателей тот же, что у «Найти преподавателя» на карточке пары. */
 function loadTeachers() {
-    teachersRequest ??= Promise.all([
-        api.teachers().catch(() => []),
-        loadZaochTeacherKeys(api).catch(() => []),
-    ]).then(([fullTime, extramural]) => mergeTeachers(fullTime || [], extramural));
+    teachersRequest ??= loadAllTeachers(api).catch(() => { teachersRequest = null; return []; });
     return teachersRequest;
 }
 

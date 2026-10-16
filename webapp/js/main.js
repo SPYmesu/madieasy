@@ -10,7 +10,7 @@ import { atom } from './state.js';
 import { initRouter, navigate, onBeforeRoute, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
-import { loadZaochTeacherKeys, mergeTeachers } from './subject.js';
+import { loadAllTeachers } from './subject.js';
 import {
     platformName, isVkMobile, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
 } from './platform.js';
@@ -389,8 +389,8 @@ function healPlaceholderGroup() {
 // Расписанию преподавателя нужно имя, а в ссылке только id — заглушкой,
 // как у группы, не обойтись. Выбор ставим, когда придёт список.
 function selectTeacherById(id) {
-    Promise.all([api.teachers(), loadZaochTeacherKeys(api).catch(() => [])]).then(([fullTime, extramural]) => {
-        const found = mergeTeachers(fullTime, extramural).find(t => t.fullTimeId === id);
+    loadAllTeachers(api).then(all => {
+        const found = all.find(t => t.fullTimeId === id);
         if (!found || appState.selectedSubject.get()) return;
         appState.selectedSubject.set(found);
         navigate('#/schedule', { replace: true });

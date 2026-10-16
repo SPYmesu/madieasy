@@ -5,8 +5,8 @@ import { appState } from '../main.js';
 import { navigate, back } from '../router.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
-    mergeGroupChoices, mergeTeachers,
-    loadZaochGroupKeys, loadZaochTeacherKeys,
+    mergeGroupChoices, loadAllTeachers,
+    loadZaochGroupKeys,
     searchMatches,
 } from '../subject.js';
 
@@ -135,13 +135,7 @@ export async function renderGroupSelection() {
         state.error = null;
         rerenderShell();
         try {
-            const [fullTime, extramural] = await Promise.all([
-                api.teachers(),
-                // Заочная статика может быть не выложена — терять из-за
-                // этого весь очный список не за что.
-                loadZaochTeacherKeys(api).catch(() => []),
-            ]);
-            state.teachers = mergeTeachers(fullTime, extramural);
+            state.teachers = await loadAllTeachers(api);
             state.teachersLoaded = true;
         } catch (e) {
             state.error = errorText(e);

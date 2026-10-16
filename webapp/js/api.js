@@ -74,6 +74,8 @@ export const api = {
 
     // Преподаватели
     teachers:        ()           => request('/api/teachers'),
+    // Ключ «фамилия|инициалы» → полное ФИО с madi.ru (кафедры навигатора).
+    teacherFullNames: ()          => request('/api/teachers/full-names'),
     teacherSchedule: (id, name)   => request(`/api/teachers/${id}/schedule`, { query: { name } }),
     teacherExams:    (id, name)   => request(`/api/teachers/${id}/exams`, { query: { name } }),
 

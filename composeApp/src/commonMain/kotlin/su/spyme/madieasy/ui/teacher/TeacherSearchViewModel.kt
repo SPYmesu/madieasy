@@ -11,9 +11,9 @@ import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.Teacher
-import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
+import su.spyme.madieasy.data.repository.loadAllTeachers
 import su.spyme.madieasy.data.repository.ZaochRepository
 
 class TeacherSearchViewModel(
@@ -60,9 +60,7 @@ class TeacherSearchViewModel(
             _isLoading.value = true
             _error.value = null
             try {
-                val fullTime = repository.getTeachers()
-                val extramural = runCatching { zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
-                _allTeachers.value = mergeTeachers(fullTime, extramural)
+                _allTeachers.value = loadAllTeachers(repository, zaochRepository)
             } catch (e: Exception) {
                 _error.value = e.message
             } finally {
