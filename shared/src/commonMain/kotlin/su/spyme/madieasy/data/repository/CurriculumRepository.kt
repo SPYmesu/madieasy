@@ -13,39 +13,43 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.ReserveApi
+import su.spyme.madieasy.data.network.madiOrReserve
 import su.spyme.madieasy.data.parser.CurriculumParser
 import su.spyme.madieasy.data.parser.GroupNameParser
 
 class CurriculumRepository(
     private val api: MadiApi,
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
+    private val reserve: ReserveApi? = null,
 ) {
     companion object {
         private val CACHED_CURRICULUM = stringPreferencesKey("cached_curriculum")
     }
 
-    suspend fun getEducationLevels(): List<EducationLevel> {
-        val html = api.getCurriculumLevelsHtml()
-        // HTML здесь точно такой же, как у уровней календаря, —
-        // используем тот же парсер, чтобы не плодить копии.
-        return su.spyme.madieasy.data.parser.CalendarParser.parseEducationLevels(html)
-    }
+    suspend fun getEducationLevels(): List<EducationLevel> =
+        reserve.madiOrReserve({ curriculumLevels() }) {
+            // HTML здесь точно такой же, как у уровней календаря, —
+            // используем тот же парсер, чтобы не плодить копии.
+            su.spyme.madieasy.data.parser.CalendarParser.parseEducationLevels(api.getCurriculumLevelsHtml())
+        }
 
-    suspend fun getSelectors(levelId: Int): CurriculumSelectors {
-        val html = api.getCurriculumSelectorsHtml(levelId)
-        return CurriculumParser.parseSelectors(html)
-    }
+    suspend fun getSelectors(levelId: Int): CurriculumSelectors =
+        reserve.madiOrReserve({ curriculumSelectors(levelId) }) { CurriculumParser.parseSelectors(api.getCurriculumSelectorsHtml(levelId)) }
 
     suspend fun loadCurriculum(selection: CurriculumSelection): Curriculum? {
-        val html = api.getCurriculumHtml(
-            levelId = selection.levelId,
-            yearId = selection.yearId,
-            formId = selection.formId,
-            specialtyId = selection.specialtyId,
-            crsNo = selection.crsNo,
-            crsSem = selection.crsSem
-        )
-        val curriculum = CurriculumParser.parseCurriculum(html) ?: return null
+        val curriculum = reserve.madiOrReserve({ curriculum(selection) }) {
+            CurriculumParser.parseCurriculum(
+                api.getCurriculumHtml(
+                    levelId = selection.levelId,
+                    yearId = selection.yearId,
+                    formId = selection.formId,
+                    specialtyId = selection.specialtyId,
+                    crsNo = selection.crsNo,
+                    crsSem = selection.crsSem
+                )
+            )
+        } ?: return null
         val cached = CachedCurriculum(
             selection = selection,
             curriculum = curriculum,
@@ -75,8 +79,7 @@ class CurriculumRepository(
      */
     suspend fun tryAutoSetup(groupName: String): Boolean {
         val info = GroupNameParser.parse(groupName) ?: return false
-        val selectorsHtml = api.getCurriculumSelectorsHtml(info.level.id)
-        val selectors = CurriculumParser.parseSelectors(selectorsHtml)
+        val selectors = getSelectors(info.level.id)
         if (selectors.years.isEmpty()) return false
 
         val formId = info.pickFormId(selectors.forms) ?: return false

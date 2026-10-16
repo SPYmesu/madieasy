@@ -14,6 +14,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.ReserveApi
+import su.spyme.madieasy.data.network.madiOrReserve
 import su.spyme.madieasy.data.parser.ExamScheduleParser
 import su.spyme.madieasy.data.parser.ScheduleParser
 import su.spyme.madieasy.data.parser.WeekCalendarParser
@@ -23,7 +25,8 @@ class EmptyScheduleException : Exception("МАДИ вернул пустое р�
 
 class ScheduleRepository(
     private val api: MadiApi,
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
+    private val reserve: ReserveApi? = null,
 ) {
     companion object {
         private val SELECTED_SUBJECT = stringPreferencesKey("selected_subject")
@@ -52,8 +55,7 @@ class ScheduleRepository(
     }
 
     suspend fun refreshWeekType(): WeekType {
-        val response = api.getWeekType()
-        val type = ScheduleParser.parseWeekType(response)
+        val type = reserve.madiOrReserve({ weekType() }) { ScheduleParser.parseWeekType(api.getWeekType()) }
         dataStore.edit { it[CACHED_WEEK_TYPE] = type.name }
         return type
     }
@@ -65,8 +67,7 @@ class ScheduleRepository(
     }
 
     suspend fun refreshGroups(): List<Group> {
-        val html = api.getGroupsHtml()
-        val groups = ScheduleParser.parseGroups(html)
+        val groups = reserve.madiOrReserve({ groups() }) { ScheduleParser.parseGroups(api.getGroupsHtml()) }
         dataStore.edit {
             it[CACHED_GROUPS] = repoJson.encodeToString(groups)
             it[CACHED_GROUPS_AT] = nowMillis()
@@ -104,7 +105,7 @@ class ScheduleRepository(
         // расписание одной группы легло бы в кэш под именем другой.
         var requested = getSelectedGroup()?.takeIf { it.id == groupId }
             ?: getCachedGroups()?.firstOrNull { it.id == groupId }
-        var schedule = ScheduleParser.parseSchedule(api.getScheduleHtml(groupId))
+        var schedule = fetchSchedule(groupId)
         val selected = getSelectedGroup()
         // МАДИ каждый учебный год заводит группы заново: id меняются все
         // разом, а на прошлогодний id отдаёт пустую таблицу, а не ошибку.
@@ -117,7 +118,7 @@ class ScheduleRepository(
             if (fresh != null && fresh.id != groupId) {
                 saveSelectedGroup(fresh)
                 requested = fresh
-                schedule = ScheduleParser.parseSchedule(api.getScheduleHtml(fresh.id))
+                schedule = fetchSchedule(fresh.id)
             }
         }
         // Пустой ответ при 200 — заглушка техработ или пустая таблица, а не
@@ -140,6 +141,10 @@ class ScheduleRepository(
         return schedule
     }
 
+    /** Расписание группы без кэша и проверок — для сравнения расписаний. */
+    suspend fun fetchSchedule(groupId: Int): WeekSchedule =
+        reserve.madiOrReserve({ schedule(groupId) }) { ScheduleParser.parseSchedule(api.getScheduleHtml(groupId)) }
+
     // ----- Расписание экзаменов -----
 
     suspend fun getCachedExamSchedule(): CachedExamSchedule? {
@@ -158,8 +163,7 @@ class ScheduleRepository(
         dataStore.data.map { it.decode<CachedExamSchedule>(CACHED_EXAMS) }
 
     suspend fun refreshExamSchedule(groupId: Int): ExamScheduleState {
-        val html = api.getExamScheduleHtml(groupId)
-        val state = ExamScheduleParser.parse(html)
+        val state = reserve.madiOrReserve({ exams(groupId) }) { ExamScheduleParser.parse(api.getExamScheduleHtml(groupId)) }
         val cached = CachedExamSchedule(
             groupId = groupId,
             state = state,
@@ -176,8 +180,7 @@ class ScheduleRepository(
     }
 
     suspend fun refreshWeekCalendar(): List<WeekCalendarEntry> {
-        val html = api.getWeekCalendarHtml()
-        val entries = WeekCalendarParser.parse(html)
+        val entries = reserve.madiOrReserve({ weekCalendar() }) { WeekCalendarParser.parse(api.getWeekCalendarHtml()) }
         if (entries.isNotEmpty()) {
             dataStore.edit { it[CACHED_WEEK_CALENDAR] = repoJson.encodeToString(entries) }
         }

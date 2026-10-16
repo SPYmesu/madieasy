@@ -12,7 +12,6 @@ import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
-import su.spyme.madieasy.data.parser.ScheduleParser
 import su.spyme.madieasy.data.repository.ScheduleRepository
 
 class CompareViewModel(
@@ -99,8 +98,7 @@ class CompareViewModel(
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                val html = su.spyme.madieasy.di.AppDependencies.madiApi.getScheduleHtml(group.id)
-                val parsed = ScheduleParser.parseSchedule(html)
+                val parsed = repository.fetchSchedule(group.id)
                 if (side == 0) _leftSchedule.value = parsed else _rightSchedule.value = parsed
             } catch (e: Exception) {
                 // Молчаливый catch оставлял экран пустым без объяснений.

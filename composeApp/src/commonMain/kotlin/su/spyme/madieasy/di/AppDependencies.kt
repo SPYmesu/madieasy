@@ -1,5 +1,6 @@
 package su.spyme.madieasy.di
 
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.request.get
@@ -24,6 +25,7 @@ import su.spyme.madieasy.createHttpClient
 import su.spyme.madieasy.data.analytics.AnalyticsClient
 import su.spyme.madieasy.data.model.RoomOccupancy
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.ReserveApi
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
@@ -54,24 +56,34 @@ object AppDependencies {
             install(Logging) {
                 level = LogLevel.INFO
             }
+            // Сайт МАДИ при сбое принимает соединение и молчит: без потолка
+            // Android ждал 10 с, iOS — минуту, прежде чем перейти на резерв.
+            // Таймаут сокета — пауза между пакетами, большие загрузки не рвёт.
+            install(HttpTimeout) {
+                connectTimeoutMillis = 5_000
+                socketTimeoutMillis = 8_000
+            }
         }
     }
 
-    val madiApi by lazy { MadiApi(httpClient) }
+    private val madiApi by lazy { MadiApi(httpClient) }
 
-    val scheduleRepository by lazy { ScheduleRepository(madiApi, dataStore) }
+    /** Наш сервер — резерв, когда сайт МАДИ не отвечает. */
+    val reserveApi by lazy { ReserveApi(httpClient, PROD_BASE_URL) }
+
+    val scheduleRepository by lazy { ScheduleRepository(madiApi, dataStore, reserveApi) }
 
     val settingsRepository by lazy { SettingsRepository(dataStore) }
 
-    val calendarRepository by lazy { CalendarRepository(madiApi, dataStore) }
+    val calendarRepository by lazy { CalendarRepository(madiApi, dataStore, reserveApi) }
 
-    val curriculumRepository by lazy { CurriculumRepository(madiApi, dataStore) }
+    val curriculumRepository by lazy { CurriculumRepository(madiApi, dataStore, reserveApi) }
 
     val pinRepository by lazy { PinRepository(dataStore) }
 
     val noteRepository by lazy { NoteRepository(dataStore) }
 
-    val teacherRepository by lazy { TeacherRepository(madiApi) }
+    val teacherRepository by lazy { TeacherRepository(madiApi, reserveApi) }
 
     // Заочка — статика с прода (не с nav.url, который в дебаге локальный).
     val zaochRepository by lazy { ZaochRepository(httpClient, PROD_BASE_URL) }

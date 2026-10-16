@@ -10,36 +10,38 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.ReserveApi
+import su.spyme.madieasy.data.network.madiOrReserve
 import su.spyme.madieasy.data.parser.CalendarParser
 import su.spyme.madieasy.data.parser.GroupNameParser
 
 class CalendarRepository(
     private val api: MadiApi,
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
+    private val reserve: ReserveApi? = null,
 ) {
     companion object {
         private val CACHED_CALENDAR = stringPreferencesKey("cached_calendar")
     }
 
-    suspend fun getEducationLevels(): List<EducationLevel> {
-        val html = api.getCalendarLevelsHtml()
-        return CalendarParser.parseEducationLevels(html)
-    }
+    suspend fun getEducationLevels(): List<EducationLevel> =
+        reserve.madiOrReserve({ calendarLevels() }) { CalendarParser.parseEducationLevels(api.getCalendarLevelsHtml()) }
 
-    suspend fun getSelectors(levelId: Int): CalendarSelectors {
-        val html = api.getCalendarSelectorsHtml(levelId)
-        return CalendarParser.parseSelectors(html)
-    }
+    suspend fun getSelectors(levelId: Int): CalendarSelectors =
+        reserve.madiOrReserve({ calendarSelectors(levelId) }) { CalendarParser.parseSelectors(api.getCalendarSelectorsHtml(levelId)) }
 
     suspend fun loadCalendar(selection: CalendarSelection): AcademicCalendar? {
-        val html = api.getCalendarHtml(
-            levelId = selection.levelId,
-            yearId = selection.yearId,
-            formId = selection.formId,
-            specialtyId = selection.specialtyId,
-            courseNo = selection.courseNo
-        )
-        val calendar = CalendarParser.parseCalendar(html) ?: return null
+        val calendar = reserve.madiOrReserve({ calendar(selection) }) {
+            CalendarParser.parseCalendar(
+                api.getCalendarHtml(
+                    levelId = selection.levelId,
+                    yearId = selection.yearId,
+                    formId = selection.formId,
+                    specialtyId = selection.specialtyId,
+                    courseNo = selection.courseNo
+                )
+            )
+        } ?: return null
         val cached = CachedCalendar(
             selection = selection,
             calendar = calendar,
