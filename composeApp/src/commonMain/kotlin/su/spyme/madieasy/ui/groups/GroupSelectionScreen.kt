@@ -21,6 +21,7 @@ import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
+import su.spyme.madieasy.ui.components.LoadingIndicator
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.resolveErrorText
 
@@ -86,9 +87,7 @@ fun GroupSelectionScreen(
             )
 
             when {
-                isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+                isLoading -> LoadingIndicator()
                 error != null -> Box(
                     Modifier.fillMaxSize().padding(horizontal = 24.dp),
                     contentAlignment = Alignment.Center

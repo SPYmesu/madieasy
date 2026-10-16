@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.ui.components.LoadingIndicator
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.resolveErrorText
 
@@ -72,11 +73,7 @@ fun TeacherSearchScreen(
             )
 
             when {
-                isLoading -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
+                isLoading -> LoadingIndicator()
                 // Избранное лежит локально и от списка не зависит — прячем
                 // его за ошибкой, только когда показывать больше нечего.
                 error != null && favorites.isEmpty() -> {

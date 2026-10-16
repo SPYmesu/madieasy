@@ -51,6 +51,7 @@ import kotlinx.datetime.*
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.track
+import su.spyme.madieasy.ui.components.LoadingIndicator
 import su.spyme.madieasy.ui.icons.LocalIcons
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
 import su.spyme.madieasy.ui.navigation.pickNavFromForEvent
@@ -415,14 +416,7 @@ fun ScheduleScreen(
             }
 
             when {
-                isLoading && schedule == null && !subjectDataReady -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+                isLoading && schedule == null && !subjectDataReady -> LoadingIndicator()
                 error != null && schedule == null && !subjectDataReady -> {
                     Box(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),

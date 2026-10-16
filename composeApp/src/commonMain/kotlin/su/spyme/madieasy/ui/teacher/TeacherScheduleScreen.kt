@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import su.spyme.madieasy.ui.components.LoadingIndicator
 import su.spyme.madieasy.ui.components.PillSegments
 import su.spyme.madieasy.ui.components.Segment
 import su.spyme.madieasy.ui.components.weekSegments
@@ -131,11 +132,7 @@ fun TeacherScheduleScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             when {
-                isLoading && schedule == null -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
+                isLoading && schedule == null -> LoadingIndicator()
                 notPublished -> {
                     Box(
                         Modifier.fillMaxSize().padding(horizontal = 24.dp),

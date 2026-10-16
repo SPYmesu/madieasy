@@ -464,6 +464,7 @@ fun stringsRu() = Strings(
     texts = mapOf(
         "offlineCachedFrom" to "Нет интернета — показано расписание от {date}",
         "madiDownCachedFrom" to "Сайт МАДИ не отвечает — показано расписание от {date}",
+        "madiDownLoadingReserve" to "Сайт raspisanie.madi.ru недоступен, загружаем с резервного сервера",
         "bugReportContactHint" to "Как с вами связаться, если нужно (Telegram, почта)",
         "teacherSelectionTitle" to "Выбор преподавателя",
         "zaochNotPublishedGroup" to "МАДИ ещё не опубликовал расписание для этой группы",
@@ -893,6 +894,7 @@ fun stringsEn() = Strings(
     texts = mapOf(
         "offlineCachedFrom" to "No internet — showing the schedule from {date}",
         "madiDownCachedFrom" to "The MADI website isn’t responding — showing the schedule from {date}",
+        "madiDownLoadingReserve" to "raspisanie.madi.ru is unavailable, loading from the backup server",
         "bugReportContactHint" to "How to reach you, if you like (Telegram, email)",
         "teacherSelectionTitle" to "Choose a teacher",
         "zaochNotPublishedGroup" to "MADI hasn’t published the schedule for this group yet",
@@ -1322,6 +1324,7 @@ fun stringsAr() = Strings(
     texts = mapOf(
         "offlineCachedFrom" to "لا يوجد إنترنت — يُعرض الجدول من {date}",
         "madiDownCachedFrom" to "موقع MADI لا يستجيب — يُعرض الجدول من {date}",
+        "madiDownLoadingReserve" to "الموقع raspisanie.madi.ru غير متاح، نحمّل البيانات من الخادم الاحتياطي",
         "bugReportContactHint" to "كيف نتواصل معك إن أردت (تيليغرام، بريد)",
         "teacherSelectionTitle" to "اختيار المعلم",
         "zaochNotPublishedGroup" to "لم ينشر MADI جدول هذه المجموعة بعد",
@@ -1751,6 +1754,7 @@ fun stringsFr() = Strings(
     texts = mapOf(
         "offlineCachedFrom" to "Pas d’internet — emploi du temps du {date}",
         "madiDownCachedFrom" to "Le site du MADI ne répond pas — emploi du temps du {date}",
+        "madiDownLoadingReserve" to "raspisanie.madi.ru est indisponible, chargement depuis le serveur de secours",
         "bugReportContactHint" to "Comment vous joindre, si vous voulez (Telegram, e-mail)",
         "teacherSelectionTitle" to "Choix de l’enseignant",
         "zaochNotPublishedGroup" to "Le MADI n’a pas encore publié l’emploi du temps de ce groupe",
@@ -2186,6 +2190,7 @@ fun stringsPt() = Strings(
     texts = mapOf(
         "offlineCachedFrom" to "Sem internet — a mostrar o horário de {date}",
         "madiDownCachedFrom" to "O site do MADI não responde — a mostrar o horário de {date}",
+        "madiDownLoadingReserve" to "raspisanie.madi.ru está indisponível, a carregar do servidor de reserva",
         "bugReportContactHint" to "Como o contactar, se quiser (Telegram, e-mail)",
         "teacherSelectionTitle" to "Escolha do professor",
         "zaochNotPublishedGroup" to "O MADI ainda não publicou o horário desta turma",

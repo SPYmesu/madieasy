@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
+import su.spyme.madieasy.ui.components.LoadingIndicator
 import su.spyme.madieasy.ui.components.PillSegments
 import su.spyme.madieasy.ui.components.Segment
 import su.spyme.madieasy.ui.components.weekSegments
@@ -117,9 +118,7 @@ fun CompareScreen(
                     }
                 }
             } else if (isLoading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+                LoadingIndicator()
             } else {
                 // Неделя словами — эта или следующая; тип текущей неизвестен — только названия.
                 val current = viewModel.currentWeekType
