@@ -36,6 +36,7 @@ export function rememberRoute(route) {
     const entry = {
         from: route.from.id,
         to: route.to.id,
+        fromName: route.from.displayName,
         toName: route.to.displayName,
         toLayer: route.to.building && route.to.floor != null ? `${route.to.building}:${route.to.floor}` : 'campus',
     };
@@ -94,7 +95,7 @@ export function renderNavHome(params) {
             recent.length ? el('div.nav-recent', null, ...recent.map(r =>
                 el('button.nav-recent-row', { type: 'button', onClick: () => navigate(routeHash(r.from, r.to)) },
                     el('span.nav-recent-ic', null, icons.msHistory()),
-                    el('span.nav-recent-text', null, el('b', null, r.toName), el('span', null, layerLabel(r.toLayer))),
+                    el('span.nav-recent-text', null, recentTitle(r), el('span', null, layerLabel(r.toLayer))),
                 ))) : null,
             buildingsHost,
         ],
@@ -123,6 +124,16 @@ export function renderNavHome(params) {
     });
 
     return screen;
+}
+
+/**
+ * «Откуда → куда»: без точки отправления маршруты в одну цель из разных мест
+ * выглядели одинаково. Записи до появления fromName дописывают имя по id.
+ */
+function recentTitle(r) {
+    const fromName = el('span.nav-recent-from', null, r.fromName || '');
+    if (!r.fromName) pointName(r.from).then(name => { fromName.textContent = name; });
+    return el('b', null, fromName, ' → ', r.toName);
 }
 
 /** Имя точки для строки «Откуда»: id главного входа человеку ничего не скажет. */

@@ -1063,7 +1063,9 @@ html.native-embed .nav-screen {
     color: var(--md-on-surface-variant);
 }
 .nav-recent-ic svg { width: 22px; height: 22px; }
-.nav-recent-text b { display: block; font-weight: 500; }
+.nav-recent-text { min-width: 0; }
+.nav-recent-text b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.nav-recent-from { font-weight: 400; color: var(--md-on-surface-variant); }
 .nav-recent-text span { font-size: 13px; color: var(--md-on-surface-variant); }
 .nav-buildings {
     display: grid;
