@@ -15,18 +15,35 @@ import io.ktor.http.encodeURLParameter
 import su.spyme.madieasy.data.export.IcsExporter
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.server.service.MadiService
+import su.spyme.madieasy.server.service.RoomIndex
+import su.spyme.madieasy.server.service.ScheduleSnapshot
 
 // Учебная неделя у МАДИ московская, а контейнер живёт в UTC: по местному
 // времени сервера ночь с воскресенья на понедельник ещё принадлежит
 // прошлой неделе, и выгрузка уезжала на семь дней назад.
 private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 
-fun Route.scheduleRoutes(service: MadiService) {
+/**
+ * МАДИ не ответил, а в кэше этого экземпляра записи нет (группу здесь ещё не
+ * открывали, экземпляр только что перезапущен) — берём данные из ночного обхода
+ * [RoomIndex]: он лежит на диске и есть на каждом экземпляре. Только очные группы.
+ */
+private suspend fun <T> orSnapshot(load: suspend () -> T, fromSnapshot: (ScheduleSnapshot) -> T?, rooms: RoomIndex): T =
+    try {
+        load()
+    } catch (e: MadiApiException) {
+        rooms.snapshot?.let(fromSnapshot) ?: throw e
+    }
+
+fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
+    suspend fun scheduleOf(id: Int) = orSnapshot({ service.getSchedule(id) }, { s -> s.groups.entries.firstOrNull { it.key.id == id }?.value }, rooms)
+
     route("/api") {
 
         get("/groups") {
-            call.respond(service.getGroups())
+            call.respond(orSnapshot({ service.getGroups() }, { s -> s.groups.keys.toList().ifEmpty { null } }, rooms))
         }
 
         get("/week-type") {
@@ -41,7 +58,7 @@ fun Route.scheduleRoutes(service: MadiService) {
             get("/schedule") {
                 val id = call.parameters["id"]?.toIntOrNull()
                     ?: throw IllegalArgumentException("id группы должен быть числом")
-                call.respond(service.getSchedule(id))
+                call.respond(scheduleOf(id))
             }
 
             get("/exams") {
@@ -55,7 +72,7 @@ fun Route.scheduleRoutes(service: MadiService) {
                     ?: throw IllegalArgumentException("id группы должен быть числом")
                 val groupName = call.request.queryParameters["name"] ?: id.toString()
 
-                val schedule = service.getSchedule(id)
+                val schedule = scheduleOf(id)
                 // Учебный график у каждого свой — webapp передаёт выбор из своих
                 // настроек. Без него выгрузка идёт до конца полугодия без праздников.
                 val q = call.request.queryParameters

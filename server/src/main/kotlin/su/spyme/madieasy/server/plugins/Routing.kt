@@ -95,7 +95,7 @@ fun Application.configureRouting(
         }
 
         // REST API
-        scheduleRoutes(service)
+        scheduleRoutes(service, rooms)
         roomRoutes(rooms)
         calendarRoutes(service)
         curriculumRoutes(service)
