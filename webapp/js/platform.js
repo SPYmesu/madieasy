@@ -170,6 +170,9 @@ export const backButton = isTelegram
 // вкладку. Android даёт объект MadiEasyApp (addJavascriptInterface), iOS —
 // обработчик сообщений madiEasy (WKScriptMessageHandler).
 
+/** Страница открыта в WebView приложения: оно добавляет `?native=1`. */
+export const isAppWebView = new URLSearchParams(location.search).get('native') === '1';
+
 export const appBridge = {
     get available() { return !!(window.MadiEasyApp || window.webkit?.messageHandlers?.madiEasy); },
     open(hash) {
@@ -246,6 +249,11 @@ export function requestBotWriteAccess() {
     return new Promise(resolve => {
         try { tg.requestWriteAccess(ok => resolve(!!ok)); } catch { resolve(true); }
     });
+}
+
+/** Запуск с иконки на главном экране, а не во вкладке браузера. */
+export function isHomeScreenApp() {
+    return window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 }
 
 /** Короткий префикс для anonymousId: tg / vk / web. */

@@ -12,7 +12,7 @@ import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
 import { loadAllTeachers } from './subject.js';
 import {
-    platformName, isVkMobile, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
+    platformName, isVkMobile, isAppWebView, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
 } from './platform.js';
 
 import { renderGroupSelection } from './screens/group-selection.js';
@@ -208,7 +208,7 @@ async function main() {
     // навигация): приложение добавляет ?native=1. В этом режиме webapp не
     // рисует свой topBar — нативный экран уже даёт заголовок и кнопку назад.
     const launchParams = new URLSearchParams(location.search);
-    if (launchParams.get('native') === '1') {
+    if (isAppWebView) {
         const root = document.documentElement;
         root.classList.add('native-embed');
         // shell=1 — приложение не рисует свою шапку над экраном, её рисуем мы.
@@ -235,7 +235,7 @@ async function main() {
     dbg.step(`${envInfo} — bootSettings…`);
     await withTimeout('bootSettings', 8000, bootSettings());
     // Язык приложения, открывшего нас в своём WebView.
-    const appLanguage = launchParams.get('native') === '1' && launchParams.get('lang');
+    const appLanguage = isAppWebView && launchParams.get('lang');
     if (appLanguage) appState.settings.update(s => ({ ...s, language: appLanguage }));
 
     // Рантайм-проба доступности навигации. Гоняем параллельно с i18n/темой

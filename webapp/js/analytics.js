@@ -18,11 +18,17 @@
  *     стабильно между переустановками, но обратно к реальному id не
  *     раскручивается. Префикс `tg-` / `vk-`.
  *   - вне мессенджера (обычный браузер) берём UUID из хранилища,
- *     префикс `web-`.
+ *     префикс `web-`;
+ *   - в WebView приложения — id самого приложения из адреса, а иконка
+ *     на главном экране iOS при первом запуске берёт id Safari: человек
+ *     не считается дважды (см. analytics-launch.js).
  */
 
 import { store } from './cache.js';
-import { userId, anonIdPrefix, platformLabel, startupSource, startupRef, isVk } from './platform.js';
+import {
+    userId, anonIdPrefix, platformLabel, startupSource, startupRef, isVk, isAppWebView, isHomeScreenApp,
+} from './platform.js';
+import { launchAnalytics } from './analytics-launch.js';
 
 const ENDPOINT = '/api/_events';
 const MAX_QUEUE = 100;
@@ -74,12 +80,14 @@ function uuid4() {
     });
 }
 
-async function resolveAnonymousId() {
+async function resolveAnonymousId(launchId) {
     const uid = userId();
     if (uid) return anonIdPrefix() + '-' + (await hashHex('madieasy:' + uid));
+    // Id приложения приходит при каждом открытии WebView — в его хранилище не пишем.
+    if (isAppWebView && launchId) return launchId;
     const existing = await store.getJson(STORE_ANON_ID, null);
     if (existing) return existing;
-    const fresh = anonIdPrefix() + '-' + uuid4();
+    const fresh = launchId || anonIdPrefix() + '-' + uuid4();
     await store.setJson(STORE_ANON_ID, fresh);
     return fresh;
 }
@@ -211,12 +219,23 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     if (appVersion)  _appVersion  = appVersion;
     if (buildNumber) _buildNumber = buildNumber;
 
-    const optOut = await store.getJson(STORE_OPT_OUT, false).catch(() => false);
+    // Адрес чистим до первого await: дальше main.js сам переписывает его (from/to → hash).
+    const launch = launchAnalytics(location.search, { native: isAppWebView, standalone: isHomeScreenApp() });
+    if (launch.search != null) history.replaceState(null, '', location.pathname + launch.search + location.hash);
+
+    // В WebView приложения своих настроек нет — отказ передаёт приложение.
+    // Иконка iOS наследует выбор Safari, пока не сделает свой.
+    let optOut = await store.getJson(STORE_OPT_OUT, null).catch(() => null);
+    if (isAppWebView) optOut = launch.optOut;
+    else if (optOut == null && launch.optOut) {
+        optOut = true;
+        store.setJson(STORE_OPT_OUT, true);
+    }
     _enabled = !optOut;
 
     // Хранилище или crypto.subtle недоступны — id на одну сессию, иначе
     // очередь так и ждала бы настоящего id.
-    _anonymousId = await resolveAnonymousId().catch(() => anonIdPrefix() + '-' + uuid4());
+    _anonymousId = await resolveAnonymousId(launch.id).catch(() => anonIdPrefix() + '-' + uuid4());
 
     // Обработчики зовут error() и при выключенной аналитике: отправку
     // отсечёт enqueue(), а в память последних ошибок запись попадёт —
@@ -293,7 +312,7 @@ async function reportStartup() {
             lang: settings?.language || 'ru',
             network: navigator.connection?.effectiveType || 'unknown',
             // Запуск с главного экрана как отдельное приложение.
-            standalone: window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true,
+            standalone: isHomeScreenApp(),
             ...subjectExtra,
         });
         // Размер CloudStorage отдаём отдельным событием — так его
