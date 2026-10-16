@@ -39,12 +39,22 @@ class NavigationHelpersTest {
     }
 
     @Test
-    fun `адрес из мостика webapp становится экраном навигатора`() {
+    fun `адрес из мостика webapp становится нативным экраном`() {
         assertEquals(
             NavigationRoute(from = "main-entrance-glk", to = "913н"),
-            parseNavHash("#/nav?from=main-entrance-glk&to=913%D0%BD"),
+            parseBridgeHash("#/nav?from=main-entrance-glk&to=913%D0%BD"),
         )
-        assertEquals(NavigationRoute(building = "lab"), parseNavHash("#/nav?building=lab"))
-        assertEquals(null, parseNavHash("#/settings"))
+        assertEquals(NavigationRoute(building = "lab"), parseBridgeHash("#/nav?building=lab"))
+        // Так собирает адрес teacherHref: URLSearchParams кодирует пробел плюсом.
+        assertEquals(
+            TeacherScheduleRoute(displayName = "Иванов Иван Иванович", fullTimeId = 42, fullTimeName = "Иванов И.И."),
+            parseBridgeHash("#/settings/teacher/42?name=%D0%98%D0%B2%D0%B0%D0%BD%D0%BE%D0%B2+%D0%98%D0%B2%D0%B0%D0%BD+%D0%98%D0%B2%D0%B0%D0%BD%D0%BE%D0%B2%D0%B8%D1%87&ftName=%D0%98%D0%B2%D0%B0%D0%BD%D0%BE%D0%B2+%D0%98.%D0%98."),
+        )
+        assertEquals(
+            TeacherScheduleRoute(displayName = "Z9", extramuralKey = "Z9 (Кафедра)"),
+            parseBridgeHash("#/settings/teacher/_?name=Z9&exKey=Z9+%28%D0%9A%D0%B0%D1%84%D0%B5%D0%B4%D1%80%D0%B0%29"),
+        )
+        assertEquals(null, parseBridgeHash("#/settings"))
+        assertEquals(null, parseBridgeHash("#/settings/teacher-search?query=x"))
     }
 }

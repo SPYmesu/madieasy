@@ -27,8 +27,9 @@ import su.spyme.madieasy.ui.strings.LocalStrings
  * Навигатор: главный экран, маршрут или планы корпуса. Внутри — наш
  * `webapp/screens/navigation.js` через [MadiWebView]; шапку и кнопку
  * «назад» рисует сама страница, как в webapp. Переход на другой экран
- * навигатора страница просит через [WebBridge] — он ложится в нативный
- * стек, поэтому работают системная «назад» и повторное нажатие на вкладку.
+ * навигатора или на расписание преподавателя (из карточки кафедры)
+ * страница просит через [WebBridge] — он ложится в нативный стек,
+ * поэтому работают системная «назад» и повторное нажатие на вкладку.
  *
  * @param group очная группа: по её расписанию страница предлагает маршрут до пары.
  * @param onBack null — корень вкладки, стрелки «назад» нет.
@@ -41,7 +42,8 @@ fun NavigationScreen(
     group: ScheduleSubject.FullTimeGroup?,
     language: String,
     onBack: (() -> Unit)?,
-    onOpen: (NavigationRoute) -> Unit,
+    /** [NavigationRoute] или [TeacherScheduleRoute]. */
+    onOpen: (Any) -> Unit,
 ) {
     val s = LocalStrings.current
     TrackScreenView("Navigation")
@@ -55,7 +57,7 @@ fun NavigationScreen(
     val bridge = remember {
         WebBridge(
             onBack = { currentOnBack?.invoke() },
-            onOpen = { hash -> parseNavHash(hash)?.let { currentOnOpen(it) } },
+            onOpen = { hash -> parseBridgeHash(hash)?.let { currentOnOpen(it) } },
         )
     }
     var lastError by remember(url) { mutableStateOf<String?>(null) }
@@ -115,11 +117,24 @@ private fun buildNavUrl(
     }
 }
 
-/** `#/nav?from=…&to=…` из мостика → экран навигатора; чужие адреса — null. */
-internal fun parseNavHash(hash: String): NavigationRoute? {
-    if (hash.removePrefix("#").substringBefore('?') != "/nav") return null
+/**
+ * Адрес из мостика → нативный экран: `#/nav?from=…&to=…` — навигатор,
+ * `#/settings/teacher/<id>?name=…&ftName=…&exKey=…` (`teacherHref` в
+ * webapp/js/subject.js, id «_» — очного нет) — расписание преподавателя.
+ * Чужие адреса — null.
+ */
+internal fun parseBridgeHash(hash: String): Any? {
+    val path = hash.removePrefix("#").substringBefore('?')
     val params = hash.substringAfter('?', "").split('&')
         .filter { '=' in it }
-        .associate { it.substringBefore('=') to it.substringAfter('=').decodeURLQueryComponent() }
-    return NavigationRoute(from = params["from"], to = params["to"], building = params["building"])
+        .associate { it.substringBefore('=') to it.substringAfter('=').decodeURLQueryComponent(plusIsSpace = true) }
+    if (path == "/nav") return NavigationRoute(from = params["from"], to = params["to"], building = params["building"])
+    val teacherId = path.removePrefix("/settings/teacher/").takeIf { it != path && '/' !in it } ?: return null
+    val name = params["name"]?.takeIf { it.isNotBlank() } ?: return null
+    return TeacherScheduleRoute(
+        displayName = name,
+        fullTimeId = teacherId.toIntOrNull() ?: -1,
+        fullTimeName = params["ftName"].orEmpty(),
+        extramuralKey = params["exKey"].orEmpty(),
+    )
 }
