@@ -19,6 +19,12 @@ targets:
       - path: iosApp
     info:
       path: iosApp/Info.plist
+    entitlements:
+      path: iosApp/iosApp.entitlements
+      properties:
+        com.apple.security.application-groups: [group.su.spyme.madieasy]
+    dependencies:
+      - target: MadiEasyWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: su.spyme.madieasy
@@ -33,6 +39,8 @@ targets:
           - "$(inherited)"
           - "-lsqlite3"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # madieasy_reload_widgets никто не вызывает напрямую — Kotlin ищет её через dlsym.
+        DEAD_CODE_STRIPPING: "NO"
       configs:
         Debug:
           FRAMEWORK_SEARCH_PATHS:
@@ -57,3 +65,20 @@ targets:
             cp -R "$RESOURCES_SRC/" "$RESOURCES_DST/"
           fi
         basedOnDependencyAnalysis: false
+
+  # Виджет: читает снимок, который приложение пишет в общий контейнер App Group.
+  MadiEasyWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MadiEasyWidget
+        excludes: [Info.plist]
+    entitlements:
+      path: MadiEasyWidget/MadiEasyWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.su.spyme.madieasy]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: su.spyme.madieasy.widget
+        INFOPLIST_FILE: MadiEasyWidget/Info.plist
+        SWIFT_VERSION: "5.0"

@@ -7,13 +7,31 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import io.ktor.client.*
 import io.ktor.client.engine.darwin.*
+import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.invoke
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okio.Path.Companion.toPath
+import platform.Foundation.NSBundle
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSISOLatin1StringEncoding
+import platform.Foundation.stringWithContentsOfFile
+import platform.posix.RTLD_NOW
+import platform.posix.dlopen
+import platform.posix.dlsym
+import su.spyme.madieasy.widget.loadWidgetSnapshot
 import platform.Foundation.NSString
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
@@ -51,8 +69,42 @@ actual fun openUrl(url: String) {
     platform.UIKit.UIApplication.sharedApplication.openURL(nsUrl)
 }
 
+private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+private var widgetJob: Job? = null
+private val widgetJson = Json { encodeDefaults = true }
+
+/**
+ * Пишет снимок виджета в общий контейнер App Group и просит WidgetKit его
+ * перечитать. WidgetCenter — только Swift, поэтому перезагрузку делает
+ * Swift-функция `madieasy_reload_widgets` (iosApp/iosApp/WidgetReload.swift),
+ * найденная через dlsym. Вызовы за секунду схлопываются в один.
+ */
+@OptIn(ExperimentalForeignApi::class)
 actual fun refreshWidget() {
-    // iOS WidgetKit: будет использовать WidgetCenter.shared.reloadAllTimelines(), когда реализуем
+    widgetJob?.cancel()
+    widgetJob = widgetScope.launch {
+        delay(1_000)
+        val dir = NSFileManager.defaultManager
+            .containerURLForSecurityApplicationGroupIdentifier(appGroupId())?.path ?: return@launch
+        // Две недели: если приложение долго не открывать, виджет живёт на этом снимке.
+        val json = widgetJson.encodeToString(loadWidgetSnapshot(days = 14))
+        (json as NSString).writeToFile("$dir/widget.json", atomically = true, encoding = NSUTF8StringEncoding, error = null)
+        dlsym(dlopen(null, RTLD_NOW), "madieasy_reload_widgets")
+            ?.reinterpret<CFunction<() -> Unit>>()?.invoke()
+    }
+}
+
+/**
+ * При подписи бесплатным Apple ID xtool переименовывает App Group, так что
+ * настоящий id берём из своего профиля; так же делает и виджет.
+ */
+@OptIn(ExperimentalForeignApi::class)
+private fun appGroupId(): String {
+    val path = NSBundle.mainBundle.pathForResource("embedded", "mobileprovision")
+    val text = path?.let { NSString.stringWithContentsOfFile(it, NSISOLatin1StringEncoding, null) }
+    return text?.substringAfter("<key>com.apple.security.application-groups</key>", "")
+        ?.substringAfter("<string>", "")?.substringBefore("</string>")
+        ?.takeIf { it.isNotEmpty() } ?: "group.su.spyme.madieasy"
 }
 
 actual fun scheduleNotification(id: Int, title: String, body: String, triggerAtMillis: Long) {
