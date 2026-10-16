@@ -29,3 +29,10 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# --- WorkManager (его тянет Glance для виджета) ---
+# WorkManager 2.7 и Room 2.2 создают WorkDatabase_Impl и InputMerger через
+# newInstance(), а их правила держат классы без конструкторов — R8 в полном
+# режиме конструкторы выкидывает, и release падает на старте.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.InputMerger { <init>(); }
