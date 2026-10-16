@@ -20,6 +20,14 @@ const PNG_SIZE = 1024;
 const HINT_MS = 1600;
 
 /**
+ * Ссылки ведут на основное имя сайта, как и QR с сервера: у каждого домена
+ * своё хранилище, и получатель ссылки на madieasy.spyme.su, зайдя потом на
+ * madieasy.ru, считался бы вторым человеком. Локальный сервер — как есть.
+ */
+const SHARE_ORIGIN = ['madieasy.ru', 'www.madieasy.ru', 'madieasy.spyme.su'].includes(location.hostname)
+    ? 'https://madieasy.ru' : location.origin;
+
+/**
  * @param {object} opts
  * @param {string} opts.from  id точки отправления
  * @param {string} opts.to    id точки назначения
@@ -32,7 +40,7 @@ export function openQrSheet({ from, to, caption }) {
     const text = caption || `${from} → ${to}`;
     // Ссылка та же, что у кнопки «скопировать», но с ref=nav-qr — чтобы в дашборде отличать
     // переходы по отсканированному коду от переходов по скопированной ссылке.
-    const linkUrl = `${location.origin}/?from=${encodeURIComponent(from)}`
+    const linkUrl = `${SHARE_ORIGIN}/?from=${encodeURIComponent(from)}`
         + `&to=${encodeURIComponent(to)}&ref=nav-qr`;
 
     const hint = el('div.qr-sheet-hint');
@@ -50,7 +58,7 @@ export function openQrSheet({ from, to, caption }) {
 
     // ref=nav-share атрибутирует переходы по ссылке в дашборде (иначе
     // браузерный заход теряется в общем «direct»).
-    const shareUrl = `${location.origin}/?from=${encodeURIComponent(from)}`
+    const shareUrl = `${SHARE_ORIGIN}/?from=${encodeURIComponent(from)}`
         + `&to=${encodeURIComponent(to)}&ref=nav-share`;
     const copyIcon = el('span.qr-copy-ic', null, icons.msContentCopy(), icons.msCheck());
     const copyBtn = el('button.btn.btn-tonal.qr-copy', {

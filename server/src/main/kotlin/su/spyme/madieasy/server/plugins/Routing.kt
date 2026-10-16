@@ -35,6 +35,7 @@ import su.spyme.madieasy.server.news.newsRoutes
 import su.spyme.madieasy.server.ratings.RatingsService
 import su.spyme.madieasy.server.ratings.ratingsRoutes
 import su.spyme.madieasy.server.service.MadiService
+import su.spyme.madieasy.server.webapp.SITE_URL
 import su.spyme.madieasy.server.webapp.schedulePagePaths
 import su.spyme.madieasy.server.webapp.schedulePages
 import su.spyme.madieasy.server.webapp.webappRoutes
@@ -101,7 +102,9 @@ fun Application.configureRouting(
         curriculumRoutes(service)
         teacherRoutes(service)
         eventsRoutes(registry, service)
-        navigation?.let { navigationRoutes(it, config.webappUrl) }
+        // QR ведёт на основное имя сайта, а не на адрес мини-приложения: у каждого
+        // домена своё хранилище, и человек на втором считался бы вторым.
+        navigation?.let { navigationRoutes(it, SITE_URL) }
         newsRoutes(news)
         ratingsRoutes(ratings)
         notificationRoutes(notifications, config.botToken, config.notificationsUpstream, httpClient)

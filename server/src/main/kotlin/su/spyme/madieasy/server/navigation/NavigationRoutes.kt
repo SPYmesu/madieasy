@@ -29,7 +29,7 @@ private const val KNOWN_ROOMS_MAX = 100
 private const val QR_PARAM_MAX_LENGTH = 64
 
 /**
- * @param publicBaseUrl origin, который зашивается в QR-код (`WEBAPP_URL`). Дефолт нужен тестам,
+ * @param publicBaseUrl origin, который зашивается в QR-код (основное имя сайта). Дефолт нужен тестам,
  *   которым сам origin не важен.
  */
 fun Route.navigationRoutes(
@@ -159,7 +159,7 @@ fun Route.navigationRoutes(
                 QrEncoder.encode(navShareUrl(publicBaseUrl, from, to)),
                 logoDataUri = QrLogo.dataUri,
             )
-            // Чистая функция от (from, to, WEBAPP_URL) — кэшировать можно смело.
+            // Чистая функция от (from, to, имени сайта) — кэшировать можно смело.
             call.response.header(HttpHeaders.CacheControl, "public, max-age=604800, immutable")
             call.respondText(svg, ContentType.Image.SVG)
         }

@@ -291,7 +291,7 @@ async function main() {
     if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
 
     // QR-сценарий: гость кликнул прямую ссылку вида
-    // `https://madieasy.spyme.su/?from=...&to=...` без хэш-роута.
+    // `https://madieasy.ru/?from=...&to=...` без хэш-роута.
     // Hash в превью мессенджеров обрезается, поэтому ссылку шарим
     // в query — а здесь переносим параметры в хэш и идём на /nav.
     if ((navFrom || navTo) && appState.navAvailable.get()) {
