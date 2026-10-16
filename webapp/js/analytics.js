@@ -278,7 +278,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
  */
 async function reportStartup() {
     try {
-        // tg-<platform> / vk-<platform> / direct — детали в platform.js.
+        // tg-<platform> / vk-<platform> / app / direct — детали в platform.js.
         const source = startupSource();
         // Для direct-заходов: наш ?ref= из внешних ссылок/QR либо хост
         // referrer'а. Даёт разбивку браузерного трафика, который иначе

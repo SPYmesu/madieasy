@@ -267,10 +267,12 @@ export function platformLabel(userAgentSlice) {
     return `${prefix} ${userAgentSlice}`.trim();
 }
 
-/** Строка source для события app_started: tg-<platform> / vk-<platform> / direct. */
+/** Строка source для события app_started: tg-<platform> / vk-<platform> / app / direct. */
 export function startupSource() {
     if (isTelegram) return `tg-${TG()?.platform || 'unknown'}`;
     if (isVk) return `vk-${vkLaunchParams?.vk_platform || 'unknown'}`;
+    // Навигатор и новости внутри приложения — не заход из браузера.
+    if (isAppWebView) return 'app';
     return 'direct';
 }
 
