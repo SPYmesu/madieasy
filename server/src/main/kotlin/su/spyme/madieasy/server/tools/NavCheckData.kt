@@ -1,9 +1,12 @@
 package su.spyme.madieasy.server.tools
 
+import su.spyme.madieasy.server.navigation.AliasResolver
 import su.spyme.madieasy.server.navigation.DataLoader
+import su.spyme.madieasy.server.navigation.NavData
 import su.spyme.madieasy.server.navigation.NavGraph
 import su.spyme.madieasy.server.navigation.NodeId
 import su.spyme.madieasy.server.navigation.NodeKind
+import su.spyme.madieasy.server.navigation.PoiCategory
 import java.io.File
 import kotlin.system.exitProcess
 
@@ -50,6 +53,7 @@ fun main(args: Array<String>) {
     checkPositiveLengths(navData.graph, errors)
     checkAliasDuplicates(navData.aliases, errors)
     checkConnectivity(navData.graph, errors, warnings)
+    checkPoisAndDepartments(navData, warnings)
     if (svgDir != null && svgDir.isDirectory) {
         checkSvgIdsMatch(navData.graph, svgDir, errors)
     } else if (svgDir != null) {
@@ -109,9 +113,22 @@ private fun checkConnectivity(
         return
     }
     val reachable = bfs(mainEntrances, graph)
-    for (room in graph.rooms()) {
+    for (room in graph.rooms() + graph.pois) {
         if (room.id !in reachable) {
             errors += "Кабинет ${room.id} (${room.displayName ?: ""}) не достижим ни от одного главного входа"
+        }
+    }
+}
+
+/** Опечатка в категории точки или номер кабинета кафедры мимо схем — иначе пропадут молча. */
+private fun checkPoisAndDepartments(navData: NavData, warnings: MutableList<String>) {
+    navData.graph.allNodes()
+        .filter { it.kind == NodeKind.POI && PoiCategory.byId(it.category) == null }
+        .forEach { warnings += "Точка ${it.id}: неизвестная категория «${it.category}»" }
+    val resolver = AliasResolver(navData.graph)
+    for (d in navData.departments) {
+        for (room in d.rooms) {
+            if (resolver.resolve(room) !is AliasResolver.Outcome.Found) warnings += "${d.title}: кабинета $room нет на схемах"
         }
     }
 }

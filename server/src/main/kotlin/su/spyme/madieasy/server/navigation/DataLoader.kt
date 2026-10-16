@@ -2,6 +2,7 @@ package su.spyme.madieasy.server.navigation
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import su.spyme.madieasy.server.navigation.model.Department
 import java.io.File
 
 /**
@@ -109,7 +110,11 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             edgesByNode = edgesByNode,
             roomsBySearchKey = searchIndex,
         )
-        return NavData(graph, aliases, dangling)
+        // Кафедры по кабинетам — с madi.ru, файла может и не быть.
+        val departments = read("rooms-info.json")
+            ?.let { json.decodeFromString<RoomsInfoFile>(it).departments }
+            .orEmpty()
+        return NavData(graph, aliases, dangling, departments)
     }
 
     private fun collectBuildingGraph(
@@ -150,6 +155,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                 y = n.y,
                 isMain = n.isMain,
                 entryOf = n.entryOf,
+                category = n.category,
             )
         }
 
@@ -320,6 +326,10 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             if (entrance != null) {
                 return@mapValues node.copy(canonicalName = entrance.displayName, displayName = entrance.displayName)
             }
+            if (node.kind == NodeKind.POI) {
+                val title = PoiCategory.byId(node.category)?.title ?: return@mapValues node
+                return@mapValues node.copy(canonicalName = title, displayName = title)
+            }
             if (node.kind != NodeKind.ROOM) return@mapValues node
             // Нет в aliases — выводим имя из id по каноничной схеме МАДИ:
             //   room-302-glk → "302",   room-302a-glk → "302а"
@@ -401,6 +411,7 @@ data class NavData(
     val graph: NavGraph,
     val aliases: List<AliasEntry>,
     val danglingEdges: List<String> = emptyList(),
+    val departments: List<Department> = emptyList(),
 )
 
 /**
@@ -426,6 +437,9 @@ private data class BuildingsFile(val version: Int = 1, val buildings: List<Build
 private data class AliasesFile(val version: Int = 1, val rooms: List<AliasEntry>)
 
 @Serializable
+private data class RoomsInfoFile(val version: Int = 1, val departments: List<Department> = emptyList())
+
+@Serializable
 private data class GraphFile(
     val version: Int = 1,
     val buildingId: String,
@@ -446,6 +460,7 @@ private data class NodeDto(
     val entryOf: String? = null,
     val upTo: Int? = null,
     val waitSec: Double? = null,
+    val category: String? = null,
 )
 
 @Serializable

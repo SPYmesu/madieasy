@@ -57,6 +57,8 @@ class NavigationRoutesTest {
             "/api/navigation/known?room=101",
             "/api/navigation/search?q=101",
             "/api/navigation/route?from=room-101-glk&to=room-102-glk",
+            "/api/navigation/room?id=101",
+            "/api/navigation/pois",
         )
         for (path in paths) {
             val sep = if ('?' in path) '&' else '?'

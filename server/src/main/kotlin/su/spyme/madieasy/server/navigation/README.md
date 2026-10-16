@@ -18,6 +18,7 @@
 | `elevator`   | `elev-<corpus>-<letter>`                     | `#22c55e` / `#ef4444` (нерабочий, opacity 0.7) | 6 |
 | `entrance`   | `main-entrance-<corpus>` / `entrance-<...>`  | `#ef4444` | 8 |
 | `bridge`     | `bridge-<corpus>-<floor>-to-<corpus2>`       | `#a855f7` | 7 |
+| `poi`        | `poi-<category>-<n>-<corpus>-<floor>f` (в исходнике `poi-<category>-<n>`) | — | — |
 
 `stairs`/`elevator` — узел один на все этажи в `graphs/<building>.json`
 (`floors: [...]`), `DataLoader` сам расщепляет на поэтажные инстансы

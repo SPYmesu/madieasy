@@ -1,0 +1,54 @@
+package su.spyme.madieasy.server.navigation
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Полезные точки («ближайший туалет») и карточка кабинета с кафедрой. */
+class NavigationPoiTest {
+
+    private val service = NavigationService.fromClasspath("navigation")
+
+    private fun nearestFrom(from: String, category: String): String {
+        val out = service.route(from, NEAREST_PREFIX + category)
+        assertIs<RouteOutcome.Success>(out)
+        return out.response.to.id
+    }
+
+    @Test
+    fun `ближайшая точка категории считается по пути, а не по этажу`() {
+        // С 1 этажа до туалета на своём этаже 61 м, до того, что над кабинетом, — 90 м и лестница.
+        assertEquals("poi-wc-m-1-glk-1f", nearestFrom("room-101-glk", "wc-m"))
+        assertEquals("poi-wc-m-2-glk-2f", nearestFrom("room-201-glk", "wc-m"))
+        assertEquals("poi-wc-f-1-glk-1f", nearestFrom("room-201-glk", "wc-f"))
+    }
+
+    @Test
+    fun `категория без точек и неизвестная категория`() {
+        assertEquals(RouteOutcome.NoPath, service.route("room-101-glk", "${NEAREST_PREFIX}atm"))
+        assertIs<RouteOutcome.InvalidRoom>(service.route("room-101-glk", "${NEAREST_PREFIX}spa"))
+    }
+
+    @Test
+    fun `поиск по слову предлагает ближайшую точку первой`() {
+        val ids = { q: String -> service.search(q).map { it.id } }
+        assertEquals(listOf("${NEAREST_PREFIX}wc-m", "${NEAREST_PREFIX}wc-f"), ids("туалет").take(2))
+        assertEquals("${NEAREST_PREFIX}wc-m", ids("туалет м").first())
+        assertTrue("${NEAREST_PREFIX}wc-f" !in ids("мужской туалет"))
+        // Банкоматов на схемах нет — и предлагать нечего.
+        assertTrue(ids("банкомат").none { it.startsWith(NEAREST_PREFIX) })
+        assertTrue(ids("101").none { it.startsWith(NEAREST_PREFIX) })
+    }
+
+    @Test
+    fun `карточка кабинета несёт кафедру из rooms-info`() {
+        val info = service.roomInfo("102")
+        assertEquals("room-102-glk", info?.room?.id)
+        assertEquals(listOf("Кафедра «__SMOKE__»"), info?.departments?.map { it.title })
+        assertEquals(emptyList(), service.roomInfo("room-101-glk")?.departments)
+        assertEquals("Туалет (М)", service.roomInfo("poi-wc-m-1-glk-1f")?.room?.displayName)
+        assertNull(service.roomInfo("999"))
+    }
+}

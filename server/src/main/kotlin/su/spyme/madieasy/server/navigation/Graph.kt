@@ -35,6 +35,9 @@ class NavGraph(
      */
     fun rooms(): List<Node> = nodesById.values.filter { it.kind == NodeKind.ROOM }
 
+    /** Полезные точки известных категорий. */
+    val pois: List<Node> = nodesById.values.filter { it.kind == NodeKind.POI && PoiCategory.byId(it.category) != null }
+
     /**
      * Поиск по нормализованной строке (canonicalName или alias).
      * Заполняется в DataLoader из `aliases.json` и каноничных имён
@@ -57,6 +60,9 @@ enum class NodeKind {
     @SerialName("elevator") ELEVATOR,
     @SerialName("entrance") ENTRANCE,
     @SerialName("bridge") BRIDGE,
+
+    /** Полезная точка (туалет, автомат, банкомат): категория — в [Node.category]. */
+    @SerialName("poi") POI,
 
     /** Точка двора: в campus.json она `junction`, тип ей ставит DataLoader. */
     YARD_JUNCTION,
@@ -105,6 +111,8 @@ data class Node(
     val displayName: String? = null,
     val isMain: Boolean = false,
     val entryOf: NodeId? = null,
+    /** У полезной точки — id из [PoiCategory]. */
+    val category: String? = null,
 )
 
 /**

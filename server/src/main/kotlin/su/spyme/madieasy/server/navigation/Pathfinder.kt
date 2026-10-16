@@ -22,12 +22,24 @@ class Pathfinder(private val graph: NavGraph) {
     fun findPath(from: NodeId, to: NodeId, avoid: Set<EdgeKind> = emptySet()): PathResult? {
         if (graph.node(from) == null || graph.node(to) == null) return null
         if (from == to) return PathResult(listOf(from), emptyList(), 0.0)
+        return search(from, listOf(to), avoid)
+    }
 
+    /** Ближайшая по времени пути из [targets] — один проход вместо маршрута до каждой. */
+    fun findNearest(from: NodeId, targets: Collection<NodeId>, avoid: Set<EdgeKind> = emptySet()): NodeId? {
+        if (graph.node(from) == null || targets.isEmpty()) return null
+        if (from in targets) return from
+        val end = search(from, targets, avoid)?.nodes?.lastOrNull() ?: return null
+        return graph.node(end)?.entryOf ?: end
+    }
+
+    private fun search(from: NodeId, targets: Collection<NodeId>, avoid: Set<EdgeKind>): PathResult? {
         // У кабинета может быть несколько дверей: путь начинается у любой
         // двери кабинета отправления и кончается у ближайшей двери кабинета
         // назначения. Эвристика — до ближайшей из них, так она остаётся
         // нижней оценкой.
-        val goals = graph.entrancesOf(to).mapNotNull { graph.node(it) }
+        val goals = targets.flatMap { graph.entrancesOf(it) }.mapNotNull { graph.node(it) }
+        if (goals.isEmpty()) return null
         val goalIds = goals.mapTo(HashSet()) { it.id }
         fun estimate(n: Node) = goals.minOf { heuristic(n, it) }
 

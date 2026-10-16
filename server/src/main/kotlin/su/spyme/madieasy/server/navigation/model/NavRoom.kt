@@ -20,4 +20,6 @@ data class NavRoom(
     val building: String,
     val floor: Int,
     val matched: String? = null,
+    /** Полезная точка — её категория (`wc-m`, `food`…); у кабинета нет. */
+    val category: String? = null,
 )

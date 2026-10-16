@@ -77,6 +77,24 @@ fun Route.navigationRoutes(
             call.respond(service.knownRooms(rooms))
         }
 
+        // Карточка кабинета: имя, этаж и кафедры в нём (из rooms-info.json).
+        get("/room") {
+            if (!call.webOnly()) return@get
+            val id = call.request.queryParameters["id"].orEmpty().take(QR_PARAM_MAX_LENGTH)
+            val info = service.roomInfo(id)
+            if (info == null) {
+                call.respond(HttpStatusCode.NotFound, RouteError("invalid_room", input = id))
+                return@get
+            }
+            call.respond(info)
+        }
+
+        // Полезные точки всех корпусов — значки на планах. Их десятки, отдаём разом.
+        get("/pois") {
+            if (!call.webOnly()) return@get
+            call.respond(service.pois())
+        }
+
         get("/search") {
             if (!call.webOnly()) return@get
             val q = call.request.queryParameters["q"].orEmpty()
