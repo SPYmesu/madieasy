@@ -1,9 +1,10 @@
 package su.spyme.madieasy.ui.navigation
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.interop.UIKitView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
 import platform.CoreGraphics.CGRectMake
@@ -20,6 +21,32 @@ import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebpagePreferences
 import platform.darwin.NSObject
 
+private const val BRIDGE = "madiEasy"
+
+/**
+ * WebView экрана, пока экран в стеке — как на Android: на возврате страница
+ * не грузится заново. Колбэки — текущего показа экрана.
+ */
+private class WebViewHolder : ViewModel() {
+    var webView: WKWebView? = null
+    // navigationDelegate WKWebView держит слабой ссылкой — держим сами.
+    var delegate: NSObject? = null
+    var onError: (String) -> Unit = {}
+    var bridge: WebBridge? = null
+    // Что просили загрузить в прошлый раз. Сверяться с текущим адресом
+    // страницы нельзя: она меняет его через history.replaceState, когда
+    // пользователь правит маршрут, и любая рекомпозиция возвращала бы
+    // исходный.
+    var lastRequested: String? = null
+
+    override fun onCleared() {
+        // Обработчик мостика контроллер держит сильной ссылкой: без этого
+        // WKWebView вместе с ним не освободился бы никогда.
+        webView?.configuration?.userContentController?.removeScriptMessageHandlerForName(BRIDGE)
+        webView?.removeFromSuperview()
+    }
+}
+
 @OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun MadiWebView(
@@ -29,56 +56,14 @@ actual fun MadiWebView(
     backState: WebViewBackState?,
     bridge: WebBridge?,
 ) {
-    val errorCallback = remember(onError) { onError }
-    // Что просили загрузить в прошлый раз. Сверяться с текущим адресом
-    // страницы нельзя: она меняет его через history.replaceState, когда
-    // пользователь правит маршрут, и любая рекомпозиция возвращала бы
-    // исходный.
-    val lastRequested = remember { arrayOfNulls<String>(1) }
+    val holder = viewModel { WebViewHolder() }
+    holder.onError = onError
+    holder.bridge = bridge
     UIKitView(
         modifier = modifier,
         factory = {
-            val pagePrefs = WKWebpagePreferences().apply { allowsContentJavaScript = true }
-            val config = WKWebViewConfiguration().apply { defaultWebpagePreferences = pagePrefs }
-            if (bridge != null) {
-                // window.webkit.messageHandlers.madiEasy.postMessage('back' | 'open:#/nav?…')
-                val handler = object : NSObject(), WKScriptMessageHandlerProtocol {
-                    override fun userContentController(
-                        userContentController: WKUserContentController,
-                        didReceiveScriptMessage: WKScriptMessage,
-                    ) {
-                        val body = didReceiveScriptMessage.body as? String ?: return
-                        if (body == "back") bridge.onBack()
-                        else if (body.startsWith("open:")) bridge.onOpen(body.removePrefix("open:"))
-                    }
-                }
-                config.userContentController.addScriptMessageHandler(handler, name = "madiEasy")
-            }
-            val webView = WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config)
-            webView.navigationDelegate = object : NSObject(), WKNavigationDelegateProtocol {
-                @ObjCSignatureOverride
-                override fun webView(
-                    webView: WKWebView,
-                    didFailNavigation: WKNavigation?,
-                    withError: NSError,
-                ) {
-                    errorCallback(withError.localizedDescription)
-                }
-
-                @ObjCSignatureOverride
-                override fun webView(
-                    webView: WKWebView,
-                    didFailProvisionalNavigation: WKNavigation?,
-                    withError: NSError,
-                ) {
-                    errorCallback(withError.localizedDescription)
-                }
-            }
-            val nsUrl = NSURL.URLWithString(url)
-            if (nsUrl != null) {
-                lastRequested[0] = url
-                webView.loadRequest(NSURLRequest.requestWithURL(nsUrl))
-            }
+            val webView = holder.webView?.also { it.removeFromSuperview() }
+                ?: createWebView(holder, withBridge = bridge != null).also { holder.webView = it }
             backState?.let { bs ->
                 bs.canGoBack = { webView.canGoBack }
                 bs.goBack = { webView.goBack() }
@@ -86,13 +71,57 @@ actual fun MadiWebView(
             webView
         },
         update = { webView ->
-            if (lastRequested[0] != url) {
+            if (holder.lastRequested != url) {
                 val nsUrl = NSURL.URLWithString(url) ?: return@UIKitView
-                lastRequested[0] = url
+                holder.lastRequested = url
                 webView.loadRequest(NSURLRequest.requestWithURL(nsUrl))
             }
         },
     )
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun createWebView(holder: WebViewHolder, withBridge: Boolean): WKWebView {
+    val pagePrefs = WKWebpagePreferences().apply { allowsContentJavaScript = true }
+    val config = WKWebViewConfiguration().apply { defaultWebpagePreferences = pagePrefs }
+    if (withBridge) {
+        // window.webkit.messageHandlers.madiEasy.postMessage('back' | 'open:#/nav?…')
+        val handler = object : NSObject(), WKScriptMessageHandlerProtocol {
+            override fun userContentController(
+                userContentController: WKUserContentController,
+                didReceiveScriptMessage: WKScriptMessage,
+            ) {
+                val body = didReceiveScriptMessage.body as? String ?: return
+                val bridge = holder.bridge ?: return
+                if (body == "back") bridge.onBack()
+                else if (body.startsWith("open:")) bridge.onOpen(body.removePrefix("open:"))
+            }
+        }
+        config.userContentController.addScriptMessageHandler(handler, name = BRIDGE)
+    }
+    val webView = WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config)
+    val delegate = object : NSObject(), WKNavigationDelegateProtocol {
+        @ObjCSignatureOverride
+        override fun webView(
+            webView: WKWebView,
+            didFailNavigation: WKNavigation?,
+            withError: NSError,
+        ) {
+            holder.onError(withError.localizedDescription)
+        }
+
+        @ObjCSignatureOverride
+        override fun webView(
+            webView: WKWebView,
+            didFailProvisionalNavigation: WKNavigation?,
+            withError: NSError,
+        ) {
+            holder.onError(withError.localizedDescription)
+        }
+    }
+    holder.delegate = delegate
+    webView.navigationDelegate = delegate
+    return webView
 }
 
 @Composable

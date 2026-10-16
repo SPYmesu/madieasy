@@ -1,6 +1,7 @@
 package su.spyme.madieasy.ui.navigation
 
 import android.content.Intent
+import android.content.MutableContextWrapper
 import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
@@ -13,9 +14,29 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+/**
+ * WebView экрана, пока экран в стеке. NavHost убирает экран из композиции
+ * при переходе дальше и при смене вкладки — без этого страница на возврате
+ * грузилась бы заново и теряла правки маршрута. Колбэки — текущего показа
+ * экрана: он кладёт сюда свои при каждой композиции.
+ */
+private class WebViewHolder : ViewModel() {
+    var webView: WebView? = null
+    var onError: (String) -> Unit = {}
+    var bridge: WebBridge? = null
+
+    override fun onCleared() {
+        webView?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.destroy()
+        }
+    }
+}
 
 @Composable
 actual fun MadiWebView(
@@ -25,67 +46,18 @@ actual fun MadiWebView(
     backState: WebViewBackState?,
     bridge: WebBridge?,
 ) {
-    val errorCallback = remember(onError) { onError }
+    val holder = viewModel { WebViewHolder() }
+    holder.onError = onError
+    holder.bridge = bridge
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            val webView = WebView(context).apply {
-                // AndroidView по умолчанию даёт WRAP_CONTENT, и при такой высоте
-                // WebView считает vh от нуля — экран маршрута схлопывался.
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                setBackgroundColor(Color.TRANSPARENT)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                // Не пускаем смешанный HTTP-контент: домен у нас под HTTPS,
-                // а сторонние HTTP-ассеты в маршруте появиться не должны.
-                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ): Boolean {
-                        val target = request.url ?: return false
-                        // В нашем WebView живёт ровно один наш домен.
-                        // Любой внешний переход открываем в системном
-                        // браузере: пользователь явно куда-то переходит,
-                        // и оставлять его в маленьком embed-вебвью неуместно.
-                        if (target.host == Uri.parse(url).host) return false
-                        val intent = Intent(Intent.ACTION_VIEW, target).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        runCatching { context.startActivity(intent) }
-                        return true
-                    }
-
-                    override fun onReceivedError(
-                        view: WebView,
-                        request: WebResourceRequest,
-                        error: WebResourceError,
-                    ) {
-                        // Игнорируем ошибки subresource-ов (картинки,
-                        // favicon и т.п.) — только провал основного запроса
-                        // экрана нас интересует.
-                        if (!request.isForMainFrame) return
-                        errorCallback("HTTP ${error.errorCode}: ${error.description}")
-                    }
-                }
-                if (bridge != null) {
-                    // Методы зовутся из потока JavaBridge — в UI-поток.
-                    val main = Handler(Looper.getMainLooper())
-                    addJavascriptInterface(object {
-                        @JavascriptInterface
-                        fun back() { main.post { bridge.onBack() } }
-
-                        @JavascriptInterface
-                        fun open(hash: String) { main.post { bridge.onOpen(hash) } }
-                    }, "MadiEasyApp")
-                }
-                tag = url
-                loadUrl(url)
-            }
+            val webView = holder.webView?.also {
+                (it.parent as? ViewGroup)?.removeView(it)
+                // Activity пересоздаётся при повороте экрана — WebView переезжает в новую.
+                (it.context as MutableContextWrapper).baseContext = context
+            } ?: createWebView(MutableContextWrapper(context), url, holder, withBridge = bridge != null)
+                .also { holder.webView = it }
             backState?.let { bs ->
                 bs.canGoBack = { webView.canGoBack() }
                 bs.goBack = { webView.goBack() }
@@ -104,6 +76,69 @@ actual fun MadiWebView(
             }
         },
     )
+}
+
+private fun createWebView(
+    context: MutableContextWrapper,
+    url: String,
+    holder: WebViewHolder,
+    withBridge: Boolean,
+) = WebView(context).apply {
+    // AndroidView по умолчанию даёт WRAP_CONTENT, и при такой высоте
+    // WebView считает vh от нуля — экран маршрута схлопывался.
+    layoutParams = ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+    )
+    setBackgroundColor(Color.TRANSPARENT)
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = true
+    // Не пускаем смешанный HTTP-контент: домен у нас под HTTPS,
+    // а сторонние HTTP-ассеты в маршруте появиться не должны.
+    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(
+            view: WebView,
+            request: WebResourceRequest,
+        ): Boolean {
+            val target = request.url ?: return false
+            // В нашем WebView живёт ровно один наш домен.
+            // Любой внешний переход открываем в системном
+            // браузере: пользователь явно куда-то переходит,
+            // и оставлять его в маленьком embed-вебвью неуместно.
+            if (target.host == Uri.parse(url).host) return false
+            val intent = Intent(Intent.ACTION_VIEW, target).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { view.context.startActivity(intent) }
+            return true
+        }
+
+        override fun onReceivedError(
+            view: WebView,
+            request: WebResourceRequest,
+            error: WebResourceError,
+        ) {
+            // Игнорируем ошибки subresource-ов (картинки,
+            // favicon и т.п.) — только провал основного запроса
+            // экрана нас интересует.
+            if (!request.isForMainFrame) return
+            holder.onError("HTTP ${error.errorCode}: ${error.description}")
+        }
+    }
+    if (withBridge) {
+        // Методы зовутся из потока JavaBridge — в UI-поток.
+        val main = Handler(Looper.getMainLooper())
+        addJavascriptInterface(object {
+            @JavascriptInterface
+            fun back() { main.post { holder.bridge?.let { it.onBack() } } }
+
+            @JavascriptInterface
+            fun open(hash: String) { main.post { holder.bridge?.let { it.onOpen(hash) } } }
+        }, "MadiEasyApp")
+    }
+    tag = url
+    loadUrl(url)
 }
 
 @Composable
