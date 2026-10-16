@@ -110,6 +110,10 @@ export const api = {
         known:     (rooms)                           => request('/api/navigation/known?'
             + new URLSearchParams(rooms.map(r => ['room', r])), { query: { client: 'web' } }),
         route:     (from, to, accessible = false)    => request('/api/navigation/route', { query: { from, to, accessible, client: 'web' } }),
+        // Карточка кабинета: имя, этаж, кафедры. id — узел или имя кабинета.
+        room:      (id)                              => request('/api/navigation/room', { query: { id, client: 'web' } }),
+        // Полезные точки всех корпусов для значков на планах.
+        pois:      ()                                => request('/api/navigation/pois', { query: { client: 'web' } }),
         // Сеть коридоров этажа — только для режима разбора маршрута.
         graph:     (building, floor)                 => request('/api/navigation/graph', { query: { building, floor, client: 'web' } }),
         // Не request(): тот парсит ответ как JSON, а тут SVG. Отдаём URL — его подставляют в <img>.

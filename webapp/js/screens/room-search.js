@@ -12,7 +12,7 @@ import { dayIndexOfName, parseTimeRange } from '../dateutil.js';
 const splitRooms = (raw) => String(raw || '').split(/[,;]/).map(r => r.trim()).filter(Boolean);
 
 /** Зеркало normalizeRoom: регистр, пробелы, точки и «ё» не важны. */
-const normalizeRoom = (s) => s.toLowerCase().replace(/ё/g, 'е').replace(/[\s.\-]/g, '');
+export const normalizeRoom = (s) => s.toLowerCase().replace(/ё/g, 'е').replace(/[\s.\-]/g, '');
 
 const naturalCompare = (a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' });
 
@@ -50,6 +50,27 @@ function searchRooms(rooms, query) {
     if (!needle) return rooms;
     const rank = (r) => { const h = normalizeRoom(r.room); return h === needle ? 0 : h.startsWith(needle) ? 1 : h.includes(needle) ? 2 : -1; };
     return rooms.map(r => [r, rank(r)]).filter(([, k]) => k >= 0).sort((a, b) => a[1] - b[1]).map(([r]) => r);
+}
+
+function weekMark(frequency) {
+    const s = currentStrings();
+    return ({ NUMERATOR: s.numerator, DENOMINATOR: s.denominator,
+        NUMERATOR_MONTHLY: s.numeratorMonthly, DENOMINATOR_MONTHLY: s.denominatorMonthly })[frequency] || '';
+}
+
+/** Строка занятости кабинета: день, время, пара, неделя и группы. Её же рисует карточка кабинета. */
+export function roomSlotRow(slot, { now = false } = {}) {
+    // В какие недели и чья пара (неделя первой — список групп длинный
+    // и обрезается): без этого две пары в одном слоте выглядели как накладка.
+    const meta = [weekMark(slot.frequency), (slot.groups || []).join(', ')].filter(Boolean).join(' · ');
+    return el('div.room-slot', now ? { class: 'is-now' } : null,
+        el('span.room-day', null, currentStrings().daysShort[slot.day]),
+        el('span.room-time', null, slot.time),
+        el('div.room-slot-body', null,
+            el('div.room-subject', null, slot.subject),
+            meta ? el('div.room-slot-meta', null, meta) : null,
+        ),
+    );
 }
 
 /**
@@ -121,12 +142,6 @@ export async function renderRoomSearch() {
         renderList();
     }
 
-    function weekMark(frequency) {
-        const s = currentStrings();
-        return ({ NUMERATOR: s.numerator, DENOMINATOR: s.denominator,
-            NUMERATOR_MONTHLY: s.numeratorMonthly, DENOMINATOR_MONTHLY: s.denominatorMonthly })[frequency] || '';
-    }
-
     function renderList() {
         listEl.replaceChildren();
         // Без своей группы (преподаватель, заочка) до запроса показывать
@@ -139,7 +154,6 @@ export async function renderRoomSearch() {
             listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
             return;
         }
-        const s = currentStrings();
         for (const { room, slots } of state.rooms) {
             const header = el('div.room-card-header', null, el('div.room-card-title', null, room));
             const block = el('div.card.room-card', null, header);
@@ -149,19 +163,7 @@ export async function renderRoomSearch() {
             if (to) whenRoutable(to, () => header.appendChild(el('button.btn.btn-secondary.room-card-route', {
                 onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}`),
             }, t('navBuild'))));
-            for (const slot of slots) {
-                // В какие недели и чья пара (неделя первой — список групп длинный
-                // и обрезается): без этого две пары в одном слоте выглядели как накладка.
-                const meta = [weekMark(slot.frequency), (slot.groups || []).join(', ')].filter(Boolean).join(' · ');
-                block.appendChild(el('div.room-slot', null,
-                    el('span.room-day', null, s.daysShort[slot.day]),
-                    el('span.room-time', null, slot.time),
-                    el('div.room-slot-body', null,
-                        el('div.room-subject', null, slot.subject),
-                        meta ? el('div.room-slot-meta', null, meta) : null,
-                    ),
-                ));
-            }
+            for (const slot of slots) block.appendChild(roomSlotRow(slot));
             listEl.appendChild(block);
         }
     }

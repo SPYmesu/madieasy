@@ -33,13 +33,16 @@ export function createFloorRenderer(container) {
     const pointers = new Map(); // pointerId -> {x, y} — для pinch-зума
     let pinch = null; // {startDist, startScale, startTx, startTy, centerSvg:{x,y}, worldCenter:{x,y}}
     let picker = null; // колбэк режима разбора: во что ткнули
+    let tapper = null; // колбэк обычного режима: кабинет или точка под пальцем
+    let markers = []; // значки полезных точек — держат размер на экране при зуме
+    let picked = null; // выбранный тапом кабинет
     let segments = []; // отрезки маршрута, по одному на ребро
 
     /**
      * `fit` — отступы в px от краёв контейнера (там лежат подписи и
      * кнопки поверх карты): карта сразу приближается к маршруту этажа.
      */
-    async function show({ svgUrl, polyline, altPolyline = null, highlight, debug = false, onPick = null, fit = null }) {
+    async function show({ svgUrl, polyline, altPolyline = null, highlight, debug = false, onPick = null, onTap = null, pois = [], fit = null }) {
         const text = await fetch(svgUrl).then(r => {
             if (!r.ok) throw new Error(`SVG ${svgUrl}: ${r.status}`);
             return r.text();
@@ -48,7 +51,9 @@ export function createFloorRenderer(container) {
         const svg = container.querySelector('svg');
         if (!svg) throw new Error(`в ${svgUrl} нет корневого <svg>`);
         picker = onPick;
+        tapper = onPick ? null : onTap;
         segments = [];
+        picked = null;
 
 
         // Заворачиваем оригинальное содержимое в <g class="viewport">,
@@ -94,6 +99,24 @@ export function createFloorRenderer(container) {
             dot(polyline.at(-1), 'nav-end-in');
         }
 
+        // Полезные точки — кружок со значком поверх линии: у цели виден значок,
+        // а не точка конца. Размер задан в пикселях экрана, applyTransform
+        // пересчитывает масштаб значка при каждом зуме.
+        markers = pois.map(poi => {
+            const g = document.createElementNS(SVG_NS, 'g');
+            g.setAttribute('class', 'nav-poi');
+            g.dataset.poiId = poi.id;
+            g.dataset.x = poi.x;
+            g.dataset.y = poi.y;
+            const circle = document.createElementNS(SVG_NS, 'circle');
+            circle.setAttribute('r', '13');
+            const icon = poi.icon;
+            for (const [k, v] of Object.entries({ x: -9, y: -9, width: 18, height: 18 })) icon.setAttribute(k, v);
+            g.append(circle, icon);
+            viewport.appendChild(g);
+            return g;
+        });
+
         // Режим разбора: показываем сеть коридоров (в плане она лежит
         // скрытым слоем) и раскладываем маршрут на отдельные отрезки,
         // чтобы по каждому можно было ткнуть.
@@ -111,6 +134,8 @@ export function createFloorRenderer(container) {
         if (fit && polyline?.length >= 2) fitTo(polyline, fit);
         drawIn(viewport.querySelectorAll('.nav-polyline, .nav-polyline-casing'));
         bindPanZoom(svg);
+        // Экран мог ещё не встать в документ — размер значков пересчитаем после раскладки.
+        if (markers.length) requestAnimationFrame(applyTransform);
     }
 
     /**
@@ -231,6 +256,17 @@ export function createFloorRenderer(container) {
     function applyTransform() {
         if (!viewport) return;
         viewport.setAttribute('transform', `translate(${tx} ${ty}) scale(${scale})`);
+        if (!markers.length) return;
+        // Пикселей экрана в единице плана: viewBox корня, умноженный на зум.
+        const unit = (container.querySelector('svg')?.getScreenCTM()?.a || 1) * scale;
+        for (const g of markers) g.setAttribute('transform', `translate(${g.dataset.x} ${g.dataset.y}) scale(${1 / unit})`);
+    }
+
+    /** Подсвечивает выбранный кабинет (null — снять подсветку). */
+    function setPicked(id) {
+        picked?.classList.remove('nav-picked');
+        picked = id ? container.querySelector(`#${CSS.escape(id)}`) : null;
+        picked?.classList.add('nav-picked');
     }
 
     function bindPanZoom(svg) {
@@ -296,9 +332,9 @@ export function createFloorRenderer(container) {
     function onPointerUp(e) {
         // Тап или конец перетаскивания? Считаем тапом, если палец почти
         // не сдвинулся: иначе каждый pan заканчивался бы выбором.
-        if (picker && dragging && e.pointerId === dragging.pointerId && pointers.size === 1) {
+        if ((picker || tapper) && dragging && e.pointerId === dragging.pointerId && pointers.size === 1) {
             const moved = Math.hypot(e.clientX - dragging.startX, e.clientY - dragging.startY);
-            if (moved < TAP_SLOP) pick(e);
+            if (moved < TAP_SLOP) (picker ? pick(e) : tap(e));
         }
         pointers.delete(e.pointerId);
         if (pinch && pointers.size < 2) {
@@ -403,6 +439,22 @@ export function createFloorRenderer(container) {
         });
     }
 
+    /**
+     * Обычный тап: значок точки или кабинет (`room-*` в слое кабинетов;
+     * метки дверей `*-ent` — не кабинеты). Мимо — `onTap(null, …)`.
+     */
+    function tap(e) {
+        const under = document.elementsFromPoint(e.clientX, e.clientY).filter(n => container.contains(n));
+        let id = null;
+        for (const n of under) {
+            const poi = n.closest?.('[data-poi-id]');
+            const room = n.closest?.('#layer-rooms [id^="room-"]');
+            id = poi?.dataset.poiId || (room && !/-ent$/.test(room.id) ? room.id : null);
+            if (id) break;
+        }
+        tapper(id, { clientX: e.clientX, clientY: e.clientY });
+    }
+
     function clientToSvg(clientX, clientY) {
         const svg = container.querySelector('svg');
         if (!svg) return { x: clientX, y: clientY };
@@ -419,7 +471,7 @@ export function createFloorRenderer(container) {
         return clientToSvg(e.clientX, e.clientY);
     }
 
-    return { show, selectSegment };
+    return { show, selectSegment, setPicked };
 }
 
 function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
