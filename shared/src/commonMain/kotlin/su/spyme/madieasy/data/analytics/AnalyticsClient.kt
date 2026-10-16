@@ -55,7 +55,8 @@ class AnalyticsClient(
     private val appVersion: String,
     private val buildNumber: String,
     private val platform: String,
-    private val anonymousId: String,
+    /** Нужен и webapp в WebView приложения: он считает человека тем же id. */
+    val anonymousId: String,
     initiallyEnabled: Boolean = true,
 ) {
     companion object {

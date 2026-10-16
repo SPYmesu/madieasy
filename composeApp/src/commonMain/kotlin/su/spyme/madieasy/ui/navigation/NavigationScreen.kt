@@ -107,7 +107,7 @@ private fun buildNavUrl(
         // native=1 — страница внутри приложения, shell=1 — шапку рисует она
         // сама, back=1 — у экрана есть куда вернуться. Это квери до «#»;
         // from/to — уже квери самого хэш-роута (#/nav?from=…).
-        append("/?native=1&shell=1")
+        append("/?").append(webAppQuery()).append("&shell=1")
         if (hasBack) append("&back=1")
         append("&lang=").append(language)
         append("&palette=").append(palette)

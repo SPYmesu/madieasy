@@ -8,6 +8,7 @@ import su.spyme.madieasy.ui.navigation.MadiWebView
 import su.spyme.madieasy.ui.navigation.PlatformBackHandler
 import su.spyme.madieasy.ui.navigation.WebScreen
 import su.spyme.madieasy.ui.navigation.WebViewBackState
+import su.spyme.madieasy.ui.navigation.webAppQuery
 import su.spyme.madieasy.ui.strings.LocalStrings
 
 /**
@@ -25,7 +26,7 @@ fun NewsScreen(
     // Новости — прод-фича; берём основной webapp-хост, НЕ nav.url (иначе
     // локальный dev-адрес навигации оставляет новости пустыми на телефоне).
     // ?native=1 — чтобы webapp не рисовал свой topBar под нашим TopAppBar.
-    val url = remember { BuildInfo.WEBAPP_URL.trimEnd('/') + "/?native=1#/news" }
+    val url = remember { BuildInfo.WEBAPP_URL.trimEnd('/') + "/?" + webAppQuery() + "#/news" }
 
     // Кнопка «назад» сначала уводит WebView назад по истории (список ←
     // открытая новость) и только с корня выходит из экрана.

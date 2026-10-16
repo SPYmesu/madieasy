@@ -25,8 +25,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import su.spyme.madieasy.di.AppDependencies
 import su.spyme.madieasy.openUrl
 import su.spyme.madieasy.ui.strings.LocalStrings
+
+/**
+ * Начало query нашего webapp в WebView: `native=1` и аналитика приложения.
+ * Страница считает человека тем же id, что и приложение, а при отказе от
+ * аналитики ничего не шлёт (webapp/js/analytics-launch.js).
+ */
+fun webAppQuery(): String {
+    val analytics = AppDependencies.analytics
+    return if (analytics.isEnabled()) "native=1&aid=${analytics.anonymousId}" else "native=1&analytics=0"
+}
 
 /**
  * Управление историей WebView для кнопки «назад». WebView заполняет
