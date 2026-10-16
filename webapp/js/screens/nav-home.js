@@ -49,38 +49,21 @@ const routeHash = (from, to) => `#/nav?from=${encodeURIComponent(from)}&to=${enc
 export function renderNavHome(params) {
     let from = params.from || DEFAULT_NAV_FROM;
 
+    // Оба поля — как на экране маршрута: «откуда» уже заполнено, его
+    // можно сразу поменять, а выбор «куда» ведёт на маршрут.
+    const fromInput = createSearchInput({
+        kind: 'from',
+        placeholder: t('navFromHint'),
+        onPick: (id) => { from = id; },
+        onClear: () => { from = ''; fromInput.setValue(''); },
+    });
     const toInput = createSearchInput({
         kind: 'to',
         placeholder: t('navSearchHint'),
-        icon: icons.msSearch(),
         onPick: (to) => navigate(routeHash(from, to)),
+        onClear: () => toInput.setValue(''),
     });
-    toInput.root.classList.add('nav-home-search');
-
-    const fromName = el('b', null, '');
-    const fromRow = el('div.nav-from-row');
-    function showFromRow() {
-        fromRow.replaceChildren(
-            icons.msLocationOn(),
-            el('span', null, `${t('navFromHint')}: `, fromName),
-            el('button.nav-from-change', { type: 'button', onClick: editFrom }, t('navChange')),
-        );
-    }
-    function editFrom() {
-        const input = createSearchInput({
-            kind: 'from',
-            placeholder: t('navFromHint'),
-            autofocus: true,
-            onPick: (id, point) => {
-                from = id;
-                fromName.textContent = point?.displayName || id;
-                showFromRow();
-            },
-        });
-        fromRow.replaceChildren(input.root);
-    }
-    showFromRow();
-    pointName(from).then(name => { fromName.textContent = name; });
+    pointName(from).then(name => { if (!fromInput.value) fromInput.setValue(name); });
 
     const lessonHost = el('div');
     const recent = readRecent();
@@ -89,7 +72,7 @@ export function renderNavHome(params) {
     const screen = scaffold({
         topBar: topBar({ title: t('tabNavigator'), onBack: isTabRoot() ? null : back }),
         children: [
-            el('div.nav-home-head', null, toInput.root, fromRow),
+            el('div.nav-home-head', null, el('div.route-points', null, fromInput.root, toInput.root)),
             lessonHost,
             recent.length ? el('h2.menu-section-title', null, t('navRecent')) : null,
             recent.length ? el('div.nav-recent', null, ...recent.map(r =>
@@ -136,7 +119,7 @@ function recentTitle(r) {
     return el('b', null, fromName, ' → ', r.toName);
 }
 
-/** Имя точки для строки «Откуда»: id главного входа человеку ничего не скажет. */
+/** Имя точки для поля «Откуда»: id главного входа человеку ничего не скажет. */
 function pointName(id) {
     return api.navigation.search(id, 1)
         .then(found => (found[0]?.id === id ? found[0].displayName : id))

@@ -996,29 +996,7 @@ html.native-embed .nav-screen {
 /* ---------- Главный экран навигатора ---------- */
 
 .nav-home-head { padding: 4px 16px 0; }
-.nav-home-search {
-    height: 52px;
-    padding: 0 16px;
-    border-radius: 26px;
-}
-.nav-from-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 40px;
-    margin: 6px 4px 0;
-    font-size: 13px;
-    color: var(--md-on-surface-variant);
-}
-.nav-from-row > svg { flex: none; width: 18px; height: 18px; color: var(--md-primary); }
-.nav-from-row b { color: var(--md-on-surface); font-weight: 500; }
-.nav-from-row .nav-search-row { flex: 1; }
-.nav-from-change {
-    margin-left: auto;
-    padding: 8px 4px;
-    color: var(--md-primary);
-    font-weight: 500;
-}
+.nav-home-head .route-points .nav-search-row { height: 48px; padding: 0 8px 0 16px; }
 .nav-lesson-card {
     margin: 12px 16px 0;
     padding: 14px 14px 14px 16px;
