@@ -162,12 +162,14 @@ class ScheduleWidget : GlanceAppWidgetReceiver() {
 
 class ScheduleGlanceWidget : GlanceAppWidget() {
 
-    // Glance сам выбирает самый крупный из размеров, что влезает; раскладку
-    // по размеру выбирает WidgetContent.
+    // Glance сам выбирает самый крупный из размеров, что влезает, и отдаёт
+    // его в LocalSize; раскладку по нему выбирает WidgetContent. Высота 90 —
+    // одна клетка (у Samsung 100 dp, запас на лаунчеры пониже): пара в фокусе без «Далее».
     override val sizeMode = SizeMode.Responsive(
         setOf(
             DpSize(110.dp, 48.dp), DpSize(250.dp, 48.dp),
-            DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp),
+            DpSize(110.dp, 90.dp), DpSize(250.dp, 90.dp),
+            DpSize(110.dp, 140.dp), DpSize(250.dp, 140.dp),
             DpSize(110.dp, 220.dp), DpSize(250.dp, 220.dp),
         )
     )
@@ -204,35 +206,37 @@ private fun WidgetContent(s: WidgetSnapshot) {
     val p = Palette(s)
     val e = s.entries.first()
     val size = LocalSize.current
-    val compact = size.height < 100.dp
+    val compact = size.height < 90.dp
+    // Одна клетка: всё в одну строку на поле, плотнее отступы.
+    val short = size.height < 140.dp
     val narrow = size.width < 180.dp
     Column(
         modifier = GlanceModifier.fillMaxSize()
             .appWidgetBackground()
             .background(p.background)
             .cornerRadius(20.dp)
-            .padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 12.dp)
+            .padding(horizontal = 14.dp, vertical = if (compact) 6.dp else if (short) 8.dp else 12.dp)
             .clickable(actionStartActivity<MainActivity>()),
         verticalAlignment = if (compact) Alignment.CenterVertically else Alignment.Top,
     ) {
         when {
             compact -> OneLine(s, e, p)
             e.message != null -> {
-                Header(s, e, p, narrow)
-                Message(e, p, narrow)
+                Header(s, e, p, narrow, short)
+                Message(e, p, narrow, short)
             }
             size.height < 200.dp -> {
-                Header(s, e, p, narrow)
-                Spacer(GlanceModifier.height(6.dp))
-                // Пара в фокусе крупно; если шире квадрата — следующая одной строкой под ней.
-                LessonBlock(e.lessons[e.focus], label(s, e, e.focus), p, narrow)
-                e.lessons.getOrNull(e.focus + 1)?.takeIf { !narrow }?.let {
+                Header(s, e, p, narrow, short)
+                Spacer(GlanceModifier.height(if (short) 2.dp else 6.dp))
+                // Пара в фокусе крупно; если шире квадрата и выше клетки — следующая одной строкой под ней.
+                LessonBlock(e.lessons[e.focus], label(s, e, e.focus), p, narrow, short)
+                e.lessons.getOrNull(e.focus + 1)?.takeIf { !narrow && !short }?.let {
                     Spacer(GlanceModifier.height(8.dp))
                     LessonLine(it, label(s, e, e.focus + 1), p)
                 }
             }
             else -> {
-                Header(s, e, p, narrow)
+                Header(s, e, p, narrow, short)
                 Spacer(GlanceModifier.height(6.dp))
                 // Весь день: прошедшие пары приглушены, пара в фокусе подсвечена.
                 LazyColumn {
@@ -255,31 +259,36 @@ private fun label(s: WidgetSnapshot, e: WidgetEntry, index: Int): String = when 
     else -> ""
 }
 
+private val transparent = ColorProvider(Color.Transparent)
+
 private fun style(color: ColorProvider, size: TextUnit, bold: Boolean = false) =
     TextStyle(color = color, fontSize = size, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
 
 @Composable
-private fun Header(s: WidgetSnapshot, e: WidgetEntry, p: Palette, narrow: Boolean) {
+private fun Header(s: WidgetSnapshot, e: WidgetEntry, p: Palette, narrow: Boolean, short: Boolean) {
     val subtitle = listOf(e.day, e.week).filter { it.isNotEmpty() }.joinToString(" · ")
     // В узком виджете день и неделя уходят второй строкой, иначе съедают имя группы.
-    if (narrow) {
+    if (narrow && !short) {
         Text(s.group, style = style(p.accent, 13.sp, bold = true), maxLines = 1)
         if (subtitle.isNotEmpty()) Text(subtitle, style = style(p.muted, 11.sp), maxLines = 1)
         return
     }
+    // В узком в одну клетку второй строки нет: рядом с группой только день —
+    // без него завтрашнюю пару примут за сегодняшнюю.
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(s.group, GlanceModifier.defaultWeight(), style(p.accent, 13.sp, bold = true), maxLines = 1)
-        Text(subtitle, style = style(p.muted, 11.sp), maxLines = 1)
+        Text(if (narrow) e.day else subtitle, style = style(p.muted, 11.sp), maxLines = 1)
     }
 }
 
 @Composable
-private fun Message(e: WidgetEntry, p: Palette, narrow: Boolean) {
+private fun Message(e: WidgetEntry, p: Palette, narrow: Boolean, short: Boolean) {
+    val lines = if (short) 1 else 3
     Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        Text(e.message.orEmpty(), style = style(p.text, if (narrow) 14.sp else 15.sp, bold = true), maxLines = 3)
+        Text(e.message.orEmpty(), style = style(p.text, if (narrow) 14.sp else 15.sp, bold = true), maxLines = lines)
         e.detail?.takeIf { it.isNotBlank() }?.let {
             Spacer(GlanceModifier.height(2.dp))
-            Text(it, style = style(p.muted, 12.sp), maxLines = 3)
+            Text(it, style = style(p.muted, 12.sp), maxLines = lines)
         }
     }
 }
@@ -311,18 +320,20 @@ private fun OneLine(s: WidgetSnapshot, e: WidgetEntry, p: Palette) {
 }
 
 @Composable
-private fun LessonBlock(lesson: WidgetLesson, label: String, p: Palette, narrow: Boolean) {
+private fun LessonBlock(lesson: WidgetLesson, label: String, p: Palette, narrow: Boolean, short: Boolean) {
+    // В квадрате метка — своей строкой: рядом со временем «Сейчас» рвётся по буквам.
+    // В одну клетку лишней строки нет — метка остаётся рядом со временем.
+    val labelAbove = narrow && !short
     Column(GlanceModifier.fillMaxWidth()) {
-        // В квадрате метка — своей строкой: рядом со временем «Сейчас» рвётся по буквам.
-        if (narrow && label.isNotEmpty()) Text(label, style = style(p.muted, 11.sp), maxLines = 1)
+        if (labelAbove && label.isNotEmpty()) Text(label, style = style(p.muted, 11.sp), maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(lesson.time, style = style(p.accent, 13.sp, bold = true), maxLines = 1)
-            if (!narrow && label.isNotEmpty()) {
+            if (!labelAbove && label.isNotEmpty()) {
                 Spacer(GlanceModifier.width(8.dp))
                 Text(label, style = style(p.muted, 11.sp), maxLines = 1)
             }
         }
-        Text(lesson.subject, style = style(p.text, 14.sp), maxLines = if (narrow) 3 else 2)
+        Text(lesson.subject, style = style(p.text, 14.sp), maxLines = if (short) 1 else if (narrow) 3 else 2)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(lesson.room, style = style(p.room, 13.sp, bold = true), maxLines = 1)
             Spacer(GlanceModifier.width(8.dp))
@@ -351,8 +362,10 @@ private fun LessonLine(lesson: WidgetLesson, label: String, p: Palette) {
 private fun DayRow(lesson: WidgetLesson, label: String, past: Boolean, focused: Boolean, p: Palette) {
     val main = if (focused) p.onHighlight else if (past) p.muted else p.text
     val modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+    // Фон задаётся каждой строке: строки списка переиспользуются, и без
+    // явного прозрачного фона подсветка остаётся на чужих строках.
     Row(
-        if (focused) modifier.background(p.highlight).cornerRadius(12.dp) else modifier,
+        modifier.background(if (focused) p.highlight else transparent).cornerRadius(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(GlanceModifier.width(52.dp)) {
