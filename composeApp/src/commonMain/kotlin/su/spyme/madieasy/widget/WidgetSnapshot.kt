@@ -68,6 +68,7 @@ data class WidgetSnapshot(
     val group: String,
     val nowLabel: String,
     val nextLabel: String,
+    val pastLabel: String,
     /** Палитры приложения: при теме «Системная» разные, иначе одинаковые. */
     val light: CustomThemeColors,
     val dark: CustomThemeColors,
@@ -247,6 +248,7 @@ suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7)
         group = repo.getSelectedGroup()?.name ?: cached?.group?.name ?: "MadiEasy",
         nowLabel = strings.text("widgetNow"),
         nextLabel = strings.text("widgetNext"),
+        pastLabel = strings.text("widgetPastLessons"),
         light = light,
         dark = dark,
         entries = input.timeline(now, days),

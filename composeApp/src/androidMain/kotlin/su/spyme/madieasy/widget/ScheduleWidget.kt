@@ -25,12 +25,13 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
-import androidx.glance.appwidget.lazy.itemsIndexed
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
@@ -198,6 +199,7 @@ private class Palette(private val s: WidgetSnapshot) {
     val accent = of { it.primary }
     val room = of { it.secondary }
     val highlight = of { it.primaryContainer }
+    val line = of { it.outline }
     val onHighlight = of { it.onPrimaryContainer }
 }
 
@@ -238,11 +240,19 @@ private fun WidgetContent(s: WidgetSnapshot) {
             else -> {
                 Header(s, e, p, narrow, short)
                 Spacer(GlanceModifier.height(6.dp))
-                // Весь день: прошедшие пары приглушены, пара в фокусе подсвечена.
+                // Весь день. Список всегда открывается сверху, а прокрутить его
+                // к текущей паре Glance не даёт — поэтому сверху текущая и
+                // следующие, а прошедшие под разделителем внизу. null — разделитель.
+                val past = if (e.day.isEmpty()) e.focus else 0
+                val order = (past until e.lessons.size) + (if (past > 0) listOf(null) + (0 until past) else emptyList())
                 LazyColumn {
-                    itemsIndexed(e.lessons) { i, lesson ->
-                        Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                            DayRow(lesson, label(s, e, i), past = i < e.focus, focused = i == e.focus, p = p)
+                    items(order) { i ->
+                        if (i == null) {
+                            PastDivider(s.pastLabel, p)
+                        } else {
+                            Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                                DayRow(e.lessons[i], label(s, e, i), past = i < past, focused = i == e.focus, p = p)
+                            }
                         }
                     }
                 }
@@ -355,6 +365,16 @@ private fun LessonLine(lesson: WidgetLesson, label: String, p: Palette) {
         Text(lesson.room, style = style(p.room, 13.sp, bold = true), maxLines = 1)
         Spacer(GlanceModifier.width(8.dp))
         Text(lesson.subject, GlanceModifier.defaultWeight(), style(p.text, 13.sp), maxLines = 1)
+    }
+}
+
+/** Тонкая линия с подписью посередине: под ней прошедшие пары. */
+@Composable
+private fun PastDivider(text: String, p: Palette) {
+    Row(GlanceModifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(GlanceModifier.defaultWeight().height(1.dp).background(p.line)) {}
+        Text(text, GlanceModifier.padding(horizontal = 8.dp), style(p.muted, 11.sp), maxLines = 1)
+        Box(GlanceModifier.defaultWeight().height(1.dp).background(p.line)) {}
     }
 }
 
