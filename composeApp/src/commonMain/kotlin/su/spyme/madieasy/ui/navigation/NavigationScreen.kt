@@ -49,8 +49,13 @@ fun NavigationScreen(
     TrackScreenView("Navigation")
 
     val palette = MaterialTheme.colorScheme.toUrlPalette()
-    val url = remember(from, to, building, group, language, palette, onBack != null) {
-        buildNavUrl(from, to, building, group, language, palette, hasBack = onBack != null)
+    // Стрелка «назад» — по первому показу экрана. При смене вкладки App.kt
+    // сразу меняет текущую вкладку, и уходящий навигатор на время анимации
+    // получал стрелку: адрес менялся, и страница грузилась заново — и при
+    // уходе, и при возврате.
+    val hasBack = remember { onBack != null }
+    val url = remember(from, to, building, group, language, palette) {
+        buildNavUrl(from, to, building, group, language, palette, hasBack = hasBack)
     }
     val currentOnBack by rememberUpdatedState(onBack)
     val currentOnOpen by rememberUpdatedState(onOpen)
