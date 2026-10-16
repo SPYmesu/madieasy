@@ -5,7 +5,6 @@ import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { icons } from '../icons.js';
 import { loadTheme } from '../theme.js';
-import { setVerticalSwipes } from '../platform.js';
 import { appVersionName } from '../analytics.js';
 
 const THEME_MODES = [
@@ -392,7 +391,7 @@ function showColorPickerDialog(title, initial, onApply) {
     let hex = rgbToHex(start.r, start.g, start.b);
 
     const sheet = el('div.bottom-sheet.color-picker');
-    const close = openSheet(sheet, { onClose: () => setVerticalSwipes(true) });
+    const close = openSheet(sheet);
     // Было → стало
     const label = (text, color) => el('span', { style: { background: color, color: contrastOn(color) } }, text);
     const newSwatch = label(t('colorNow'), hex);
@@ -407,7 +406,8 @@ function showColorPickerDialog(title, initial, onApply) {
     // от центра — насыщенность; яркость только затемняет круг.
     const wheelShade = el('div.color-wheel-shade');
     const thumb = el('div.color-wheel-thumb');
-    const wheel = el('div.color-wheel', null, wheelShade, thumb);
+    // Круг тянут пальцем во все стороны — смахивание шторки на нём не начинается.
+    const wheel = el('div.color-wheel', { 'data-no-swipe': '' }, wheelShade, thumb);
     const pick = (e) => {
         const rect = wheel.getBoundingClientRect();
         const dx = e.clientX - rect.left - rect.width / 2;
@@ -463,8 +463,6 @@ function showColorPickerDialog(title, initial, onApply) {
             el('button.btn.btn-primary', { type: 'button', onClick: () => { onApply(hex); close(); } }, t('colorApply')),
         ),
     );
-    // Вертикальный жест по кругу иначе сворачивает Telegram.
-    setVerticalSwipes(false);
 }
 
 /** Чёрный или белый текст поверх цвета — что читается лучше. */

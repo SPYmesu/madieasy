@@ -4,6 +4,8 @@
  * выглядел один-в-один на обеих платформах.
  */
 
+import { setVerticalSwipes } from './platform.js';
+
 /** Фабрика DOM-элементов. `el('div.card', { onClick, dataset: {…} }, children…)`. */
 export function el(tag, props, ...children) {
     const [name, ...classes] = tag.split('.');
@@ -130,23 +132,109 @@ function fallbackCopy(text) {
 
 /**
  * Показывает `content` поверх экрана на затемнении. Закрывается тапом по
- * затемнению и клавишей Escape. Возвращает функцию закрытия; `onClose`
- * вызывается при любом закрытии.
+ * затемнению и клавишей Escape, шторка `.bottom-sheet` — ещё и смахиванием
+ * вниз. Возвращает функцию закрытия; `onClose` вызывается при любом закрытии.
  */
 export function openSheet(content, { onClose } = {}) {
     const scrim = el('div.bottom-sheet-scrim', {
         onClick: (e) => { if (e.target === scrim) close(); },
     }, content);
     const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const swipeable = content.classList.contains('bottom-sheet');
     function close() {
         if (!scrim.isConnected) return;
         scrim.remove();
         document.removeEventListener('keydown', onKey);
+        // Свайп Telegram «свернуть» выключен только на картах навигатора.
+        if (swipeable) setVerticalSwipes(!location.hash.startsWith('#/nav'));
         onClose?.();
     }
     document.addEventListener('keydown', onKey);
     document.body.appendChild(scrim);
+    if (swipeable) {
+        // Жест вниз по шторке иначе сворачивает само мини-приложение Telegram.
+        setVerticalSwipes(false);
+        dragToClose(content, scrim, close);
+    }
     return close;
+}
+
+/** Сдвиг вниз (px), после которого отпущенная шторка закрывается. */
+const SHEET_CLOSE_DRAG = 96;
+/** Скорость смахивания (px/мс), при которой шторка закрывается и с коротким сдвигом; как у шторки Compose (~125 dp/с). */
+const SHEET_CLOSE_FLING = 0.3;
+
+/**
+ * Шторка тянется за пальцем вниз и закрывается, если её отпустили ниже
+ * порога или смахнули. Жест начинается, только когда содержимое прокручено
+ * до верха и палец идёт вниз, — иначе это прокрутка. Поля ввода, ползунки и
+ * всё с `data-no-swipe` (круг выбора цвета) жест не начинают.
+ */
+function dragToClose(sheet, scrim, close) {
+    let start = null; // { id, y, dragging }
+    let dy = 0;
+    let last = null; // последнее движение { y, t } — по нему скорость смахивания
+    let velocity = 0;
+
+    sheet.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (e.target.closest('input, textarea, select, [data-no-swipe]')) return;
+        start = { id: e.pointerId, y: e.clientY, dragging: false };
+        dy = 0;
+        last = { y: e.clientY, t: e.timeStamp };
+        velocity = 0;
+    });
+    sheet.addEventListener('pointermove', (e) => {
+        if (!start || e.pointerId !== start.id) return;
+        const moved = e.clientY - start.y;
+        if (!start.dragging) {
+            // Вверх или при прокрученном содержимом — это прокрутка, не жест.
+            if (moved < -4 || (moved > 0 && scrolledFromTop(e.target, sheet))) { start = null; return; }
+            if (moved < 8) return;
+            start.dragging = true;
+            sheet.setPointerCapture(e.pointerId);
+            sheet.style.transition = 'none';
+            sheet.style.animation = 'none';
+        }
+        velocity = (e.clientY - last.y) / Math.max(1, e.timeStamp - last.t);
+        last = { y: e.clientY, t: e.timeStamp };
+        dy = Math.max(0, moved);
+        sheet.style.transform = `translateY(${dy}px)`;
+        scrim.style.backgroundColor = `rgb(0 0 0 / ${0.5 * Math.max(0, 1 - dy / sheet.offsetHeight)})`;
+    });
+    const end = (e) => {
+        if (!start || e.pointerId !== start.id) return;
+        const { dragging } = start;
+        start = null;
+        if (!dragging) return;
+        const fling = velocity > SHEET_CLOSE_FLING;
+        const closing = e.type === 'pointerup' && (dy > SHEET_CLOSE_DRAG || (fling && dy > 24));
+        sheet.style.transition = 'transform 200ms cubic-bezier(.2,.7,.2,1)';
+        scrim.style.transition = 'background-color 200ms ease';
+        if (closing) {
+            sheet.style.transform = 'translateY(100%)';
+            scrim.style.backgroundColor = 'transparent';
+            setTimeout(close, 200);
+        } else {
+            sheet.style.transform = '';
+            scrim.style.backgroundColor = '';
+        }
+    };
+    sheet.addEventListener('pointerup', end);
+    sheet.addEventListener('pointercancel', end);
+    // Иначе браузер сам забирает вертикальный жест (прокрутка, «потянуть,
+    // чтобы обновить») и обрывает его pointercancel. Вверх — не мешаем.
+    sheet.addEventListener('touchmove', (e) => {
+        if (start && e.touches[0].clientY >= start.y && !scrolledFromTop(e.target, sheet)) e.preventDefault();
+    }, { passive: false });
+}
+
+/** Прокручен ли от верха какой-то из блоков между точкой касания и шторкой. */
+function scrolledFromTop(node, sheet) {
+    for (let n = node; n && n !== sheet.parentNode; n = n.parentNode) {
+        if (n.scrollTop > 0) return true;
+    }
+    return false;
 }
 
 export function scaffold({ topBar, children, padBottom = true } = {}) {
