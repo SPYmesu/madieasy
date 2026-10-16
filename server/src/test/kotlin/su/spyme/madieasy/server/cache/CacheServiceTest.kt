@@ -85,6 +85,18 @@ class CacheServiceTest {
     }
 
     @Test
+    fun `при сбое загрузки отдаётся протухшая запись и попытка не повторяется сразу`() = runBlocking {
+        val calls = AtomicInteger()
+        cache.getOrLoad("k", 50.milliseconds) { "старое" }
+        delay(100.milliseconds)
+
+        suspend fun failing() = cache.getOrLoad<String>("k", 1.hours) { calls.incrementAndGet(); error("МАДИ не ответил") }
+        assertEquals("старое", failing())
+        assertEquals("старое", failing())
+        assertEquals(1, calls.get())
+    }
+
+    @Test
     fun `сброс заставляет загрузить значение заново`() = runBlocking {
         val calls = AtomicInteger()
         suspend fun get() = cache.getOrLoad("k", 1.hours) { calls.incrementAndGet() }
