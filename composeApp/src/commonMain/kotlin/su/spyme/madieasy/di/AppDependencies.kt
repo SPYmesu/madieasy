@@ -23,6 +23,7 @@ import su.spyme.madieasy.BuildInfo
 import su.spyme.madieasy.createDataStore
 import su.spyme.madieasy.createHttpClient
 import su.spyme.madieasy.data.analytics.AnalyticsClient
+import su.spyme.madieasy.data.model.Ratings
 import su.spyme.madieasy.data.model.RoomOccupancy
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.ReserveApi
@@ -164,6 +165,13 @@ object AppDependencies {
         val resp = httpClient.get(url)
         if (!resp.status.isSuccess()) return null
         lenientJson.decodeFromString<List<RoomOccupancy>>(resp.bodyAsText())
+    }.getOrNull()
+
+    /** Рейтинги за [days] дней с прода. null — сервер не ответил. */
+    suspend fun ratings(days: Int): Ratings? = runCatching {
+        val resp = httpClient.get("$PROD_BASE_URL/api/ratings?days=$days")
+        if (!resp.status.isSuccess()) return null
+        lenientJson.decodeFromString<Ratings>(resp.bodyAsText())
     }.getOrNull()
 
     private val lenientJson = Json { ignoreUnknownKeys = true }

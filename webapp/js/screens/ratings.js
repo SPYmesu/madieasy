@@ -58,7 +58,8 @@ function shareCard(entries, name, colored) {
 }
 
 export async function renderRatings() {
-    // У WebView мобилки своё хранилище: текущую группу приложение передаёт в ?name=.
+    // Старые версии приложения открывают рейтинги в WebView. У него своё
+    // хранилище, поэтому текущую группу приложение передаёт в ?name=.
     const native = document.documentElement.classList.contains('native-embed');
     const subject = appState.selectedSubject.get();
     const myGroup = native
