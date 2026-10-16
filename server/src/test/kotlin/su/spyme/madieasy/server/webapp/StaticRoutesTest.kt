@@ -6,8 +6,12 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.encodeURLParameter
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import su.spyme.madieasy.server.plugins.configureCommon
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -82,5 +86,26 @@ class StaticRoutesTest {
         assertEquals("/promo/", noRedirects.get("/promo").headers[HttpHeaders.Location])
         assertEquals("/android/", noRedirects.get("/android").headers[HttpHeaders.Location])
         assertEquals(HttpStatusCode.NotFound, client.get("/no-such-page").status)
+    }
+
+    @Test
+    fun `манифест отдаёт иконке id из Safari и не пропускает чужое`() = testApplication {
+        dir.resolve("manifest.webmanifest").writeText("""{"name": "MadiEasy", "id": "/", "start_url": "/"}""")
+        application {
+            configureCommon()
+            routing { webappRoutes(dir) }
+        }
+        suspend fun field(query: String, key: String = "start_url") =
+            Json.parseToJsonElement(client.get("/manifest.webmanifest$query").bodyAsText()).jsonObject[key]?.jsonPrimitive?.content
+        val id = "web-0f8fad5b-d9cb-469f-a165-70867728950e"
+
+        assertEquals("/?aid=$id", field("?aid=$id"))
+        assertEquals("/", field("?aid=$id", key = "id"))
+        assertEquals("/?analytics=0", field("?analytics=0"))
+        assertEquals("/", field(""))
+        // Не id из Safari — манифест как есть, в start_url ничего не подставляется.
+        for (bad in listOf("0f8fad5b-d9cb-469f-a165-70867728950e", "$id\",\"x\":\"1", "web-1")) {
+            assertEquals("/", field("?aid=" + bad.encodeURLParameter()), bad)
+        }
     }
 }

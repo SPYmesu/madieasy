@@ -6,6 +6,10 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.get
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.util.zip.CRC32
@@ -23,6 +27,7 @@ fun Route.webappRoutes(dir: File, sitemapPages: suspend () -> List<String> = { e
 
     get("/") { call.respondIndex(dir) }
     get("/index.html") { call.respondIndex(dir) }
+    get("/manifest.webmanifest") { call.respondManifest(dir) }
     seoRoutes(sitemapPages)
 
     // Те же файлы под /v/<версия>/… — версия нужна только для ключа кеша.
@@ -38,6 +43,30 @@ fun Route.webappRoutes(dir: File, sitemapPages: suspend () -> List<String> = { e
 private suspend fun RoutingCall.respondIndex(dir: File) {
     val index = File(dir, "index.html")
     if (index.isFile) respondText(renderIndex(dir, index.readText()), ContentType.Text.Html)
+}
+
+private val SAFARI_ID = Regex("web-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+/**
+ * Иконка на главном экране iOS живёт со своим хранилищем, отдельно от
+ * Safari, и завела бы новый id аналитики. Safari ставит ссылку на манифест
+ * со своим id (или отказом от аналитики), и иконка получает его в
+ * start_url (`pointManifestAtId` в webapp/js/analytics.js). В JSON уходит
+ * только id своего формата — иначе через параметр подставили бы что угодно.
+ */
+private suspend fun RoutingCall.respondManifest(dir: File) {
+    val file = File(dir, "manifest.webmanifest")
+    if (!file.isFile) return
+    val aid = request.queryParameters["aid"]?.takeIf(SAFARI_ID::matches)
+    val start = when {
+        aid != null -> "/?aid=$aid"
+        request.queryParameters["analytics"] == "0" -> "/?analytics=0"
+        else -> null
+    }
+    val text = file.readText()
+    val body = if (start == null) text
+    else JsonObject(Json.parseToJsonElement(text).jsonObject + ("start_url" to JsonPrimitive(start))).toString()
+    respondText(body, ContentType("application", "manifest+json"))
 }
 
 /**

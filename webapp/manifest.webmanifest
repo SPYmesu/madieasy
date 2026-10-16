@@ -2,6 +2,7 @@
   "name": "MadiEasy",
   "short_name": "MadiEasy",
   "description": "Расписание МАДИ",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

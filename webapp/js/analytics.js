@@ -26,7 +26,7 @@
 
 import { store } from './cache.js';
 import {
-    userId, anonIdPrefix, platformLabel, startupSource, startupRef, isVk, isAppWebView, isHomeScreenApp,
+    userId, anonIdPrefix, platformLabel, startupSource, startupRef, isVk, isWeb, isAppWebView, isHomeScreenApp,
 } from './platform.js';
 import { launchAnalytics } from './analytics-launch.js';
 
@@ -90,6 +90,18 @@ async function resolveAnonymousId(launchId) {
     const fresh = launchId || anonIdPrefix() + '-' + uuid4();
     await store.setJson(STORE_ANON_ID, fresh);
     return fresh;
+}
+
+/**
+ * Safari на iOS: иконка на главном экране получит своё хранилище и без
+ * этого завела бы новый id. Сервер отдаёт манифест с нашим id (или
+ * отказом) в start_url — с ним иконка и запустится (StaticRoutes.kt).
+ */
+function pointManifestAtId() {
+    // navigator.standalone есть только у Safari на iOS: false во вкладке, true у иконки.
+    if (navigator.standalone !== false || !isWeb || isAppWebView) return;
+    const link = document.querySelector('link[rel="manifest"]');
+    if (link) link.href = '/manifest.webmanifest?' + (_enabled ? 'aid=' + encodeURIComponent(_anonymousId) : 'analytics=0');
 }
 
 function scheduleFlushTimer() {
@@ -236,6 +248,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     // Хранилище или crypto.subtle недоступны — id на одну сессию, иначе
     // очередь так и ждала бы настоящего id.
     _anonymousId = await resolveAnonymousId(launch.id).catch(() => anonIdPrefix() + '-' + uuid4());
+    pointManifestAtId();
 
     // Обработчики зовут error() и при выключенной аналитике: отправку
     // отсечёт enqueue(), а в память последних ошибок запись попадёт —
@@ -332,6 +345,7 @@ export async function setShareAnalytics(enabled) {
     store.setJson(STORE_OPT_OUT, !enabled);
     if (enabled) {
         _enabled = true;
+        pointManifestAtId();
         scheduleFlushTimer();
         event('share_analytics_changed', 'Settings', { enabled: true });
         await flush();
@@ -339,6 +353,7 @@ export async function setShareAnalytics(enabled) {
         event('share_analytics_changed', 'Settings', { enabled: false });
         await flush();
         _enabled = false;
+        pointManifestAtId();
         clearFlushTimer();
         _queue.length = 0;
     }
