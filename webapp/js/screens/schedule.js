@@ -44,7 +44,10 @@ const WEEK_SWIPE_PX = 48;
 
 
 export async function renderSchedule() {
-    const today = todayLocal();
+    // Меняется в тикере после полуночи — экран может висеть открытым сутками.
+    let today = todayLocal();
+    // Экран снят роутером: запоздавшие ответы loadAll больше ничего не пишут.
+    let disposed = false;
     // Открыли из карточки бота — стартуем с её даты, один раз.
     let pivot = new Date(appState.openDate.get() ?? today);
     appState.openDate.set(null);
@@ -983,6 +986,9 @@ export async function renderSchedule() {
                 api.exams(selectedGroup.id).catch(() => null),
                 api.groups().catch(() => []),
             ]);
+            // Пока шёл запрос, экран сняли (сменили группу) — не пишем его кэш
+            // поверх кэша новой группы и не трогаем её выбор ниже.
+            if (disposed) return;
             const picked = freshOrCachedSchedule(schedule, cachedSchedule, selectedGroup.id);
             state.schedule = picked.schedule;
             // Порядок важен и повторяет ScheduleViewModel.refreshFromNetwork:
@@ -1016,6 +1022,7 @@ export async function renderSchedule() {
             noteLoad();
             refresh();
         }
+        if (disposed) return;
 
         // МАДИ каждый учебный год заводит группы заново: id меняются все
         // разом, а на прошлогодний id отдаёт пустую таблицу, а не ошибку.
@@ -1166,6 +1173,18 @@ export async function renderSchedule() {
     // перерисовываем текущий слот, если он показывает сегодняшний день.
     const tick = setInterval(() => {
         state.currentMinute = currentMinutes();
+        const now = todayLocal();
+        if (!isSameDate(now, today)) {
+            // Наступили новые сутки: вчерашний день не должен оставаться «сегодня»
+            // с подсветкой идущих пар, а с понедельником меняется и тип недели —
+            // его берём заново вместе с остальным.
+            today = now;
+            updateHomeBtnVisibility();
+            renderDateTabs();
+            refillPagerSlots();
+            loadAll();
+            return;
+        }
         if (isSameDate(pivot, today)) {
             slotCenter.replaceChildren(renderPageContent(pivot));
         }
@@ -1188,6 +1207,7 @@ export async function renderSchedule() {
 
     // Роутер зовёт dispose, когда снимает экран (router.js).
     screen.dispose = () => {
+        disposed = true;
         clearInterval(tick);
         unsubNotes(); unsubPins(); unsubEvents();
         detachPullRefresh?.();
