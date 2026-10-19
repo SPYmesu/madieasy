@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -102,11 +103,17 @@ private fun createWebView(
             request: WebResourceRequest,
         ): Boolean {
             val target = request.url ?: return false
+            // Переходы внутри фрейма наружу не выпускаем — внешнее приложение
+            // открывается только по действию в самой странице.
+            if (!request.isForMainFrame) return false
             // В нашем WebView живёт ровно один наш домен.
             // Любой внешний переход открываем в системном
             // браузере: пользователь явно куда-то переходит,
             // и оставлять его в маленьком embed-вебвью неуместно.
             if (target.host == Uri.parse(url).host) return false
+            // intent:, file: и прочее в ACTION_VIEW не отдаём: страница могла бы
+            // запускать чужие приложения. Почта и телефон — контакты кафедр.
+            if (target.scheme?.lowercase() !in EXTERNAL_SCHEMES) return true
             val intent = Intent(Intent.ACTION_VIEW, target).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -125,6 +132,17 @@ private fun createWebView(
             if (!request.isForMainFrame) return
             holder.onError("HTTP ${error.errorCode}: ${error.description}")
         }
+
+        // Система убила процесс рендерера (нехватка памяти). Без обработки
+        // падает всё приложение; мёртвый WebView выбрасываем, и при следующем
+        // заходе на экран создастся новый.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (holder.webView === view) holder.webView = null
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+            holder.onError("WebView renderer gone")
+            return true
+        }
     }
     if (withBridge) {
         // Методы зовутся из потока JavaBridge — в UI-поток.
@@ -140,6 +158,8 @@ private fun createWebView(
     tag = url
     loadUrl(url)
 }
+
+private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel")
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
