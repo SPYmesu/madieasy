@@ -47,7 +47,10 @@ export const store = {
     async get(key) {
         if (cloudUsable()) {
             try {
-                return await cloud.getItem(key);
+                const value = await cloud.getItem(key);
+                // Пусто в облаке — смотрим зеркало: в прошлой сессии облако могло
+                // отвалиться, и запись (выбор группы, заметки) ушла только сюда.
+                if (value != null && value !== '') return value;
             } catch (e) {
                 markCloudDead(e);
             }
@@ -99,19 +102,17 @@ export const store = {
         try { return JSON.parse(parts.join('')); } catch { return fallback; }
     },
 
+    /**
+     * Записи одного ключа идут строго по очереди: запись — это несколько
+     * вызовов, и две параллельные (кэш расписания пишется без await) перемешали
+     * бы куски — getJson вернул бы fallback, а для заметок это потеря данных.
+     */
     async setJson(key, value) {
         const raw = JSON.stringify(value) ?? 'null';
-        const parts = [];
-        for (let i = 0; i < raw.length; i += CHUNK_SIZE) parts.push(raw.slice(i, i + CHUNK_SIZE));
-        const previous = parseInt(await this.get(`${key}.n`), 10) || 0;
-        await this.set(`${key}.n`, String(parts.length));
-        for (let i = 0; i < parts.length; i++) await this.set(`${key}.${i}`, parts[i]);
-        // Хвост от прошлой, более длинной записи убираем — иначе он висит
-        // в облаке и занимает ключи (у Telegram их не больше 1024).
-        for (let i = parts.length; i < previous; i++) await removeRaw(`${key}.${i}`);
-        // Первая нарезанная запись поверх старой цельной — старую убираем,
-        // иначе она останется висеть и всплывёт, если куски потеряются.
-        if (!previous) await removeRaw(key);
+        const previous = writeQueues.get(key) || Promise.resolve();
+        const next = previous.catch(() => {}).then(() => writeChunks(this, key, raw));
+        writeQueues.set(key, next);
+        try { await next; } finally { if (writeQueues.get(key) === next) writeQueues.delete(key); }
     },
 
     /**
@@ -137,6 +138,23 @@ export const store = {
         return { keys: keys.length, bytes };
     },
 };
+
+/** Очередь записей setJson по ключу. */
+const writeQueues = new Map();
+
+async function writeChunks(s, key, raw) {
+    const parts = [];
+    for (let i = 0; i < raw.length; i += CHUNK_SIZE) parts.push(raw.slice(i, i + CHUNK_SIZE));
+    const previous = parseInt(await s.get(`${key}.n`), 10) || 0;
+    await s.set(`${key}.n`, String(parts.length));
+    for (let i = 0; i < parts.length; i++) await s.set(`${key}.${i}`, parts[i]);
+    // Хвост от прошлой, более длинной записи убираем — иначе он висит
+    // в облаке и занимает ключи (у Telegram их не больше 1024).
+    for (let i = parts.length; i < previous; i++) await removeRaw(`${key}.${i}`);
+    // Первая нарезанная запись поверх старой цельной — старую убираем,
+    // иначе она останется висеть и всплывёт, если куски потеряются.
+    if (!previous) await removeRaw(key);
+}
 
 /** Удаление одного конкретного ключа, без разбора кусков. */
 async function removeRaw(key) {
