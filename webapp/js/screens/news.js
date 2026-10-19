@@ -82,7 +82,9 @@ export async function renderNewsArticle(params) {
         document.removeEventListener('visibilitychange', onHide);
     }
 
+    let disposed = false;
     api.newsArticle(slug).then(article => {
+        if (disposed) return;
         body.replaceChildren();
         title = article.title || slug;
         // Контент новостей пишет администратор проекта (файлы на сервере),
@@ -105,8 +107,13 @@ export async function renderNewsArticle(params) {
         body.appendChild(emptyState({ title: t('newsLoadFailed') }));
     });
 
-    return scaffold({
+    const screen = scaffold({
         topBar: topBar({ title: t('newsTitle'), onBack: back }),
         children: [body],
     });
+    // Во вкладках роутер меняет адрес через replaceState, и hashchange не
+    // приходит: без этого прочтение считалось бы до сворачивания приложения,
+    // а слушатели каждой открытой статьи копились бы.
+    screen.dispose = () => { disposed = true; reportRead(); teardown(); };
+    return screen;
 }
