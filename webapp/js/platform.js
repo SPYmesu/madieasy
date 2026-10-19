@@ -356,6 +356,11 @@ export function haptic(style = 'medium') {
 
 /** Открыть внешнюю ссылку в браузере/встроенном вьювере платформы. */
 export function openLink(url) {
+    // Адреса частично приходят с сервера (сайты кафедр в nav-data): `javascript:`
+    // и `data:` не открываем. Относительные (`/api/…`) — свои, они проходят.
+    let parsed;
+    try { parsed = new URL(url, location.href); } catch { return; }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
     if (isTelegram && TG()?.openLink) { TG().openLink(url); return; }
     window.open(url, '_blank');
 }
