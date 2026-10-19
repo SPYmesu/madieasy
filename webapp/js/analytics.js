@@ -341,8 +341,18 @@ async function reportStartup() {
     } catch {}
 }
 
-export async function setShareAnalytics(enabled) {
-    store.setJson(STORE_OPT_OUT, !enabled);
+// Переключения выполняются по очереди: выключение ждёт flush, и включение,
+// пришедшее в это время, иначе перетёрла бы его концовка (_enabled=false при
+// включённом тумблере — молчание до перезапуска).
+let _toggleChain = Promise.resolve();
+
+export function setShareAnalytics(enabled) {
+    _toggleChain = _toggleChain.catch(() => {}).then(() => applyShareAnalytics(enabled));
+    return _toggleChain;
+}
+
+async function applyShareAnalytics(enabled) {
+    await store.setJson(STORE_OPT_OUT, !enabled);
     if (enabled) {
         _enabled = true;
         pointManifestAtId();
