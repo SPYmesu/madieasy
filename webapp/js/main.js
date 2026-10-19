@@ -280,7 +280,8 @@ async function main() {
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     if (Number.isFinite(groupId) && groupName) {
-        appState.selectedSubject.set({ kind: 'group', id: groupId, name: decodeURIComponent(groupName) });
+        // URLSearchParams уже раскодировал: второй decodeURIComponent падал на `%` в имени.
+        appState.selectedSubject.set({ kind: 'group', id: groupId, name: groupName });
     }
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске

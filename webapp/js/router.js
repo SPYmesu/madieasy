@@ -175,7 +175,10 @@ function matchRoute({ path, params }) {
         const m = path.match(new RegExp(re));
         if (m) {
             const out = { ...params };
-            placeholders.forEach((name, idx) => { out[name] = decodeURIComponent(m[idx + 1]); });
+            // Битый адрес (`#/news/%E0`) не должен ронять рендер — берём как есть.
+            placeholders.forEach((name, idx) => {
+                try { out[name] = decodeURIComponent(m[idx + 1]); } catch { out[name] = m[idx + 1]; }
+            });
             return { render, params: out, pattern, name };
         }
     }
