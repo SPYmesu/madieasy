@@ -4,7 +4,13 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.application.Application
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.minutes
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.bot.TelegramBot
@@ -75,12 +81,24 @@ fun main() {
             webappUrl = config.webappUrl,
             registry = registry,
         )
-        runBlocking {
+        val webhookUrl = config.webhookBaseUrl.trimEnd('/') + config.webhookPath
+        suspend fun register(): Boolean {
             val username = telegramBot.resolveUsername()
             log.info("Username бота: ${username ?: "неизвестен"}")
-            val webhookUrl = config.webhookBaseUrl.trimEnd('/') + config.webhookPath
             val ok = telegramBot.setWebhook(webhookUrl)
             log.info("Регистрация webhook: ${if (ok) "ok" else "FAILED"} → $webhookUrl")
+            return username != null && ok
+        }
+        // Telegram недоступен в момент старта — без повтора бот остался бы с
+        // username "bot" в ссылках и без вебхука до следующего рестарта.
+        if (!runBlocking { register() }) {
+            CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+                // Час попыток: дольше — уже не сетевой сбой, а настройка, и логи не засоряем.
+                repeat(60) {
+                    delay(1.minutes)
+                    if (runCatching { register() }.getOrDefault(false)) return@launch
+                }
+            }
         }
         telegramBot
     }
