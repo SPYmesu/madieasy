@@ -748,7 +748,8 @@ private fun ExportDialog(
                     calendar = calendar,
                     stamp = Clock.System.now(),
                 )
-                shareText(ics, "${group.name}.ics")
+                // Имя группы — с сайта МАДИ: `/` и `..` в нём ломали бы путь во временной папке.
+                shareText(ics, "${group.name.replace(Regex("""[\\/:*?"<>|]|\.\."""), "_")}.ics")
             }) { androidx.compose.material3.Text(strings.text("icsExportConfirm")) }
         },
         dismissButton = {
