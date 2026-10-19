@@ -17,6 +17,11 @@ local.properties
 *.aab
 .kotlin
 
+# Секреты окружения (BOT_TOKEN, METRICS_TOKEN, пароли) — никогда не коммитим
+.env
+.env.*
+!.env.example
+
 # Подпись релиза — никогда не коммитим
 /keystore.properties
 *.jks
