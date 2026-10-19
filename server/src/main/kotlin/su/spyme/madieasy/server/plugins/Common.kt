@@ -42,6 +42,10 @@ fun RateLimitConfig.perIp(name: String) {
 fun Application.configureCommon() {
     install(DefaultHeaders) {
         header("X-Engine", "MadiEasy")
+        // Скрипт или стиль с чужим типом не исполнится. CSP и frame-ancestors не
+        // ставим: приложение встраивают Telegram и VK, промах в списке — белый экран.
+        header("X-Content-Type-Options", "nosniff")
+        header("Referrer-Policy", "strict-origin-when-cross-origin")
     }
     install(SiteHost)
     install(CallLogging) {
