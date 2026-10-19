@@ -69,7 +69,9 @@ class RoomIndex(
         delay(1.minutes)
         while (isActive) {
             runCatching { crawl() }.onFailure { log.warn("Не собрал занятость аудиторий: ${it.message}") }
-            delay(untilNight(Clock.System.now()))
+            // Индекса нет вовсе (пустой том, МАДИ лежал при старте) — не ждём до ночи:
+            // до неё поиск аудиторий отвечал бы 503, а страницы групп были бы пусты.
+            delay(if (rooms == null) RETRY_EMPTY else untilNight(Clock.System.now()))
         }
     }
 
@@ -124,6 +126,7 @@ class RoomIndex(
         private val json = Json { allowStructuredMapKeys = true; ignoreUnknownKeys = true }
         private val MOSCOW = TimeZone.of("Europe/Moscow")
         private val NIGHT = LocalTime(3, 30)
+        private val RETRY_EMPTY = 15.minutes
 
         /** Сколько ждать до ближайших 03:30 по Москве — ночью МАДИ свободен. */
         internal fun untilNight(now: Instant): Duration {
