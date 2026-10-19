@@ -19,6 +19,10 @@ java {
 
 application {
     mainClass.set("su.spyme.madieasy.server.MainKt")
+    // При OOM JVM живёт дальше с мёртвыми потоками, а docker перезапускает
+    // контейнер только по выходу процесса: бот висел бы unhealthy до ручного
+    // рестарта. С флагом процесс выходит, и restart: unless-stopped поднимает его.
+    applicationDefaultJvmArgs = listOf("-XX:+ExitOnOutOfMemoryError")
 }
 
 dependencies {
