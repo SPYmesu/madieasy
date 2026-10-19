@@ -3,6 +3,8 @@ package su.spyme.madieasy.server.plugins
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.plugins.ratelimit.RateLimitName
+import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
@@ -16,6 +18,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.slf4j.LoggerFactory
 import java.io.File
+import java.security.MessageDigest
 import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.server.api.calendarRoutes
 import su.spyme.madieasy.server.api.curriculumRoutes
@@ -40,6 +43,8 @@ import su.spyme.madieasy.server.webapp.schedulePagePaths
 import su.spyme.madieasy.server.webapp.schedulePages
 import su.spyme.madieasy.server.webapp.webappRoutes
 import su.spyme.madieasy.server.webapp.zaochPages
+
+private const val DEBUG_LOG_MAX_CHARS = 16 * 1024
 
 fun Application.configureRouting(
     config: ServerConfig,
@@ -72,7 +77,9 @@ fun Application.configureRouting(
             }
             val authHeader = call.request.headers["Authorization"]
             val provided = authHeader?.removePrefix("Bearer ")?.takeIf { it != authHeader }
-            if (provided != expected) {
+            val matches = provided != null &&
+                MessageDigest.isEqual(provided.toByteArray(), expected.toByteArray())
+            if (!matches) {
                 // Считаем неудачные попытки доступа — по ним хорошо видно
                 // сканеры, которые ломятся на /metrics. reason=missing
                 // отличает «не пытался» от «пытался не с тем токеном».
@@ -88,11 +95,14 @@ fun Application.configureRouting(
         }
 
         // Сюда WebApp шлёт логи своей плавающей debug-панели, чтобы их
-        // можно было прочитать из docker logs.
-        post("/api/_debug") {
-            val text = call.receiveText()
-            debugLog.info("\n----- лог webapp клиента -----\n{}\n----- конец лога -----", text)
-            call.respond(mapOf("ok" to true))
+        // можно было прочитать из docker logs. Эндпоинт открытый, поэтому лимитер
+        // событий и обрезка: иначе любой забивал бы логи и Loki мегабайтами.
+        rateLimit(RateLimitName("app-events")) {
+            post("/api/_debug") {
+                val text = call.receiveText().take(DEBUG_LOG_MAX_CHARS)
+                debugLog.info("\n----- лог webapp клиента -----\n{}\n----- конец лога -----", text)
+                call.respond(mapOf("ok" to true))
+            }
         }
 
         // REST API
