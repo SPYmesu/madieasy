@@ -214,25 +214,35 @@ class MadiService(
 
     suspend fun getTeachers(): List<Teacher> = teacherDirectory().teachers
 
+    // Кэш держится по id, поэтому имя берём из справочника: иначе запрос с чужим
+    // `name` положил бы под этот id ответ МАДИ на другое имя для всех на полчаса.
+    // Имя из запроса — только для id, которого в справочнике нет.
+    private fun TeacherDirectory.nameOf(prId: Int, fallback: String): String =
+        teachers.firstOrNull { it.id == prId }?.name ?: fallback
+
     suspend fun getTeacherSchedule(prId: Int, prName: String): TeacherSchedule {
-        val term = teacherDirectory().term
+        val directory = teacherDirectory()
+        val term = directory.term
+        val name = directory.nameOf(prId, prName)
         return cache.getOrLoad("teacherSchedule:$prId", 30.minutes) {
             timedUpstream("teacherSchedule") {
                 TeacherScheduleParser.parseSchedule(
-                    api.getTeacherScheduleHtml(prId, prName, term.yearId, term.semNo),
+                    api.getTeacherScheduleHtml(prId, name, term.yearId, term.semNo),
                 ) ?: TeacherSchedule(days = emptyList())
             }
         }
     }
 
     suspend fun getTeacherExams(prId: Int, prName: String): ExamScheduleState {
-        val term = teacherDirectory().term
+        val directory = teacherDirectory()
+        val term = directory.term
+        val name = directory.nameOf(prId, prName)
         return cache.getOrLoad("teacherExams:$prId", 30.minutes) {
             timedUpstream("teacherExams") {
                 // У преподавательской таблицы своя раскладка колонок:
                 // без флага в «дисциплину» попадает группа.
                 ExamScheduleParser.parse(
-                    api.getTeacherExamScheduleHtml(prId, prName, term.yearId, term.semNo),
+                    api.getTeacherExamScheduleHtml(prId, name, term.yearId, term.semNo),
                     teacherLayout = true,
                 )
             }
