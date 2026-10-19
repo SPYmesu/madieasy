@@ -10,9 +10,13 @@ import kotlinx.cinterop.ObjCSignatureOverride
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSError
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLErrorCancelled
 import platform.Foundation.NSURLRequest
 import platform.WebKit.WKNavigation
+import platform.WebKit.WKNavigationAction
+import platform.WebKit.WKNavigationActionPolicy
 import platform.WebKit.WKNavigationDelegateProtocol
+import su.spyme.madieasy.openUrl
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerProtocol
 import platform.WebKit.WKUserContentController
@@ -22,6 +26,7 @@ import platform.WebKit.WKWebpagePreferences
 import platform.darwin.NSObject
 
 private const val BRIDGE = "madiEasy"
+private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel")
 
 /**
  * WebView экрана, пока экран в стеке — как на Android: на возврате страница
@@ -101,12 +106,34 @@ private fun createWebView(holder: WebViewHolder, withBridge: Boolean): WKWebView
     }
     val webView = WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config)
     val delegate = object : NSObject(), WKNavigationDelegateProtocol {
+        // Как shouldOverrideUrlLoading на Android: в WebView живёт только наш
+        // домен, внешние ссылки (новости, сайты кафедр) уходят в Safari — иначе
+        // чужой сайт открылся бы без адресной строки и с доступом к мостику.
+        override fun webView(
+            webView: WKWebView,
+            decidePolicyForNavigationAction: WKNavigationAction,
+            decisionHandler: (WKNavigationActionPolicy) -> Unit,
+        ) {
+            val target = decidePolicyForNavigationAction.request.URL
+            val ownHost = holder.lastRequested?.let { NSURL.URLWithString(it)?.host }
+            val mainFrame = decidePolicyForNavigationAction.targetFrame?.mainFrame ?: true
+            val scheme = target?.scheme?.lowercase()
+            if (target == null || !mainFrame || scheme == "about" || target.host == ownHost) {
+                decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
+                return
+            }
+            if (scheme in EXTERNAL_SCHEMES) target.absoluteString?.let { openUrl(it) }
+            decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
+        }
+
         @ObjCSignatureOverride
         override fun webView(
             webView: WKWebView,
             didFailNavigation: WKNavigation?,
             withError: NSError,
         ) {
+            // Отменённая загрузка (новый loadRequest поверх идущего) — не ошибка.
+            if (withError.code == NSURLErrorCancelled) return
             holder.onError(withError.localizedDescription)
         }
 
@@ -116,6 +143,7 @@ private fun createWebView(holder: WebViewHolder, withBridge: Boolean): WKWebView
             didFailProvisionalNavigation: WKNavigation?,
             withError: NSError,
         ) {
+            if (withError.code == NSURLErrorCancelled) return
             holder.onError(withError.localizedDescription)
         }
     }
