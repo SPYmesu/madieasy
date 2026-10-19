@@ -7,6 +7,7 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.NotificationSettings
 import java.sql.Connection
 import java.sql.DriverManager
+import java.util.Properties
 
 /**
  * Что пользователь Telegram включил: те же настройки, что у уведомлений
@@ -26,11 +27,20 @@ data class NotificationState(
  */
 // соединение на каждый вызов — запросов единицы в минуту; пул, если их станет сотни в секунду
 // open — чтобы рассылку можно было проверить на хранилище в памяти, без Postgres
-open class NotificationStore(private val url: String, private val user: String, private val password: String) {
+open class NotificationStore(private val url: String, user: String, password: String) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private fun <T> db(block: (Connection) -> T): T = DriverManager.getConnection(url, user, password).use(block)
+    // Таймауты драйвера по умолчанию бесконечные: зависший Postgres молча остановил
+    // бы цикл рассылки, runCatching вокруг тика такое не ловит.
+    private val props = Properties().apply {
+        setProperty("user", user)
+        setProperty("password", password)
+        setProperty("connectTimeout", "5")
+        setProperty("socketTimeout", "30")
+    }
+
+    private fun <T> db(block: (Connection) -> T): T = DriverManager.getConnection(url, props).use(block)
 
     fun migrate() = db { c ->
         c.createStatement().use {
