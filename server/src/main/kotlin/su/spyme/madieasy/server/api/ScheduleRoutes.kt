@@ -70,7 +70,11 @@ fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
             get("/schedule.ics") {
                 val id = call.parameters["id"]?.toIntOrNull()
                     ?: throw IllegalArgumentException("id группы должен быть числом")
-                val groupName = call.request.queryParameters["name"] ?: id.toString()
+                // Имя — из списка групп: от него зависят UID событий, и разное написание
+                // в ссылке плодило бы дубли при повторном импорте. Параметр — запасной.
+                val groupName = runCatching { service.getGroups() }.getOrNull()?.firstOrNull { it.id == id }?.name
+                    ?: call.request.queryParameters["name"]?.take(64)
+                    ?: id.toString()
 
                 val schedule = scheduleOf(id)
                 // Учебный график у каждого свой — webapp передаёт выбор из своих

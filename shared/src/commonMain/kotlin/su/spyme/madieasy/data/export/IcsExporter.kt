@@ -132,7 +132,10 @@ object IcsExporter {
         .replace("\\", "\\\\")
         .replace(",", "\\,")
         .replace(";", "\\;")
+        .replace("\r\n", "\\n")
         .replace("\n", "\\n")
+        // Одиночный CR часть парсеров считает концом строки — это подмешанное свойство.
+        .replace("\r", "\\n")
 
     /** Режет строку на куски по 75 байт UTF-8, не разрывая символ. */
     internal fun fold(line: String): String {
