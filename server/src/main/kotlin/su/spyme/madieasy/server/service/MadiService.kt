@@ -56,9 +56,12 @@ class MadiService(
             "curriculumLevels", "curriculumSelectors", "curriculum",
             "teachers", "teacherSchedule", "teacherExams",
         )
+        // До первого успеха отсчитываем от старта, а не отдаём NaN: `NaN > порог`
+        // всегда ложно, и если МАДИ недоступен с самого рестарта, MadiStale молчал бы.
+        val startedAt = System.currentTimeMillis()
         tasks.forEach { task ->
             Gauge.builder("madi_last_success_seconds") {
-                val ts = lastSuccessMillis[task] ?: return@builder Double.NaN
+                val ts = lastSuccessMillis[task] ?: startedAt
                 (System.currentTimeMillis() - ts) / 1000.0
             }
                 .tag("task", task)
