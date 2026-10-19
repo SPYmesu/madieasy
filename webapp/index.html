@@ -139,6 +139,23 @@
         }
         window.__push = push;
 
+        // Старт оборвался (не загрузились модули, i18n или настройки не уложились
+        // в таймаут) — без этого человек смотрел бы на крутилку до перезапуска.
+        // Строки без i18n: он мог и не загрузиться.
+        window.__bootFailed = function () {
+            var spinner = document.querySelector('.splash-spinner');
+            if (!spinner) return;
+            var msg = document.createElement('p');
+            msg.className = 'splash-tagline';
+            msg.textContent = 'Не удалось загрузить приложение. Проверьте соединение и попробуйте ещё раз.';
+            var retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'btn btn-primary';
+            retry.textContent = 'Повторить';
+            retry.onclick = function () { location.reload(); };
+            spinner.replaceWith(msg, retry);
+        };
+
         try {
             var isVk = /[?&]vk_app_id=/.test(location.search);
             // VKWebAppInit уже отправлен в <head> сразу после vk-bridge.
@@ -158,6 +175,7 @@
             window.__push('import() resolved');
         } catch (err) {
             window.__push('import FAIL: ' + (err && (err.stack || err.message || err)));
+            window.__bootFailed();
         }
     })();
     </script>

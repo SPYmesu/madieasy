@@ -399,4 +399,6 @@ function selectTeacherById(id) {
 
 main().catch((err) => {
     dbg.error('bootstrap: ' + (err?.stack || err?.message || err));
+    // Экран уже нарисован — заставки нет, и функция ничего не тронет.
+    window.__bootFailed?.();
 });
