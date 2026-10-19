@@ -225,13 +225,17 @@ suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7)
     val settings = settingsRepo.settings.first()
     val strings = stringsFor(settings.language)
     val repo = AppDependencies.scheduleRepository
-    val cached = repo.getCachedSchedule()
+    // Кэш один на всех и при смене группы не чистится: после перехода на другую
+    // группу, преподавателя или заочку виджет показывал бы пары прежней группы.
+    val selected = repo.getSelectedGroup()
+    val cached = repo.getCachedSchedule()?.takeIf { selected != null && it.group.id == selected.id }
+    val cachedExams = repo.getCachedExamSchedule()?.takeIf { selected != null && it.groupId == selected.id }
     val weekCalendar = repo.getCachedWeekCalendar()
     val cachedType = repo.getCachedWeekType()
     val input = WidgetInput(
         schedule = cached?.schedule,
         calendar = AppDependencies.calendarRepository.getCachedCalendar()?.calendar,
-        exams = (repo.getCachedExamSchedule()?.state as? ExamScheduleState.Ready)?.exams.orEmpty(),
+        exams = (cachedExams?.state as? ExamScheduleState.Ready)?.exams.orEmpty(),
         weekType = { date ->
             if (!weekCalendar.isNullOrEmpty()) repo.getWeekTypeFromCalendar(date, weekCalendar) else cachedType
         },
@@ -245,7 +249,7 @@ suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7)
         ThemeMode.CUSTOM -> settingsRepo.customColorsFlow.first().let { it to it }
     }
     return WidgetSnapshot(
-        group = repo.getSelectedGroup()?.name ?: cached?.group?.name ?: "MadiEasy",
+        group = selected?.name ?: "MadiEasy",
         nowLabel = strings.text("widgetNow"),
         nextLabel = strings.text("widgetNext"),
         pastLabel = strings.text("widgetPastLessons"),

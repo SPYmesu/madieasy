@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -36,9 +37,12 @@ class ExamScheduleViewModel(
     // Слушаем кэш напрямую — тогда обновления, инициированные где-то
     // ещё (например, кнопкой «Обновить всё» на ScheduleScreen), сразу
     // подтянутся, и пользователю не придётся перезаходить на экран.
+    // Кэш один на всех: после смены группы без сети в нём сессия прежней —
+    // её не показываем, ждём загрузки для выбранной.
     val state: StateFlow<ExamScheduleState?> =
-        repository.cachedExamScheduleFlow()
-            .map { it?.state }
+        combine(repository.cachedExamScheduleFlow(), selectedGroup) { cached, group ->
+            cached?.takeIf { group != null && it.groupId == group.id }?.state
+        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
@@ -54,7 +58,8 @@ class ExamScheduleViewModel(
 
     init {
         viewModelScope.launch {
-            if (repository.getCachedExamSchedule() == null) refresh()
+            val groupId = repository.getSelectedGroup()?.id
+            if (repository.getCachedExamSchedule()?.groupId != groupId) refresh()
         }
     }
 

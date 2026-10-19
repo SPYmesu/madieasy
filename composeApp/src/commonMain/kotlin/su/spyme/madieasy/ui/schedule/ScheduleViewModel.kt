@@ -493,14 +493,20 @@ class ScheduleViewModel(
 
         try {
             _examState.value = repository.refreshExamSchedule(groupId)
-        } catch (_: Exception) { }
+        } catch (_: Exception) {
+            // Сразу после смены группы в _examState ещё сессия прежней.
+            _examState.value = repository.getCachedExamSchedule()?.takeIf { it.groupId == groupId }?.state
+        }
 
         if (scheduleError != null) {
-            val cached = repository.getCachedSchedule()
+            // Кэш один на всех: после смены группы без сети в нём пары прежней,
+            // и экран показал бы их под новым именем, а напоминания ушли бы по ним.
+            val cached = repository.getCachedSchedule()?.takeIf { it.group.id == groupId }
             if (cached != null) {
                 _schedule.value = cached.schedule
                 _staleSince.value = cached.cachedAt
             } else {
+                _schedule.value = null
                 _error.value = scheduleError.message
             }
         }
