@@ -22,7 +22,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.server.service.redactTelegramToken
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -140,7 +142,8 @@ class TelegramBot(
             })
             json.parseToJsonElement(response.bodyAsText()).jsonObject
         }.getOrElse {
-            log.warn("Telegram API sendPhoto упал с исключением: ${it.message}")
+            if (it is CancellationException) throw it
+            log.warn("Telegram API sendPhoto упал с исключением: ${redactTelegramToken(it.message.orEmpty())}")
             return null
         }
         val result = parsed["result"] as? JsonObject
@@ -176,8 +179,12 @@ class TelegramBot(
                 onErrorCode((parsed["error_code"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull())
                 null
             }
+        } catch (e: CancellationException) {
+            outcome = "cancelled"
+            throw e
         } catch (e: Throwable) {
-            log.warn("Telegram API $method упал с исключением: ${e.message}")
+            // Сообщения исключений клиента несут URL запроса, а в нём токен бота.
+            log.warn("Telegram API $method упал с исключением: ${redactTelegramToken(e.message.orEmpty())}")
             outcome = "exception"
             return null
         } finally {
