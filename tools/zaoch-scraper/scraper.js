@@ -87,6 +87,8 @@ async function execUrl(ctx, taskId) {
     // за новый, а сессии ещё за прошлый. Поэтому год пишется в каждую секцию,
     // по нему клиенты отбрасывают устаревшие.
     const year = years[years.length - 1];
+    // Без года все списки пустые, и «успешный» проход заменил бы рабочие данные пустыми.
+    if (!year) throw new Error(`task${taskId}: getListGod не вернул учебный год`);
     index.year = year;
     index.sections[taskId] = { kind: meta.kind, what: meta.what, year, periods: {} };
 
