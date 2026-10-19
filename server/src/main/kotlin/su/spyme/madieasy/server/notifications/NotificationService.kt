@@ -20,16 +20,17 @@ import su.spyme.madieasy.data.notification.PlannedNotification
 import su.spyme.madieasy.data.notification.planNotifications
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.service.MadiService
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private val MOSCOW = TimeZone.of("Europe/Moscow")
 
 /**
  * Уведомления, которые пора слать в минуту [now]: срабатывание в окне
- * `(now − 60 с, now + 5 с]`. Минуту назад — запас на пропущенный тик
- * (рестарт, пауза GC), пять секунд вперёд — на дрейф часов. План тот же,
- * что у мобилки: первая пара дня и пара после окна, праздники и каникулы
- * по учебному графику пропускаются.
+ * `(from, now + 5 с]`. По умолчанию окно начинается минутой раньше — запас на
+ * пропущенный тик (рестарт, пауза GC), пять секунд вперёд — на дрейф часов.
+ * План тот же, что у мобилки: первая пара дня и пара после окна, праздники и
+ * каникулы по учебному графику пропускаются.
  */
 internal fun dueNotifications(
     schedule: WeekSchedule,
@@ -38,9 +39,10 @@ internal fun dueNotifications(
     calendar: AcademicCalendar?,
     settings: NotificationSettings,
     now: Instant,
+    from: Instant = now - 60.seconds,
 ): List<PlannedNotification> {
     val until = (now + 5.seconds).toEpochMilliseconds()
-    return planNotifications(schedule, weekType, weekCalendar, calendar, settings, now - 60.seconds, MOSCOW)
+    return planNotifications(schedule, weekType, weekCalendar, calendar, settings, from, MOSCOW)
         .filter { it.triggerAtMillis <= until }
 }
 
@@ -62,6 +64,11 @@ class NotificationService(
 ) {
     private val log = LoggerFactory.getLogger(NotificationService::class.java)
 
+    // Конец окна прошлого удачного тика. Тик обходит всех по очереди, и после
+    // истечения кэша расписаний может идти дольше минуты: без этой границы
+    // минуты, пока он шёл, не попадали ни в одно окно. Дубли отсекает markSent.
+    private var lastWindowEnd: Instant? = null
+
     fun start(scope: CoroutineScope) = scope.launch {
         while (isActive) {
             val now = Clock.System.now()
@@ -72,6 +79,9 @@ class NotificationService(
 
     internal suspend fun tick(now: Instant) {
         val users = io { store.all() }
+        val from = lastWindowEnd?.let { minOf(it, now - 60.seconds) }?.coerceAtLeast(now - MAX_CATCH_UP)
+            ?: (now - 60.seconds)
+        lastWindowEnd = now + 5.seconds
         if (users.isEmpty()) return
         val weekType = runCatching { madi.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
         val weekCalendar = runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList())
@@ -89,7 +99,7 @@ class NotificationService(
                     }
                 }
                 val calendar = state.calendar?.let { runCatching { madi.getCalendar(it) }.getOrNull() }
-                for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now)) {
+                for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now, from)) {
                     val occurrenceId = "${n.triggerAtMillis}:${n.title}"
                     if (!io { store.markSent(userId, occurrenceId) }) continue
                     val result = bot.send(userId, notificationText(n))
@@ -109,4 +119,9 @@ class NotificationService(
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    private companion object {
+        // Дальше не догоняем: после долгого простоя напоминание о давно начавшейся паре бесполезно.
+        val MAX_CATCH_UP = 10.minutes
+    }
 }

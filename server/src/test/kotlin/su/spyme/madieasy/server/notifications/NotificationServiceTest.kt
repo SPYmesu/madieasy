@@ -104,6 +104,19 @@ class NotificationServiceTest {
     }
 
     @Test
+    fun `минуты, пока шёл долгий тик, догоняются следующим`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        val telegram = FakeTelegram()
+        val service = service(store, telegram)
+
+        // Прошлый тик начался в 09:20 и шёл семь минут — срабатывание в 09:25 он не застал.
+        service.tick(moscow(9, 20))
+        service.tick(moscow(9, 27))
+
+        assertEquals(1, sendCalls(telegram))
+    }
+
+    @Test
     fun `заблокировавшему бота не пишем повторно и забываем его`() = runBlocking {
         val store = MemoryStore(listOf(userId to state))
         val telegram = FakeTelegram(HttpStatusCode.Forbidden)
