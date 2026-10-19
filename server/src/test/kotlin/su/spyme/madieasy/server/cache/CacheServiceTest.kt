@@ -97,6 +97,22 @@ class CacheServiceTest {
     }
 
     @Test
+    fun `перебор ключей не растит кэш выше потолка, а частый ключ остаётся`() = runBlocking {
+        val hotCalls = AtomicInteger()
+        suspend fun hot() = cache.getOrLoad("schedule:hot", 1.hours) { hotCalls.incrementAndGet() }
+
+        hot()
+        repeat(CacheService.MAX_ENTRIES + 500) { id ->
+            cache.getOrLoad("schedule:$id", 1.hours) { "" }
+            if (id % 1000 == 0) hot()
+        }
+
+        assertEquals(CacheService.MAX_ENTRIES.toDouble(), size())
+        hot()
+        assertEquals(1, hotCalls.get())
+    }
+
+    @Test
     fun `сброс заставляет загрузить значение заново`() = runBlocking {
         val calls = AtomicInteger()
         suspend fun get() = cache.getOrLoad("k", 1.hours) { calls.incrementAndGet() }

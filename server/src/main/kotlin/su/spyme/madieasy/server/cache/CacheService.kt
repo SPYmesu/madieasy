@@ -4,8 +4,10 @@ import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -34,7 +36,12 @@ class CacheService(
 
     private data class Entry<T>(val value: T, val expiresAtMillis: Long)
 
-    private val store = mutableMapOf<String, Entry<*>>()
+    // Ключи частично задаёт клиент (`schedule:<любой id>`), поэтому кэш — LRU с
+    // потолком: перебор id вытесняет давно не нужные записи, а не растит кучу.
+    // Протухшие записи не удаляются сразу — по ним отдаём данные, когда МАДИ лежит.
+    private val store = object : LinkedHashMap<String, Entry<*>>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry<*>>) = size > MAX_ENTRIES
+    }
     private val keyMutexes = mutableMapOf<String, Mutex>()
     private val globalMutex = Mutex()
 
@@ -67,6 +74,27 @@ class CacheService(
         val mutex = globalMutex.withLock {
             keyMutexes.getOrPut(key) { Mutex() }
         }
+        try {
+            return loadLocked(key, ttl, prefix, mutex, loader)
+        } finally {
+            // Мьютекс нужен только на время загрузки: иначе карта растёт на каждый
+            // когда-либо запрошенный ключ. Если кто-то успел взять ссылку и ещё не
+            // встал в очередь, в худшем случае загрузка пройдёт дважды.
+            withContext(NonCancellable) {
+                globalMutex.withLock {
+                    if (!mutex.isLocked && keyMutexes[key] === mutex) keyMutexes.remove(key)
+                }
+            }
+        }
+    }
+
+    private suspend fun <T : Any> loadLocked(
+        key: String,
+        ttl: Duration,
+        prefix: String,
+        mutex: Mutex,
+        loader: suspend () -> T,
+    ): T {
         return mutex.withLock {
             // После захвата mutex ещё раз проверяем кэш: пока мы ждали,
             // другая корутина могла уже всё загрузить и положить.
@@ -124,7 +152,10 @@ class CacheService(
 
     private fun now(): Long = System.currentTimeMillis()
 
-    private companion object {
+    internal companion object {
         val STALE_RETRY = 1.minutes
+
+        // Живых ключей несколько тысяч (группы × расписание и экзамены, преподаватели).
+        const val MAX_ENTRIES = 10_000
     }
 }
