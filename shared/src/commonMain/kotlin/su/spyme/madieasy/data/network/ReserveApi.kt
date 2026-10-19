@@ -71,6 +71,18 @@ class ReserveApi(
             } catch (_: Throwable) {
                 throw e
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            // МАДИ ответил 200, но заглушкой без нужной разметки — парсер не нашёл
+            // форму. Сайт жив, поэтому за резервом идёт только этот запрос.
+            return try {
+                reserve()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                throw e
+            }
         }
         _madiDown.value = false
         retryMadiAt = 0
