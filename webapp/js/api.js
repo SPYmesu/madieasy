@@ -22,6 +22,8 @@ export function errorText(e, key = 'networkErrorMessage') {
         : (e?.message || t('loadingError'));
 }
 
+const REQUEST_TIMEOUT_MS = 30000;
+
 async function request(path, { method = 'GET', body, query, headers } = {}) {
     let url = path;
     if (query) {
@@ -33,6 +35,10 @@ async function request(path, { method = 'GET', body, query, headers } = {}) {
         if (qs) url += (url.includes('?') ? '&' : '?') + qs;
     }
     const opts = { method, headers: { ...headers } };
+    // Сервер, который принял соединение и молчит (так выглядят блокировки),
+    // без таймаута держал бы крутилку вечно — ни ошибки, ни «повторить».
+    // Запас с учётом перебора выходов к МАДИ на сервере.
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) opts.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     if (body !== undefined) {
         opts.headers['Content-Type'] = 'application/json';
         opts.body = JSON.stringify(body);
