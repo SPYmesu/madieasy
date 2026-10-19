@@ -195,7 +195,9 @@ class ScheduleViewModel(
                 combine(_weekType, _weekCalendar, academicCalendar, ::Triple),
                 _selectedGroup
             ) { notifSettings, sched, (wt, weekCal, calendar), group ->
-                NotificationPlanner.reschedule(sched, wt, weekCal, calendar, notifSettings, group)
+                // Сбой планирования (кривое время пары, отказ AlarmManager) не должен
+                // ронять приложение: исключение из collect в viewModelScope — это краш.
+                runCatching { NotificationPlanner.reschedule(sched, wt, weekCal, calendar, notifSettings, group) }
             }.collect {}
         }
 
