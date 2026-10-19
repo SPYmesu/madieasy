@@ -1,6 +1,7 @@
 package su.spyme.madieasy.server.plugins
 
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
@@ -108,8 +109,8 @@ fun Application.configureMetrics(registry: PrometheusMeterRegistry) {
  * подозрительно много (например, парсер словил странную страницу МАДИ).
  *
  * Чтобы не плодить кардинальность на id-роутах вроде
- * /api/teacher-schedule/42, лейбл route сворачиваем до первых двух
- * сегментов пути: получится /api/teacher-schedule.
+ * /api/teacher-schedule/42, лейбл route сворачиваем (см. [routeTag]):
+ * получится /api/teacher-schedule.
  */
 private fun Application.installHttpBodySizeMetrics(registry: MeterRegistry) {
     val plugin = createApplicationPlugin(name = "HttpBodySizeMetrics") {
@@ -127,8 +128,12 @@ private fun Application.installHttpBodySizeMetrics(registry: MeterRegistry) {
     install(plugin)
 }
 
+// Серии Micrometer не удаляются, поэтому в метку не должен попадать произвольный
+// путь: 404 сканеров — одной серией, а вне /api второй сегмент — это уже имя
+// группы или id преподавателя (/raspisanie/<имя>), берём только первый.
 private fun routeTag(call: ApplicationCall): String {
-    val raw = call.request.path()
-    val collapsed = raw.split('/').filter { it.isNotEmpty() }.take(2).joinToString("/", prefix = "/")
-    return collapsed.ifEmpty { "/" }
+    if (call.response.status() == HttpStatusCode.NotFound) return "404"
+    val segments = call.request.path().split('/').filter { it.isNotEmpty() }
+    val depth = if (segments.firstOrNull() == "api") 2 else 1
+    return segments.take(depth).joinToString("/", prefix = "/")
 }
