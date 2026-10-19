@@ -114,8 +114,9 @@ fun Route.navigationRoutes(
         rateLimit(RateLimitName("nav-route")) {
             get("/route") {
                 if (!call.webOnly()) return@get
-                val from = call.request.queryParameters["from"]
-                val to = call.request.queryParameters["to"]
+                // Как в /qr и /room: ввод уходит в лог неразобранных запросов, длинный не нужен.
+                val from = call.request.queryParameters["from"]?.take(64)
+                val to = call.request.queryParameters["to"]?.take(64)
                 val accessible = call.request.queryParameters["accessible"].toBoolean()
                 if (from.isNullOrBlank() || to.isNullOrBlank()) {
                     call.respond(
