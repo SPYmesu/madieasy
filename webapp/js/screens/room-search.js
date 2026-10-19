@@ -117,8 +117,10 @@ export async function renderRoomSearch() {
         state.rooms = searchRooms(state.own, q);
         renderList();
         clearTimeout(searchTimer);
-        if (!q) return;
+        // Номер растёт и на пустом поле: ответ на прежний запрос, пришедший
+        // после очистки, иначе показал бы кабинеты по стёртому тексту.
         const seq = ++searchSeq;
+        if (!q) return;
         searchTimer = setTimeout(async () => {
             // null — сервер не ответил или ещё собирает данные: остаются свои кабинеты.
             const all = await api.rooms.search(q).catch(() => null);
