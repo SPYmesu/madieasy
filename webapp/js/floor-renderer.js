@@ -42,12 +42,21 @@ export function createFloorRenderer(container) {
      * `fit` — отступы в px от краёв контейнера (там лежат подписи и
      * кнопки поверх карты): карта сразу приближается к маршруту этажа.
      */
+    let showSeq = 0;
+
     async function show({ svgUrl, polyline, altPolyline = null, highlight, debug = false, onPick = null, onTap = null, pois = [], fit = null }) {
+        // Два быстрых тапа по этажам: медленный ответ первого не должен затереть второй.
+        const seq = ++showSeq;
         const text = await fetch(svgUrl).then(r => {
             if (!r.ok) throw new Error(`SVG ${svgUrl}: ${r.status}`);
             return r.text();
         });
+        if (seq !== showSeq) return;
         container.innerHTML = text;
+        // Жесты прошлого плана: потерянный pointerup оставил бы «призрачный» палец и pinch.
+        pointers.clear();
+        dragging = null;
+        pinch = null;
         const svg = container.querySelector('svg');
         if (!svg) throw new Error(`в ${svgUrl} нет корневого <svg>`);
         picker = onPick;

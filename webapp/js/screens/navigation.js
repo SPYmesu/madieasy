@@ -371,6 +371,9 @@ function renderRoute(params) {
         canvas.replaceChildren(emptyState({ title: message, subtitle: '' }));
     }
 
+    let routeSeq = 0;
+    let disposed = false;
+
     function rebuild() {
         if (!state.from || !state.to) {
             showEmpty(t('navFromHint') + ' · ' + t('navToHint'));
@@ -381,7 +384,12 @@ function renderRoute(params) {
         replaceHash(`#/nav?from=${encodeURIComponent(state.from)}&to=${encodeURIComponent(state.to)}`);
         analyticsEvent('nav_route_requested', null, { navFrom: state.from, navTo: state.to });
 
+        // Ответ устарел, если за это время запросили другой маршрут или ушли
+        // с экрана: иначе он перетёр бы новый маршрут или адрес чужой вкладки.
+        const seq = ++routeSeq;
+        const stale = () => seq !== routeSeq || disposed;
         api.navigation.route(state.from, state.to).then(route => {
+            if (stale()) return;
             sheet.classList.remove('is-loading');
             state.variants = route.alternative ? [route, route.alternative] : [route];
             applyRoute(route);
@@ -412,6 +420,7 @@ function renderRoute(params) {
                 showEmpty(t('navNoPath'));
             }
         }).catch(err => {
+            if (stale()) return;
             analyticsEvent('nav_route_failed', null, { navFrom: state.from, navTo: state.to });
             const code = err instanceof ApiError ? err.code : 'http_error';
             const input = err instanceof ApiError ? err.details?.input : null;
@@ -500,6 +509,8 @@ function renderRoute(params) {
     }
 
     rebuild();
+    // Роутер зовёт dispose, когда снимает экран (router.js).
+    screen.dispose = () => { disposed = true; };
     return screen;
 }
 
