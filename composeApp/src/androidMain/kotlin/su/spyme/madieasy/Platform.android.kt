@@ -177,6 +177,18 @@ actual fun screenMetrics(): String {
         "model=${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
 }
 
+private val crashFile get() = java.io.File(appContext.filesDir, "pending-crash.json")
+
+actual fun saveCrashRecord(record: String) {
+    crashFile.writeText(record)
+}
+
+actual fun takeCrashRecord(): String? {
+    val file = crashFile
+    if (!file.exists()) return null
+    return runCatching { file.readText() }.getOrNull().also { file.delete() }
+}
+
 @Volatile private var crashHandlerInstalled = false
 
 actual fun installAnalyticsCrashHandler() {
@@ -184,14 +196,13 @@ actual fun installAnalyticsCrashHandler() {
     crashHandlerInstalled = true
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-        // По возможности: ставим запись о краше в очередь и пытаемся отправить, пока
-        // процесс не умер. Не ждём — runBlocking на умирающем приложении —
-        // верный путь к ANR. Попытка flush'а — fire-and-forget.
+        // Сеть в умирающем процессе не успевает, а очередь в памяти умирает
+        // вместе с ним, поэтому краш пишем в файл, а отправляем при следующем
+        // запуске (App.kt). Запись файла — миллисекунды, на ANR не тянет.
         runCatching {
-            su.spyme.madieasy.di.AppDependencies.analytics.error(
-                error = error,
-                screen = "uncaught:${thread.name}",
-            )
+            su.spyme.madieasy.di.AppDependencies.analytics
+                .crashRecord(error, screen = "uncaught:${thread.name}")
+                ?.let(::saveCrashRecord)
         }
         previous?.uncaughtException(thread, error)
             ?: kotlin.system.exitProcess(1)

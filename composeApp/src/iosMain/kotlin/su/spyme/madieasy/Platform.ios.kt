@@ -216,17 +216,46 @@ actual fun installAnalyticsCrashHandler() {
             val reason = exception?.reason ?: ""
             val msg = "$name: $reason"
             // Async-работа из такого обработчика запрещена (он
-            // практически в signal-контексте). Максимум, что можем —
-            // положить событие в in-memory очередь аналитики. Когда
-            // ОС снесёт процесс, не успевший улететь батч потеряется.
+            // практически в signal-контексте), очередь в памяти умрёт вместе
+            // с процессом. Синхронно пишем файл — уйдёт при следующем запуске.
             runCatching {
-                su.spyme.madieasy.di.AppDependencies.analytics.error(
-                    error = Throwable(msg),
-                    screen = "uncaught:NSException",
-                )
+                su.spyme.madieasy.di.AppDependencies.analytics
+                    .crashRecord(Throwable(msg), screen = "uncaught:NSException")
+                    ?.let(::saveCrashRecord)
             }
         }
     )
+    // Непойманное исключение Kotlin до NSSetUncaughtExceptionHandler не доходит:
+    // Kotlin/Native завершает процесс сам, после этого хука.
+    @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+    setUnhandledExceptionHook { error ->
+        runCatching {
+            su.spyme.madieasy.di.AppDependencies.analytics
+                .crashRecord(error, screen = "uncaught:kotlin")
+                ?.let(::saveCrashRecord)
+        }
+    }
+}
+
+private fun crashFilePath(): String? {
+    val dirs = NSFileManager.defaultManager.URLsForDirectory(NSDocumentDirectory, platform.Foundation.NSUserDomainMask)
+    return (dirs.firstOrNull() as? platform.Foundation.NSURL)?.path?.let { "$it/pending-crash.json" }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun saveCrashRecord(record: String) {
+    val path = crashFilePath() ?: return
+    @Suppress("CAST_NEVER_SUCCEEDS")
+    (record as platform.Foundation.NSString).writeToFile(path, atomically = true, encoding = platform.Foundation.NSUTF8StringEncoding, error = null)
+}
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun takeCrashRecord(): String? {
+    val path = crashFilePath() ?: return null
+    if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return null
+    val record = platform.Foundation.NSString.stringWithContentsOfFile(path, platform.Foundation.NSUTF8StringEncoding, null)
+    NSFileManager.defaultManager.removeItemAtPath(path, null)
+    return record
 }
 
 // На iOS статус-бар пока следует системной теме.

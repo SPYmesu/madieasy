@@ -62,6 +62,25 @@ class AnalyticsClientTest {
     }
 
     @Test
+    fun crashSavedBeforeDeathIsSentOnNextLaunchWithItsTime() = runTest {
+        val record = client().crashRecord(IllegalStateException("Z9_TEST_NONEXISTENT"), "uncaught:main")!!
+        val ts = Regex("\"ts\":(\\d+)").find(record)!!.groupValues[1]
+
+        val nextLaunch = client()
+        nextLaunch.enqueueSaved(record)
+        nextLaunch.flushNow()
+
+        val body = sent.single()
+        assertTrue("IllegalStateException" in body && "Z9_TEST_NONEXISTENT" in body)
+        assertTrue("\"ts\":$ts" in body, "время краша должно остаться исходным")
+    }
+
+    @Test
+    fun crashIsNotSavedWhenAnalyticsIsOff() = runTest {
+        assertEquals(null, client(initiallyEnabled = false).crashRecord(RuntimeException("x"), null))
+    }
+
+    @Test
     fun disableClearsQueueSynchronouslyAndLaterEventsSurvive() = runTest {
         val analytics = client()
         repeat(200) { i ->

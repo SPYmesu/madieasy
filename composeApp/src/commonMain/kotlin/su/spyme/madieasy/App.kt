@@ -188,6 +188,8 @@ fun App() {
                 "teacher" to (subject as? ScheduleSubject.Teacher)?.displayName,
             ),
         )
+        // Краш прошлого запуска: обработчик падения сохранил его в файл.
+        runCatching { takeCrashRecord()?.let(AppDependencies.analytics::enqueueSaved) }
     }
 
     val strings = stringsFor(settings.language)

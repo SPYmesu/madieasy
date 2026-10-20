@@ -118,19 +118,37 @@ class AnalyticsClient(
 
     fun error(error: Throwable, screen: String? = null, extra: Map<String, JsonElement>? = null) {
         if (!enabled) return
+        enqueue(errorEvent(error, screen, extra))
+    }
+
+    /**
+     * Краш одной строкой JSON. Обработчик падения пишет её в файл синхронно:
+     * сеть в умирающем процессе не успевает, а очередь в памяти умирает
+     * вместе с ним. Отправляет [enqueueSaved] при следующем запуске.
+     */
+    fun crashRecord(error: Throwable, screen: String?): String? =
+        if (!enabled) null else json.encodeToString(AnalyticsEvent.serializer(), errorEvent(error, screen, null))
+
+    /** Краш прошлого запуска из [crashRecord] — в очередь с исходным временем и сразу на отправку. */
+    fun enqueueSaved(record: String) {
+        if (!enabled) return
+        val event = runCatching { json.decodeFromString(AnalyticsEvent.serializer(), record) }.getOrNull() ?: return
+        enqueue(event)
+        flushTrigger.trySend(Unit)
+    }
+
+    private fun errorEvent(error: Throwable, screen: String?, extra: Map<String, JsonElement>?): AnalyticsEvent {
         // На Kotlin/Native для анонимных лямбд `simpleName` бывает null.
         // Сначала пробуем qualifiedName, потом simpleName, в крайнем
         // случае — берём начало toString() до двоеточия.
         val errorClass = error::class.qualifiedName
             ?: error::class.simpleName
             ?: error.toString().substringBefore(':').ifEmpty { "Unknown" }
-        enqueue(
-            base("error", screen).copy(
-                errorClass = errorClass.take(80),
-                errorMessage = error.message?.take(MAX_MSG),
-                stackTrace = error.stackTraceToString().take(MAX_STACK),
-                extra = extra?.takeIf { it.isNotEmpty() }?.let { JsonObject(it) },
-            )
+        return base("error", screen).copy(
+            errorClass = errorClass.take(80),
+            errorMessage = error.message?.take(MAX_MSG),
+            stackTrace = error.stackTraceToString().take(MAX_STACK),
+            extra = extra?.takeIf { it.isNotEmpty() }?.let { JsonObject(it) },
         )
     }
 

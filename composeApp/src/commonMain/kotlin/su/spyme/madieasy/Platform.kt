@@ -45,6 +45,12 @@ expect fun screenMetrics(): String
  */
 expect fun installAnalyticsCrashHandler()
 
+/** Кладёт запись о краше в файл — синхронно, из обработчика падения. */
+expect fun saveCrashRecord(record: String)
+
+/** Запись о краше прошлого запуска, если была; файл при этом удаляется. */
+expect fun takeCrashRecord(): String?
+
 /**
  * Возвращает короткую метку текущего сетевого транспорта. Используется
  * как ещё одно измерение для аналитики, чтобы отличать «МАДИ тормозит»
