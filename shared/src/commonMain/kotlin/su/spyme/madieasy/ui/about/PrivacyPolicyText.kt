@@ -10,7 +10,7 @@ package su.spyme.madieasy.ui.about
 
 val PRIVACY_POLICY_RU = """
 Политика конфиденциальности MadiEasy
-Последнее обновление: 6 сентября 2026 г.
+Последнее обновление: 20 октября 2026 г.
 
 1. Общие положения
 Настоящая Политика конфиденциальности описывает, как сервис MadiEasy (далее — «Сервис») обрабатывает данные пользователей. Под Сервисом понимаются все его формы: мобильное приложение для Android, веб-версия на madieasy.spyme.su и мини-приложение в Telegram (@madieasy_bot). Используя любую из них, вы соглашаетесь с условиями данной Политики.
@@ -24,7 +24,7 @@ val PRIVACY_POLICY_RU = """
 • Кэшированное расписание для офлайн-доступа
 • Избранные преподаватели
 
-Часть этих данных в обезличенном виде (например, идентификатор выбранной группы, язык или тема оформления) может попадать в анонимную статистику — подробнее в разделе 4. Содержимое заметок при этом никогда не покидает ваше устройство.
+Часть этих данных в обезличенном виде (например, идентификатор выбранной группы, язык или тема оформления) может попадать в анонимную статистику — подробнее в разделе 4. Содержимое заметок разработчику не передаётся. Если на Android включено резервное копирование, система сохраняет данные приложения, в том числе заметки, в вашу резервную копию Google — так они переезжают на новый телефон; отключается это в настройках Android.
 
 3. Сетевые запросы
 Сервис обращается к серверу raspisanie.madi.ru для получения актуального расписания занятий, экзаменов, учебных планов и информации о преподавателях. Сервис не передаёт персональные данные пользователя на данный сервер — отправляются только идентификаторы групп и преподавателей для получения соответствующего расписания.
@@ -65,7 +65,7 @@ val PRIVACY_POLICY_RU = """
 • Веб-версия — очистить данные сайта madieasy.spyme.su в настройках браузера
 • Telegram Mini App — очистить кэш мини-приложений в настройках Telegram или удалить чат с ботом @madieasy_bot
 
-Поскольку локальные данные хранятся только на устройстве, после удаления они не подлежат восстановлению.
+Разработчик копий локальных данных не хранит и восстановить их после удаления не может; на Android вернуть их может только ваша собственная резервная копия Google.
 
 Прекратить сбор анонимной статистики можно в настройках приложения (см. раздел 4). Поскольку статистика обезличена и не привязана к вашей личности, удалить отдельные записи по запросу невозможно — все они в любом случае автоматически удаляются не позднее чем через 90 дней.
 
@@ -84,7 +84,7 @@ val PRIVACY_POLICY_RU = """
 
 val PRIVACY_POLICY_EN = """
 MadiEasy Privacy Policy
-Last updated: 6 September 2026
+Last updated: 20 October 2026
 
 1. General
 This Privacy Policy describes how the MadiEasy service (the "Service") handles user data. The Service means all of its forms: the Android application, the web version at madieasy.spyme.su and the Telegram mini app (@madieasy_bot). By using any of them you agree to this Policy.
@@ -98,7 +98,7 @@ The data below is created and kept locally — in the mobile app's storage, in t
 • Cached schedule for offline access
 • Favourite teachers
 
-Some of this data, in anonymised form (for example the identifier of the selected group, the language or the theme), may end up in anonymous statistics — see section 4. The contents of your notes never leave your device.
+Some of this data, in anonymised form (for example the identifier of the selected group, the language or the theme), may end up in anonymous statistics — see section 4. The contents of your notes are never sent to the developer. If backup is enabled on Android, the system saves app data, including notes, to your own Google backup — that is how they move to a new phone; you can turn this off in Android settings.
 
 3. Network requests
 The Service contacts raspisanie.madi.ru to fetch the current class schedule, exams, curricula and teacher information. The Service does not send your personal data to that server — only group and teacher identifiers needed to fetch the corresponding schedule.
@@ -139,7 +139,7 @@ You can delete all local data at any time:
 • Web version — clear site data for madieasy.spyme.su in your browser settings
 • Telegram mini app — clear the mini app cache in Telegram settings or delete the chat with @madieasy_bot
 
-Because local data is kept only on your device, it cannot be recovered after deletion.
+The developer keeps no copies of local data and cannot recover it after deletion; on Android only your own Google backup can bring it back.
 
 Anonymous statistics collection can be stopped in the app settings (see section 4). Because the statistics are anonymised and not tied to your identity, individual records cannot be deleted on request — all of them are removed automatically within 90 days in any case.
 
