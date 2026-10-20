@@ -77,6 +77,11 @@ fun Application.configureRouting(
                 call.respond(HttpStatusCode.ServiceUnavailable, "metrics disabled")
                 return@get
             }
+            if (config.metricsAllow.isNotEmpty() && !addressAllowed(call.clientAddress(), config.metricsAllow)) {
+                registry.counter("metrics_auth_failed_total", "reason", "address").increment()
+                call.respond(HttpStatusCode.Forbidden)
+                return@get
+            }
             val authHeader = call.request.headers["Authorization"]
             val provided = authHeader?.removePrefix("Bearer ")?.takeIf { it != authHeader }
             val matches = provided != null &&

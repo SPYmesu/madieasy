@@ -1,6 +1,7 @@
 package su.spyme.madieasy.server.plugins
 
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.plugins.cachingheaders.CachingHeaders
 import io.ktor.server.plugins.calllogging.CallLogging
@@ -27,16 +28,36 @@ import kotlin.time.Duration.Companion.minutes
 fun RateLimitConfig.perIp(name: String) {
     register(RateLimitName(name)) {
         rateLimiter(limit = 60, refillPeriod = 1.minutes)
-        requestKey { call ->
-            // Сначала смотрим X-Forwarded-For — публичный трафик ходит
-            // через proxy-хост, и без этого заголовка мы бы лимитировали
-            // по IP proxy-loopback'а, а не реального клиента. Берём последний
-            // адрес: его дописал свой proxy (или целиком записал входной прокси,
-            // прокси), а всё левее мог прислать клиент.
-            call.request.headers["X-Forwarded-For"]?.substringAfterLast(',')?.trim()?.takeIf { it.isNotEmpty() }
-                ?: call.request.local.remoteHost
-        }
+        requestKey { call -> call.clientAddress() }
     }
+}
+
+/**
+ * Адрес клиента. Сначала смотрим X-Forwarded-For — публичный трафик ходит
+ * через proxy-хост, и без этого заголовка мы видели бы IP proxy-loopback'а,
+ * а не реального клиента. Берём последний адрес: его дописал свой proxy (или
+ * целиком записал входной прокси,прокси), а всё левее мог
+ * прислать клиент.
+ */
+fun ApplicationCall.clientAddress(): String =
+    request.headers["X-Forwarded-For"]?.substringAfterLast(',')?.trim()?.takeIf { it.isNotEmpty() }
+        ?: request.local.remoteHost
+
+/** [address] совпадает с одним из [allowed]: адрес или подсеть IPv4 `a.b.c.d/n`. */
+internal fun addressAllowed(address: String, allowed: List<String>): Boolean {
+    val ip = ipv4(address) ?: return address in allowed
+    return allowed.any { rule ->
+        val net = ipv4(rule.substringBefore('/')) ?: return@any false
+        val bits = rule.substringAfter('/', "32").toIntOrNull()?.takeIf { it in 0..32 } ?: return@any false
+        val mask = if (bits == 0) 0L else (0xFFFFFFFFL shl (32 - bits)) and 0xFFFFFFFFL
+        (ip and mask) == (net and mask)
+    }
+}
+
+private fun ipv4(s: String): Long? {
+    val parts = s.split('.')
+    if (parts.size != 4) return null
+    return parts.fold(0L) { acc, p -> (acc shl 8) or (p.toIntOrNull()?.takeIf { it in 0..255 } ?: return null).toLong() }
 }
 
 // Inline-скрипты есть в index.html, inline-стили ставит el(); картинки новостей

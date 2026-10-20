@@ -19,6 +19,13 @@ data class ServerConfig(
     /** Токен для /metrics. Если null — эндпоинт возвращает 503. */
     val metricsToken: String?,
     /**
+     * С каких адресов пускать на /metrics (`METRICS_ALLOW`: адреса и подсети
+     * IPv4 через запятую, `192.0.2.0/24,198.51.100.1`). Бот доступен через
+     * несколько vhost'ов, и ограничивать в каждом proxy ненадёжно. Пусто —
+     * пускаем всех, дальше решает токен.
+     */
+    val metricsAllow: List<String> = emptyList(),
+    /**
      * Директория с данными indoor-навигации (buildings.json, aliases.json,
      * campus.json, graphs/&#42;.json). Если null или директории нет —
      * навигационные эндпоинты не регистрируются.
@@ -69,6 +76,8 @@ data class ServerConfig(
                     ?: File("webapp") // если папки нет — упадёт на первом же запросе, и это нормально
             }
             val metricsToken = System.getenv("METRICS_TOKEN")?.takeIf { it.isNotBlank() }
+            val metricsAllow = System.getenv("METRICS_ALLOW").orEmpty()
+                .split(',').map { it.trim() }.filter { it.isNotEmpty() }
             val navDataDir = System.getenv("NAV_DATA_DIR")
                 ?.takeIf { it.isNotBlank() }
                 ?.let(::File)
@@ -88,6 +97,7 @@ data class ServerConfig(
                 webhookBaseUrl = webhookBaseUrl,
                 webappDir = webappDir,
                 metricsToken = metricsToken,
+                metricsAllow = metricsAllow,
                 navDataDir = navDataDir,
                 newsDir = newsDir,
                 lokiUrl = System.getenv("LOKI_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/'),

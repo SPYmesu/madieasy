@@ -29,14 +29,14 @@ class MetricsRouteTest {
 
     private val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
 
-    private fun ApplicationTestBuilder.app(metricsToken: String?) {
+    private fun ApplicationTestBuilder.app(metricsToken: String?, metricsAllow: List<String> = emptyList()) {
         val http = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
         val service = offlineMadi()
         application {
             install(RateLimit) { perIp("app-events"); perIp("csp") }
             configureSerialization()
             configureRouting(
-                config = testConfig(metricsToken = metricsToken),
+                config = testConfig(metricsToken = metricsToken).copy(metricsAllow = metricsAllow),
                 service = service,
                 navigation = null,
                 news = NewsService(File("news-not-there")),
@@ -92,5 +92,20 @@ class MetricsRouteTest {
 
         assertEquals(1.0, registry.get("metrics_auth_failed_total").tag("reason", "missing").counter().count())
         assertEquals(2.0, registry.get("metrics_auth_failed_total").tag("reason", "wrong").counter().count())
+    }
+
+    @Test
+    fun `со списком адресов пускает только из него, даже с верным токеном`() = testApplication {
+        app(metricsToken = "s3cret", metricsAllow = listOf("192.0.2.0/24", "198.51.100.1"))
+        suspend fun from(ip: String) = client.get("/metrics") {
+            header(HttpHeaders.Authorization, "Bearer s3cret")
+            // Левее — что прислал клиент, последний адрес дописывает свой proxy.
+            header("X-Forwarded-For", "198.51.100.1, $ip")
+        }.status
+
+        assertEquals(HttpStatusCode.OK, from("192.0.2.1"))
+        assertEquals(HttpStatusCode.OK, from("198.51.100.1"))
+        assertEquals(HttpStatusCode.Forbidden, from("203.0.113.1"))
+        assertEquals(HttpStatusCode.Forbidden, from("198.51.100.12"))
     }
 }
