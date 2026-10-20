@@ -19,7 +19,7 @@ const val SITE_HOST = "madieasy.ru"
 internal const val SITE_URL = "https://$SITE_HOST"
 
 /** Страницы для sitemap.xml, пути от корня сайта. */
-private val SITEMAP_PATHS = listOf("/", "/promo/")
+private val SITEMAP_PATHS = listOf("/", "/promo/", "/history/")
 
 val SiteHost = createApplicationPlugin("SiteHost") {
     onCall { call ->
@@ -45,6 +45,7 @@ fun Route.seoRoutes(pages: suspend () -> List<String>) {
     // ушли бы в корень. Короткий адрес /promo раздаёт бот.
     get("/promo") { call.respondRedirect("/promo/", permanent = true) }
     get("/android") { call.respondRedirect("/android/", permanent = true) }
+    get("/history") { call.respondRedirect("/history/", permanent = true) }
 }
 
 internal fun sitemap(paths: List<String>): String = buildString {
