@@ -199,7 +199,7 @@ fun ScheduleScreen(
     // обновлялось само после полуночи или после возврата приложения
     // из фона.
     val today = remember(currentTime) {
-        currentTime.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        currentTime.toLocalDateTime(MadiTimeZone).date
     }
 
     // Тип недели для страницы пейджера, которая сейчас показывается
@@ -1807,7 +1807,7 @@ private fun parseTimeRange(timeStr: String): Pair<Int, Int>? =
     su.spyme.madieasy.ui.navigation.parseTimeRange(timeStr)
 
 private fun getCurrentMinutes(time: Instant): Int {
-    val local = time.toLocalDateTime(TimeZone.currentSystemDefault())
+    val local = time.toLocalDateTime(MadiTimeZone)
     return local.hour * 60 + local.minute
 }
 

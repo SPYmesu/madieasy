@@ -81,7 +81,7 @@ fun SettingsScreen(
     val notifSettings by viewModel.notificationSettings.collectAsState()
     val shareAnalytics by viewModel.shareAnalytics.collectAsState()
     val today = remember {
-        kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
+        su.spyme.madieasy.data.model.madiToday()
     }
     var bugReportOpen by remember { mutableStateOf(false) }
     TrackScreenView("Settings")

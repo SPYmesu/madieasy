@@ -86,7 +86,7 @@ class CurriculumRepository(
         val specialties = info.pickSpecialties(selectors.specialties).ifEmpty { return false }
 
         val currentMonth = Clock.System.now()
-            .toLocalDateTime(TimeZone.currentSystemDefault()).monthNumber
+            .toLocalDateTime(MadiTimeZone).monthNumber
         val isAutumn = currentMonth in 8..12 || currentMonth == 1
         val course = selectors.courses.firstOrNull {
             it.course == info.course && it.isAutumn == isAutumn

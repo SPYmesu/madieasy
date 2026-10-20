@@ -80,7 +80,7 @@ class ZaochRepository(
      */
     suspend fun getLessons(sections: List<String>, key: String): List<ZaochLesson> {
         val index = getIndex()
-        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+        val today = su.spyme.madieasy.data.model.madiToday()
         val out = mutableListOf<ZaochLesson>()
         for (section in sections) for (period in listOf("1", "2")) {
             if (index.isStale(section, today)) continue

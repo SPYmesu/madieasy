@@ -100,7 +100,7 @@ fun ExamScheduleScreen(
                             item(key = "summary") {
                                 // Сроки сессии — по графику, а без него — от первого экзамена до последнего.
                                 val range = session ?: su.spyme.madieasy.data.model.DateRange(current.exams.first().date, current.exams.last().date)
-                                val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
+                                val today = su.spyme.madieasy.data.model.madiToday()
                                 val next = current.exams.firstOrNull { it.date >= today }
                                 val days = next?.let { today.daysUntil(it.date) }
                                 val whenText = when (days) {

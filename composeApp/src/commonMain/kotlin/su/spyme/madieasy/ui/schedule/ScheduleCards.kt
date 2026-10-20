@@ -80,7 +80,7 @@ internal fun ExamCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val time = formatTime(exam.dateTime.hour, exam.dateTime.minute)
-    val today = remember { kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault()) }
+    val today = remember { su.spyme.madieasy.data.model.madiToday() }
     Row(
         modifier = Modifier
             .fillMaxWidth()

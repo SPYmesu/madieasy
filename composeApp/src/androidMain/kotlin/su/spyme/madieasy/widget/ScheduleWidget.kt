@@ -137,7 +137,7 @@ class ScheduleWidget : GlanceAppWidgetReceiver() {
         }
 
         private fun nextMidnightMillis(): Long {
-            val tz = TimeZone.currentSystemDefault()
+            val tz = su.spyme.madieasy.data.model.MadiTimeZone
             val tomorrow = Clock.System.now().toLocalDateTime(tz).date.plus(1, DateTimeUnit.DAY)
             return tomorrow.atStartOfDayIn(tz).toEpochMilliseconds() + 60_000
         }

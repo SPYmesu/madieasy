@@ -186,7 +186,7 @@ class ScheduleViewModel(
         _allGroups,
         settingsRepository.yearTransitionSeenFlow
     ) { group, cal, groups, seen ->
-        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+        val today = madiToday()
         YearTransitionDetector.detect(
             today = today,
             currentGroup = group,
@@ -232,7 +232,7 @@ class ScheduleViewModel(
             // Достаём из кэша тип недели и календарь.
             _weekType.value = repository.getCachedWeekType()
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
-            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+            val today = madiToday()
             // Календарь точнее, чем простой endpoint, — используем его,
             // если он у нас есть.
             if (_weekCalendar.value.isNotEmpty()) {
@@ -478,7 +478,7 @@ class ScheduleViewModel(
         try {
             val cal = repository.refreshWeekCalendar()
             _weekCalendar.value = cal
-            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+            val today = madiToday()
             val calType = repository.getWeekTypeFromCalendar(today, cal)
             if (calType != WeekType.UNKNOWN) _weekType.value = calType
         } catch (_: Exception) { }
@@ -508,7 +508,7 @@ class ScheduleViewModel(
         // Если оба источника не сработали и у нас по-прежнему UNKNOWN —
         // считаем тип недели «руками» из даты (см. fallbackWeekType).
         if (_weekType.value == WeekType.UNKNOWN) {
-            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+            val today = madiToday()
             _weekType.value = fallbackWeekType(today)
         }
 
@@ -560,7 +560,7 @@ class ScheduleViewModel(
     private fun hasUsefulCalendar(c: AcademicCalendar?): Boolean {
         if (c == null || (c.semesters.isEmpty() && c.meta.standard.isEmpty())) return false
         val yearEnd = c.meta.semester1Start?.plus(1, DateTimeUnit.YEAR) ?: return true
-        return Clock.System.todayIn(TimeZone.currentSystemDefault()) < yearEnd
+        return madiToday() < yearEnd
     }
 
     private fun hasUsefulCurriculum(c: Curriculum?): Boolean =

@@ -23,7 +23,7 @@ class ExamScheduleViewModel(
     /** Сроки сессии по графику учебного процесса — пока МАДИ не выложил экзамены, их видно хотя бы так. */
     val session: StateFlow<su.spyme.madieasy.data.model.DateRange?> = calendarRepository.cachedCalendarFlow
         .map { cached: su.spyme.madieasy.data.model.CachedCalendar? ->
-            val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
+            val today = su.spyme.madieasy.data.model.madiToday()
             cached?.calendar?.examSession(today)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)

@@ -240,7 +240,7 @@ suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7)
             if (!weekCalendar.isNullOrEmpty()) repo.getWeekTypeFromCalendar(date, weekCalendar) else cachedType
         },
         strings = strings,
-        tz = TimeZone.currentSystemDefault(),
+        tz = su.spyme.madieasy.data.model.MadiTimeZone,
     )
     val (light, dark) = when (settings.themeMode) {
         ThemeMode.SYSTEM -> DefaultThemeColors.Light to DefaultThemeColors.Dark

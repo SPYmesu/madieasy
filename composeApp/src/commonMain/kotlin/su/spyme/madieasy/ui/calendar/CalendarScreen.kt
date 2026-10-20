@@ -100,7 +100,7 @@ fun CalendarScreen(
         ) {
             // Главное — что идёт сейчас и семестры; стандарт и форма обучения
             // нужны редко, поэтому они в конце.
-            val today = kotlinx.datetime.Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
+            val today = su.spyme.madieasy.data.model.madiToday()
             calendar.currentPeriod(today)?.let { period ->
                 item { NowCard(period, calendar.examSession(today), today, s) }
             }

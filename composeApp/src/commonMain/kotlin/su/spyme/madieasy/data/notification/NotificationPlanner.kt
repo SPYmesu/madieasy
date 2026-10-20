@@ -26,7 +26,7 @@ object NotificationPlanner {
         if (schedule == null || group == null) return
         val plan = planNotifications(
             schedule, weekType, weekCalendar, calendar, settings,
-            now = Clock.System.now(), tz = TimeZone.currentSystemDefault(),
+            now = Clock.System.now(), tz = MadiTimeZone,
         )
         // План — неделя вперёд, обычно десятки напоминаний; потолок держит
         // диапазон id конечным, иначе лишние не снять.
@@ -44,7 +44,7 @@ object NotificationPlanner {
         val group = repo.getSelectedGroup()
         val schedule = repo.getCachedSchedule()?.takeIf { group != null && it.group.id == group.id }?.schedule
         val weekCalendar = repo.getCachedWeekCalendar().orEmpty()
-        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+        val today = madiToday()
         val weekType = if (weekCalendar.isNotEmpty()) repo.getWeekTypeFromCalendar(today, weekCalendar)
             else repo.getCachedWeekType()
         reschedule(

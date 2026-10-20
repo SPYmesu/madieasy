@@ -203,7 +203,7 @@ fun TeacherScheduleScreen(
                         }
                     } else {
                         // Даты — той недели, что выбрана: текущей или следующей.
-                        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+                        val today = su.spyme.madieasy.data.model.madiToday()
                         val thisMonday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
                         val monday = if (weekType == viewModel.currentWeekType) thisMonday
                             else thisMonday.plus(7, DateTimeUnit.DAY)

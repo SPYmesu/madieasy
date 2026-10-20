@@ -63,7 +63,7 @@ class PinRepository(
     }
 
     private fun currentWeekStartEpochDays(): Int {
-        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val today = Clock.System.now().toLocalDateTime(su.spyme.madieasy.data.model.MadiTimeZone).date
         val monday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
         return monday.toEpochDays()
     }

@@ -727,7 +727,7 @@ private fun ExportDialog(
     scheduleViewModel: su.spyme.madieasy.ui.schedule.ScheduleViewModel,
     onDismiss: () -> Unit,
 ) {
-    val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+    val today = su.spyme.madieasy.data.model.madiToday()
     val calendar = scheduleViewModel.academicCalendar.value
     val end = su.spyme.madieasy.data.export.IcsExporter.exportEnd(today, calendar)
     val endText = strings.dayMonth(end)
