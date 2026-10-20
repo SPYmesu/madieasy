@@ -7,8 +7,31 @@
 import { store, CACHE_KEYS } from './cache.js';
 import { t, currentStrings } from './i18n.js';
 
+// Расписание МАДИ московское: «сегодня», идущая пара и тип недели считаются по
+// Москве, где бы ни был человек. Зеркало MadiTimeZone в мобилке.
+let moscowParts = null;
+try {
+    moscowParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Moscow', hourCycle: 'h23',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+} catch { /* WebView без поясов в Intl — остаёмся на часах устройства */ }
+
+/**
+ * «Сейчас» по Москве как обычная Date: её getDate/getHours/getDay — московские
+ * дата и время. Сравнивать её можно с такими же «наивными» датами (полночь
+ * todayLocal, `exam.dateTime` без пояса), но не с моментами вроде Date.now().
+ */
+export function madiNow() {
+    if (!moscowParts) return new Date();
+    const p = {};
+    for (const { type, value } of moscowParts.formatToParts(new Date())) p[type] = +value;
+    return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+}
+
 export function todayLocal() {
-    const d = new Date();
+    const d = madiNow();
     d.setHours(0, 0, 0, 0);
     return d;
 }
@@ -82,7 +105,7 @@ export function parseTimeRange(timeStr) {
 }
 
 export function currentMinutes() {
-    const d = new Date();
+    const d = madiNow();
     return d.getHours() * 60 + d.getMinutes();
 }
 
@@ -147,7 +170,7 @@ export function dayIndexOfName(name) {
  */
 export async function currentWeekType() {
     const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
-    const today = new Date();
+    const today = madiNow();
     const wt = cached
         ? weekTypeForDate(new Date(cached.cachedAt || Date.now()), today, cached.weekType || 'UNKNOWN', cached.weekCalendar)
         : 'UNKNOWN';

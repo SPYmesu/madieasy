@@ -14,7 +14,7 @@ import { openBugReportDialog } from '../bug-report.js';
 import { isTabRoot, centerInfo, openCenterActionSheet } from '../tab-bar.js';
 import { subjectDisplayName } from '../subject.js';
 import { store, CACHE_KEYS } from '../cache.js';
-import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth } from '../dateutil.js';
+import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth, madiNow } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
 
@@ -46,7 +46,7 @@ export async function renderSettings() {
         const sg = appState.selectedGroup.get();
         if (!sg) return;
         const calendar = cachedCalendar?.calendar || null;
-        const end = exportEnd(new Date(), calendar);
+        const end = exportEnd(madiNow(), calendar);
         const endText = dayMonth(end);
         const close = openSheet(el('div.note-dialog', null,
             el('div.note-dialog-title', null, t('exportSchedule')),
@@ -246,7 +246,7 @@ function examMenuSubtitle(examState) {
         return t('examsAvailableFromShort').replace('{date}', formatDateDot(dateFromIso(examState.availableFrom)));
     }
     if (type.endsWith('NoData')) return t('examsNotPublishedShort');
-    const now = new Date();
+    const now = madiNow();
     now.setHours(0, 0, 0, 0);
     const next = (examState.exams || []).find(ex => new Date(ex.dateTime) >= now);
     if (!next) return null;

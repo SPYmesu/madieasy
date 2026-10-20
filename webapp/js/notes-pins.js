@@ -5,7 +5,7 @@
  */
 import { store } from './cache.js';
 import { atom } from './state.js';
-import { epochDays, startOfWeek, isoDayNumber, isoDate } from './dateutil.js';
+import { epochDays, startOfWeek, isoDayNumber, isoDate, madiNow } from './dateutil.js';
 
 const NOTES_KEY = 'app.lessonNotes';
 const PINS_KEY  = 'app.lessonPins';
@@ -143,7 +143,7 @@ export async function claimLegacyPins(owner) {
 async function pruneOldPins(pins) {
     // Выкидываем пины старше «текущая неделя минус 7 дней», чтобы не
     // захламлять CloudStorage старыми записями.
-    const todayMonday = startOfWeek(new Date());
+    const todayMonday = startOfWeek(madiNow());
     const cutoff = epochDays(todayMonday) - 7;
     return pins.filter(p => p.weekStartEpochDays >= cutoff);
 }

@@ -18,6 +18,7 @@ import { store, CACHE_KEYS } from './cache.js';
 import {
     parseGroupName, extractSpecialtyCode, LEVEL_ID, FORM_ID,
 } from './year-transition.js';
+import { madiNow } from './dateutil.js';
 
 export async function tryAutoSetupCalendar(groupName) {
     const D = (s) => window.__push?.('cal-auto: ' + s);
@@ -95,7 +96,7 @@ export async function tryAutoSetupCurriculum(groupName) {
     const specialties = pickSpecialties(selectors, info);
     if (specialties.length === 0) return false;
 
-    const month = new Date().getMonth() + 1;
+    const month = madiNow().getMonth() + 1;
     const isAutumn = (month >= 8 && month <= 12) || month === 1;
     const course = (selectors.courses || []).find(c => c.course === info.course && c.isAutumn === isAutumn)
         || (selectors.courses || []).find(c => c.course === info.course)

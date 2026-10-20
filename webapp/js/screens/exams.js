@@ -5,7 +5,7 @@ import { isTabRoot } from '../tab-bar.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { attachPullRefresh } from '../pull-refresh.js';
-import { dateFromIso, formatDateDot, examSession, isoDate } from '../dateutil.js';
+import { dateFromIso, formatDateDot, examSession, isoDate, madiNow } from '../dateutil.js';
 import { icons } from '../icons.js';
 import { DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import { store, CACHE_KEYS } from '../cache.js';
@@ -20,7 +20,7 @@ export async function renderExamSchedule() {
     // Сроки сессии по графику учебного процесса — пока МАДИ не выложил
     // экзамены, их видно хотя бы так.
     const cachedCalendar = await store.getJson(CACHE_KEYS.calendar, null).catch(() => null);
-    const session = examSession(cachedCalendar?.calendar, new Date());
+    const session = examSession(cachedCalendar?.calendar, madiNow());
     const calendarSummary = () => session
         ? sessionSummary(t('sessionByCalendar', { range: rangeText(session.start, session.end) }), t('fromAcademicCalendar'))
         : null;
