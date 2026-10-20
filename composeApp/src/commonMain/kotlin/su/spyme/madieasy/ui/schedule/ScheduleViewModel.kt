@@ -3,7 +3,11 @@ package su.spyme.madieasy.ui.schedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -32,6 +36,19 @@ import su.spyme.madieasy.data.repository.SettingsRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
 import su.spyme.madieasy.data.repository.ZaochRepository
 
+private const val RESCHEDULE_DEBOUNCE_MS = 500L
+
+/** Всё, от чего зависит план напоминаний. */
+private data class Inputs(
+    val schedule: WeekSchedule?,
+    val weekType: WeekType,
+    val weekCalendar: List<WeekCalendarEntry>,
+    val calendar: AcademicCalendar?,
+    val settings: NotificationSettings,
+    val group: Group?,
+)
+
+@OptIn(FlowPreview::class)
 class ScheduleViewModel(
     private val repository: ScheduleRepository,
     private val calendarRepository: CalendarRepository,
@@ -195,10 +212,20 @@ class ScheduleViewModel(
                 combine(_weekType, _weekCalendar, academicCalendar, ::Triple),
                 _selectedGroup
             ) { notifSettings, sched, (wt, weekCal, calendar), group ->
-                // Сбой планирования (кривое время пары, отказ AlarmManager) не должен
-                // ронять приложение: исключение из collect в viewModelScope — это краш.
-                runCatching { NotificationPlanner.reschedule(sched, wt, weekCal, calendar, notifSettings, group) }
-            }.collect {}
+                Inputs(sched, wt, weekCal, calendar, notifSettings, group)
+            }
+                // На старте входы приходят по одному (кэш, тип недели, календарь,
+                // сеть), и каждый раз снимались и ставились до сотни будильников —
+                // до сотни binder-вызовов на главном потоке. Ждём, пока уляжется,
+                // и планируем в фоне.
+                .debounce(RESCHEDULE_DEBOUNCE_MS)
+                .collect { i ->
+                    // Сбой планирования (кривое время пары, отказ AlarmManager) не должен
+                    // ронять приложение: исключение из collect в viewModelScope — это краш.
+                    withContext(Dispatchers.Default) {
+                        runCatching { NotificationPlanner.reschedule(i.schedule, i.weekType, i.weekCalendar, i.calendar, i.settings, i.group) }
+                    }
+                }
         }
 
         viewModelScope.launch {
