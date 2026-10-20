@@ -45,6 +45,7 @@ import su.spyme.madieasy.server.webapp.webappRoutes
 import su.spyme.madieasy.server.webapp.zaochPages
 
 private const val DEBUG_LOG_MAX_CHARS = 16 * 1024
+private const val CSP_REPORT_MAX_CHARS = 4 * 1024
 
 fun Application.configureRouting(
     config: ServerConfig,
@@ -59,6 +60,7 @@ fun Application.configureRouting(
     httpClient: HttpClient,
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
+    val cspLog = LoggerFactory.getLogger("CspReport")
     routing {
         // Healthcheck для docker и uptime-мониторингов.
         get("/health") {
@@ -102,6 +104,14 @@ fun Application.configureRouting(
                 val text = call.receiveText().take(DEBUG_LOG_MAX_CHARS)
                 debugLog.info("\n----- лог webapp клиента -----\n{}\n----- конец лога -----", text)
                 call.respond(mapOf("ok" to true))
+            }
+        }
+        // Отчёты CSP (Report-Only, см. configureCommon): браузер шлёт их сам, по
+        // штуке на нарушение — свой лимитер, чтобы не съедать квоту событий.
+        rateLimit(RateLimitName("csp")) {
+            post("/api/_csp") {
+                cspLog.info("{}", call.receiveText().take(CSP_REPORT_MAX_CHARS))
+                call.respond(HttpStatusCode.NoContent)
             }
         }
 

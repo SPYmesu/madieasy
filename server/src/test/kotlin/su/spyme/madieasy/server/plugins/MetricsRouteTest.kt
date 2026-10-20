@@ -33,7 +33,7 @@ class MetricsRouteTest {
         val http = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
         val service = offlineMadi()
         application {
-            install(RateLimit) { perIp("app-events") }
+            install(RateLimit) { perIp("app-events"); perIp("csp") }
             configureSerialization()
             configureRouting(
                 config = testConfig(metricsToken = metricsToken),

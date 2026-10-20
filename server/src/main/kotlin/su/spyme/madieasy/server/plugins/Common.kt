@@ -39,13 +39,32 @@ fun RateLimitConfig.perIp(name: String) {
     }
 }
 
+// Inline-скрипты есть в index.html, inline-стили ставит el(); картинки новостей
+// бывают внешними; шрифты Google — только на промо-страницах.
+private val CSP = listOf(
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://vk.com https://*.vk.com https://*.vk.ru",
+    "report-uri /api/_csp",
+).joinToString("; ")
+
 fun Application.configureCommon() {
     install(DefaultHeaders) {
         header("X-Engine", "MadiEasy")
-        // Скрипт или стиль с чужим типом не исполнится. CSP и frame-ancestors не
-        // ставим: приложение встраивают Telegram и VK, промах в списке — белый экран.
+        // Скрипт или стиль с чужим типом не исполнится.
         header("X-Content-Type-Options", "nosniff")
         header("Referrer-Policy", "strict-origin-when-cross-origin")
+        // Пока только наблюдаем: приложение встраивают Telegram и VK, и промах в
+        // списке источников у боевой CSP — белый экран. Нарушения приходят на
+        // /api/_csp и лежат в Loki (logger="CspReport"); когда там тихо — меняем
+        // заголовок на Content-Security-Policy.
+        header("Content-Security-Policy-Report-Only", CSP)
     }
     install(SiteHost)
     install(CallLogging) {

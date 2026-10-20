@@ -125,6 +125,7 @@ fun Application.module(
     // ровно одну установку плагина RateLimit на приложение.
     install(RateLimit) {
         perIp("app-events")
+        perIp("csp")
         if (navigation != null) perIp("nav-route")
     }
     configureSerialization()
