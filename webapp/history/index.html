@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>История MadiEasy — как росло приложение с расписанием МАДИ</title>
+<meta name="description" content="Как MadiEasy вырос за полгода: от одного экрана с парами до навигатора по корпусам МАДИ. Скриншоты каждого этапа.">
+<meta property="og:title" content="История MadiEasy">
+<meta property="og:description" content="От одного экрана с парами до навигатора по корпусам МАДИ — за полгода. Скриншоты каждого этапа.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://madieasy.ru/history/">
+<meta property="og:image" content="https://madieasy.ru/history/img/13-m-01-raspisanie.webp">
+<link rel="canonical" href="https://madieasy.ru/history/">
+<meta name="theme-color" content="#0F1114">
+<link rel="icon" type="image/png" href="/promo/madi-logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="intro">
+  <a class="brand" href="/promo/"><img src="/promo/app-icon.png" width="40" height="40" alt="">MadiEasy</a>
+  <h1>Как рос MadiEasy</h1>
+  <p class="lead">От одного экрана с парами до навигатора по корпусам МАДИ — за полгода. Каждый этап снят с настоящей сборки того времени.</p>
+  <ul class="facts">
+    <li><b>24.04.2026</b>первая версия</li>
+    <li><b>15</b>этапов</li>
+    <li><b>700+</b>правок</li>
+    <li><b>5</b>платформ</li>
+  </ul>
+</header>
+
+<main class="timeline">
+  <section class="stage" id="s01">
+    <div class="meta"><time>24 апреля 2026</time><span class="ver">v0.7.2</span></div>
+    <h2>С чего всё началось</h2>
+    <p>Один экран: выбираешь группу и видишь пары дня — время, аудиторию, тип занятия, преподавателя, а между парами честно подписано «Окно 50 минут». Настройки с первого дня были щедрыми: напоминания, расписание преподавателей, поиск свободной аудитории, сравнение расписаний, экспорт и учебный план. Тёмная тема и четыре языка — тоже сразу.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/01-m-01-vybor-gruppy.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Выбор группы"></button><figcaption>Выбор группы</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/01-m-02-raspisanie-dnya.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Расписание дня"></button><figcaption>Расписание дня</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/01-m-03-nastroiki.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Первое меню настроек"></button><figcaption>Первое меню настроек</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/01-m-04-nastroiki-dop.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Настройки, дальше вниз"></button><figcaption>Настройки, дальше вниз</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/01-m-05-poisk-auditorii.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Поиск аудитории"></button><figcaption>Поиск аудитории</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/01-m-06-oformlenie.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Темы и языки"></button><figcaption>Темы и языки</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s02">
+    <div class="meta"><time>24 апреля 2026</time><span class="ver">v0.7.2</span></div>
+    <h2>Напоминания и виджет</h2>
+    <p>В тот же день приложение научилось напоминать о первой паре и о паре после окна — за сколько минут, решаешь сам. На рабочем столе появился виджет с ближайшей парой, который сам обновляется в полночь. У заочников — свой раздел, пока со ссылками на таблицы МАДИ.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/02-m-02-settings.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Напоминания о парах"></button><figcaption>Напоминания о парах</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/02-m-04-widget.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Первый виджет"></button><figcaption>Первый виджет</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/02-m-03-zaoch.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Заочное отделение"></button><figcaption>Заочное отделение</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s03">
+    <div class="meta"><time>27 мая 2026</time><span class="ver">v0.7.4</span></div>
+    <h2>Бот и мини-приложение в Telegram</h2>
+    <p>MadiEasy вышел за пределы телефона: появились бот @madieasy_bot и мини-приложение прямо в Telegram — то же расписание и тот же вид, только без установки. В настройках появился раздел «Конфиденциальность»: анонимная статистика выключается одним переключателем.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/03-w-01-raspisanie.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Мини-приложение в Telegram"></button><figcaption>Мини-приложение в Telegram</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/03-w-02-konfidencialnost.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Настройки мини-приложения"></button><figcaption>Настройки мини-приложения</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/03-m-03-konfidencialnost.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Раздел «Конфиденциальность»"></button><figcaption>Раздел «Конфиденциальность»</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s04">
+    <div class="meta"><time>28–29 мая 2026</time><span class="ver">v0.7.13</span></div>
+    <h2>Эмблема МАДИ и RuStore</h2>
+    <p>За пару дней номер версии вырос с 0.7.4 до 0.7.13 — приложение чинили по первым отзывам, иногда по несколько раз в день. Иконкой приложения и аватаром бота стала эмблема МАДИ. А у бота появилась карточка, которой можно поделиться в любом чате: с кнопками «Открыть в Telegram» и «Скачать в RuStore».</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/04-m-01-ikonka.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Эмблема МАДИ среди приложений"></button><figcaption>Эмблема МАДИ среди приложений</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s05">
+    <div class="meta"><time>6 июня 2026</time><span class="ver">v0.7.13</span></div>
+    <h2>Первые схемы навигации</h2>
+    <p>Самая смелая идея — навигация внутри корпусов. У каждой пары рядом с аудиторией появилась стрелка: по ней открывается план этажа с маршрутом от главного входа до нужной двери и переходом между этажами. Пока это были условные схемы, на которых обкатывали маршруты: до настоящих планов оставалось три месяца. Заодно у приложения появился адрес madieasy.ru.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/05-w-01-schedule.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Стрелка «как пройти» у пары"></button><figcaption>Стрелка «как пройти» у пары</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/05-w-02-route-floor1.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Маршрут: первый этаж"></button><figcaption>Маршрут: первый этаж</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/05-w-03-route-floor2.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Маршрут: второй этаж"></button><figcaption>Маршрут: второй этаж</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/05-m-01-schedule.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Стрелки в приложении"></button><figcaption>Стрелки в приложении</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s06">
+    <div class="meta"><time>24–25 июня 2026</time><span class="ver">v0.7.13</span></div>
+    <h2>Новости</h2>
+    <p>В приложении появилась лента новостей: что нового, что сломалось и когда починим. Первой стала приветственная новость со списком всего, что приложение уже умеет, — список получился внушительным.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/06-m-02-nastroyki-novosti.webp" width="540" height="1136" loading="lazy" decoding="async" alt="«Новости» — первой строкой"></button><figcaption>«Новости» — первой строкой</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/06-m-03-spisok-novostey.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Лента новостей"></button><figcaption>Лента новостей</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/06-m-04-novost.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Приветственная новость"></button><figcaption>Приветственная новость</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/06-w-01-novosti.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Новости в Telegram"></button><figcaption>Новости в Telegram</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s07">
+    <div class="meta"><time>9–10 июля 2026</time><span class="ver">v0.7.14</span></div>
+    <h2>Календарь, заочка и ВКонтакте</h2>
+    <p>В шапке расписания появился календарь: любую дату можно открыть сразу, а не листать по дню. Заочные группы получили полноценное расписание и ищутся так же, как очные. Виджет стал показывать две пары, а мини-приложение заработало во ВКонтакте и просто в браузере.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/07-m-02-kalendar.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Переход к любой дате"></button><figcaption>Переход к любой дате</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/07-m-04-vybor-zaochnoj-gruppy.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Заочные группы в поиске"></button><figcaption>Заочные группы в поиске</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/07-m-03-zaochnoe.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Расписание заочной группы"></button><figcaption>Расписание заочной группы</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/07-m-05-vidzhet.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Виджет на две пары"></button><figcaption>Виджет на две пары</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s08">
+    <div class="meta"><time>июль — август 2026</time><span class="ver">v0.7.15</span></div>
+    <h2>Избранные преподаватели и QR маршрута</h2>
+    <p>Любимых преподавателей можно отметить звёздочкой — они поднимаются наверх списка. Заочные пары преподавателя за день склеились в один блок. А у маршрута появился QR-код: показываешь его другу, и у него открывается тот же путь.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/08-m-01-schedule.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Идущая пара и «Осталось 41 минута»"></button><figcaption>Идущая пара и «Осталось 41 минута»</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/08-m-02-teacher.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Расписание преподавателя"></button><figcaption>Расписание преподавателя</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/08-m-03-teacher-favorites.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Избранное — наверху"></button><figcaption>Избранное — наверху</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/08-w-02-nav-qr.webp" width="540" height="1168" loading="lazy" decoding="async" alt="QR-код маршрута"></button><figcaption>QR-код маршрута</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s09">
+    <div class="meta"><time>сентябрь 2026</time><span class="ver">v0.7.16</span></div>
+    <h2>Настоящие планы этажей</h2>
+    <p>Схемы уступили место настоящим планам: главный и лабораторный корпуса обвели по пожарным планам и сшили этажи по лифтам. Маршрут теперь идёт по реальным коридорам, а навигация появилась и в приложении. Сравнение расписаний двух групп разложилось в две колонки, а в настройках появилась кнопка «Сообщить об ошибке».</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/09-w-01-marshrut-1etazh.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Главный корпус, первый этаж"></button><figcaption>Главный корпус, первый этаж</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/09-w-02-marshrut-4etazh.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Четвёртый этаж, до 402"></button><figcaption>Четвёртый этаж, до 402</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/09-m-03-sravnenie.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Сравнение в две колонки"></button><figcaption>Сравнение в две колонки</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/09-m-04-soobshit-ob-oshibke.webp" width="540" height="1136" loading="lazy" decoding="async" alt="«Сообщить об ошибке»"></button><figcaption>«Сообщить об ошибке»</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s10">
+    <div class="meta"><time>6 октября 2026</time><span class="ver">v0.7.17</span></div>
+    <h2>Готовые темы</h2>
+    <p>Шесть готовых тем — «Огонь», «Океан», «Лес», «Закат», «Лаванда» и «Сирень», у каждой нежные и неоновые варианты, плюс отдельный AMOLED. Свой цвет выбирается на круге-палитре с живым образцом. Навигация открылась для всех, а маршрут между корпусами научился ходить через внутренний двор.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/10-m-02-oformlenie.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Готовые темы"></button><figcaption>Готовые темы</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/10-m-03-ready-themes.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Варианты «Огня»"></button><figcaption>Варианты «Огня»</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/10-m-04-raspisanie-neon.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Неоновый «Огонь»"></button><figcaption>Неоновый «Огонь»</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/10-m-07-raspisanie-lavanda.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Светлая «Лаванда»"></button><figcaption>Светлая «Лаванда»</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/10-m-05-redaktor-temy.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Редактор темы"></button><figcaption>Редактор темы</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/10-m-06-krug-palitra.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Круг-палитра"></button><figcaption>Круг-палитра</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/10-w-03-marshrut-cherez-dvor.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Маршрут через двор"></button><figcaption>Маршрут через двор</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/10-w-04-marshrut-etazh.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Лабораторный корпус"></button><figcaption>Лабораторный корпус</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s11">
+    <div class="meta"><time>7 октября 2026</time><span class="ver">v0.7.18</span></div>
+    <h2>Аудитории всего МАДИ</h2>
+    <p>Поиск свободной аудитории больше не ограничен своей группой: сервер собирает занятость всех аудиторий института, а рядом с найденной есть кнопка «Построить» маршрут. Пара открывается обычным тапом — с преподавателем и заметкой. У преподавателя появились даты занятий и переключатель числителя и знаменателя.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/11-m-04-room-search.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Аудитория 402л: кто и когда"></button><figcaption>Аудитория 402л: кто и когда</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/11-m-02-lesson-sheet.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Шторка пары"></button><figcaption>Шторка пары</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/11-m-05-teacher-schedule.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Преподаватель: даты и неделя"></button><figcaption>Преподаватель: даты и неделя</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s12">
+    <div class="meta"><time>8–12 октября 2026</time><span class="ver">v0.7.19</span></div>
+    <h2>Рейтинги и свой сайт</h2>
+    <p>В меню появились «Рейтинги»: какие группы чаще всего открывают расписание и с каких устройств. Своей темой теперь можно поделиться — скопировать текстом и вставить у одногруппника. А у приложения появился сайт: лендинг, страница со свежим APK и открытые страницы расписаний групп.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/12-m-02-menu.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Меню"></button><figcaption>Меню</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/12-m-03-ratings.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Рейтинги групп"></button><figcaption>Рейтинги групп</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/12-m-05-theme-copy.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Копировать и вставить тему"></button><figcaption>Копировать и вставить тему</figcaption></figure>
+        <figure class="wide"><button type="button" class="shot"><span class="tag">Сайт</span><img src="img/12-w-01-promo-desktop.webp" width="1200" height="750" loading="lazy" decoding="async" alt="Лендинг madieasy.ru/promo"></button><figcaption>Лендинг madieasy.ru/promo</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/12-w-02-promo-mobile.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Лендинг на телефоне"></button><figcaption>Лендинг на телефоне</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage stage-hero" id="s13">
+    <div class="meta"><time>13 октября 2026</time><span class="ver">v1.0.0</span></div>
+    <h2>Версия 1.0: новый облик</h2>
+    <p>Приложение перерисовали целиком по новому макету. Сверху — неделя с точками-парами, идущая пара — крупной карточкой с полоской «Осталось», у кабинета — кнопка маршрута. Внизу появилась панель разделов. Навигатор встречает текущей парой и ведёт по шагам — на лифте или по лестнице, в цветах выбранной темы. Меню, новости, рейтинги и учебный план тоже переехали в новый стиль.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/13-m-01-raspisanie.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Неделя и идущая пара"></button><figcaption>Неделя и идущая пара</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/13-m-09-raspisanie-lavanda.webp" width="540" height="1136" loading="lazy" decoding="async" alt="То же в «Лаванде»"></button><figcaption>То же в «Лаванде»</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/13-m-02-navigator.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Навигатор"></button><figcaption>Навигатор</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/13-m-03-marshrut.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Маршрут: лифт или лестница"></button><figcaption>Маршрут: лифт или лестница</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/13-m-04-menu.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Новое меню"></button><figcaption>Новое меню</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/13-m-05-oformlenie.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Оформление"></button><figcaption>Оформление</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/13-m-06-plan.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Рабочий учебный план"></button><figcaption>Рабочий учебный план</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/13-m-07-novosti.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Новости"></button><figcaption>Новости</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/13-m-08-reitingi.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Рейтинги"></button><figcaption>Рейтинги</figcaption></figure>
+        <figure class="wide"><button type="button" class="shot"><span class="tag">Сайт</span><img src="img/13-w-04-promo.webp" width="1200" height="750" loading="lazy" decoding="async" alt="Обновлённый лендинг"></button><figcaption>Обновлённый лендинг</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s14">
+    <div class="meta"><time>14–16 октября 2026</time><span class="ver">v1.0.0</span></div>
+    <h2>Новые виджеты и карточка кабинета</h2>
+    <p>Виджет переписали заново: он берёт тему, язык и размеры из приложения, текущая пара стоит наверху, прошедшие уходят под черту. Даже в одну клетку высотой пара помещается целиком. Виджет появился и на iPhone. А в навигаторе тап по двери открывает карточку кабинета: кафедра, контакты, свободен ли он сейчас, кнопки «Отсюда» и «Сюда».</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/14-m-02-widget-large.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Виджет на рабочем столе"></button><figcaption>Виджет на рабочем столе</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/14-m-03-widget-one-row.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Виджет в одну клетку"></button><figcaption>Виджет в одну клетку</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/14-m-05-widget-theme-siren.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Виджет в «Сирени»"></button><figcaption>Виджет в «Сирени»</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/14-m-06-navigator.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Навигатор в «Сирени»"></button><figcaption>Навигатор в «Сирени»</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/14-w-02-kartochka-kabineta.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Карточка кабинета"></button><figcaption>Карточка кабинета</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/14-w-03-tap-po-kabinetu.webp" width="540" height="1168" loading="lazy" decoding="async" alt="Кабинет на плане"></button><figcaption>Кабинет на плане</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="stage" id="s15">
+    <div class="meta"><time>20 октября 2026</time><span class="ver">v1.0.0</span></div>
+    <h2>MadiEasy сегодня</h2>
+    <p>Полгода и больше семисот правок спустя MadiEasy — это расписание, навигатор по трём корпусам, преподаватели, свободные аудитории, учебный план, новости, рейтинги и темы на любой вкус. На Android, iPhone, в Telegram, ВКонтакте и в браузере. Что будет дальше — читайте в новостях.</p>
+    <div class="shots">
+        <figure><button type="button" class="shot"><img src="img/15-m-01-raspisanie.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Вторник, идёт пара"></button><figcaption>Вторник, идёт пара</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/15-m-03-pyatnitsa.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Пятница: четыре пары и окна"></button><figcaption>Пятница: четыре пары и окна</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/15-m-02-para.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Шторка пары"></button><figcaption>Шторка пары</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/15-m-07-tema-siren.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Тема «Сирень»"></button><figcaption>Тема «Сирень»</figcaption></figure>
+        <figure><button type="button" class="shot"><img src="img/15-m-09-marshrut.webp" width="540" height="1136" loading="lazy" decoding="async" alt="Маршрут до 402л"></button><figcaption>Маршрут до 402л</figcaption></figure>
+        <figure><button type="button" class="shot"><span class="tag">Telegram</span><img src="img/15-w-01-raspisanie.webp" width="540" height="1168" loading="lazy" decoding="async" alt="То же в Telegram"></button><figcaption>То же в Telegram</figcaption></figure>
+    </div>
+  </section>
+</main>
+
+<footer class="outro">
+  <p>Скриншоты сняты в октябре 2026: старые сборки запускали заново, поэтому на них сегодняшнее расписание.</p>
+  <p class="links"><a href="/">Открыть расписание</a><a href="/promo/">О приложении</a><a href="https://t.me/madieasy_bot" rel="noopener">Бот в Telegram</a><a href="https://t.me/madieasy_chat" rel="noopener">Чат</a></p>
+  <p class="small">Неофициальное приложение, не связано с администрацией МАДИ.</p>
+</footer>
+
+<dialog id="lightbox"><img alt=""></dialog>
+<script>
+  // Скриншот на весь экран по тапу, закрывается любым тапом или Esc.
+  const lb = document.getElementById('lightbox');
+  const big = lb.querySelector('img');
+  document.querySelectorAll('.shot').forEach(b => b.addEventListener('click', () => {
+    const img = b.querySelector('img');
+    big.src = img.src; big.alt = img.alt;
+    lb.classList.toggle('wide', b.closest('figure').classList.contains('wide'));
+    lb.showModal();
+  }));
+  lb.addEventListener('click', () => lb.close());
+</script>
+</body>
+</html>
