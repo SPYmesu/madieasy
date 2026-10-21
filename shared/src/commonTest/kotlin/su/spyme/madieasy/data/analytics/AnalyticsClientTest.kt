@@ -5,10 +5,15 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpMethod
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class AnalyticsClientTest {
 
@@ -69,6 +74,9 @@ class AnalyticsClientTest {
         val nextLaunch = client()
         nextLaunch.enqueueSaved(record)
         nextLaunch.flushNow()
+        // enqueueSaved будит фоновую отправку: она может забрать пачку раньше flushNow
+        // и ещё не дойти до сервера, когда flushNow вернулся с пустой очередью.
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { while (sent.isEmpty()) delay(10) } }
 
         val body = sent.single()
         assertTrue("IllegalStateException" in body && "Z9_TEST_NONEXISTENT" in body)
