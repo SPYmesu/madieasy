@@ -20,6 +20,9 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Teacher
+import su.spyme.madieasy.data.model.TeacherDaySchedule
+import su.spyme.madieasy.data.model.TeacherLesson
+import su.spyme.madieasy.data.model.TeacherSchedule
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.server.service.ScheduleSnapshot
 import kotlin.test.Test
@@ -83,6 +86,18 @@ class SchedulePagesTest {
         val hub = client.get("/prepodavateli").bodyAsText()
         assertTrue("/prepodavateli/7" in hub && "/prepodavateli/8" !in hub, hub)
         assertTrue(path in client.get("/raspisanie").bodyAsText())
+    }
+
+    @Test
+    fun `запасное расписание преподавателя в модели API`() {
+        val index = teacherIndex(snapshot, teachers)
+        assertEquals(
+            TeacherSchedule(listOf(TeacherDaySchedule("Понедельник", listOf(
+                TeacherLesson(stream.time, listOf(g1.name, g2.name), stream.subject, stream.type, stream.frequency, stream.room),
+            )))),
+            index.getValue(7).toSchedule(),
+        )
+        assertFalse(8 in index, "однофамильца не собираем — его пары смешались бы с чужими")
     }
 
     @Test

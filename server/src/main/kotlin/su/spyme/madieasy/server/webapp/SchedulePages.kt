@@ -31,6 +31,9 @@ import java.util.concurrent.atomic.AtomicReference
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Teacher
+import su.spyme.madieasy.data.model.TeacherDaySchedule
+import su.spyme.madieasy.data.model.TeacherLesson
+import su.spyme.madieasy.data.model.TeacherSchedule
 import su.spyme.madieasy.data.model.WEEKDAY_NAMES
 import su.spyme.madieasy.server.service.ScheduleSnapshot
 import su.spyme.madieasy.ui.strings.stringsRu
@@ -186,6 +189,16 @@ internal fun teacherIndex(s: ScheduleSnapshot, directory: List<Teacher>): Map<In
             .sortedWith(compareBy({ it.day }, { it.lesson.time })))
     }
 }
+
+/** Сборка из расписаний групп в модели API — запасной ответ, пока МАДИ лежит. Сверено с МАДИ: совпадает. */
+internal fun TeacherEntry.toSchedule() = TeacherSchedule(
+    slots.groupBy { it.day }.mapNotNull { (day, slots) ->
+        val name = WEEKDAY_NAMES.getOrNull(day) ?: return@mapNotNull null
+        TeacherDaySchedule(name.replaceFirstChar { it.uppercase() }, slots.map { s ->
+            with(s.lesson) { TeacherLesson(time, s.groups.map { it.name }, subject, type, frequency, room) }
+        })
+    },
+)
 
 private fun teacherNames(l: Lesson) = l.teacher.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
 

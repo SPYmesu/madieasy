@@ -125,7 +125,7 @@ fun Application.configureRouting(
         roomRoutes(rooms)
         calendarRoutes(service)
         curriculumRoutes(service)
-        teacherRoutes(service)
+        teacherRoutes(service, rooms)
         eventsRoutes(registry, service)
         // QR ведёт на основное имя сайта, а не на адрес мини-приложения: у каждого
         // домена своё хранилище, и человек на втором считался бы вторым.
