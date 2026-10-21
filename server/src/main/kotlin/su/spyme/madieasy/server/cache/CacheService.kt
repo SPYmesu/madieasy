@@ -8,6 +8,17 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import org.slf4j.LoggerFactory
+import su.spyme.madieasy.data.network.MadiNetworkException
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -16,6 +27,10 @@ import kotlin.time.Duration.Companion.minutes
  * `getOrLoad` гарантирует, что под один и тот же ключ параллельные
  * запросы не запустят несколько загрузчиков — выполнится один, остальные
  * подождут результата.
+ *
+ * Записи, загруженные с сериализатором, переживают перезапуск: [save] пишет
+ * их в файл, [load] поднимает при старте. Без этого рестарт, пока МАДИ лежит,
+ * оставил бы экземпляр без данных.
  *
  * Пишет метрики Prometheus в [MeterRegistry]:
  *
@@ -27,23 +42,43 @@ import kotlin.time.Duration.Companion.minutes
  *   загрузки с outcome=ok|error. По ней видно, «МАДИ тормозит» это или
  *   «МАДИ отвечает ошибкой».
  * - `cache_invalidations_total{prefix}` — ручные сбросы кэша.
- * - `cache_stale_served_total{prefix}` — загрузка упала, отдали протухшую запись.
+ * - `cache_stale_served_total{prefix}` — загрузка упала или МАДИ недавно не
+ *   отвечал, отдали протухшую запись.
  * - `cache_size` — gauge с текущим количеством записей.
  */
 class CacheService(
     private val registry: MeterRegistry,
 ) {
 
-    private data class Entry<T>(val value: T, val expiresAtMillis: Long)
+    /** [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. */
+    private class Entry(
+        val value: Any?,
+        val expiresAtMillis: Long,
+        val serializer: KSerializer<*>?,
+        val json: JsonElement? = null,
+    )
+
+    @Serializable
+    private class Saved(val expiresAt: Long, val value: JsonElement)
+
+    private val log = LoggerFactory.getLogger(CacheService::class.java)
 
     // Ключи частично задаёт клиент (`schedule:<любой id>`), поэтому кэш — LRU с
     // потолком: перебор id вытесняет давно не нужные записи, а не растит кучу.
     // Протухшие записи не удаляются сразу — по ним отдаём данные, когда МАДИ лежит.
-    private val store = object : LinkedHashMap<String, Entry<*>>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry<*>>) = size > MAX_ENTRIES
+    private val store = object : LinkedHashMap<String, Entry>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>) = size > MAX_ENTRIES
     }
     private val keyMutexes = mutableMapOf<String, Mutex>()
     private val globalMutex = Mutex()
+
+    /**
+     * До этого момента МАДИ считается лежащим: протухшие записи отдаются сразу,
+     * без запроса, который висел бы до таймаута. 0 — МАДИ отвечает.
+     */
+    // без CAS — два запроса могут одновременно пойти пробными, это не страшно.
+    @Volatile
+    private var upstreamDownUntil = 0L
 
     init {
         // Gauge живой — Micrometer сам вызовет .size при каждом скрейпе,
@@ -53,18 +88,20 @@ class CacheService(
             .register(registry)
     }
 
+    /** [serializer] задан — запись попадает в файл [save] и переживает перезапуск. */
     suspend fun <T : Any> getOrLoad(
         key: String,
         ttl: Duration,
+        serializer: KSerializer<T>? = null,
         loader: suspend () -> T,
     ): T {
         val prefix = key.substringBefore(':')
         // Быстрый путь: значение есть и не протухло.
-        @Suppress("UNCHECKED_CAST")
         synchronized(store) {
-            val entry = store[key]
+            val entry = current(key, serializer)
             if (entry != null && entry.expiresAtMillis > now()) {
                 registry.counter("cache_hits_total", "prefix", prefix).increment()
+                @Suppress("UNCHECKED_CAST")
                 return entry.value as T
             }
         }
@@ -75,7 +112,7 @@ class CacheService(
             keyMutexes.getOrPut(key) { Mutex() }
         }
         try {
-            return loadLocked(key, ttl, prefix, mutex, loader)
+            return loadLocked(key, ttl, prefix, serializer, mutex, loader)
         } finally {
             // Мьютекс нужен только на время загрузки: иначе карта растёт на каждый
             // когда-либо запрошенный ключ. Если кто-то успел взять ссылку и ещё не
@@ -92,42 +129,70 @@ class CacheService(
         key: String,
         ttl: Duration,
         prefix: String,
+        serializer: KSerializer<T>?,
         mutex: Mutex,
         loader: suspend () -> T,
     ): T {
         return mutex.withLock {
             // После захвата mutex ещё раз проверяем кэш: пока мы ждали,
             // другая корутина могла уже всё загрузить и положить.
-            @Suppress("UNCHECKED_CAST")
             val stale = synchronized(store) {
-                val entry = store[key]
+                val entry = current(key, serializer)
                 if (entry != null && entry.expiresAtMillis > now()) {
                     registry.counter("cache_hits_total", "prefix", prefix).increment()
+                    @Suppress("UNCHECKED_CAST")
                     return@withLock entry.value as T
                 }
                 entry
+            }
+            if (stale != null && upstreamDownUntil != 0L) {
+                // МАДИ недавно не ответил — не ждём таймаут на каждом ключе. Раз в
+                // STALE_RETRY один запрос идёт пробным, остальные пока на старых данных.
+                if (now() < upstreamDownUntil) {
+                    registry.counter("cache_stale_served_total", "prefix", prefix).increment()
+                    @Suppress("UNCHECKED_CAST")
+                    return@withLock stale.value as T
+                }
+                upstreamDownUntil = now() + STALE_RETRY.inWholeMilliseconds
             }
             val loaded = try {
                 timedLoad(prefix) { loader() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                if (e is MadiNetworkException) upstreamDownUntil = now() + STALE_RETRY.inWholeMilliseconds
                 if (stale == null) throw e
                 // МАДИ не ответил — отдаём прошлое значение: устаревшие данные лучше ошибки,
                 // по ним работают и webapp, и приложения, когда сайт МАДИ лежит. Следующая
                 // попытка — через STALE_RETRY: иначе каждый запрос ждал бы таймаут МАДИ заново.
                 registry.counter("cache_stale_served_total", "prefix", prefix).increment()
                 synchronized(store) {
-                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds)
+                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, serializer)
                 }
                 @Suppress("UNCHECKED_CAST")
                 return@withLock stale.value as T
             }
+            upstreamDownUntil = 0L
             synchronized(store) {
-                store[key] = Entry(loaded, now() + ttl.inWholeMilliseconds)
+                store[key] = Entry(loaded, now() + ttl.inWholeMilliseconds, serializer)
             }
             loaded
         }
+    }
+
+    /**
+     * Запись по ключу; поднятую из файла разбирает [serializer] при первом обращении.
+     * Не разобралась (сменились модели) — считаем, что записи нет. Вызывать под `store`.
+     */
+    private fun current(key: String, serializer: KSerializer<*>?): Entry? {
+        val entry = store[key] ?: return null
+        if (entry.value != null) return entry
+        val value = serializer?.let { s -> runCatching { json.decodeFromJsonElement(s, entry.json!!) }.getOrNull() }
+        if (value == null) {
+            store.remove(key)
+            return null
+        }
+        return Entry(value, entry.expiresAtMillis, serializer).also { store[key] = it }
     }
 
     fun invalidate(key: String) {
@@ -136,6 +201,35 @@ class CacheService(
             val prefix = key.substringBefore(':')
             registry.counter("cache_invalidations_total", "prefix", prefix).increment()
         }
+    }
+
+    /** Через временный файл: при падении посреди записи остаётся прежний снимок. */
+    fun save(file: File) {
+        val entries = synchronized(store) { store.entries.map { it.key to it.value } }
+        val saved = entries.mapNotNull { (key, e) ->
+            @Suppress("UNCHECKED_CAST")
+            val value = e.json ?: (e.serializer as KSerializer<Any>?)?.let { s ->
+                runCatching { json.encodeToJsonElement(s, e.value!!) }.getOrNull()
+            }
+            value?.let { key to Saved(e.expiresAtMillis, it) }
+        }.toMap()
+        runCatching {
+            val tmp = File(file.path + ".tmp")
+            GZIPOutputStream(tmp.outputStream()).bufferedWriter().use { it.write(json.encodeToString(saved)) }
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        }.onFailure { log.warn("Не сохранил кэш в $file: ${it.message}") }
+    }
+
+    fun load(file: File) {
+        if (!file.isFile) return
+        runCatching { json.decodeFromString<Map<String, Saved>>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
+            .onSuccess { saved ->
+                synchronized(store) {
+                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, null, s.value) }
+                }
+                log.info("Кэш: поднял ${saved.size} записей из $file")
+            }
+            .onFailure { log.warn("Не прочитал кэш $file: ${it.message}") }
     }
 
     private suspend inline fun <T> timedLoad(prefix: String, block: () -> T): T {
@@ -157,5 +251,7 @@ class CacheService(
 
         // Живых ключей несколько тысяч (группы × расписание и экзамены, преподаватели).
         const val MAX_ENTRIES = 10_000
+
+        private val json = Json { ignoreUnknownKeys = true }
     }
 }

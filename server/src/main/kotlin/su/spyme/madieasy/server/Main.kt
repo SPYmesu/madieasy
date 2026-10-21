@@ -48,6 +48,16 @@ fun main() {
     val registry = buildMeterRegistry()
     val httpClient = HttpClientFactory.create()
     val cache = CacheService(registry)
+    // Кэш на диске: после рестарта, пока МАДИ лежит, отвечаем вчерашними данными, а не 502.
+    config.stateDir?.let { File(it, "cache.json.gz") }?.let { file ->
+        cache.load(file)
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            while (true) {
+                delay(10.minutes)
+                cache.save(file)
+            }
+        }
+    }
     val madiApi = MadiApi(httpClient)
     val service = MadiService(madiApi, cache, registry)
 

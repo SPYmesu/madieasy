@@ -8,6 +8,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.serializer
+import su.spyme.madieasy.data.network.MadiNetworkException
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,6 +97,38 @@ class CacheServiceTest {
         assertEquals("старое", failing())
         assertEquals("старое", failing())
         assertEquals(1, calls.get())
+    }
+
+    @Test
+    fun `после сетевого сбоя другие протухшие ключи отдаются без запроса к МАДИ`() = runBlocking {
+        cache.getOrLoad("a", 50.milliseconds) { "старое a" }
+        cache.getOrLoad("b", 50.milliseconds) { "старое b" }
+        delay(100.milliseconds)
+        cache.getOrLoad<String>("a", 1.hours) { throw MadiNetworkException(RuntimeException("таймаут")) }
+
+        val calls = AtomicInteger()
+        assertEquals("старое b", cache.getOrLoad("b", 1.hours) { calls.incrementAndGet(); "новое b" })
+        assertEquals(0, calls.get())
+    }
+
+    @Test
+    fun `сохранённый кэш поднимается в новом экземпляре`() = runBlocking {
+        val file = File.createTempFile("cache", ".json.gz").apply { deleteOnExit() }
+        cache.getOrLoad("fresh", 1.hours, serializer<List<String>>()) { listOf("свежее") }
+        cache.getOrLoad("old", 50.milliseconds, serializer<List<String>>()) { listOf("старое") }
+        cache.getOrLoad("nosave", 1.hours) { listOf("без сериализатора") }
+        delay(100.milliseconds)
+        cache.save(file)
+
+        val restored = CacheService(SimpleMeterRegistry()).apply { load(file) }
+        suspend fun get(key: String, value: String) =
+            restored.getOrLoad(key, 1.hours, serializer<List<String>>()) { listOf(value) }
+
+        assertEquals(listOf("свежее"), get("fresh", "из МАДИ"))
+        assertEquals(listOf("старое"), restored.getOrLoad<List<String>>("old", 1.hours, serializer()) {
+            throw MadiNetworkException(RuntimeException("таймаут"))
+        })
+        assertEquals(listOf("из МАДИ"), get("nosave", "из МАДИ"))
     }
 
     @Test

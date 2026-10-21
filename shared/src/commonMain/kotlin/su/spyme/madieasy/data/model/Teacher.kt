@@ -31,4 +31,5 @@ data class TeacherSchedule(
  * `yearId` — как в `tp_year` (26 → 2026/27), `semNo` — 1 осенний, 2 весенний.
  * Берётся из формы выбора преподавателя: сайт сам помечает текущие.
  */
+@Serializable
 data class AcademicTerm(val yearId: Int, val semNo: Int)

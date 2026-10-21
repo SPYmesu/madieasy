@@ -4,6 +4,8 @@ import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.MadiNetworkException
@@ -73,41 +75,41 @@ class MadiService(
     // ---- Группы и расписание ----
 
     suspend fun getGroups(): List<Group> =
-        cache.getOrLoad("groups", 12.hours) {
+        cache.getOrLoad("groups", 12.hours, serializer()) {
             timedUpstream("groups") { ScheduleParser.parseGroups(api.getGroupsHtml()) }
         }
 
     suspend fun getSchedule(groupId: Int): WeekSchedule =
-        cache.getOrLoad("schedule:$groupId", 30.minutes) {
+        cache.getOrLoad("schedule:$groupId", 30.minutes, serializer()) {
             timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(groupId)) }
         }
 
     suspend fun getExamSchedule(groupId: Int): ExamScheduleState =
-        cache.getOrLoad("exams:$groupId", 30.minutes) {
+        cache.getOrLoad("exams:$groupId", 30.minutes, serializer()) {
             timedUpstream("exams") { ExamScheduleParser.parse(api.getExamScheduleHtml(groupId)) }
         }
 
     suspend fun getWeekType(): WeekType =
-        cache.getOrLoad("weekType", 30.minutes) {
+        cache.getOrLoad("weekType", 30.minutes, serializer()) {
             timedUpstream("weekType") { ScheduleParser.parseWeekType(api.getWeekType()) }
         }
 
     suspend fun getWeekCalendar(): List<WeekCalendarEntry> =
-        cache.getOrLoad("weekCalendar", 12.hours) {
+        cache.getOrLoad("weekCalendar", 12.hours, serializer()) {
             timedUpstream("weekCalendar") { WeekCalendarParser.parse(api.getWeekCalendarHtml()) }
         }
 
     // ---- Календарь учебного процесса ----
 
     suspend fun getCalendarLevels(): List<EducationLevel> =
-        cache.getOrLoad("calendarLevels", 12.hours) {
+        cache.getOrLoad("calendarLevels", 12.hours, serializer()) {
             timedUpstream("calendarLevels") {
                 CalendarParser.parseEducationLevels(api.getCalendarLevelsHtml())
             }
         }
 
     suspend fun getCalendarSelectors(levelId: Int): CalendarSelectors =
-        cache.getOrLoad("calendarSelectors:$levelId", 12.hours) {
+        cache.getOrLoad("calendarSelectors:$levelId", 12.hours, serializer()) {
             timedUpstream("calendarSelectors") {
                 CalendarParser.parseSelectors(api.getCalendarSelectorsHtml(levelId))
             }
@@ -115,7 +117,7 @@ class MadiService(
 
     suspend fun getCalendar(selection: CalendarSelection): AcademicCalendar? {
         val key = "calendar:${selection.levelId}:${selection.yearId}:${selection.formId}:${selection.specialtyId}:${selection.courseNo}"
-        val result = cache.getOrLoad(key, 12.hours) {
+        val result = cache.getOrLoad(key, 12.hours, serializer<AcademicCalendar>()) {
             timedUpstream("calendar") {
                 val html = api.getCalendarHtml(
                     levelId = selection.levelId,
@@ -149,7 +151,7 @@ class MadiService(
      * Сбой сети до кэша не доходит — исключение летит наверх.
      */
     suspend fun getGroupCalendar(groupName: String): AcademicCalendar? {
-        val selection = cache.getOrLoad("groupCalendar:$groupName", 12.hours) {
+        val selection = cache.getOrLoad("groupCalendar:$groupName", 12.hours, serializer<List<CalendarSelection>>()) {
             listOfNotNull(findGroupCalendar(groupName, ::getCalendarSelectors, ::getCalendar))
         }.firstOrNull() ?: return null
         return getCalendar(selection)
@@ -158,7 +160,7 @@ class MadiService(
     // ---- Учебный план (curriculum) ----
 
     suspend fun getCurriculumLevels(): List<EducationLevel> =
-        cache.getOrLoad("curriculumLevels", 12.hours) {
+        cache.getOrLoad("curriculumLevels", 12.hours, serializer()) {
             timedUpstream("curriculumLevels") {
                 // HTML здесь точно такой же, как у уровней календаря, —
                 // удобно переиспользовать тот же парсер.
@@ -167,7 +169,7 @@ class MadiService(
         }
 
     suspend fun getCurriculumSelectors(levelId: Int): CurriculumSelectors =
-        cache.getOrLoad("curriculumSelectors:$levelId", 12.hours) {
+        cache.getOrLoad("curriculumSelectors:$levelId", 12.hours, serializer()) {
             timedUpstream("curriculumSelectors") {
                 CurriculumParser.parseSelectors(api.getCurriculumSelectorsHtml(levelId))
             }
@@ -175,7 +177,7 @@ class MadiService(
 
     suspend fun getCurriculum(selection: CurriculumSelection): Curriculum? {
         val key = "curriculum:${selection.levelId}:${selection.yearId}:${selection.formId}:${selection.specialtyId}:${selection.crsNo}:${selection.crsSem}"
-        val result = cache.getOrLoad(key, 12.hours) {
+        val result = cache.getOrLoad(key, 12.hours, serializer<Curriculum>()) {
             timedUpstream("curriculum") {
                 val html = api.getCurriculumHtml(
                     levelId = selection.levelId,
@@ -202,10 +204,11 @@ class MadiService(
 
     // Список преподавателей и текущий год/семестр приходят одной формой,
     // поэтому и кэшируются одной записью.
+    @Serializable
     private data class TeacherDirectory(val teachers: List<Teacher>, val term: AcademicTerm)
 
     private suspend fun teacherDirectory(): TeacherDirectory =
-        cache.getOrLoad("teachers", 12.hours) {
+        cache.getOrLoad("teachers", 12.hours, serializer()) {
             timedUpstream("teachers") {
                 val html = api.getTeacherListHtml()
                 TeacherDirectory(
@@ -227,7 +230,7 @@ class MadiService(
         val directory = teacherDirectory()
         val term = directory.term
         val name = directory.nameOf(prId, prName)
-        return cache.getOrLoad("teacherSchedule:$prId", 30.minutes) {
+        return cache.getOrLoad("teacherSchedule:$prId", 30.minutes, serializer()) {
             timedUpstream("teacherSchedule") {
                 TeacherScheduleParser.parseSchedule(
                     api.getTeacherScheduleHtml(prId, name, term.yearId, term.semNo),
@@ -240,7 +243,7 @@ class MadiService(
         val directory = teacherDirectory()
         val term = directory.term
         val name = directory.nameOf(prId, prName)
-        return cache.getOrLoad("teacherExams:$prId", 30.minutes) {
+        return cache.getOrLoad("teacherExams:$prId", 30.minutes, serializer()) {
             timedUpstream("teacherExams") {
                 // У преподавательской таблицы своя раскладка колонок:
                 // без флага в «дисциплину» попадает группа.
