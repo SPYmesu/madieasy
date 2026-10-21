@@ -121,12 +121,17 @@ class MadiApiTest {
 
     @Test
     fun nonSuccessStatusBecomesApiExceptionWithStatus() = runTest {
-        for (status in listOf(HttpStatusCode.NotFound, HttpStatusCode.InternalServerError, HttpStatusCode.Forbidden)) {
-            val e = assertFailsWith<MadiApiException>(status.toString()) {
+        val e = assertFailsWith<MadiApiException> { api { respond("", HttpStatusCode.NotFound) }.getGroupsHtml() }
+        assertEquals(404, e.statusCode)
+        assertTrue(e !is MadiNetworkException, "404 — нет данных, а не сбой сайта")
+    }
+
+    @Test
+    fun forbiddenAndServerErrorsMeanMadiIsDown() = runTest {
+        for (status in listOf(HttpStatusCode.Forbidden, HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway)) {
+            assertFailsWith<MadiNetworkException>(status.toString()) {
                 api { respond("", status) }.getGroupsHtml()
             }
-            assertEquals(status.value, e.statusCode)
-            assertTrue(e !is MadiNetworkException, "ответ с ошибкой — не сетевой сбой")
         }
     }
 

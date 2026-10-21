@@ -27,7 +27,11 @@ class MadiApi(private val client: HttpClient) {
     private suspend fun HttpResponse.requireOk(): String {
         val body = bodyAsText()
         if (status.value !in 200..299) {
-            throw MadiApiException("HTTP ${status.value}: ${status.description}", status.value)
+            val error = MadiApiException("HTTP ${status.value}: ${status.description}", status.value)
+            // 403 («Account disabled by server administrator» на всём сайте) и 5xx — сайт
+            // лежит, а не «нет данных»: клиенты уходят на резерв, сервер — на кэш.
+            if (status.value == 403 || status.value >= 500) throw MadiNetworkException(error)
+            throw error
         }
         return body
     }
