@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.data.network.MadiNetworkException
 import java.io.File
 import java.nio.file.Files
@@ -162,7 +163,12 @@ class CacheService(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (e is MadiNetworkException) upstreamDownUntil = now() + STALE_RETRY.inWholeMilliseconds
+                // Только настоящий сетевой сбой: на 403/5xx МАДИ отвечает за доли секунды, ждать
+                // нечего, а 500 он отдаёт и на несуществующую выборку календаря — одна такая
+                // выключала бы минуту все ключи без кэша.
+                if (e is MadiNetworkException && e.cause !is MadiApiException) {
+                    upstreamDownUntil = now() + STALE_RETRY.inWholeMilliseconds
+                }
                 if (stale == null) throw e
                 // МАДИ не ответил — отдаём прошлое значение: устаревшие данные лучше ошибки,
                 // по ним работают и webapp, и приложения, когда сайт МАДИ лежит. Следующая

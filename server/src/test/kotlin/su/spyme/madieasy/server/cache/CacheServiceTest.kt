@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.serializer
+import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.data.network.MadiNetworkException
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -120,6 +121,14 @@ class CacheServiceTest {
         val calls = AtomicInteger()
         assertFailsWith<MadiNetworkException> { cache.getOrLoad("new", 1.hours) { calls.incrementAndGet(); "новое" } }
         assertEquals(0, calls.get())
+    }
+
+    @Test
+    fun `ответ МАДИ с ошибкой не выключает другие ключи`() = runBlocking {
+        val http500 = MadiNetworkException(MadiApiException("HTTP 500", 500))
+        assertFailsWith<MadiNetworkException> { cache.getOrLoad<String>("calendar:bad", 1.hours) { throw http500 } }
+
+        assertEquals("данные", cache.getOrLoad("calendar:good", 1.hours) { "данные" })
     }
 
     @Test
