@@ -112,6 +112,17 @@ class CacheServiceTest {
     }
 
     @Test
+    fun `после сетевого сбоя ключ без кэша падает сразу, не дожидаясь МАДИ`() = runBlocking {
+        cache.getOrLoad("a", 50.milliseconds) { "старое a" }
+        delay(100.milliseconds)
+        cache.getOrLoad<String>("a", 1.hours) { throw MadiNetworkException(RuntimeException("таймаут")) }
+
+        val calls = AtomicInteger()
+        assertFailsWith<MadiNetworkException> { cache.getOrLoad("new", 1.hours) { calls.incrementAndGet(); "новое" } }
+        assertEquals(0, calls.get())
+    }
+
+    @Test
     fun `сохранённый кэш поднимается в новом экземпляре`() = runBlocking {
         val file = File.createTempFile("cache", ".json.gz").apply { deleteOnExit() }
         cache.getOrLoad("fresh", 1.hours, serializer<List<String>>()) { listOf("свежее") }
@@ -125,10 +136,10 @@ class CacheServiceTest {
             restored.getOrLoad(key, 1.hours, serializer<List<String>>()) { listOf(value) }
 
         assertEquals(listOf("свежее"), get("fresh", "из МАДИ"))
+        assertEquals(listOf("из МАДИ"), get("nosave", "из МАДИ"))
         assertEquals(listOf("старое"), restored.getOrLoad<List<String>>("old", 1.hours, serializer()) {
             throw MadiNetworkException(RuntimeException("таймаут"))
         })
-        assertEquals(listOf("из МАДИ"), get("nosave", "из МАДИ"))
     }
 
     @Test

@@ -145,10 +145,12 @@ class CacheService(
                 }
                 entry
             }
-            if (stale != null && upstreamDownUntil != 0L) {
+            if (upstreamDownUntil != 0L) {
                 // МАДИ недавно не ответил — не ждём таймаут на каждом ключе. Раз в
-                // STALE_RETRY один запрос идёт пробным, остальные пока на старых данных.
+                // STALE_RETRY один запрос идёт пробным, остальные — на старых данных,
+                // а без них сразу ошибка: маршрут уйдёт на свой резерв (снимок групп).
                 if (now() < upstreamDownUntil) {
+                    if (stale == null) throw MadiNetworkException(IllegalStateException("МАДИ недавно не ответил"))
                     registry.counter("cache_stale_served_total", "prefix", prefix).increment()
                     @Suppress("UNCHECKED_CAST")
                     return@withLock stale.value as T
