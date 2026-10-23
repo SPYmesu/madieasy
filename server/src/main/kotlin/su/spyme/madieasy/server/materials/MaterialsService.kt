@@ -84,7 +84,8 @@ class MaterialsService(private val dir: File?) {
         val pool = if (kafedra.isNullOrBlank()) entries else entries.filter { it.doc.kafedra == kafedra }
         if (words.isEmpty()) {
             return if (kafedra.isNullOrBlank()) emptyList()
-            else pool.sortedWith(compareBy({ it.doc.section }, { it.doc.title })).take(limit * 4).map { it.hit() }
+            // Сначала свежие: вопросы и графики прошлых лет студенту нужны реже.
+            else pool.sortedWith(compareByDescending<Entry> { it.doc.date.orEmpty() }.thenBy { it.doc.title }).take(limit * 4).map { it.hit() }
         }
         return pool.mapNotNull { e ->
             var score = 0
@@ -128,6 +129,8 @@ class MaterialsService(private val dir: File?) {
         return retakes.asSequence()
             .filter { r -> (g == null || r.groups.any { key(it) == g }) && (t == null || key(r.teacher) == t) }
             .mapNotNull { r -> r.dates.filter { it >= from }.takeIf { it.isNotEmpty() }?.let { r.copy(dates = it) } }
+            // Одна пересдача бывает и в графике кафедры, и в сводном графике факультета.
+            .distinctBy { listOf(it.discipline, it.teacher, it.groups, it.dates, it.time, it.room) }
             .sortedWith(compareBy({ it.dates.first() }, { it.time }))
             .toList()
     }
