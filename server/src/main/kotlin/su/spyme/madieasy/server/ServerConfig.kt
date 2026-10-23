@@ -54,6 +54,10 @@ data class ServerConfig(
     val stateDir: File? = null,
     /** Чат владельца (`ADMIN_CHAT_ID`): туда бот один раз загружает скриншоты рекламной карточки. */
     val adminChatId: Long? = null,
+    /** Каталог «Материалов МАДИ» (`MATERIALS_DIR`, собирает `tools/madi-materials`). Есть на всех серверах. */
+    val materialsDir: File? = null,
+    /** Экземпляр с каталогом, куда копия без него пересылает материалы и пересдачи (`MATERIALS_UPSTREAM`). */
+    val materialsUpstream: String? = null,
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -108,6 +112,8 @@ data class ServerConfig(
                 notificationsUpstream = System.getenv("NOTIFICATIONS_UPSTREAM")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
                 stateDir = System.getenv("STATE_DIR")?.takeIf { it.isNotBlank() }?.let(::File),
                 adminChatId = System.getenv("ADMIN_CHAT_ID")?.trim()?.toLongOrNull(),
+                materialsDir = System.getenv("MATERIALS_DIR")?.takeIf { it.isNotBlank() }?.let(::File),
+                materialsUpstream = System.getenv("MATERIALS_UPSTREAM")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
             )
         }
     }
