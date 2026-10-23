@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.ExamScheduleState
+import su.spyme.madieasy.data.model.Retake
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.TeacherSchedule
 import su.spyme.madieasy.data.model.WeekType
@@ -16,6 +17,7 @@ import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
 import su.spyme.madieasy.data.repository.ZaochRepository
+import su.spyme.madieasy.di.AppDependencies
 
 /**
  * Расписание преподавателя для просмотра (из поиска / из пары). Показывает
@@ -70,7 +72,12 @@ class TeacherScheduleViewModel(
         if (_showExams.value && _examState.value == null && hasFullTime) loadExams()
     }
 
+    /** Будущие пересдачи преподавателя из графиков МАДИ — с нашего сервера. */
+    private val _retakes = MutableStateFlow<List<Retake>>(emptyList())
+    val retakes: StateFlow<List<Retake>> = _retakes
+
     private fun loadExams() {
+        viewModelScope.launch { _retakes.value = AppDependencies.retakes(teacher = fullTimeName) }
         viewModelScope.launch {
             try {
                 _examState.value = repository.getExamSchedule(fullTimeId, fullTimeName)

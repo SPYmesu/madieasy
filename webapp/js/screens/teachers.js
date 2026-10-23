@@ -1,5 +1,5 @@
 import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems } from '../components.js';
-import { examCard } from '../exam-card.js';
+import { examCard, retakesBlock } from '../exam-card.js';
 import { isTabRoot } from '../tab-bar.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
@@ -229,6 +229,8 @@ export async function renderTeacherSchedule(params) {
     async function ensureExams() {
         if (state.mode !== 'exams' || state.exams || !hasFullTime) return;
         state.loading = true; render();
+        // Пересдачи — с нашего сервера; не ответил — блока просто нет.
+        api.retakes({ teacher: fullTimeName }).then(list => { state.retakes = list || []; render(); }).catch(() => {});
         try {
             state.exams = await api.teacherExams(fullTimeId, fullTimeName);
         } catch (e) {
@@ -316,13 +318,13 @@ export async function renderTeacherSchedule(params) {
                     title: t('dayStatusExamSession'),
                     subtitle: t('examsAvailableFrom').replace('{date}', formatDateDot(dateFromIso(state.exams.availableFrom))),
                 }));
-                return;
-            }
-            if (exams.length === 0) {
+            } else if (exams.length === 0) {
                 body.appendChild(emptyState({ subtitle: t('dayStatusExamSessionStub') }));
-                return;
+            } else {
+                body.appendChild(el('div.exam-list', null, ...exams.map(exam => examCard(exam, { showTeacher: false }))));
             }
-            body.appendChild(el('div.exam-list', null, ...exams.map(exam => examCard(exam, { showTeacher: false }))));
+            const retakes = retakesBlock(state.retakes, { showTeacher: false });
+            if (retakes) body.appendChild(retakes);
             return;
         }
 

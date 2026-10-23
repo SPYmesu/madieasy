@@ -45,6 +45,7 @@ import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.navigation.RoomBadge
 import su.spyme.madieasy.ui.schedule.ExamCard
+import su.spyme.madieasy.ui.exams.RetakesBlock
 import su.spyme.madieasy.ui.schedule.LessonTypeChip
 import su.spyme.madieasy.ui.schedule.frequencyLabel
 import su.spyme.madieasy.ui.strings.LocalStrings
@@ -79,6 +80,7 @@ fun TeacherScheduleScreen(
     val isFavorite by viewModel.isFavorite.collectAsState()
     val showExams by viewModel.showExams.collectAsState()
     val examState by viewModel.examState.collectAsState()
+    val retakes by viewModel.retakes.collectAsState()
     val weekType by viewModel.weekType.collectAsState()
 
     Scaffold(
@@ -162,42 +164,46 @@ fun TeacherScheduleScreen(
                     }
                 }
                 schedule != null || zaochLessons.isNotEmpty() -> {
-                    if (showExams) {
-                        when (val es = examState) {
-                            is su.spyme.madieasy.data.model.ExamScheduleState.Ready -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    items(es.exams.size) { i ->
-                                        ExamCard(
-                                            exam = es.exams[i],
-                                            strings = s,
-                                            showDate = true,
-                                            showTeacher = false,
-                                            onRoute = onOpenRoute
+                    if (showExams) Column(Modifier.fillMaxSize()) {
+                        // Пересдачи — над сессией, пока их нет — ничего не занимают.
+                        RetakesBlock(retakes, showTeacher = false, modifier = Modifier.padding(horizontal = 16.dp))
+                        Box(Modifier.weight(1f)) {
+                            when (val es = examState) {
+                                is su.spyme.madieasy.data.model.ExamScheduleState.Ready -> {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        items(es.exams.size) { i ->
+                                            ExamCard(
+                                                exam = es.exams[i],
+                                                strings = s,
+                                                showDate = true,
+                                                showTeacher = false,
+                                                onRoute = onOpenRoute
+                                            )
+                                        }
+                                    }
+                                }
+                                is su.spyme.madieasy.data.model.ExamScheduleState.NotYet -> {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            s.examsAvailableFrom.replace("{date}", formatDate(es.availableFrom)),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                            }
-                            is su.spyme.madieasy.data.model.ExamScheduleState.NotYet -> {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        s.examsAvailableFrom.replace("{date}", formatDate(es.availableFrom)),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            else -> {
-                                // NoData / null: расписания сессии нет. Спиннер
-                                // тут крутился бы вечно — ошибка загрузки уже
-                                // проглочена во ViewModel.
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        s.dayStatusExamSessionStub,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                else -> {
+                                    // NoData / null: расписания сессии нет. Спиннер
+                                    // тут крутился бы вечно — ошибка загрузки уже
+                                    // проглочена во ViewModel.
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            s.dayStatusExamSessionStub,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }

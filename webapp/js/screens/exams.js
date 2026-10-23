@@ -9,7 +9,7 @@ import { dateFromIso, formatDateDot, examSession, isoDate, madiNow } from '../da
 import { icons } from '../icons.js';
 import { DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import { store, CACHE_KEYS } from '../cache.js';
-import { examCard, sessionSummary, rangeText, untilText } from '../exam-card.js';
+import { examCard, sessionSummary, rangeText, untilText, retakesBlock } from '../exam-card.js';
 
 export async function renderExamSchedule() {
     const selectedGroup = appState.selectedGroup.get();
@@ -17,6 +17,7 @@ export async function renderExamSchedule() {
     let loading = true;
     let error = null;
     let state = null;
+    let retakes = [];
     // Сроки сессии по графику учебного процесса — пока МАДИ не выложил
     // экзамены, их видно хотя бы так.
     const cachedCalendar = await store.getJson(CACHE_KEYS.calendar, null).catch(() => null);
@@ -43,6 +44,11 @@ export async function renderExamSchedule() {
                 render();
             }
         }
+        // Пересдачи — с нашего сервера, не с МАДИ; не ответил — блока просто нет.
+        api.retakes({ group: selectedGroup.name }).then(list => {
+            retakes = list || [];
+            if (!loading) render();
+        }).catch(() => {});
         try {
             state = await api.exams(selectedGroup.id);
         } catch (e) {
@@ -64,6 +70,12 @@ export async function renderExamSchedule() {
     }
 
     function render() {
+        renderState();
+        const block = loading ? null : retakesBlock(retakes);
+        if (block) body.appendChild(block);
+    }
+
+    function renderState() {
         refreshBtn.disabled = loading;
         body.replaceChildren();
         if (!selectedGroup) {

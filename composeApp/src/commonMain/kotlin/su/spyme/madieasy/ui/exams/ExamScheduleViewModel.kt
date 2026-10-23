@@ -13,7 +13,9 @@ import kotlinx.datetime.todayIn
 import su.spyme.madieasy.data.model.examSession
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.Retake
 import su.spyme.madieasy.data.repository.ScheduleRepository
+import su.spyme.madieasy.di.AppDependencies
 
 class ExamScheduleViewModel(
     private val repository: ScheduleRepository,
@@ -56,14 +58,26 @@ class ExamScheduleViewModel(
     private val _loadFailed = MutableStateFlow(false)
     val loadFailed: StateFlow<Boolean> = _loadFailed
 
+    /** Будущие пересдачи группы из графиков МАДИ — с нашего сервера, без кэша. */
+    private val _retakes = MutableStateFlow<List<Retake>>(emptyList())
+    val retakes: StateFlow<List<Retake>> = _retakes
+
     init {
         viewModelScope.launch {
             val groupId = repository.getSelectedGroup()?.id
-            if (repository.getCachedExamSchedule()?.groupId != groupId) refresh()
+            if (repository.getCachedExamSchedule()?.groupId != groupId) refresh() else loadRetakes()
+        }
+    }
+
+    private fun loadRetakes() {
+        viewModelScope.launch {
+            val group = repository.getSelectedGroup() ?: return@launch
+            _retakes.value = AppDependencies.retakes(group = group.name)
         }
     }
 
     fun refresh() {
+        loadRetakes()
         viewModelScope.launch {
             val group = repository.getSelectedGroup() ?: return@launch
             _isLoading.value = true

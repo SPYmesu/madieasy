@@ -50,6 +50,26 @@ export function sessionSummary(title, subtitle) {
     );
 }
 
+/**
+ * Пересдачи из графиков МАДИ (повторная аттестация) — блок под сессией.
+ * Пустой список — null: блока нет. Зеркало RetakesBlock в приложении.
+ */
+export function retakesBlock(retakes, { showTeacher = true } = {}) {
+    if (!retakes?.length) return null;
+    return el('div.exam-list', null,
+        el('h2.menu-section-title', null, t('retakesTitle')),
+        ...retakes.map(r => el('div.session-summary', null,
+            el('span.session-summary-ic', null, icons.msEventNote()),
+            el('span.menu-row-text', null,
+                el('b', null, r.discipline),
+                el('span', null, [r.dates.map(d => dayMonth(dateFromIso(d))).join(', '), r.time,
+                    showTeacher ? r.teacher : (r.groups || []).join(', ')].filter(Boolean).join(' · ')),
+            ),
+            r.room ? roomBadge(r.room) : null,
+        )),
+    );
+}
+
 /** «30 декабря – 23 января» из ISO-дат. */
 export function rangeText(startIso, endIso) {
     return `${dayMonth(dateFromIso(startIso))} – ${dayMonth(dateFromIso(endIso))}`;

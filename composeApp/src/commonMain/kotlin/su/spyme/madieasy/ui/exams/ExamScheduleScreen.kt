@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.ExamScheduleState
+import su.spyme.madieasy.data.model.Retake
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.navigation.DEFAULT_NAV_FROM
 import su.spyme.madieasy.ui.schedule.ExamCard
@@ -47,6 +48,7 @@ fun ExamScheduleScreen(
     val loadFailed by viewModel.loadFailed.collectAsState()
     val selectedGroup by viewModel.selectedGroup.collectAsState()
     val session by viewModel.session.collectAsState()
+    val retakes by viewModel.retakes.collectAsState()
     val rangeText = { r: su.spyme.madieasy.data.model.DateRange -> "${s.dayMonth(r.start)} – ${s.dayMonth(r.end)}" }
 
     Scaffold(
@@ -87,77 +89,112 @@ fun ExamScheduleScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when (val current = state) {
-                is ExamScheduleState.Ready -> {
-                    if (current.exams.isEmpty()) {
-                        EmptyState(text = s.noExamsToday)
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            item(key = "summary") {
-                                // Сроки сессии — по графику, а без него — от первого экзамена до последнего.
-                                val range = session ?: su.spyme.madieasy.data.model.DateRange(current.exams.first().date, current.exams.last().date)
-                                val today = su.spyme.madieasy.data.model.madiToday()
-                                val next = current.exams.firstOrNull { it.date >= today }
-                                val days = next?.let { today.daysUntil(it.date) }
-                                val whenText = when (days) {
-                                    null -> null
-                                    0 -> s.text("today")
-                                    1 -> s.text("tomorrow")
-                                    else -> s.text("inDays").replace("{n}", days.toString())
+            // Пересдачи — над сессией, пока их нет — ничего не занимают.
+            Column(Modifier.fillMaxSize()) {
+                RetakesBlock(retakes, showTeacher = true, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
+                Box(Modifier.weight(1f)) {
+                    when (val current = state) {
+                        is ExamScheduleState.Ready -> {
+                            if (current.exams.isEmpty()) {
+                                EmptyState(text = s.noExamsToday)
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    item(key = "summary") {
+                                        // Сроки сессии — по графику, а без него — от первого экзамена до последнего.
+                                        val range = session ?: su.spyme.madieasy.data.model.DateRange(current.exams.first().date, current.exams.last().date)
+                                        val today = su.spyme.madieasy.data.model.madiToday()
+                                        val next = current.exams.firstOrNull { it.date >= today }
+                                        val days = next?.let { today.daysUntil(it.date) }
+                                        val whenText = when (days) {
+                                            null -> null
+                                            0 -> s.text("today")
+                                            1 -> s.text("tomorrow")
+                                            else -> s.text("inDays").replace("{n}", days.toString())
+                                        }
+                                        SessionSummary(
+                                            title = s.text("sessionDates").replace("{range}", rangeText(range)),
+                                            subtitle = whenText?.let { s.text("examsCountFirst").replace("{count}", current.exams.size.toString()).replace("{when}", it) },
+                                        )
+                                    }
+                                    items(current.exams.size) { i ->
+                                        // Стрелка «как пройти» — только при доступной навигации.
+                                        ExamCard(
+                                            exam = current.exams[i],
+                                            strings = s,
+                                            showDate = true,
+                                            showTeacher = true,
+                                            onRoute = if (navAvailable) {
+                                                { to: String -> onOpenRoute(DEFAULT_NAV_FROM, to) }
+                                            } else null
+                                        )
+                                    }
                                 }
-                                SessionSummary(
-                                    title = s.text("sessionDates").replace("{range}", rangeText(range)),
-                                    subtitle = whenText?.let { s.text("examsCountFirst").replace("{count}", current.exams.size.toString()).replace("{when}", it) },
-                                )
                             }
-                            items(current.exams.size) { i ->
-                                // Стрелка «как пройти» — только при доступной навигации.
-                                ExamCard(
-                                    exam = current.exams[i],
-                                    strings = s,
-                                    showDate = true,
-                                    showTeacher = true,
-                                    onRoute = if (navAvailable) {
-                                        { to: String -> onOpenRoute(DEFAULT_NAV_FROM, to) }
-                                    } else null
-                                )
-                            }
+                        }
+                        is ExamScheduleState.NotYet -> {
+                            EmptyState(
+                                title = s.dayStatusExamSession,
+                                text = s.examsAvailableFrom.replace(
+                                    "{date}",
+                                    formatDate(current.availableFrom)
+                                ),
+                                session = session?.let { s.text("sessionByCalendar").replace("{range}", rangeText(it)) to s.text("fromAcademicCalendar") },
+                            )
+                        }
+                        ExamScheduleState.NoData -> {
+                            EmptyState(
+                                title = s.dayStatusExamSession,
+                                text = s.dayStatusExamSessionStub,
+                                session = session?.let { s.text("sessionByCalendar").replace("{range}", rangeText(it)) to s.text("fromAcademicCalendar") },
+                            )
+                        }
+                        // Сохранённого расписания нет, а МАДИ не ответил: честно
+                        // говорим, что не загрузилось, а не «опубликуют позже».
+                        null -> when {
+                            isLoading -> Unit
+                            loadFailed -> EmptyState(
+                                title = s.loadingError,
+                                text = s.text("examsMadiUnavailable"),
+                                action = s.retry to viewModel::refresh,
+                            )
+                            else -> EmptyState(title = s.dayStatusExamSession, text = s.dayStatusExamSessionStub)
                         }
                     }
                 }
-                is ExamScheduleState.NotYet -> {
-                    EmptyState(
-                        title = s.dayStatusExamSession,
-                        text = s.examsAvailableFrom.replace(
-                            "{date}",
-                            formatDate(current.availableFrom)
-                        ),
-                        session = session?.let { s.text("sessionByCalendar").replace("{range}", rangeText(it)) to s.text("fromAcademicCalendar") },
-                    )
-                }
-                ExamScheduleState.NoData -> {
-                    EmptyState(
-                        title = s.dayStatusExamSession,
-                        text = s.dayStatusExamSessionStub,
-                        session = session?.let { s.text("sessionByCalendar").replace("{range}", rangeText(it)) to s.text("fromAcademicCalendar") },
-                    )
-                }
-                // Сохранённого расписания нет, а МАДИ не ответил: честно
-                // говорим, что не загрузилось, а не «опубликуют позже».
-                null -> when {
-                    isLoading -> Unit
-                    loadFailed -> EmptyState(
-                        title = s.loadingError,
-                        text = s.text("examsMadiUnavailable"),
-                        action = s.retry to viewModel::refresh,
-                    )
-                    else -> EmptyState(title = s.dayStatusExamSession, text = s.dayStatusExamSessionStub)
-                }
             }
+        }
+    }
+}
+
+/**
+ * Пересдачи из графиков МАДИ (повторная аттестация) — блок под сессией группы
+ * или преподавателя. У группы рядом преподаватель, у преподавателя — группы.
+ * Зеркало retakesBlock из webapp/js/exam-card.js.
+ */
+@Composable
+fun RetakesBlock(retakes: List<Retake>, showTeacher: Boolean, modifier: Modifier = Modifier) {
+    if (retakes.isEmpty()) return
+    val s = LocalStrings.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            s.text("retakesTitle"),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+        )
+        for (r in retakes) {
+            val details = listOf(
+                r.dates.mapNotNull { runCatching { s.dayMonth(LocalDate.parse(it)) }.getOrNull() }.joinToString(", "),
+                r.time,
+                if (showTeacher) r.teacher else r.groups.joinToString(", "),
+                r.room,
+            ).filter { it.isNotBlank() }.joinToString(" · ")
+            SessionSummary(r.discipline, details)
         }
     }
 }
