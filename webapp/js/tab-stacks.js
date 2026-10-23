@@ -32,7 +32,7 @@ export function createTabStacks(rootOf, initialHash, saved = null) {
         const path = pathOf(hash);
         if (path === '/nav') return 'nav';
         if (hash === rootOf('center')) return 'center';
-        if (path.startsWith('/settings') || path.startsWith('/news') || path === '/ratings') return 'menu';
+        if (path.startsWith('/settings') || path.startsWith('/news') || path === '/ratings' || path === '/materials') return 'menu';
         return 'schedule';
     }
 

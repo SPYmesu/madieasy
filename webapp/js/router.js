@@ -22,6 +22,7 @@
  *   #/news
  *   #/news/{slug}
  *   #/ratings
+ *   #/materials?kafedra=...
  */
 
 import { event as analyticsEvent } from './analytics.js';

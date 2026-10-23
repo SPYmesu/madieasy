@@ -47,6 +47,10 @@ object NewsRoute
 @Serializable
 object RatingsRoute
 
+/** «Материалы кафедр»; [kafedra] — сразу документы одной кафедры. */
+@Serializable
+data class MaterialsRoute(val kafedra: String = "")
+
 @Serializable
 data class TeacherSearchRoute(val query: String = "")
 

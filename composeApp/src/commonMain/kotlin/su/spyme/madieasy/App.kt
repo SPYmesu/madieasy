@@ -103,6 +103,8 @@ import su.spyme.madieasy.ui.navigation.NavigationRoute
 import su.spyme.madieasy.ui.navigation.NavigationScreen
 import su.spyme.madieasy.ui.navigation.NewsRoute
 import su.spyme.madieasy.ui.navigation.RatingsRoute
+import su.spyme.madieasy.ui.materials.MaterialsScreen
+import su.spyme.madieasy.ui.navigation.MaterialsRoute
 import su.spyme.madieasy.ui.news.NewsScreen
 import su.spyme.madieasy.ui.ratings.RatingsScreen
 import su.spyme.madieasy.ui.navigation.ScheduleRoute
@@ -425,6 +427,9 @@ fun App() {
                             onOpenRatings = {
                                 navController.navigate(RatingsRoute)
                             },
+                            onOpenMaterials = {
+                                navController.navigate(MaterialsRoute())
+                            },
                             onExportSchedule = {
                                 if (scheduleViewModel.schedule.value != null &&
                                     scheduleViewModel.selectedGroup.value != null
@@ -574,6 +579,13 @@ fun App() {
 
                     composable<NewsRoute> {
                         NewsScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<MaterialsRoute> { backStackEntry ->
+                        MaterialsScreen(
+                            kafedra = backStackEntry.toRoute<MaterialsRoute>().kafedra,
                             onBack = { navController.popBackStack() }
                         )
                     }

@@ -29,6 +29,7 @@ import { renderPrivacy }         from './screens/privacy.js';
 import { renderNavigation }      from './screens/navigation.js';
 import { renderNewsList, renderNewsArticle } from './screens/news.js';
 import { renderRatings } from './screens/ratings.js';
+import { renderMaterials } from './screens/materials.js';
 import { startNotificationSync } from './notifications.js';
 import { initTabBar } from './tab-bar.js';
 
@@ -155,6 +156,7 @@ function registerScreens() {
     registerScreen('/news',                 renderNewsList,          'News');
     registerScreen('/news/{slug}',          renderNewsArticle,       'NewsArticle');
     registerScreen('/ratings',              renderRatings,           'Ratings');
+    registerScreen('/materials',            renderMaterials,         'Materials');
     registerScreen('/nav',                  renderNavigation,        'Navigation');
 }
 

@@ -118,6 +118,12 @@ private fun createWebView(holder: WebViewHolder, withBridge: Boolean): WKWebView
             val ownHost = holder.lastRequested?.let { NSURL.URLWithString(it)?.host }
             val mainFrame = decidePolicyForNavigationAction.targetFrame?.mainFrame ?: true
             val scheme = target?.scheme?.lowercase()
+            // Файлы «Материалов кафедр» — в Safari: там их можно сохранить и открыть в другом приложении.
+            if (target != null && target.host == ownHost && target.path.orEmpty().startsWith("/api/materials/")) {
+                target.absoluteString?.let { openUrl(it) }
+                decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
+                return
+            }
             if (target == null || !mainFrame || scheme == "about" || target.host == ownHost) {
                 decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
                 return

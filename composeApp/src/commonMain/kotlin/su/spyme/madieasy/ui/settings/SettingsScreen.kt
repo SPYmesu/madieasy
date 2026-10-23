@@ -68,6 +68,7 @@ fun SettingsScreen(
     onExportSchedule: () -> Unit,
     onOpenNews: () -> Unit,
     onOpenRatings: () -> Unit,
+    onOpenMaterials: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
     onOpenCenterAction: () -> Unit
 ) {
@@ -148,6 +149,7 @@ fun SettingsScreen(
                 { MenuRow(Res.drawable.ms_calendar_add_on, s.exportSchedule, onClick = onExportSchedule) },
                 { MenuRow(Res.drawable.ms_date_range, s.academicCalendarMenu, calendarSubtitle, onClick = onOpenCalendar) },
                 { MenuRow(Res.drawable.ms_menu_book, s.curriculumMenu, curriculumSubtitle, onClick = onOpenCurriculum) },
+                { MenuRow(Res.drawable.ms_description, s.text("materialsMenu"), onClick = onOpenMaterials) },
             )
 
             val center = centerInfo(settings.centerAction, s)

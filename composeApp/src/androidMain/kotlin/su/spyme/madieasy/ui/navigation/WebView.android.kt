@@ -106,6 +106,11 @@ private fun createWebView(
             // Переходы внутри фрейма наружу не выпускаем — внешнее приложение
             // открывается только по действию в самой странице.
             if (!request.isForMainFrame) return false
+            // Файлы «Материалов кафедр» — системе: WebView не показывает PDF и DOCX.
+            if (target.host == Uri.parse(url).host && target.path.orEmpty().startsWith(MATERIAL_FILES)) {
+                runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return true
+            }
             // В нашем WebView живёт ровно один наш домен.
             // Любой внешний переход открываем в системном
             // браузере: пользователь явно куда-то переходит,
@@ -160,6 +165,7 @@ private fun createWebView(
 }
 
 private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel")
+private const val MATERIAL_FILES = "/api/materials/"
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {

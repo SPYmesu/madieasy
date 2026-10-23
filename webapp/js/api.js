@@ -107,6 +107,13 @@ export const api = {
     // NAV_DATA_DIR; в dev без данных все три вернут 404. Метка client=web —
     // демо-гейт: сервер отдаёт навигацию только webapp-клиенту (нативное
     // приложение метку не шлёт, поэтому у него навигация скрыта).
+    // Копии документов с madi.ru и графики пересдач (tools/madi-materials).
+    materials: {
+        kafedras: ()               => request('/api/materials/kafedras'),
+        search:   (q, kafedra)     => request('/api/materials/search', { query: { q, kafedra } }),
+        ofSubject: (name)          => request('/api/materials/subject', { query: { name } }),
+    },
+    retakes: (query) => request('/api/retakes', { query }),
     // Занятость аудиторий по всему МАДИ; 503 rooms_not_ready — сервер ещё собирает.
     rooms: {
         search: (q) => request('/api/rooms/search', { query: { q } }),
