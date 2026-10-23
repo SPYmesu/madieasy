@@ -18,12 +18,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import su.spyme.madieasy.BuildInfo
 import su.spyme.madieasy.createDataStore
 import su.spyme.madieasy.createHttpClient
 import su.spyme.madieasy.data.analytics.AnalyticsClient
 import su.spyme.madieasy.data.model.Ratings
+import su.spyme.madieasy.data.model.Retake
 import su.spyme.madieasy.data.model.RoomOccupancy
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.ReserveApi
@@ -173,6 +175,21 @@ object AppDependencies {
         if (!resp.status.isSuccess()) return null
         lenientJson.decodeFromString<Ratings>(resp.bodyAsText())
     }.getOrNull()
+
+    /** Кафедры предмета, у которых есть «Материалы кафедр». Пусто — нет или сервер не ответил. */
+    suspend fun materialKafedras(subject: String): List<String> = runCatching {
+        val resp = httpClient.get("$PROD_BASE_URL/api/materials/subject?name=" + subject.encodeURLParameter())
+        if (!resp.status.isSuccess()) return emptyList()
+        Json.parseToJsonElement(resp.bodyAsText()).jsonArray.map { it.jsonObject.getValue("kafedra").jsonPrimitive.content }
+    }.getOrDefault(emptyList())
+
+    /** Будущие пересдачи группы или преподавателя из графиков МАДИ. Пусто — нет или сервер не ответил. */
+    suspend fun retakes(group: String? = null, teacher: String? = null): List<Retake> = runCatching {
+        val query = listOfNotNull(group?.let { "group=" + it.encodeURLParameter() }, teacher?.let { "teacher=" + it.encodeURLParameter() })
+        val resp = httpClient.get("$PROD_BASE_URL/api/retakes?" + query.joinToString("&"))
+        if (!resp.status.isSuccess()) return emptyList()
+        lenientJson.decodeFromString<List<Retake>>(resp.bodyAsText())
+    }.getOrDefault(emptyList())
 
     private val lenientJson = Json { ignoreUnknownKeys = true }
 

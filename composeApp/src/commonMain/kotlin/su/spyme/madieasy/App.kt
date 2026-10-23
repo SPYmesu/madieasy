@@ -371,6 +371,7 @@ fun App() {
                                     }
                                 }
                             },
+                            onOpenMaterials = { kafedra -> navController.navigate(MaterialsRoute(kafedra)) },
                             onOpenRoute = { from, to ->
                                 navController.navigate(NavigationRoute(from = from, to = to))
                             },

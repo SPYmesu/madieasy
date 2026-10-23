@@ -65,6 +65,21 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
         }, t('findTeacher')));
     }
 
+    // «Материалы кафедры …» — по кафедрам предмета, у которых есть документы;
+    // кнопки появляются по ответу сервера, на своём месте над «Заметкой».
+    const materials = el('div');
+    sheet.appendChild(materials);
+    api.materials.ofSubject(lesson.subject).then(kafedras => {
+        for (const { kafedra } of kafedras || []) {
+            materials.appendChild(el('button.lesson-sheet-action', {
+                onClick: () => {
+                    close();
+                    navigate(`#/materials?kafedra=${encodeURIComponent(kafedra)}`);
+                },
+            }, t('materialsOfDepartment', { name: kafedra })));
+        }
+    }).catch(() => {});
+
     // Кнопка «Заметка».
     sheet.appendChild(el('button.lesson-sheet-action', {
         onClick: () => {

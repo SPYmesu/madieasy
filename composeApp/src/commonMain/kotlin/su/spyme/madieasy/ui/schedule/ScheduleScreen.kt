@@ -92,6 +92,7 @@ fun ScheduleScreen(
     viewModel: ScheduleViewModel,
     onSetupCalendar: () -> Unit,
     onFindTeacher: (String) -> Unit = {},
+    onOpenMaterials: (kafedra: String) -> Unit = {},
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
     navAvailable: Boolean = false,
 ) {
@@ -246,6 +247,7 @@ fun ScheduleScreen(
             onPin = { pin -> viewModel.pinLesson(pin); sheetLesson = null },
             onUnpin = { ws, d, t -> viewModel.unpinLesson(ws, d, t); sheetLesson = null },
             onFindTeacher = { name -> sheetLesson = null; onFindTeacher(name) },
+            onOpenMaterials = { kafedra -> sheetLesson = null; onOpenMaterials(kafedra) },
             onNote = {
                 noteDialogLesson = sheetLesson
                 noteDialogDate = sheetDate
@@ -1676,9 +1678,14 @@ private fun LessonBottomSheet(
     onPin: (LessonPin) -> Unit,
     onUnpin: (Int, Int, String) -> Unit,
     onFindTeacher: (String) -> Unit,
+    onOpenMaterials: (String) -> Unit,
     onNote: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    // Кафедры предмета с «Материалами кафедр» — с сервера, кнопки появятся по ответу.
+    val materialKafedras by produceState(emptyList<String>(), lesson.subject) {
+        value = su.spyme.madieasy.di.AppDependencies.materialKafedras(lesson.subject)
+    }
     val weekStart = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
     val dayIso = date.dayOfWeek.isoDayNumber
     val existingPin = pins.find {
@@ -1723,6 +1730,18 @@ private fun LessonBottomSheet(
                 ) {
                     Text(
                         text = strings.findTeacher,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            for (kafedra in materialKafedras) {
+                TextButton(
+                    onClick = { onOpenMaterials(kafedra) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = strings.text("materialsOfDepartment").replace("{name}", kafedra),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
