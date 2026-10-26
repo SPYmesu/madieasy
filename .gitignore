@@ -14,6 +14,7 @@ local.properties
 /webapp/assets/generated
 /iosApp/iosApp.xcodeproj
 *.apk
+*.ipa
 *.aab
 .kotlin
 

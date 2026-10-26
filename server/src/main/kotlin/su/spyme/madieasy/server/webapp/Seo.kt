@@ -45,6 +45,7 @@ fun Route.seoRoutes(pages: suspend () -> List<String>) {
     // ушли бы в корень. Короткий адрес /promo раздаёт бот.
     get("/promo") { call.respondRedirect("/promo/", permanent = true) }
     get("/android") { call.respondRedirect("/android/", permanent = true) }
+    get("/ios") { call.respondRedirect("/ios/", permanent = true) }
     get("/history") { call.respondRedirect("/history/", permanent = true) }
 }
 

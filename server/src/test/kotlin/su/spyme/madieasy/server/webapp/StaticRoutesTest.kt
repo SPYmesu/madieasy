@@ -85,6 +85,7 @@ class StaticRoutesTest {
 
         assertEquals("/promo/", noRedirects.get("/promo").headers[HttpHeaders.Location])
         assertEquals("/android/", noRedirects.get("/android").headers[HttpHeaders.Location])
+        assertEquals("/ios/", noRedirects.get("/ios").headers[HttpHeaders.Location])
         assertEquals("/history/", noRedirects.get("/history").headers[HttpHeaders.Location])
         assertEquals(HttpStatusCode.NotFound, client.get("/no-such-page").status)
     }
