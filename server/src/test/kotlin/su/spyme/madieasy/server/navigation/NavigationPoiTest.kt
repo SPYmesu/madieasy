@@ -43,6 +43,14 @@ class NavigationPoiTest {
     }
 
     @Test
+    fun `поиск находит кабинеты кафедры по названию и сокращению`() {
+        val ids = { q: String -> service.search(q).map { it.id } }
+        assertEquals(setOf("room-103-glk", "room-201-glk"), ids("йотовые").toSet())
+        assertEquals(setOf("room-103-glk", "room-201-glk"), ids("кафедра ЗЙС").toSet())
+        assertTrue("room-103-glk" !in ids("кафедра апп"))
+    }
+
+    @Test
     fun `карточка кабинета несёт кафедру из rooms-info`() {
         val info = service.roomInfo("102")
         assertEquals("room-102-glk", info?.room?.id)
