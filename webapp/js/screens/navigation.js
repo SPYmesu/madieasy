@@ -241,6 +241,7 @@ function renderRoute(params) {
         placeholder: t('navToHint'),
         value: state.to,
         extra: toMeta,
+        from: () => state.from,
         onPick: (query) => { state.to = query; rebuild(); },
         onClear: () => { state.to = ''; toInput.setValue(''); rebuild(); },
     });
@@ -727,9 +728,11 @@ function describeElement(context, pick) {
 /**
  * Поле точки маршрута со списком подсказок. В поле — имя точки, в
  * `onPick` уходит её стабильный id. `icon` — значок вместо цветной точки,
- * `extra` — узел справа (этаж цели), `autofocus` — сразу поставить курсор.
+ * `extra` — узел справа (этаж цели), `autofocus` — сразу поставить курсор,
+ * `from` — текущая точка «откуда»: от неё сервер решает, предлагать ли
+ * «Ближайший туалет» (туалеты ищутся только в своём корпусе).
  */
-export function createSearchInput({ kind, placeholder, value, onPick, onClear, icon, extra, autofocus }) {
+export function createSearchInput({ kind, placeholder, value, onPick, onClear, icon, extra, autofocus, from }) {
     const input = el('input.nav-search-input', {
         type: 'text',
         placeholder,
@@ -756,7 +759,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
             return;
         }
         try {
-            const results = await api.navigation.search(q);
+            const results = await api.navigation.search(q, 10, from?.() || undefined);
             suggestions.replaceChildren();
             // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
             const nearest = (r) => r.id.startsWith('nearest:');

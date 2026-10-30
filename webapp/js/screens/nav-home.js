@@ -60,6 +60,7 @@ export function renderNavHome(params) {
     const toInput = createSearchInput({
         kind: 'to',
         placeholder: t('navSearchHint'),
+        from: () => from,
         onPick: (to) => navigate(routeHash(from, to)),
         onClear: () => toInput.setValue(''),
     });

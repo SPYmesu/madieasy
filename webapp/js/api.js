@@ -120,7 +120,7 @@ export const api = {
     },
     navigation: {
         buildings: ()                                => request('/api/navigation/buildings', { query: { client: 'web' } }),
-        search:    (q, limit = 10)                   => request('/api/navigation/search', { query: { q, limit, client: 'web' } }),
+        search:    (q, limit = 10, from)             => request('/api/navigation/search', { query: { q, limit, from, client: 'web' } }),
         // Какие из кабинетов есть на схемах: room повторяется, поэтому строку собираем сами.
         known:     (rooms)                           => request('/api/navigation/known?'
             + new URLSearchParams(rooms.map(r => ['room', r])), { query: { client: 'web' } }),

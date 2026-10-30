@@ -108,7 +108,7 @@ fun Route.navigationRoutes(
             val limit = call.request.queryParameters["limit"]?.toIntOrNull()
                 ?.coerceIn(1, SEARCH_LIMIT_MAX)
                 ?: SEARCH_LIMIT_DEFAULT
-            call.respond(service.search(q, limit))
+            call.respond(service.search(q, limit, call.request.queryParameters["from"]))
         }
 
         rateLimit(RateLimitName("nav-route")) {

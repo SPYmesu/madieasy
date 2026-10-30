@@ -43,6 +43,14 @@ class NavigationPoiTest {
     }
 
     @Test
+    fun `туалет ищется только в корпусе отправления`() {
+        // Туалеты в фикстуре только в ГК: из НК ни маршрута, ни подсказки «ближайший».
+        assertEquals(RouteOutcome.NoPath, service.route("room-101-nk", "${NEAREST_PREFIX}wc-m"))
+        assertTrue(service.search("туалет", from = "room-101-nk").none { it.id.startsWith(NEAREST_PREFIX) })
+        assertEquals("${NEAREST_PREFIX}wc-m", service.search("туалет", from = "room-101-glk").first().id)
+    }
+
+    @Test
     fun `поиск находит кабинеты кафедры по названию и сокращению`() {
         val ids = { q: String -> service.search(q).map { it.id } }
         assertEquals(setOf("room-103-glk", "room-201-glk"), ids("йотовые").toSet())
