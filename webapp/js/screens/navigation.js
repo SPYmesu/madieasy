@@ -536,8 +536,8 @@ function onMapTap(map, renderer, id, at, { onFrom, onTo }) {
             point,
             onFrom: () => onFrom(point),
             onTo: () => onTo(point),
-            // Подробности есть у кабинета; у туалета или автомата — нечего.
-            onMore: point.category ? null : () => openRoomSheet({
+            // Подробности есть у кабинета; у туалета, автомата или точки во дворе — нечего.
+            onMore: point.category || !point.building ? null : () => openRoomSheet({
                 id: point.id,
                 name: point.displayName,
                 meta: layerLabel(`${point.building}:${point.floor}`),
@@ -777,7 +777,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
                     },
                 },
                     el('span.nav-suggestion-name', null, r.displayName),
-                    nearest(r) ? null : el('span.nav-suggestion-meta', null, `${buildingShortName(r.building)}, ${r.floor} ${t('navFloor')}`),
+                    nearest(r) ? null : el('span.nav-suggestion-meta', null, layerLabel(`${r.building}:${r.floor}`)),
                 );
                 suggestions.appendChild(item);
             }
@@ -851,8 +851,9 @@ function routeCaption(state) {
 // ---- Слои ----
 
 export function layerLabel(layer) {
-    if (layer === 'campus') return t('navCampus');
     const [b, f] = layer.split(':');
+    // Точка во дворе приходит без корпуса и этажа (`:0`).
+    if (layer === 'campus' || !b) return t('navCampus');
     return `${buildingShortName(b)}, ${f} ${t('navFloor')}`;
 }
 
