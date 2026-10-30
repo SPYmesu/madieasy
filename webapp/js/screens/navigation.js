@@ -44,6 +44,10 @@ const POI_ICONS = {
     atm: icons.msLocalAtm,
     'wc-m': icons.msMan,
     'wc-f': icons.msWoman,
+    canteen: icons.msRestaurant,
+    coworking: icons.msGroups,
+    wardrobe: icons.msCheckroom,
+    library: icons.msLocalLibrary,
 };
 let poisRequest = null;
 
