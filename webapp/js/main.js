@@ -281,7 +281,8 @@ async function main() {
     const urlParams = new URLSearchParams(location.search);
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
-    if (Number.isFinite(groupId) && groupName) {
+    const groupFromUrl = Number.isFinite(groupId) && !!groupName;
+    if (groupFromUrl) {
         // URLSearchParams уже раскодировал: второй decodeURIComponent падал на `%` в имени.
         appState.selectedSubject.set({ kind: 'group', id: groupId, name: groupName });
     }
@@ -364,24 +365,26 @@ async function main() {
     initRouter();
     // Гость, попавший на /nav по QR, группы не выбирал — лезть за
     // списком групп ему бессмысленно.
-    if (!(location.hash.startsWith('#/nav') && appState.navAvailable.get())) {
+    if (groupFromUrl || !(location.hash.startsWith('#/nav') && appState.navAvailable.get())) {
         // Fire-and-forget самоисцеление: имя вида `#NNNN` означает, что
         // мы получили id из deep-link или из старого state, а настоящего
-        // имени у нас нет. Подтягиваем имя из /api/groups; если id уже
-        // не существует, сбрасываем выбор и кидаем пользователя на
-        // GroupSelection.
-        healPlaceholderGroup();
+        // имени у нас нет. Имя из `?group=&name=` тоже не проверено:
+        // ссылкой с выдуманным именем подменяли группу. Берём имя из
+        // /api/groups; если id не существует, сбрасываем выбор и кидаем
+        // пользователя на GroupSelection.
+        healPlaceholderGroup(groupFromUrl);
     }
     dbg.clear();
 }
 
-function healPlaceholderGroup() {
+function healPlaceholderGroup(fromUrl) {
     const subj = appState.selectedSubject.get();
-    if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string' || !subj.name.startsWith('#')) return;
+    if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
+    if (!fromUrl && !subj.name.startsWith('#')) return;
     api.groups().then(groups => {
         const found = groups.find(g => g.id === subj.id);
         if (found?.name) {
-            appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
+            if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);
             navigate('#/groups');
