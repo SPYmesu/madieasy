@@ -91,7 +91,11 @@ private val APP_VALUES = setOf("android", "ios", "webapp")
  * обрезается до 4KB, поле `extra` фильтруется по whitelist'у, длинные
  * строки тоже обрезаются.
  */
-fun Route.eventsRoutes(registry: MeterRegistry, service: MadiService) {
+fun Route.eventsRoutes(
+    registry: MeterRegistry,
+    service: MadiService,
+    zaochGroups: () -> Set<String> = { emptySet() },
+) {
     val labels = EventLabels()
     rateLimit(RateLimitName("app-events")) {
         post("/api/_events") {
@@ -122,21 +126,18 @@ fun Route.eventsRoutes(registry: MeterRegistry, service: MadiService) {
 
             registry.summary("app_events_batch_size").record(array.size.toDouble())
 
-            // Один раз на батч подтягиваем словарь id → название группы.
-            // Зачем: при заходе через deep-link ?startapp=group-NNNN
-            // WebApp в state сохраняет {id, name: "#" + id} (имени в URL
-            // нет). Этот плейсхолдер уходит в `app_started.groupName`,
-            // и в дашборде «Топ групп» одна и та же группа разваливается
-            // на две строки — "1бИТСн3 (9959)" и "#9959 (9959)".
-            // Подмена идёт через 12-часовой кэш групп в MadiService,
-            // так что накладные расходы тут практически нулевые.
-            val groupNames: Map<Int, String>? =
-                runCatching { service.getGroups().associate { it.id to it.name } }.getOrNull()
+            // Справочник групп берём один раз на батч (12-часовой кэш
+            // MadiService и разобранная статика заочки): по нему сверяется
+            // имя группы.
+            val groups = KnownGroups(
+                runCatching { service.getGroups().associate { it.id to it.name } }.getOrNull(),
+                runCatching(zaochGroups).getOrDefault(emptySet()),
+            )
 
             var accepted = 0
             for (raw in array) {
                 val obj = raw as? JsonObject ?: continue
-                val resolved = healGroupName(obj, groupNames)
+                val resolved = verifyGroup(obj, groups)
                 val processed = processEvent(resolved, registry, labels) ?: continue
                 accepted++
                 logEvent(processed)
@@ -171,24 +172,33 @@ private fun logEvent(payload: JsonObject) {
     log.info(Markers.appendEntries(fields), msg)
 }
 
+/** Очные группы id → имя (null, если МАДИ недоступен и кэша нет) и имена заочных. */
+private class KnownGroups(val fullTime: Map<Int, String>?, val zaoch: Set<String>) {
+    private val fullTimeNames = fullTime?.values?.toSet().orEmpty()
+    fun isKnownName(name: String) = name in fullTimeNames || name in zaoch
+}
+
 /**
- * Если событие пришло с плейсхолдерным `groupName` (отсутствует или
- * начинается с «#»), подменяем имя на настоящее из словаря групп.
- * Без подмены такие события в Grafana дают «двойников» в топе групп.
+ * Имя группы приходит от клиента, а по нему строится публичный рейтинг
+ * групп: его правили в localStorage и накручивали выдуманные группы.
+ * Поэтому имя пишем только сверенное со справочником. При `groupId` оно
+ * всегда берётся из справочника (заодно лечит плейсхолдер `#NNNN` из
+ * deep-link `?startapp=group-NNNN`), без id проходит только существующее.
+ * Неизвестные id и имена выбрасываются, как и всё при пустом справочнике.
  */
-private fun healGroupName(raw: JsonObject, groupNames: Map<Int, String>?): JsonObject {
-    if (groupNames == null) return raw
+private fun verifyGroup(raw: JsonObject, groups: KnownGroups): JsonObject {
     val extra = raw["extra"] as? JsonObject ?: return raw
-    val gid = (extra["groupId"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: return raw
+    if ("groupId" !in extra && "groupName" !in extra) return raw
+    val gid = (extra["groupId"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
     val gname = (extra["groupName"] as? JsonPrimitive)?.contentOrNull
-    // Если имя есть и не похоже на плейсхолдер — оставляем как есть.
-    if (gname != null && !gname.startsWith("#")) return raw
-    val real = groupNames[gid] ?: return raw
     val newExtra = extra.toMutableMap()
-    newExtra["groupName"] = JsonPrimitive(real)
-    val newRaw = raw.toMutableMap()
-    newRaw["extra"] = JsonObject(newExtra)
-    return JsonObject(newRaw)
+    val real = gid?.let { groups.fullTime?.get(it) }
+    when {
+        real != null -> newExtra["groupName"] = JsonPrimitive(real)
+        gid == null && gname != null && groups.isKnownName(gname) -> {}
+        else -> { newExtra.remove("groupId"); newExtra.remove("groupName") }
+    }
+    return JsonObject(raw + ("extra" to JsonObject(newExtra)))
 }
 
 /**

@@ -39,12 +39,16 @@ class AppEventsLogTest {
     private fun JsonObject.str(key: String): String? = this[key]?.jsonPrimitive?.content
 
     /** Отправляет [events] в `/api/_events` и возвращает записанные строки лога. */
-    private fun log(events: String, service: MadiService = offlineMadi()): List<JsonObject> = captureLog("AppEvents") {
+    private fun log(
+        events: String,
+        service: MadiService = offlineMadi(),
+        zaochGroups: Set<String> = emptySet(),
+    ): List<JsonObject> = captureLog("AppEvents") {
         testApplication {
             application {
                 configureSerialization()
                 install(RateLimit) { perIp("app-events") }
-                routing { eventsRoutes(SimpleMeterRegistry(), service) }
+                routing { eventsRoutes(SimpleMeterRegistry(), service) { zaochGroups } }
             }
             client.post("/api/_events") {
                 contentType(ContentType.Application.Json)
@@ -82,13 +86,45 @@ class AppEventsLogTest {
     }
 
     @Test
-    fun `без списка групп плейсхолдер остаётся как есть`() {
+    fun `выдуманное имя при настоящем id заменяется именем из справочника`() {
+        val cache = CacheService(SimpleMeterRegistry())
+        cache.seed("groups", listOf(Group(9959, "Z9_TEST_NONEXISTENT")))
+
         val line = log(
             """{"kind":"event","app":"webapp","anonymousId":"smoke-test","name":"__SMOKE__",""" +
-                """"extra":{"groupId":9959,"groupName":"#9959"}}"""
+                """"extra":{"groupId":9959,"groupName":"__SMOKE__"}}""",
+            offlineMadi(cache),
         ).single()
 
-        assertEquals("#9959", line.str("groupName"))
+        assertEquals("Z9_TEST_NONEXISTENT", line.str("groupName"))
+    }
+
+    @Test
+    fun `группа с несуществующим id или без справочника не пишется`() {
+        val cache = CacheService(SimpleMeterRegistry())
+        cache.seed("groups", listOf(Group(9959, "Z9_TEST_NONEXISTENT")))
+        val event = """{"kind":"event","app":"webapp","anonymousId":"smoke-test","name":"__SMOKE__",""" +
+            """"extra":{"groupId":99599,"groupName":"__SMOKE__","lang":"ru"}}"""
+
+        for (line in log(event, offlineMadi(cache)) + log(event)) {
+            assertNull(line.str("groupId"))
+            assertNull(line.str("groupName"))
+            assertEquals("ru", line.str("lang"))
+        }
+    }
+
+    @Test
+    fun `имя без id проходит, только если такая заочная группа есть`() {
+        val zaoch = setOf("Z9_TEST_NONEXISTENT")
+        val lines = log(
+            """{"kind":"event","app":"webapp","anonymousId":"smoke-test","name":"__SMOKE__",""" +
+                """"extra":{"groupName":"Z9_TEST_NONEXISTENT","extramural":true}},""" +
+                """{"kind":"event","app":"webapp","anonymousId":"smoke-test","name":"__SMOKE__",""" +
+                """"extra":{"groupName":"__SMOKE__","extramural":true}}""",
+            zaochGroups = zaoch,
+        )
+
+        assertEquals(listOf("Z9_TEST_NONEXISTENT", null), lines.map { it.str("groupName") })
     }
 
     @Test

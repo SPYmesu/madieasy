@@ -129,7 +129,9 @@ fun Application.configureRouting(
         calendarRoutes(service)
         curriculumRoutes(service)
         teacherRoutes(service, rooms)
-        eventsRoutes(registry, service)
+        val zaochDir = File(config.webappDir, "assets/generated/zaoch")
+        val zaoch = { zaochPages(zaochDir, Clock.System.now().toLocalDateTime(TimeZone.of("Europe/Moscow")).date) }
+        eventsRoutes(registry, service) { zaoch().groups.keys }
         // QR ведёт на основное имя сайта, а не на адрес мини-приложения: у каждого
         // домена своё хранилище, и человек на втором считался бы вторым.
         navigation?.let { navigationRoutes(it, SITE_URL) }
@@ -141,8 +143,6 @@ fun Application.configureRouting(
         // Публичные страницы групп и преподавателей — из ночного снимка расписаний,
         // заочные группы — из статики скрапера.
         val snapshot = { rooms.snapshot }
-        val zaochDir = File(config.webappDir, "assets/generated/zaoch")
-        val zaoch = { zaochPages(zaochDir, Clock.System.now().toLocalDateTime(TimeZone.of("Europe/Moscow")).date) }
         schedulePages(snapshot, service::getTeachers, zaoch)
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
