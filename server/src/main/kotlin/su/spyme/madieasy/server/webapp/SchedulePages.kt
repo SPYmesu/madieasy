@@ -121,7 +121,8 @@ fun Route.schedulePages(
 
 /**
  * Адреса всех страниц для sitemap.xml; пусто, пока снимка нет. Группы, у
- * которых МАДИ не выложил пар, в карту не попадают — их страницы с noindex.
+ * которых МАДИ не выложил пар, и заочные, у которых все даты прошли, в карту
+ * не попадают: их страницы с noindex.
  */
 suspend fun schedulePagePaths(
     snapshot: () -> ScheduleSnapshot?,
@@ -130,12 +131,17 @@ suspend fun schedulePagePaths(
 ): List<String> {
     val s = snapshot() ?: return emptyList()
     val fullTime = s.groups.filterValues { it.days.any(::hasContent) }.keys.map(::groupPath)
-    val extramural = zaoch().groups.keys.map(::zaochPath)
+    val today = moscowToday()
+    val extramural = zaoch().groups.filterValues { it.hasUpcoming(today) }.keys.map(::zaochPath)
     return listOf(GROUPS) + (fullTime + extramural).sorted() +
         TEACHERS + teacherIndex(s, teachers()).keys.sorted().map { "$TEACHERS/$it" }
 }
 
 private fun hasContent(day: DaySchedule) = day.lessons.isNotEmpty() || day.allDay.isNotEmpty()
+
+private fun moscowToday() = Clock.System.now().toLocalDateTime(MOSCOW).date
+
+private fun List<ZaochLesson>.hasUpcoming(today: LocalDate) = any { it.date >= today }
 
 private suspend fun RoutingCall.snapshotOrUnavailable(snapshot: () -> ScheduleSnapshot?): ScheduleSnapshot? {
     snapshot()?.let { return it }
@@ -258,7 +264,7 @@ private fun groupPage(g: Group, s: ScheduleSnapshot, teachers: Map<String, Teach
 }
 
 private fun zaochGroupPage(name: String, lessons: List<ZaochLesson>, updatedAt: Instant): String {
-    val today = Clock.System.now().toLocalDateTime(MOSCOW).date
+    val today = moscowToday()
     val body = buildString {
         crumbs(GROUPS to "Группы")
         append("<h1>Расписание группы ").append(esc(name)).append(" (заочное отделение)</h1>")
@@ -284,6 +290,8 @@ private fun zaochGroupPage(name: String, lessons: List<ZaochLesson>, updatedAt: 
         "Расписание $name МАДИ (заочное) — MadiEasy",
         "Расписание заочной группы $name МАДИ: занятия и сессия по датам, аудитории и преподаватели.",
         zaochPath(name), body, updatedAt,
+        // Семестр прошёл, а новый МАДИ ещё не выложил: пар на странице нет.
+        noindex = !lessons.hasUpcoming(today),
     )
 }
 
@@ -346,8 +354,9 @@ private fun StringBuilder.crumbs(vararg links: Pair<String, String>) {
 }
 
 private fun StringBuilder.openButtons(startParam: String) {
-    append("<p class=\"open\"><a class=\"btn\" href=\"/?startapp=$startParam\">Открыть в MadiEasy</a>")
-    append("<a class=\"btn alt\" href=\"$BOT_URL?startapp=$startParam\">Открыть в Telegram</a></p>")
+    // nofollow: /?startapp=… ведёт на ту же главную, робот тратил бы на неё обход сотни раз.
+    append("<p class=\"open\"><a class=\"btn\" rel=\"nofollow\" href=\"/?startapp=$startParam\">Открыть в MadiEasy</a>")
+    append("<a class=\"btn alt\" rel=\"nofollow\" href=\"$BOT_URL?startapp=$startParam\">Открыть в Telegram</a></p>")
 }
 
 private fun page(

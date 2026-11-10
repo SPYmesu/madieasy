@@ -115,6 +115,7 @@ class SchedulePagesTest {
     private val empty = Group(3, "Z9ПУСТО")
     private val selfStudy = Group(4, "Z9САМО")
     private val zaochName = "Z9ЗТЕСТ"
+    private val zaochPast = "Z9ЗПРОШЛО"
     private val withExtras = ScheduleSnapshot(
         snapshot.groups + mapOf(
             empty to WeekSchedule(emptyList()),
@@ -126,6 +127,8 @@ class SchedulePagesTest {
     private val zaoch = ZaochPages(
         mapOf(zaochName to listOf(
             ZaochLesson(LocalDate(2099, 1, 12), "09:55-11:25", "Сопромат (лекция)", "Тестов Т.Т.", "541"),
+            ZaochLesson(LocalDate(2000, 1, 12), "09:55-11:25", "Прошедшая пара", "", ""),
+        ), zaochPast to listOf(
             ZaochLesson(LocalDate(2000, 1, 12), "09:55-11:25", "Прошедшая пара", "", ""),
         )),
         Instant.parse("2026-10-09T13:45:00Z"),
@@ -149,6 +152,10 @@ class SchedulePagesTest {
         assertTrue("/?startapp=${zaochStartParam(zaochName)}" in z, z)
         assertTrue("обновлены 09.10.2026" in z, z)
         assertTrue(zaochName in client.get("/raspisanie").bodyAsText())
+        assertTrue("noindex" !in z, z)
+
+        val past = client.get("/raspisanie/" + zaochPast.encodeURLPathPart()).bodyAsText()
+        assertTrue("""<meta name="robots" content="noindex">""" in past, past)
     }
 
     @Test
@@ -157,6 +164,7 @@ class SchedulePagesTest {
         assertTrue("/raspisanie/" + selfStudy.name.encodeURLPathPart() in paths, paths.toString())
         assertTrue("/raspisanie/" + zaochName.encodeURLPathPart() in paths, paths.toString())
         assertFalse("/raspisanie/" + empty.name.encodeURLPathPart() in paths, paths.toString())
+        assertFalse("/raspisanie/" + zaochPast.encodeURLPathPart() in paths, paths.toString())
     }
 
     @Test
