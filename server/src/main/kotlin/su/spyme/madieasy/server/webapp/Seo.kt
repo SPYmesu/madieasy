@@ -19,7 +19,7 @@ const val SITE_HOST = "madieasy.ru"
 internal const val SITE_URL = "https://$SITE_HOST"
 
 /** Страницы для sitemap.xml, пути от корня сайта. */
-private val SITEMAP_PATHS = listOf("/", "/promo/", "/history/")
+private val SITEMAP_PATHS = listOf("/", "/promo/", "/history/", "/android/", "/ios/")
 
 val SiteHost = createApplicationPlugin("SiteHost") {
     onCall { call ->

@@ -24,8 +24,13 @@
         "url": "https://madieasy.ru/",
         "description": "Расписание занятий и экзаменов МАДИ: группы, преподаватели, аудитории и навигация по корпусам.",
         "applicationCategory": "EducationalApplication",
-        "operatingSystem": "Web, Android",
+        "operatingSystem": "Web, Android, iOS",
         "inLanguage": "ru",
+        "sameAs": [
+            "https://www.rustore.ru/catalog/app/su.spyme.madieasy",
+            "https://t.me/madieasy_bot",
+            "https://vk.com/app54660936"
+        ],
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "RUB" }
     }
     </script>
@@ -76,6 +81,15 @@
             <div class="splash-spinner"></div>
         </div>
     </div>
+    <!-- Для роботов и LLM-краулеров без JS: само приложение рисуется скриптом. -->
+    <noscript>
+        <p>MadiEasy – неофициальное приложение с расписанием МАДИ: пары групп и преподавателей, сессия, свободные аудитории и маршрут по корпусам. Работает в браузере, Telegram, VK, на Android и iPhone.</p>
+        <ul>
+            <li><a href="/raspisanie">Расписание групп МАДИ</a></li>
+            <li><a href="/prepodavateli">Расписание преподавателей МАДИ</a></li>
+            <li><a href="/promo/">О приложении и установка</a></li>
+        </ul>
+    </noscript>
 
     <!--
       Boot-проба. В продакшене инициализирует SDK текущей среды
