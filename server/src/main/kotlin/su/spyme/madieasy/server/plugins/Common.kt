@@ -71,7 +71,9 @@ private val CSP = listOf(
     "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
-    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://vk.com https://*.vk.com https://*.vk.ru",
+    // vk.ru — мини-приложение VK на новом домене; Яндекс открывает сайт из поиска во фрейме.
+    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://vk.com https://*.vk.com " +
+        "https://vk.ru https://*.vk.ru https://yandex.ru https://*.yandex.ru",
     "report-uri /api/_csp",
 ).joinToString("; ")
 
@@ -81,11 +83,13 @@ fun Application.configureCommon() {
         // Скрипт или стиль с чужим типом не исполнится.
         header("X-Content-Type-Options", "nosniff")
         header("Referrer-Policy", "strict-origin-when-cross-origin")
-        // Пока только наблюдаем: приложение встраивают Telegram и VK, и промах в
-        // списке источников у боевой CSP — белый экран. Нарушения приходят на
-        // /api/_csp и лежат в Loki (logger="CspReport"); когда там тихо — меняем
-        // заголовок на Content-Security-Policy.
-        header("Content-Security-Policy-Report-Only", CSP)
+        // Боевая с 2026-11-17, после месяца в Report-Only. Нарушения по-прежнему
+        // приходят на /api/_csp и лежат в Loki (logger="CspReport"): новый
+        // встраивающий сайт или источник — сюда же в список.
+        header("Content-Security-Policy", CSP)
+        // Без includeSubDomains: на поддоменах madieasy.ru живут чужие для
+        // приложения сервисы, их HTTPS тут не гарантируем.
+        header("Strict-Transport-Security", "max-age=31536000")
     }
     install(SiteHost)
     install(CallLogging) {

@@ -114,7 +114,7 @@ fun Application.configureRouting(
                 call.respond(mapOf("ok" to true))
             }
         }
-        // Отчёты CSP (Report-Only, см. configureCommon): браузер шлёт их сам, по
+        // Отчёты о нарушениях CSP (см. configureCommon): браузер шлёт их сам, по
         // штуке на нарушение — свой лимитер, чтобы не съедать квоту событий.
         rateLimit(RateLimitName("csp")) {
             post("/api/_csp") {
