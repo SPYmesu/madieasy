@@ -16,6 +16,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import net.logstash.logback.marker.Markers
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.server.plugins.clientAddress
 import su.spyme.madieasy.server.service.MadiService
 
 private val log = LoggerFactory.getLogger("AppEvents")
@@ -26,6 +27,7 @@ private const val MAX_BATCH_SIZE = 50
 private const val MAX_STACK_BYTES = 4 * 1024
 private const val MAX_MSG_BYTES = 1024
 private const val MAX_EXTRA_BYTES = 1024
+private const val MAX_IDS_PER_ADDRESS = 30
 
 // Разрешённые ключи в поле `extra`. Всё, чего нет в этом множестве,
 // тихо отбрасывается. Список держим коротким — произвольный
@@ -97,8 +99,10 @@ fun Route.eventsRoutes(
     zaochGroups: () -> Set<String> = { emptySet() },
 ) {
     val labels = EventLabels()
+    val ids = IdsPerAddress(MAX_IDS_PER_ADDRESS)
     rateLimit(RateLimitName("app-events")) {
         post("/api/_events") {
+            val address = call.clientAddress()
             val text = call.receiveText()
             if (text.length > MAX_PAYLOAD_BYTES) {
                 registry.counter("app_events_dropped_total", "reason", "too_big").increment()
@@ -138,7 +142,12 @@ fun Route.eventsRoutes(
             for (raw in array) {
                 val obj = raw as? JsonObject ?: continue
                 val resolved = verifyGroup(obj, groups)
-                val processed = processEvent(resolved, registry, labels) ?: continue
+                var processed = processEvent(resolved, registry, labels) ?: continue
+                val id = processed["anonymousId"]?.jsonPrimitive?.contentOrNull
+                if (id != null && !ids.allow(address, id)) {
+                    registry.counter("app_events_ids_capped_total").increment()
+                    processed = JsonObject(processed + ("anonymousId" to JsonPrimitive(IdsPerAddress.OVERFLOW)))
+                }
                 accepted++
                 logEvent(processed)
             }
@@ -216,6 +225,34 @@ internal class LabelLimiter(private val max: Int) {
 
     companion object {
         const val OVERFLOW = "other"
+    }
+}
+
+/**
+ * Рейтинги считают разных людей по anonymousId, а его выбирает клиент: пачкой
+ * выдуманных id группу поднимали в «Топ», а их тысячами можно упереть запрос
+ * рейтинга в предел серий Loki. Поэтому с одного адреса за сутки проходят не
+ * больше [max] разных id, остальные сливаются в один [OVERFLOW] — в рейтинге
+ * это один человек. Само событие не теряется.
+ *
+ * Loopback не ограничиваем: туда приходят все клиенты через внешний прокси
+ */
+// в памяти, сброс в полночь UTC и на рестарте; общий адрес кампуса больше max в сутки сольётся.
+internal class IdsPerAddress(private val max: Int, private val now: () -> Long = System::currentTimeMillis) {
+    private var day = -1L
+    private val seen = HashMap<String, MutableSet<String>>()
+
+    @Synchronized
+    fun allow(address: String, id: String): Boolean {
+        if (address == "127.0.0.1" || address == "::1") return true
+        val today = now() / 86_400_000
+        if (today != day) { day = today; seen.clear() }
+        val known = seen.getOrPut(address) { HashSet() }
+        return id in known || (known.size < max && known.add(id))
+    }
+
+    companion object {
+        const val OVERFLOW = "overflow"
     }
 }
 

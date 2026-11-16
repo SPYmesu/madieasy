@@ -147,4 +147,20 @@ class EventsRouteTest {
 
         assertEquals("__SMOKE__ snapshot", lines.last()["stackTrace"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun `с одного адреса за сутки в рейтинг идут не больше max разных id`() {
+        var clock = 0L
+        val ids = IdsPerAddress(max = 2) { clock }
+
+        assertTrue(ids.allow("1.2.3.4", "a"))
+        assertTrue(ids.allow("1.2.3.4", "b"))
+        assertFalse(ids.allow("1.2.3.4", "c"))
+        assertTrue(ids.allow("1.2.3.4", "a"), "уже засчитанный id проходит и дальше")
+        assertTrue(ids.allow("5.6.7.8", "c"), "у другого адреса свой счёт")
+        assertTrue((1..10).all { ids.allow("127.0.0.1", "x$it") }, "все клиенты реплики приходят с loopback")
+
+        clock += 86_400_000
+        assertTrue(ids.allow("1.2.3.4", "c"), "наутро счёт заново")
+    }
 }
