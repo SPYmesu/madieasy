@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.data.network.MadiNetworkException
 import su.spyme.madieasy.data.parser.CalendarParser
 import su.spyme.madieasy.data.parser.CurriculumParser
@@ -72,6 +73,17 @@ class MadiService(
         }
     }
 
+    /**
+     * Id групп, преподавателей и выбор графика приходят из запроса. Не
+     * известное справочнику в МАДИ не отправляем: иначе перебор id превращался
+     * в поток запросов к сайту университета и вытеснял из кэша настоящие
+     * записи. Отвечаем тем же, что МАДИ отдал бы на такой id, — пустотой.
+     * Справочник не загрузился (МАДИ лежит, кэша нет) — пропускаем как раньше.
+     */
+    // справочник групп живёт 12 ч, новая в МАДИ группа до его обновления видна пустой.
+    private suspend fun known(check: suspend () -> Boolean): Boolean =
+        try { check() } catch (_: MadiApiException) { true }
+
     // ---- Группы и расписание ----
 
     suspend fun getGroups(): List<Group> =
@@ -79,15 +91,21 @@ class MadiService(
             timedUpstream("groups") { ScheduleParser.parseGroups(api.getGroupsHtml()) }
         }
 
-    suspend fun getSchedule(groupId: Int): WeekSchedule =
-        cache.getOrLoad("schedule:$groupId", 30.minutes, serializer()) {
+    private suspend fun knownGroup(groupId: Int) = known { getGroups().any { it.id == groupId } }
+
+    suspend fun getSchedule(groupId: Int): WeekSchedule {
+        if (!knownGroup(groupId)) return WeekSchedule(days = emptyList())
+        return cache.getOrLoad("schedule:$groupId", 30.minutes, serializer()) {
             timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(groupId)) }
         }
+    }
 
-    suspend fun getExamSchedule(groupId: Int): ExamScheduleState =
-        cache.getOrLoad("exams:$groupId", 30.minutes, serializer()) {
+    suspend fun getExamSchedule(groupId: Int): ExamScheduleState {
+        if (!knownGroup(groupId)) return ExamScheduleState.NoData
+        return cache.getOrLoad("exams:$groupId", 30.minutes, serializer()) {
             timedUpstream("exams") { ExamScheduleParser.parse(api.getExamScheduleHtml(groupId)) }
         }
+    }
 
     suspend fun getWeekType(): WeekType =
         cache.getOrLoad("weekType", 30.minutes, serializer()) {
@@ -108,14 +126,25 @@ class MadiService(
             }
         }
 
-    suspend fun getCalendarSelectors(levelId: Int): CalendarSelectors =
-        cache.getOrLoad("calendarSelectors:$levelId", 12.hours, serializer()) {
+    suspend fun getCalendarSelectors(levelId: Int): CalendarSelectors {
+        // Уровни у МАДИ фиксированные, их же знает и парсер уровней.
+        if (EducationLevel.fromId(levelId) == null) return CalendarSelectors(emptyList(), emptyList(), emptyList(), emptyList())
+        return cache.getOrLoad("calendarSelectors:$levelId", 12.hours, serializer()) {
             timedUpstream("calendarSelectors") {
                 CalendarParser.parseSelectors(api.getCalendarSelectorsHtml(levelId))
             }
         }
+    }
 
     suspend fun getCalendar(selection: CalendarSelection): AcademicCalendar? {
+        // Пустые комбинации не кэшируются (ниже), так что без сверки каждая
+        // выдуманная шла бы в МАДИ при каждом запросе.
+        val valid = known {
+            val s = getCalendarSelectors(selection.levelId)
+            s.years.any { it.id == selection.yearId } && s.forms.any { it.id == selection.formId } &&
+                s.specialties.any { it.id == selection.specialtyId } && selection.courseNo in s.courses
+        }
+        if (!valid) return null
         val key = "calendar:${selection.levelId}:${selection.yearId}:${selection.formId}:${selection.specialtyId}:${selection.courseNo}"
         val result = cache.getOrLoad(key, 12.hours, serializer<AcademicCalendar>()) {
             timedUpstream("calendar") {
@@ -168,14 +197,23 @@ class MadiService(
             }
         }
 
-    suspend fun getCurriculumSelectors(levelId: Int): CurriculumSelectors =
-        cache.getOrLoad("curriculumSelectors:$levelId", 12.hours, serializer()) {
+    suspend fun getCurriculumSelectors(levelId: Int): CurriculumSelectors {
+        if (EducationLevel.fromId(levelId) == null) return CurriculumSelectors(emptyList(), emptyList(), emptyList(), emptyList())
+        return cache.getOrLoad("curriculumSelectors:$levelId", 12.hours, serializer()) {
             timedUpstream("curriculumSelectors") {
                 CurriculumParser.parseSelectors(api.getCurriculumSelectorsHtml(levelId))
             }
         }
+    }
 
     suspend fun getCurriculum(selection: CurriculumSelection): Curriculum? {
+        val valid = known {
+            val s = getCurriculumSelectors(selection.levelId)
+            s.years.any { it.id == selection.yearId } && s.forms.any { it.id == selection.formId } &&
+                s.specialties.any { it.id == selection.specialtyId } &&
+                s.courses.any { it.id == selection.crsNo && it.displayName == selection.crsSem }
+        }
+        if (!valid) return null
         val key = "curriculum:${selection.levelId}:${selection.yearId}:${selection.formId}:${selection.specialtyId}:${selection.crsNo}:${selection.crsSem}"
         val result = cache.getOrLoad(key, 12.hours, serializer<Curriculum>()) {
             timedUpstream("curriculum") {
@@ -220,16 +258,14 @@ class MadiService(
 
     suspend fun getTeachers(): List<Teacher> = teacherDirectory().teachers
 
-    // Кэш держится по id, поэтому имя берём из справочника: иначе запрос с чужим
-    // `name` положил бы под этот id ответ МАДИ на другое имя для всех на полчаса.
-    // Имя из запроса — только для id, которого в справочнике нет.
-    private fun TeacherDirectory.nameOf(prId: Int, fallback: String): String =
-        teachers.firstOrNull { it.id == prId }?.name ?: fallback
-
-    suspend fun getTeacherSchedule(prId: Int, prName: String): TeacherSchedule {
+    // Имя для МАДИ — только из справочника: кэш держится по id, и чужое имя из
+    // запроса положило бы под этот id ответ на другого человека. Id не из
+    // справочника в МАДИ не ходит вовсе (см. [known]).
+    suspend fun getTeacherSchedule(prId: Int): TeacherSchedule {
         val directory = teacherDirectory()
         val term = directory.term
-        val name = directory.nameOf(prId, prName)
+        val name = directory.teachers.firstOrNull { it.id == prId }?.name
+            ?: return TeacherSchedule(days = emptyList())
         return cache.getOrLoad("teacherSchedule:$prId", 30.minutes, serializer()) {
             timedUpstream("teacherSchedule") {
                 TeacherScheduleParser.parseSchedule(
@@ -239,10 +275,11 @@ class MadiService(
         }
     }
 
-    suspend fun getTeacherExams(prId: Int, prName: String): ExamScheduleState {
+    suspend fun getTeacherExams(prId: Int): ExamScheduleState {
         val directory = teacherDirectory()
         val term = directory.term
-        val name = directory.nameOf(prId, prName)
+        val name = directory.teachers.firstOrNull { it.id == prId }?.name
+            ?: return ExamScheduleState.NoData
         return cache.getOrLoad("teacherExams:$prId", 30.minutes, serializer()) {
             timedUpstream("teacherExams") {
                 // У преподавательской таблицы своя раскладка колонок:

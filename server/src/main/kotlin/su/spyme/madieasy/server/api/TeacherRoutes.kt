@@ -10,6 +10,7 @@ import su.spyme.madieasy.server.service.RoomIndex
 import su.spyme.madieasy.server.webapp.teacherIndex
 import su.spyme.madieasy.server.webapp.toSchedule
 
+// Параметр `name` клиенты по-прежнему шлют, но сервер берёт имя из справочника МАДИ.
 fun Route.teacherRoutes(service: MadiService, rooms: RoomIndex) {
     route("/api/teachers") {
 
@@ -21,10 +22,8 @@ fun Route.teacherRoutes(service: MadiService, rooms: RoomIndex) {
             get("/schedule") {
                 val id = call.parameters["id"]?.toIntOrNull()
                     ?: throw IllegalArgumentException("id преподавателя должен быть числом")
-                val name = call.request.queryParameters["name"]
-                    ?: throw IllegalArgumentException("обязательный параметр 'name' не передан")
                 val schedule = try {
-                    service.getTeacherSchedule(id, name)
+                    service.getTeacherSchedule(id)
                 } catch (e: MadiApiException) {
                     // МАДИ не ответил, в кэше записи нет — собираем из ночного снимка расписаний
                     // групп. Нет там преподавателя (однофамилец, только заочники) — прежняя ошибка.
@@ -37,9 +36,7 @@ fun Route.teacherRoutes(service: MadiService, rooms: RoomIndex) {
             get("/exams") {
                 val id = call.parameters["id"]?.toIntOrNull()
                     ?: throw IllegalArgumentException("id преподавателя должен быть числом")
-                val name = call.request.queryParameters["name"]
-                    ?: throw IllegalArgumentException("обязательный параметр 'name' не передан")
-                call.respond(service.getTeacherExams(id, name))
+                call.respond(service.getTeacherExams(id))
             }
         }
     }
