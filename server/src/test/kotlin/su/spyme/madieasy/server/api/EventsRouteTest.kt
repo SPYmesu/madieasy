@@ -158,7 +158,7 @@ class EventsRouteTest {
         assertFalse(ids.allow("1.2.3.4", "c"))
         assertTrue(ids.allow("1.2.3.4", "a"), "уже засчитанный id проходит и дальше")
         assertTrue(ids.allow("5.6.7.8", "c"), "у другого адреса свой счёт")
-        assertTrue((1..10).all { ids.allow("127.0.0.1", "x$it") }, "все клиенты реплики приходят с loopback")
+        assertEquals(2, (1..10).count { ids.allow("127.0.0.1", "x$it") }, "loopback считается как любой адрес")
 
         clock += 86_400_000
         assertTrue(ids.allow("1.2.3.4", "c"), "наутро счёт заново")

@@ -234,8 +234,6 @@ internal class LabelLimiter(private val max: Int) {
  * рейтинга в предел серий Loki. Поэтому с одного адреса за сутки проходят не
  * больше [max] разных id, остальные сливаются в один [OVERFLOW] — в рейтинге
  * это один человек. Само событие не теряется.
- *
- * Loopback не ограничиваем: туда приходят все клиенты через внешний прокси
  */
 // в памяти, сброс в полночь UTC и на рестарте; общий адрес кампуса больше max в сутки сольётся.
 internal class IdsPerAddress(private val max: Int, private val now: () -> Long = System::currentTimeMillis) {
@@ -244,7 +242,6 @@ internal class IdsPerAddress(private val max: Int, private val now: () -> Long =
 
     @Synchronized
     fun allow(address: String, id: String): Boolean {
-        if (address == "127.0.0.1" || address == "::1") return true
         val today = now() / 86_400_000
         if (today != day) { day = today; seen.clear() }
         val known = seen.getOrPut(address) { HashSet() }
