@@ -81,6 +81,7 @@ class StaticRoutesTest {
         val robots = client.get("/robots.txt") { host("madieasy.ru") }
         assertEquals(HttpStatusCode.OK, robots.status)
         assertTrue("Sitemap: https://madieasy.ru/sitemap.xml" in robots.bodyAsText())
+        assertTrue("Disallow: /*?startapp=" in robots.bodyAsText())
         assertTrue("<loc>https://madieasy.ru/promo/</loc>" in client.get("/sitemap.xml").bodyAsText())
 
         assertEquals("/promo/", noRedirects.get("/promo").headers[HttpHeaders.Location])

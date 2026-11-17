@@ -35,8 +35,13 @@ val SiteHost = createApplicationPlugin("SiteHost") {
 fun Route.seoRoutes(pages: suspend () -> List<String>) {
     // Одинаковый для всех имён: дубли закрывает X-Robots-Tag, а Disallow
     // спрятал бы его от робота, и уже попавшие в поиск адреса там бы застряли.
+    // Исключение – /?startapp=…: это та же главная (canonical на /), в индекс
+    // не попадала, а робот находил сотни таких ссылок на страницах /raspisanie.
     get("/robots.txt") {
-        call.respondText("User-agent: *\nAllow: /\n\nSitemap: $SITE_URL/sitemap.xml\n", ContentType.Text.Plain)
+        call.respondText(
+            "User-agent: *\nAllow: /\nDisallow: /*?startapp=\n\nSitemap: $SITE_URL/sitemap.xml\n",
+            ContentType.Text.Plain,
+        )
     }
     get("/sitemap.xml") {
         call.respondText(sitemap(SITEMAP_PATHS + pages()), ContentType.Application.Xml)
