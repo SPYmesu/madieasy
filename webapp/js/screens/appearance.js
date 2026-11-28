@@ -6,6 +6,8 @@ import { appState } from '../main.js';
 import { icons } from '../icons.js';
 import { loadTheme } from '../theme.js';
 import { appVersionName } from '../analytics.js';
+import { switchRow } from './settings.js';
+import { isWinterSeason } from '../winter.js';
 
 const THEME_MODES = [
     { id: 'SYSTEM', labelKey: 'themeSystem' },
@@ -117,6 +119,9 @@ export async function renderAppearance() {
             if (++inRow % 3 === 0 && rowHasOpen) { presetGrid.appendChild(variants()); rowHasOpen = false; }
         }
         if (rowHasOpen) presetGrid.appendChild(variants());
+        // Тумблер виден только в сезон: летом он ничего бы не включал.
+        winterGroup?.replaceChildren(switchRow(t('winterDecorTitle'), t('winterDecorSubtitle'), cur.winterDecor !== false,
+            (on) => appState.settings.update(s => ({ ...s, winterDecor: on }))));
         // Своя палитра — плиткой в конце: выбирает «Свою» и открывает редактор.
         const own = cur.themeMode === 'CUSTOM' && !active;
         presetGrid.appendChild(el(`button.preset-own${own ? '.selected' : ''}`, {
@@ -146,6 +151,7 @@ export async function renderAppearance() {
     const langTitle = sectionTitle(t('languageSection'));
     const presetsTitle = sectionTitle(t('themePresets'));
     const presetGrid = el('div.preset-grid');
+    const winterGroup = isWinterSeason() ? el('div.menu-group') : null;
     let modeTabs = null;
     let openFamily = null;
     let shownActive;
@@ -154,7 +160,7 @@ export async function renderAppearance() {
 
     return scaffold({
         topBar: bar,
-        children: [themeTitle, themeSection, presetsTitle, presetGrid, langTitle, langSection],
+        children: [themeTitle, themeSection, presetsTitle, presetGrid, winterGroup, langTitle, langSection],
     });
 }
 

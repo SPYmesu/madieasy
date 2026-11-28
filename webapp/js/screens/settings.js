@@ -145,7 +145,7 @@ export async function renderSettings() {
 }
 
 /** Строка с тумблером: подпись слева, переключатель справа. */
-function switchRow(title, subtitle, checked, onChange) {
+export function switchRow(title, subtitle, checked, onChange) {
     const toggle = el('input', { type: 'checkbox', class: 'analytics-toggle', onChange: (e) => onChange(e.target.checked) });
     toggle.checked = checked;
     return el('label.menu-switch-row', null,

@@ -348,6 +348,89 @@
     opacity: 0.6;
 }
 
+/* ---------- Зимнее оформление (winter.js) ---------- */
+
+/* Сверху место под сугробы, снизу под гирлянду. */
+.date-tabs-row.winter { padding-top: 10px; padding-bottom: 30px; }
+.date-tabs-row.winter .date-tabs-track { position: relative; }
+/* Гирлянда лежит в треке, чтобы въезжать вместе с неделей. Та же сетка, что у
+   плиток, плюс поля по 16px: каждая ячейка тянет провод от центра своей
+   плитки к центру следующей, лампочка висит в нижней точке провиса. */
+.garland {
+    --sag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'%3E%3Cpath d='M0 1Q50 31 100 1' fill='none' stroke='%23000' stroke-width='1.3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --sag-in: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'%3E%3Cpath d='M0 7Q50 31 100 1' fill='none' stroke='%23000' stroke-width='1.3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --sag-out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'%3E%3Cpath d='M0 1Q50 31 100 7' fill='none' stroke='%23000' stroke-width='1.3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --first-center: calc(16px + (100% - 68px) / 14);
+    position: absolute;
+    left: -16px;
+    right: -16px;
+    top: calc(100% - 1px);
+    height: 28px;
+    display: grid;
+    grid-template-columns: 10px repeat(7, 1fr) 10px;
+    column-gap: 6px;
+    pointer-events: none;
+}
+.garland span {
+    position: relative;
+    /* крючок под центром плитки */
+    background: radial-gradient(circle at 50% 1px, var(--md-outline) 1.6px, transparent 2.2px);
+}
+.garland span:first-child { grid-column: 2; }
+.garland::before, .garland span::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    height: 20px;
+    background: var(--md-outline);
+    -webkit-mask: var(--sag) 0 0 / 100% 100% no-repeat;
+    mask: var(--sag) 0 0 / 100% 100% no-repeat;
+}
+.garland span::before { left: 50%; width: calc(100% + 6px); }
+.garland::before { left: 0; width: var(--first-center); -webkit-mask-image: var(--sag-in); mask-image: var(--sag-in); }
+.garland span:last-child::before { width: calc(50% + 16px); -webkit-mask-image: var(--sag-out); mask-image: var(--sag-out); }
+/* Лампочка: цоколь – верхняя рамка, стекло светится своим цветом. */
+.garland::after, .garland span::after {
+    content: "";
+    position: absolute;
+    top: 15px;
+    width: 7px;
+    height: 12px;
+    translate: -50% 0;
+    border-top: 3px solid #4a4a4a;
+    border-radius: 45% 45% 50% 50% / 30% 30% 70% 70%;
+    background: var(--c);
+    box-shadow: 0 0 4px var(--c), 0 0 9px var(--c);
+    animation: garland-twinkle 2.4s ease-in-out infinite;
+}
+.garland span::after { left: calc(100% + 3px); }
+.garland::after { left: calc(var(--first-center) / 2); top: 16px; --c: #FFD54F; }
+.garland span:last-child::after { left: calc(75% + 8px); top: 16px; }
+.garland span:nth-child(1) { --c: #E57373; }
+.garland span:nth-child(2) { --c: #81C784; }
+.garland span:nth-child(3) { --c: #64B5F6; }
+.garland span:nth-child(4) { --c: #FFB74D; }
+.garland span:nth-child(5) { --c: #BA68C8; }
+.garland span:nth-child(6) { --c: #4DD0E1; }
+.garland span:nth-child(7) { --c: #FF8A65; }
+.garland span:nth-child(1)::after { animation-delay: -0.5s; }
+.garland span:nth-child(2)::after { animation-delay: -1.1s; }
+.garland span:nth-child(3)::after { animation-delay: -1.6s; }
+.garland span:nth-child(4)::after { animation-delay: -2.1s; }
+.garland span:nth-child(5)::after { animation-delay: -0.3s; }
+.garland span:nth-child(6)::after { animation-delay: -0.8s; }
+.garland span:nth-child(7)::after { animation-delay: -1.4s; }
+@keyframes garland-twinkle { 50% { opacity: 0.35; } }
+/* Снег рисуется поверх экрана, но под нижней панелью и шторками. */
+.snow-layer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 30;
+}
+
 /* ---------- Страница дня / пейджер ---------- */
 
 .day-pager {
@@ -1346,7 +1429,8 @@ html.native-embed .nav-screen {
     font-variant-numeric: tabular-nums;
 }
 @media (prefers-reduced-motion: reduce) {
-    .date-tabs-track, .day-pager .lesson-card .lesson-progress-fill { animation: none; }
+    .date-tabs-track, .day-pager .lesson-card .lesson-progress-fill,
+    .garland::after, .garland span::after { animation: none; }
 }
 
 /* ---------- Рейтинги ---------- */

@@ -25,6 +25,7 @@ import { haptic } from '../platform.js';
 import { icons } from '../icons.js';
 import { tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
 import { event as analyticsEvent } from '../analytics.js';
+import { winterEnabled, attachSnow, garlandEl } from '../winter.js';
 import {
     loadZaochLessons, ZAOCH_GROUP_SECTIONS, ZAOCH_TEACHER_SECTIONS,
 } from '../subject.js';
@@ -124,6 +125,11 @@ export async function renderSchedule() {
     // Полоса недели ПН–ВС, в которой стоит открытый день.
     const tabsTrackEl = el('div.date-tabs-track');
     const tabsRowEl   = el('div.date-tabs-row', null, tabsTrackEl);
+    // Зимой на плитках сугробы, под ними гирлянда, сверху идёт снег.
+    const winter = winterEnabled(appState.settings.get());
+    if (winter) tabsRowEl.classList.add('winter');
+    let snow = null;
+    const snowDayKey = (d) => 'd' + isoDate(d);
     // Полосу только что тянули — клик по вкладке после отпускания не считаем.
     let stripDragged = false;
     const bannerHostEl = el('div');
@@ -158,13 +164,18 @@ export async function renderSchedule() {
                 type: 'button',
                 'aria-label': `${s.daysFull[i]}, ${dayMonth(d)}`,
                 'aria-current': selected ? 'date' : null,
-                onClick: () => { if (!stripDragged) animateTo(d); },
+                onClick: () => {
+                    if (stripDragged) return;
+                    snow?.shake(snowDayKey(d));
+                    animateTo(d);
+                },
             },
                 el('span.week-day-name', null, s.daysShort[i]),
                 el('span.week-day-num', null, String(d.getDate())),
                 el('span.week-day-dots', null, ...Array.from({ length: Math.min(lessonCount(d), 5) }, () => el('i'))),
             ));
         }
+        if (winter) cells.push(garlandEl());
         tabsTrackEl.replaceChildren(...cells);
         if (dir) {
             tabsTrackEl.classList.remove('week-in-next', 'week-in-prev');
@@ -1169,6 +1180,20 @@ export async function renderSchedule() {
     attachPagerDrag();
     attachStripDrag();
 
+    // Снег держится за плитки дней недели и карточки на всех трёх страницах пейджера.
+    if (winter) {
+        snow = attachSnow(() => {
+            const out = [];
+            tabsTrackEl.querySelectorAll('.week-day').forEach((node, i) =>
+                out.push({ key: snowDayKey(addDays(shownMonday, i)), el: node, kind: 'day' }));
+            for (const slot of [slotPrev, slotCenter, slotNext]) {
+                slot.querySelectorAll('.lesson-card').forEach((node, i) =>
+                    out.push({ key: `${slot._date}#${i}`, el: node, kind: 'card' }));
+            }
+            return out;
+        }, () => tabsRowEl.getBoundingClientRect().bottom);
+    }
+
     // Тикер для живой полоски прогресса пары — раз в 30 секунд
     // перерисовываем текущий слот, если он показывает сегодняшний день.
     const tick = setInterval(() => {
@@ -1211,6 +1236,7 @@ export async function renderSchedule() {
         clearInterval(tick);
         unsubNotes(); unsubPins(); unsubEvents();
         detachPullRefresh?.();
+        snow?.dispose();
     };
 
     loadAll();
