@@ -421,14 +421,14 @@
 .garland span:nth-child(6)::after { animation-delay: -0.8s; }
 .garland span:nth-child(7)::after { animation-delay: -1.4s; }
 @keyframes garland-twinkle { 50% { opacity: 0.35; } }
-/* Снег рисуется поверх экрана, но под нижней панелью и шторками. */
+/* Снег рисуется поверх экрана и нижней панели (сугроб лежит на ней), но под шторками. */
 .snow-layer {
     position: fixed;
     inset: 0;
     width: 100%;
     height: 100%;
     pointer-events: none;
-    z-index: 30;
+    z-index: 41;
 }
 
 /* ---------- Страница дня / пейджер ---------- */

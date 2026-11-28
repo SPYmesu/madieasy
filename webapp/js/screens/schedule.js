@@ -1190,8 +1190,11 @@ export async function renderSchedule() {
                 slot.querySelectorAll('.lesson-card').forEach((node, i) =>
                     out.push({ key: `${slot._date}#${i}`, el: node, kind: 'card' }));
             }
+            // снег ложится и на нижнее меню, пока открыто расписание
+            const bar = document.querySelector('.tab-bar');
+            if (bar && document.body.classList.contains('has-tab-bar')) out.push({ key: 'bar', el: bar, kind: 'bar' });
             return out;
-        }, () => tabsRowEl.getBoundingClientRect().bottom);
+        }, () => tabsRowEl.getBoundingClientRect().bottom, () => tabsRowEl.getBoundingClientRect().top);
     }
 
     // Тикер для живой полоски прогресса пары — раз в 30 секунд

@@ -23,18 +23,46 @@ export function garlandEl() {
 
 const COL = 2;            // ширина столбика снега, px
 const SNOW_MIN = 0.3;     // тоньше не рисуем
+const MIN_RUN = 3;        // кусок уже стольких столбиков не рисуем: в углах он мерцает
 const DAY = { max: 9, catchP: 0.9, slope: 1.1 };
 const CARD = { max: 4.5, catchP: 0.55, slope: 0.35 };   // на парах тонкий рыхлый слой
+const BAR = { max: 5, catchP: 1, slope: 0.5 };          // нижнее меню ловит всё, что до него долетело
+const KINDS = { day: DAY, card: CARD, bar: BAR };
 const rnd = (a, b) => a + Math.random() * (b - a);
+
+// У каждого дня свой сугроб: вершина смещена, по гребню пара бугров.
+function dayShape(n) {
+    const height = rnd(0.55, 1), peak = rnd(0.15, 0.85), freq = rnd(1.5, 3), ph = rnd(0, 6.3);
+    return Array.from({ length: n }, (_, i) => {
+        const u = i / Math.max(1, n - 1);
+        return Math.max(0.3, Math.min(1, height * (1 - 0.7 * Math.abs(u - peak)) + 0.15 * Math.sin(u * freq * 2 * Math.PI + ph)));
+    });
+}
+
+// Столбики поверхности: drop – на сколько верх ниже края (на углах он уходит вниз
+// по дуге скругления), cap – сколько снега держит столбик.
+function makeSurface(cfg, radius, w) {
+    const n = Math.ceil(w / COL);
+    const shape = cfg === DAY ? dayShape(n) : null;
+    const drop = new Float32Array(n), cap = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+        const d = Math.min(i * COL + COL / 2, w - i * COL - COL / 2);
+        if (d < radius) { const dx = radius - d; drop[i] = radius - Math.sqrt(radius * radius - dx * dx); }
+        // на крутом скате угла снег не держится
+        cap[i] = cfg.max * Math.pow(Math.max(0, Math.min(1, (d - 2) / (radius * 0.9))), 0.8) * (shape ? shape[i] : 1);
+    }
+    return { cfg, w, n, h: new Float32Array(n), drop, cap, x: 0, y: 0, visible: false, frame: 0 };
+}
 
 /**
  * Запускает снег поверх экрана. `surfaces()` каждый кадр отдаёт поверхности
- * [{ key, el, kind: 'day' | 'card' }]; снег хранится по ключу, поэтому
+ * [{ key, el, kind: 'day' | 'card' | 'bar' }]; снег хранится по ключу, поэтому
  * переживает перерисовку DOM. Плитка дня пропала (сменилась неделя) – её
  * снег осыпается с последнего места. `clipTop()` – граница, выше которой
- * карточки уехали под липкую полосу дней.
+ * карточки уехали под липкую полосу дней; `skyTop()` – откуда идёт снег
+ * (низ шапки экрана).
  */
-export function attachSnow(surfaces, clipTop) {
+export function attachSnow(surfaces, clipTop, skyTop) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return { shake() {}, dispose() {} };
 
     const canvas = document.createElement('canvas');
@@ -56,46 +84,42 @@ export function attachSnow(surfaces, clipTop) {
     const flakeRgb = light ? '160,185,215' : '240,246,252';
     const capShadow = light ? 'rgba(30,60,110,.55)' : 'rgba(0,0,0,.45)';
 
-    const map = new Map();     // key → { cfg, h, x, y, w, visible, frame }
+    const map = new Map();     // key → поверхность из makeSurface
     const bits = [];           // стряхнутые и сползшие комья
-    let frameNo = 0;
+    let frameNo = 0, sky = 0;
 
-    const edgeDist = (s, i) => Math.min(i * COL + COL / 2, s.w - i * COL - COL / 2);
-    // верх плитки по скруглению угла: на углу поверхность уходит вниз по дуге
-    const baseY = (s, i) => {
-        const d = edgeDist(s, i), R = s.radius;
-        if (d >= R) return s.y;
-        const dx = R - d;
-        return s.y + R - Math.sqrt(R * R - dx * dx);
-    };
-    // на крутом скате угла снег не держится
-    const capAt = (s, i) => s.cfg.max * Math.pow(Math.max(0, Math.min(1, (edgeDist(s, i) - 2) / (s.radius * 0.9))), 0.8);
+    const baseY = (s, i) => s.y + s.drop[i];
 
     function deposit(s, i, amount) {
         const k = [0.25, 0.6, 1, 0.6, 0.25];
         for (let j = -2; j <= 2; j++) {
             const c = i + j;
-            if (c < 0 || c >= s.h.length) continue;
+            if (c < 0 || c >= s.n) continue;
             s.h[c] += amount * k[j + 2] * 0.45;
-            const over = s.h[c] - capAt(s, c);
+            const over = s.h[c] - s.cap[c];
             if (over > 0) {
                 s.h[c] -= over;
                 if (over > 0.5 && Math.random() < 0.3) {      // лишнее сползает с края
-                    const edge = c < s.h.length / 2 ? -1 : 1;
+                    const edge = c < s.n / 2 ? -1 : 1;
                     bits.push({ x: s.x + c * COL, y: baseY(s, c) - 1, vx: edge * rnd(0.1, 0.3), vy: 0, s: rnd(1, 1.8) });
                 }
             }
         }
     }
     function relax(s) {         // угол естественного откоса
-        const h = s.h, slope = s.cfg.slope;
-        for (let i = 0; i < h.length - 1; i++) {
+        const h = s.h, cap = s.cap, slope = s.cfg.slope;
+        for (let i = 0; i < s.n - 1; i++) {
             const d = h[i] - h[i + 1];
-            if (Math.abs(d) > slope) { const m = (d - Math.sign(d) * slope) * 0.25; h[i] -= m; h[i + 1] += m; }
+            if (Math.abs(d) > slope) {
+                const m = (d - Math.sign(d) * slope) * 0.25;
+                // выше предела не сдвигаем: иначе угол то засыпает, то срезает
+                h[i] = Math.min(h[i] - m, cap[i]);
+                h[i + 1] = Math.min(h[i + 1] + m, cap[i + 1]);
+            }
         }
     }
     function shed(s, frac, vx) {
-        for (let i = 0; i < s.h.length; i++) {
+        for (let i = 0; i < s.n; i++) {
             const take = s.h[i] * frac;
             s.h[i] -= take;
             for (let n = Math.round(take / 1.3); n > 0; n--) {
@@ -110,20 +134,21 @@ export function attachSnow(surfaces, clipTop) {
     function sync() {
         frameNo++;
         const top = clipTop();
+        sky = Math.max(0, skyTop());
         for (const { key, el, kind } of surfaces()) {
             const r = el.getBoundingClientRect();
             if (r.width < 8) continue;
             let s = map.get(key);
             if (!s || Math.abs(s.w - r.width) > COL) {
-                // скругление берём у самой плитки: у карточек и дней оно разное
+                // скругление берём у самой плитки: у карточек, дней и меню оно разное
                 const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 12;
-                s = { cfg: kind === 'day' ? DAY : CARD, radius, h: new Float32Array(Math.ceil(r.width / COL)), w: r.width };
+                s = makeSurface(KINDS[kind], radius, r.width);
                 map.set(key, s);
                 // первые полсекунды экрана сугробы уже лежат; появившееся позже начинает с нуля
-                if (frameNo <= 30) seed(s, r);
+                if (frameNo <= 30) seed(s);
             }
             s.x = r.left; s.y = r.top; s.frame = frameNo;
-            s.visible = r.bottom > 0 && r.top < H && (s.cfg === DAY || r.top >= top);
+            s.visible = r.bottom > 0 && r.top < H && (s.cfg !== CARD || r.top >= top);
         }
         for (const [key, s] of map) {
             if (s.frame === frameNo) continue;
@@ -131,15 +156,14 @@ export function attachSnow(surfaces, clipTop) {
             map.delete(key);
         }
     }
-    // первый кадр экрана: сугробы уже лежат, на парах редкие пятна
-    function seed(s, r) {
-        s.x = r.left; s.y = r.top;
+    // первый кадр экрана: сугробы уже лежат, на парах и меню редкие пятна
+    function seed(s) {
         if (s.cfg === DAY) {
             const ph = Math.random() * 10;
-            for (let i = 0; i < s.h.length; i++) s.h[i] = capAt(s, i) * (0.72 + 0.2 * Math.sin(i * 0.55 + ph));
+            for (let i = 0; i < s.n; i++) s.h[i] = s.cap[i] * (0.72 + 0.2 * Math.sin(i * 0.55 + ph));
             for (let k = 0; k < 6; k++) relax(s);
         } else {
-            for (let p = 0; p < s.h.length / 6; p++) deposit(s, Math.floor(rnd(0, s.h.length)), rnd(1.5, 4));
+            for (let p = 0; p < s.n / 6; p++) deposit(s, Math.floor(rnd(0, s.n)), rnd(1.5, 4));
             for (let k = 0; k < 15; k++) relax(s);
         }
     }
@@ -148,15 +172,17 @@ export function attachSnow(surfaces, clipTop) {
         for (const s of map.values()) {
             if (!s.visible || (cardsOnly && s.cfg === DAY)) continue;
             const i = Math.floor((px - s.x) / COL);
-            if (i < 0 || i >= s.h.length) continue;
+            if (i < 0 || i >= s.n) continue;
             const surf = baseY(s, i) - s.h[i];
-            if (py < surf && ny >= surf && Math.random() < s.cfg.catchP * catchMul) return { s, i };
+            // сквозь нижнее меню снег не пролетает
+            const p = s.cfg === BAR ? 1 : s.cfg.catchP * catchMul;
+            if (py < surf && ny >= surf && Math.random() < p) return { s, i };
         }
         return null;
     }
 
     function drawCap(s) {
-        const h = s.h, n = h.length;
+        const h = s.h, n = s.n;
         const x = i => s.x + i * COL + COL / 2;
         ctx.beginPath();
         let any = false;
@@ -166,13 +192,15 @@ export function attachSnow(surfaces, clipTop) {
             if (h[a] <= SNOW_MIN) continue;
             let b = a;
             while (b + 1 < n && h[b + 1] > SNOW_MIN) b++;
-            any = true;
-            ctx.moveTo(x(a) - COL / 2, baseY(s, a));
-            for (let i = a; i <= b; i++) ctx.lineTo(x(i), baseY(s, i) - h[i]);
-            ctx.lineTo(x(b) + COL / 2, baseY(s, b));
-            // нижняя кромка идёт по контуру плитки и чуть нависает там, где снега много
-            for (let i = b; i >= a; i--) ctx.lineTo(x(i), baseY(s, i) + Math.min(2.6, h[i] * 0.32));
-            ctx.closePath();
+            if (b - a + 1 >= MIN_RUN) {
+                any = true;
+                ctx.moveTo(x(a) - COL / 2, baseY(s, a));
+                for (let i = a; i <= b; i++) ctx.lineTo(x(i), baseY(s, i) - h[i]);
+                ctx.lineTo(x(b) + COL / 2, baseY(s, b));
+                // нижняя кромка идёт по контуру плитки и чуть нависает там, где снега много
+                for (let i = b; i >= a; i--) ctx.lineTo(x(i), baseY(s, i) + Math.min(2.6, h[i] * 0.32));
+                ctx.closePath();
+            }
             a = b;
         }
         if (!any) return;
@@ -181,8 +209,9 @@ export function attachSnow(surfaces, clipTop) {
         ctx.fillStyle = snowColor; ctx.fill();
     }
 
+    sync();
     const area = W * H / (390 * 760);
-    const flakes = Array.from({ length: Math.round(Math.min(90, Math.max(24, 46 * area))) }, () => newFlake(rnd(-20, H)));
+    const flakes = Array.from({ length: Math.round(Math.min(90, Math.max(24, 46 * area))) }, () => newFlake(rnd(sky - 20, H)));
     function newFlake(y) {
         return { x: rnd(0, W), y, vy: rnd(0.35, 0.9), s: rnd(1.2, 3), ph: rnd(0, 6.3), amp: rnd(0.15, 0.45), a: rnd(0.45, 0.9) };
     }
@@ -200,11 +229,14 @@ export function attachSnow(surfaces, clipTop) {
         for (const s of map.values()) {
             if (!s.visible) continue;
             // на плитках дней снег понемногу нарастает от мелкой крупы
-            if (s.cfg === DAY && Math.random() < 0.5 * k) deposit(s, Math.floor(rnd(0, s.h.length)), 0.35);
+            if (s.cfg === DAY && Math.random() < 0.5 * k) deposit(s, Math.floor(rnd(0, s.n)), 0.35);
             relax(s);
             drawCap(s);
         }
 
+        // падающий снег – только ниже шапки
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, sky, W, H - sky); ctx.clip();
         ctx.fillStyle = snowColor;
         for (let i = bits.length - 1; i >= 0; i--) {
             const b = bits[i];
@@ -221,12 +253,13 @@ export function attachSnow(surfaces, clipTop) {
             const ny = f.y + f.vy * k;
             const nx = f.x + Math.sin(f.ph + t * 0.02) * f.amp * k;
             const hit = landOn(nx, f.y, ny, 1);
-            if (hit) { deposit(hit.s, hit.i, f.s * 0.9); Object.assign(f, newFlake(-5)); continue; }
+            if (hit) { deposit(hit.s, hit.i, f.s * 0.9); Object.assign(f, newFlake(sky - 5)); continue; }
             f.x = nx; f.y = ny;
-            if (f.y > H + 5) Object.assign(f, newFlake(-5));
+            if (f.y > H + 5) Object.assign(f, newFlake(sky - 5));
             ctx.fillStyle = `rgba(${flakeRgb},${f.a})`;
             ctx.beginPath(); ctx.arc(f.x, f.y, f.s / 2, 0, 6.283); ctx.fill();
         }
+        ctx.restore();
     }
     raf = requestAnimationFrame(frame);
 
@@ -240,6 +273,7 @@ export function attachSnow(surfaces, clipTop) {
         },
     };
 }
+
 
 // Цвет темы бывает в любом CSS-виде; canvas приводит его к #rrggbb.
 function luminance(css) {
