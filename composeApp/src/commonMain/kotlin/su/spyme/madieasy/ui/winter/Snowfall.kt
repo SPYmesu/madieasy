@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.boundsInRoot
@@ -36,7 +37,9 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.Month
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -57,28 +60,60 @@ fun isWinterSeason(date: LocalDate): Boolean = when (date.month) {
     else -> false
 }
 
-/** Сколько снега держит поверхность. На парах тонкий рыхлый слой. */
+/** Сколько снега держит поверхность. На парах тонкий рыхлый слой; нижнее меню ловит всё, что до него долетело. */
 enum class SnowKind(val max: Float, val catchP: Float, val slope: Float) {
     DAY(9f, 0.9f, 1.1f),
     CARD(4.5f, 0.55f, 0.35f),
+    BAR(5f, 1f, 0.5f),
 }
 
 val LocalSnowfall = staticCompositionLocalOf<Snowfall?> { null }
 
 private const val COL = 2f   // ширина столбика снега, dp
 private const val SNOW_MIN = 0.3f   // тоньше не рисуем
+private const val MIN_RUN = 3   // кусок уже стольких столбиков не рисуем: в углах он мерцает
+
+// У каждого дня свой сугроб: вершина смещена, по гребню пара бугров.
+private fun dayShape(n: Int): FloatArray {
+    val height = 0.55f + 0.45f * Random.nextFloat()
+    val peak = 0.15f + 0.7f * Random.nextFloat()
+    val freq = 1.5f + 1.5f * Random.nextFloat()
+    val ph = Random.nextFloat() * 6.3f
+    return FloatArray(n) { i ->
+        val u = i / max(1f, n - 1f)
+        (height * (1f - 0.7f * abs(u - peak)) + 0.15f * sin(u * freq * 2 * PI.toFloat() + ph)).coerceIn(0.3f, 1f)
+    }
+}
 
 /**
  * Снег по экрану. Всё считается в dp, поверхности приходят из
  * [snowSurface] в координатах корня. Снег хранится по ключу поверхности:
  * плитка дня ушла из композиции (сменилась неделя) – её снег осыпается.
+ * Сугроб рисует сама поверхность, поэтому он едет с ней при прокрутке
+ * и растяжке списка; общий слой рисует только падающий снег.
  */
 class Snowfall(private val density: Float, light: Boolean) {
-    private class Surface(val kind: SnowKind, val radius: Float, val w: Float) {
-        val h = FloatArray(kotlin.math.ceil(w / COL).toInt())
+    private class Surface(val kind: SnowKind, radius: Float, val w: Float) {
+        val n = ceil(w / COL).toInt()
+        val h = FloatArray(n)
+        val drop = FloatArray(n)   // на сколько верх ниже y: на углах поверхность уходит вниз по дуге скругления
+        val cap = FloatArray(n)    // сколько снега держит столбик
         var x = 0f
         var y = 0f
         var visible = false
+
+        init {
+            val shape = if (kind == SnowKind.DAY) dayShape(n) else null
+            for (i in 0 until n) {
+                val d = min(i * COL + COL / 2, w - i * COL - COL / 2)
+                if (d < radius) {
+                    val dx = radius - d
+                    drop[i] = radius - sqrt(radius * radius - dx * dx)
+                }
+                // на крутом скате угла снег не держится
+                cap[i] = kind.max * ((d - 2f) / (radius * 0.9f)).coerceIn(0f, 1f).pow(0.8f) * (shape?.get(i) ?: 1f)
+            }
+        }
     }
     private class Bit(var x: Float, var y: Float, var vx: Float, var vy: Float, val s: Float, val shaken: Boolean = false)
     private class Flake(var x: Float, var y: Float, var vy: Float, var s: Float, var ph: Float, var amp: Float, var a: Float)
@@ -91,8 +126,13 @@ class Snowfall(private val density: Float, light: Boolean) {
     private var originY = 0f
     private var viewW = 0f
     private var viewH = 0f
+    private var skyTop = 0f
     private var t = 0f
     private val path = Path()
+
+    /** Номер кадра: его читают при отрисовке, чтобы перерисовываться каждый шаг. */
+    var frame by mutableLongStateOf(0L)
+        private set
 
     private val snowColor = if (light) Color(0xFFDCE7F4) else Color(0xFFF4F8FC)
     private val flakeColor = if (light) Color(160, 185, 215) else Color(240, 246, 252)
@@ -104,6 +144,13 @@ class Snowfall(private val density: Float, light: Boolean) {
         originX = xPx / density; originY = yPx / density
         viewW = wPx / density; viewH = hPx / density
     }
+
+    /** Снег идёт от этой линии вниз: шапку экрана он не задевает. */
+    fun setSky(yPx: Float) {
+        skyTop = yPx / density
+    }
+
+    private val top get() = max(originY, skyTop)
 
     fun place(key: Any, kind: SnowKind, radius: Float, xPx: Float, yPx: Float, wPx: Float, visible: Boolean) {
         val w = wPx / density
@@ -130,33 +177,20 @@ class Snowfall(private val density: Float, light: Boolean) {
         surfaces[key]?.let { shed(it, frac, 0f) }
     }
 
-    private fun edgeDist(s: Surface, i: Int) = min(i * COL + COL / 2, s.w - i * COL - COL / 2)
-
-    // верх плитки по скруглению угла: на углу поверхность уходит вниз по дуге
-    private fun baseY(s: Surface, i: Int): Float {
-        val d = edgeDist(s, i)
-        val r = s.radius
-        if (d >= r) return s.y
-        val dx = r - d
-        return s.y + r - sqrt(r * r - dx * dx)
-    }
-
-    // на крутом скате угла снег не держится
-    private fun capAt(s: Surface, i: Int): Float =
-        s.kind.max * ((edgeDist(s, i) - 2f) / (s.radius * 0.9f)).coerceIn(0f, 1f).pow(0.8f)
+    private fun baseY(s: Surface, i: Int) = s.y + s.drop[i]
 
     private val kernel = floatArrayOf(0.25f, 0.6f, 1f, 0.6f, 0.25f)
 
     private fun deposit(s: Surface, i: Int, amount: Float) {
         for (j in -2..2) {
             val c = i + j
-            if (c < 0 || c >= s.h.size) continue
+            if (c < 0 || c >= s.n) continue
             s.h[c] += amount * kernel[j + 2] * 0.45f
-            val over = s.h[c] - capAt(s, c)
+            val over = s.h[c] - s.cap[c]
             if (over > 0f) {
                 s.h[c] -= over
                 if (over > 0.5f && Random.nextFloat() < 0.3f) {   // лишнее сползает с края
-                    val edge = if (c < s.h.size / 2) -1f else 1f
+                    val edge = if (c < s.n / 2) -1f else 1f
                     bits += Bit(s.x + c * COL, baseY(s, c) - 1f, edge * rnd(0.1f, 0.3f), 0f, rnd(1f, 1.8f))
                 }
             }
@@ -166,17 +200,19 @@ class Snowfall(private val density: Float, light: Boolean) {
     private fun relax(s: Surface) {   // угол естественного откоса
         val h = s.h
         val slope = s.kind.slope
-        for (i in 0 until h.size - 1) {
+        for (i in 0 until s.n - 1) {
             val d = h[i] - h[i + 1]
             if (abs(d) > slope) {
                 val m = (d - sign(d) * slope) * 0.25f
-                h[i] -= m; h[i + 1] += m
+                // выше предела не сдвигаем: иначе угол то засыпает, то срезает
+                h[i] = min(h[i] - m, s.cap[i])
+                h[i + 1] = min(h[i + 1] + m, s.cap[i + 1])
             }
         }
     }
 
     private fun shed(s: Surface, frac: Float, vx: Float) {
-        for (i in s.h.indices) {
+        for (i in 0 until s.n) {
             val take = s.h[i] * frac
             s.h[i] -= take
             repeat((take / 1.3f).roundToInt()) {
@@ -191,32 +227,37 @@ class Snowfall(private val density: Float, light: Boolean) {
         }
     }
 
-    // первый кадр экрана: сугробы уже лежат, на парах редкие пятна
+    // первый кадр экрана: сугробы уже лежат, на парах и меню редкие пятна
     private fun seed(s: Surface) {
-        if (s.kind == SnowKind.DAY) {
-            val ph = Random.nextFloat() * 10f
-            for (i in s.h.indices) s.h[i] = capAt(s, i) * (0.72f + 0.2f * sin(i * 0.55f + ph))
-            repeat(6) { relax(s) }
-        } else {
-            repeat(s.h.size / 6) { deposit(s, Random.nextInt(s.h.size), rnd(1.5f, 4f)) }
-            repeat(15) { relax(s) }
+        when (s.kind) {
+            SnowKind.DAY -> {
+                val ph = Random.nextFloat() * 10f
+                for (i in 0 until s.n) s.h[i] = s.cap[i] * (0.72f + 0.2f * sin(i * 0.55f + ph))
+                repeat(6) { relax(s) }
+            }
+            SnowKind.CARD, SnowKind.BAR -> {
+                repeat(s.n / 6) { deposit(s, Random.nextInt(s.n), rnd(1.5f, 4f)) }
+                repeat(15) { relax(s) }
+            }
         }
     }
 
     private fun landOn(px: Float, py: Float, ny: Float, catchMul: Float, cardsOnly: Boolean = false): Pair<Surface, Int>? {
         for (s in surfaces.values) {
             if (!s.visible || (cardsOnly && s.kind == SnowKind.DAY)) continue
-            val i = kotlin.math.floor((px - s.x) / COL).toInt()
-            if (i < 0 || i >= s.h.size) continue
+            val i = floor((px - s.x) / COL).toInt()
+            if (i < 0 || i >= s.n) continue
             val surf = baseY(s, i) - s.h[i]
-            if (py < surf && ny >= surf && Random.nextFloat() < s.kind.catchP * catchMul) return s to i
+            // сквозь нижнее меню снег не пролетает
+            val p = if (s.kind == SnowKind.BAR) 1f else s.kind.catchP * catchMul
+            if (py < surf && ny >= surf && Random.nextFloat() < p) return s to i
         }
         return null
     }
 
     private fun newFlake(f: Flake?, y: Float): Flake {
         val n = f ?: Flake(0f, 0f, 0f, 0f, 0f, 0f, 0f)
-        n.x = rnd(0f, viewW) + originX; n.y = y + originY; n.vy = rnd(0.35f, 0.9f); n.s = rnd(1.2f, 3f)
+        n.x = rnd(0f, viewW) + originX; n.y = y; n.vy = rnd(0.35f, 0.9f); n.s = rnd(1.2f, 3f)
         n.ph = rnd(0f, 6.3f); n.amp = rnd(0.15f, 0.45f); n.a = rnd(0.45f, 0.9f)
         return n
     }
@@ -226,18 +267,18 @@ class Snowfall(private val density: Float, light: Boolean) {
         if (viewW <= 0f) return
         val k = min(3f, dtMs / 16.67f)
         t += k
+        val bottom = originY + viewH
         if (flakes.isEmpty()) {
             val n = (46f * viewW * viewH / (390f * 760f)).coerceIn(24f, 90f).roundToInt()
-            repeat(n) { flakes += newFlake(null, rnd(-20f, viewH)) }
+            repeat(n) { flakes += newFlake(null, rnd(top - 20f, bottom)) }
         }
         frames++
         for (s in surfaces.values) {
             if (!s.visible) continue
             // на плитках дней снег понемногу нарастает от мелкой крупы
-            if (s.kind == SnowKind.DAY && Random.nextFloat() < 0.5f * k) deposit(s, Random.nextInt(s.h.size), 0.35f)
+            if (s.kind == SnowKind.DAY && Random.nextFloat() < 0.5f * k) deposit(s, Random.nextInt(s.n), 0.35f)
             relax(s)
         }
-        val bottom = originY + viewH
         // С конца: deposit() может досыпать новые комья в хвост списка, их обойдём в следующем кадре.
         for (i in bits.indices.reversed()) {
             val b = bits[i]
@@ -252,26 +293,33 @@ class Snowfall(private val density: Float, light: Boolean) {
             val ny = f.y + f.vy * k
             val nx = f.x + sin(f.ph + t * 0.02f) * f.amp * k
             val hit = landOn(nx, f.y, ny, 1f)
-            if (hit != null) { deposit(hit.first, hit.second, f.s * 0.9f); newFlake(f, -5f); continue }
+            if (hit != null) { deposit(hit.first, hit.second, f.s * 0.9f); newFlake(f, top - 5f); continue }
             f.x = nx; f.y = ny
-            if (f.y > bottom + 5f) newFlake(f, -5f)
+            if (f.y > bottom + 5f) newFlake(f, top - 5f)
         }
+        frame++
     }
 
-    fun draw(scope: DrawScope) = with(scope) {
+    /** Падающий снег и комья; ниже линии [setSky]. */
+    fun drawFalling(scope: DrawScope) = with(scope) {
+        if (frame < 0) return
         scale(density, pivot = Offset.Zero) {
             translate(-originX, -originY) {
-                for (s in surfaces.values) if (s.visible) drawCap(s)
-                for (b in bits) drawCircle(snowColor, b.s / 2, Offset(b.x, b.y))
-                for (f in flakes) drawCircle(flakeColor.copy(alpha = f.a), f.s / 2, Offset(f.x, f.y))
+                clipRect(originX, top, originX + viewW, originY + viewH) {
+                    for (b in bits) drawCircle(snowColor, b.s / 2, Offset(b.x, b.y))
+                    for (f in flakes) drawCircle(flakeColor.copy(alpha = f.a), f.s / 2, Offset(f.x, f.y))
+                }
             }
         }
     }
 
-    private fun DrawScope.drawCap(s: Surface) {
+    /** Сугроб поверхности [key] в её собственных координатах. */
+    fun drawCap(key: Any, scope: DrawScope) = with(scope) {
+        if (frame < 0) return
+        val s = surfaces[key] ?: return
         val h = s.h
-        val n = h.size
-        fun x(i: Int) = s.x + i * COL + COL / 2
+        val n = s.n
+        fun x(i: Int) = i * COL + COL / 2
         path.reset()
         var any = false
         // Каждый лежащий кусок – свой контур. Где снега нет, не рисуем ничего:
@@ -281,30 +329,32 @@ class Snowfall(private val density: Float, light: Boolean) {
             if (h[a] <= SNOW_MIN) { a++; continue }
             var b = a
             while (b + 1 < n && h[b + 1] > SNOW_MIN) b++
-            any = true
-            path.moveTo(x(a) - COL / 2, baseY(s, a))
-            for (i in a..b) path.lineTo(x(i), baseY(s, i) - h[i])
-            path.lineTo(x(b) + COL / 2, baseY(s, b))
-            // нижняя кромка идёт по контуру плитки и чуть нависает там, где снега много
-            for (i in b downTo a) path.lineTo(x(i), baseY(s, i) + min(2.6f, h[i] * 0.32f))
-            path.close()
+            if (b - a + 1 >= MIN_RUN) {
+                any = true
+                path.moveTo(x(a) - COL / 2, s.drop[a])
+                for (i in a..b) path.lineTo(x(i), s.drop[i] - h[i])
+                path.lineTo(x(b) + COL / 2, s.drop[b])
+                // нижняя кромка идёт по контуру плитки и чуть нависает там, где снега много
+                for (i in b downTo a) path.lineTo(x(i), s.drop[i] + min(2.6f, h[i] * 0.32f))
+                path.close()
+            }
             a = b + 1
         }
         if (!any) return
-        translate(0f, 1f) { drawPath(path, capShadow) }
-        drawPath(path, snowColor)
+        scale(density, pivot = Offset.Zero) {
+            translate(0f, 1f) { drawPath(path, capShadow) }
+            drawPath(path, snowColor)
+        }
     }
 }
 
-/** Слой снега поверх содержимого; кадры идут, пока экран на виду. */
+/** Слой падающего снега поверх содержимого; кадры идут, пока слой на виду. */
 fun Modifier.snowOverlay(snow: Snowfall): Modifier = composed {
-    var frame by remember { mutableLongStateOf(0L) }
     LaunchedEffect(snow) {
         var last = 0L
         while (true) withFrameNanos { now ->
             snow.step(if (last == 0L) 16.67f else (now - last) / 1_000_000f)
             last = now
-            frame++
         }
     }
     onGloballyPositioned {
@@ -312,26 +362,38 @@ fun Modifier.snowOverlay(snow: Snowfall): Modifier = composed {
         snow.setViewport(p.x, p.y, it.size.width.toFloat(), it.size.height.toFloat())
     }.drawWithContent {
         drawContent()
-        if (frame >= 0) snow.draw(this)
+        snow.drawFalling(this)
     }
 }
 
+/** Снег идёт только ниже этого элемента (шапки экрана). */
+fun Modifier.snowSky(): Modifier = composed {
+    val snow = LocalSnowfall.current ?: return@composed Modifier
+    Modifier.onGloballyPositioned { snow.setSky(it.boundsInRoot().bottom) }
+}
+
 /**
- * Поверхность, на которую ложится снег. Карточка, уехавшая верхом под
- * границу списка, снег не показывает. [key] нужен, чтобы встряхнуть плитку.
+ * Поверхность, на которую ложится снег, и её сугроб. Карточка, уехавшая верхом
+ * под границу списка, снег не ловит. [key] нужен, чтобы встряхнуть плитку.
  */
 fun Modifier.snowSurface(kind: SnowKind, radius: Dp, key: Any? = null): Modifier = composed {
     val snow = LocalSnowfall.current ?: return@composed Modifier
     val id = remember(key) { key ?: Any() }
     DisposableEffect(snow, id) { onDispose { snow.detach(id) } }
-    Modifier.onGloballyPositioned { c ->
-        val p = c.positionInRoot()
-        val b = c.boundsInRoot()
-        val clippedTop = b.top > p.y + 0.5f
-        snow.place(id, kind, radius.value, p.x, p.y, c.size.width.toFloat(),
-            visible = b.height > 0f && !(kind == SnowKind.CARD && clippedTop))
-    }
+    Modifier
+        .onGloballyPositioned { c ->
+            val p = c.positionInRoot()
+            val b = c.boundsInRoot()
+            val clippedTop = b.top > p.y + 0.5f
+            snow.place(id, kind, radius.value, p.x, p.y, c.size.width.toFloat(),
+                visible = b.height > 0f && !(kind == SnowKind.CARD && clippedTop))
+        }
+        .drawWithContent {
+            drawContent()
+            snow.drawCap(id, this)
+        }
 }
+
 
 private val BULBS = listOf(
     Color(0xFFFFD54F), Color(0xFFE57373), Color(0xFF81C784), Color(0xFF64B5F6),

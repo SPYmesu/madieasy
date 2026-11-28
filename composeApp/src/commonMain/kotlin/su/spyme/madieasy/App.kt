@@ -26,6 +26,13 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.currentBackStackEntryAsState
 import su.spyme.madieasy.data.model.CenterAction
 import su.spyme.madieasy.ui.navigation.AppBottomBar
+import su.spyme.madieasy.ui.winter.LocalSnowfall
+import su.spyme.madieasy.ui.winter.Snowfall
+import su.spyme.madieasy.ui.winter.isWinterSeason
+import su.spyme.madieasy.ui.winter.snowOverlay
+import su.spyme.madieasy.data.model.MadiTimeZone
+import kotlinx.datetime.toLocalDateTime
+import androidx.compose.ui.graphics.luminance
 import su.spyme.madieasy.ui.navigation.AppTab
 import su.spyme.madieasy.ui.navigation.BottomBarSpace
 import su.spyme.madieasy.ui.navigation.CenterActionSheet
@@ -48,6 +55,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -292,7 +300,16 @@ fun App() {
                     if (currentTab == tab && navController.previousBackStackEntry?.destination?.hasRoute<ScheduleRoute>() == true) null
                     else { { navController.popBackStack() } }
 
-                Box(Modifier.fillMaxSize()) {
+                // Зимой в расписании идёт снег; он ложится и на нижнее меню, поэтому слой здесь, а не в экране.
+                val onSchedule = backEntry?.destination?.hasRoute<ScheduleRoute>() == true
+                val winter = onSchedule && settings.winterDecor &&
+                    isWinterSeason(Clock.System.now().toLocalDateTime(MadiTimeZone).date)
+                val density = LocalDensity.current.density
+                val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                val snowfall = remember(winter, density, lightTheme) { if (winter) Snowfall(density, lightTheme) else null }
+
+                CompositionLocalProvider(LocalSnowfall provides snowfall) {
+                Box(Modifier.fillMaxSize().then(snowfall?.let { Modifier.snowOverlay(it) } ?: Modifier)) {
                 NavHost(
                     modifier = Modifier
                         .fillMaxSize()
@@ -687,6 +704,7 @@ fun App() {
                             .navigationBarsPadding()
                             .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                     )
+                }
                 }
                 }
 

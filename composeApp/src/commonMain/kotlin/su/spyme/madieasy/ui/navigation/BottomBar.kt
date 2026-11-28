@@ -77,6 +77,8 @@ import su.spyme.madieasy.resources.ms_person_search
 import su.spyme.madieasy.resources.ms_person_search_fill
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.Strings
+import su.spyme.madieasy.ui.winter.SnowKind
+import su.spyme.madieasy.ui.winter.snowSurface
 
 enum class AppTab { SCHEDULE, NAVIGATOR, CENTER, MENU }
 
@@ -112,7 +114,7 @@ fun AppBottomBar(
     val s = LocalStrings.current
     val center = centerInfo(centerAction, s)
     Surface(
-        modifier = modifier.fillMaxWidth().height(64.dp),
+        modifier = modifier.fillMaxWidth().height(64.dp).snowSurface(SnowKind.BAR, 32.dp),
         shape = RoundedCornerShape(32.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),

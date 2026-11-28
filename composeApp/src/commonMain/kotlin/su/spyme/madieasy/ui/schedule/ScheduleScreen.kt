@@ -33,12 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.luminance
 import su.spyme.madieasy.ui.winter.LocalSnowfall
 import su.spyme.madieasy.ui.winter.SnowKind
-import su.spyme.madieasy.ui.winter.Snowfall
+import su.spyme.madieasy.ui.winter.snowSky
 import su.spyme.madieasy.ui.winter.isWinterSeason
-import su.spyme.madieasy.ui.winter.snowOverlay
 import su.spyme.madieasy.ui.winter.snowSurface
 import su.spyme.madieasy.ui.winter.garland
 import androidx.compose.ui.platform.LocalDensity
@@ -307,16 +305,12 @@ fun ScheduleScreen(
         }
     }
 
-    // Зимой на плитках сугробы, под ними гирлянда, сверху идёт снег.
+    // Зимой на плитках сугробы, под ними гирлянда; снег идёт из App, пока открыто расписание.
     val winter = winterDecor && isWinterSeason(today)
-    val density = LocalDensity.current.density
-    val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val snowfall = remember(winter, density, lightTheme) { if (winter) Snowfall(density, lightTheme) else null }
-    CompositionLocalProvider(LocalSnowfall provides snowfall) {
     Scaffold(
-        modifier = snowfall?.let { Modifier.snowOverlay(it) } ?: Modifier,
         topBar = {
             TopAppBar(
+                modifier = Modifier.snowSky(),
                 title = {
                     Column {
                         Text(
@@ -630,7 +624,6 @@ fun ScheduleScreen(
             }
         }
         }
-    }
     }
 }
 
