@@ -421,6 +421,12 @@
 .garland span:nth-child(6)::after { animation-delay: -0.8s; }
 .garland span:nth-child(7)::after { animation-delay: -1.4s; }
 @keyframes garland-twinkle { 50% { opacity: 0.35; } }
+/* На широком экране полоса дней стоит по центру и до краёв окна не достаёт:
+   крайние провода повисли бы в пустоте, гирлянда висит от ПН до ВС. */
+@media (min-width: 601px) {
+    .garland::before, .garland::after,
+    .garland span:last-child::before, .garland span:last-child::after { display: none; }
+}
 /* Снег рисуется поверх экрана и нижней панели (сугроб лежит на ней), но под шторками. */
 .snow-layer {
     position: fixed;

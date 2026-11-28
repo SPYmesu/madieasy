@@ -51,7 +51,7 @@ function makeSurface(cfg, radius, w) {
         // на крутом скате угла снег не держится
         cap[i] = cfg.max * Math.pow(Math.max(0, Math.min(1, (d - 2) / (radius * 0.9))), 0.8) * (shape ? shape[i] : 1);
     }
-    return { cfg, w, n, h: new Float32Array(n), drop, cap, x: 0, y: 0, visible: false, frame: 0 };
+    return { cfg, w, radius, n, h: new Float32Array(n), drop, cap, x: 0, y: 0, hgt: 0, visible: false, frame: 0 };
 }
 
 /**
@@ -71,11 +71,15 @@ export function attachSnow(surfaces, clipTop, skyTop) {
     document.body.appendChild(canvas);
     const ctx = canvas.getContext('2d');
     let W = 0, H = 0, dpr = 1;
+    // Размер – по самому холсту: innerWidth на ПК включает полосу прокрутки,
+    // и картинка сжималась бы на её ширину. Полоса появляется и без resize окна.
     const resize = () => {
-        W = innerWidth; H = innerHeight; dpr = devicePixelRatio || 1;
+        W = canvas.clientWidth; H = canvas.clientHeight; dpr = devicePixelRatio || 1;
         canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     };
     resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
     addEventListener('resize', resize);
 
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--md-background').trim();
@@ -147,7 +151,7 @@ export function attachSnow(surfaces, clipTop, skyTop) {
                 // первые полсекунды экрана сугробы уже лежат; появившееся позже начинает с нуля
                 if (frameNo <= 30) seed(s);
             }
-            s.x = r.left; s.y = r.top; s.frame = frameNo;
+            s.x = r.left; s.y = r.top; s.hgt = r.height; s.frame = frameNo;
             s.visible = r.bottom > 0 && r.top < H && (s.cfg !== CARD || r.top >= top);
         }
         for (const [key, s] of map) {
@@ -226,17 +230,23 @@ export function attachSnow(surfaces, clipTop, skyTop) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, W, H);
 
+        // Снег – только ниже шапки и снаружи капсулы меню: холст лежит над меню,
+        // а сугроб карточки, уехавшей под него, и хлопья его закрывать не должны.
+        let bar = null;
+        for (const s of map.values()) if (s.cfg === BAR && s.visible) bar = s;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, sky, W, H - sky);
+        if (bar) ctx.roundRect ? ctx.roundRect(bar.x, bar.y, bar.w, bar.hgt, bar.radius) : ctx.rect(bar.x, bar.y, bar.w, bar.hgt);
+        ctx.clip('evenodd');
+
         for (const s of map.values()) {
             if (!s.visible) continue;
             // на плитках дней снег понемногу нарастает от мелкой крупы
             if (s.cfg === DAY && Math.random() < 0.5 * k) deposit(s, Math.floor(rnd(0, s.n)), 0.35);
             relax(s);
-            drawCap(s);
+            if (s !== bar) drawCap(s);
         }
 
-        // падающий снег – только ниже шапки
-        ctx.save();
-        ctx.beginPath(); ctx.rect(0, sky, W, H - sky); ctx.clip();
         ctx.fillStyle = snowColor;
         for (let i = bits.length - 1; i >= 0; i--) {
             const b = bits[i];
@@ -260,6 +270,7 @@ export function attachSnow(surfaces, clipTop, skyTop) {
             ctx.beginPath(); ctx.arc(f.x, f.y, f.s / 2, 0, 6.283); ctx.fill();
         }
         ctx.restore();
+        if (bar) drawCap(bar);
     }
     raf = requestAnimationFrame(frame);
 
@@ -268,6 +279,7 @@ export function attachSnow(surfaces, clipTop, skyTop) {
         shake(key, frac = 0.5) { const s = map.get(key); if (s) shed(s, frac, 0); },
         dispose() {
             cancelAnimationFrame(raf);
+            ro.disconnect();
             removeEventListener('resize', resize);
             canvas.remove();
         },
