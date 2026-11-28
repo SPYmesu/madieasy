@@ -219,7 +219,7 @@ object PendingAppLink {
 }
 
 /** Хосты, ссылки которых открываются в приложении (App Links в AndroidManifest.xml). */
-private val LINK_HOSTS = setOf("madieasy.ru", "www.madieasy.ru")
+private val LINK_HOSTS = setOf("madieasy.ru")
 
 /**
  * Ссылка на сайт → нативный экран. Хэш в превью мессенджеров обрезается,

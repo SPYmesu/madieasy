@@ -35,8 +35,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
+                <!-- Без www: он отвечает 301 на madieasy.ru, а проверка домена редиректы не проходит;
+                     на Android 11 и ниже один неподтверждённый хост отключает весь фильтр. -->
                 <data android:host="madieasy.ru" />
-                <data android:host="www.madieasy.ru" />
                 <data android:path="/" />
             </intent-filter>
         </activity>

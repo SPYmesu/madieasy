@@ -79,7 +79,7 @@ class NavigationHelpersTest {
             TeacherScheduleRoute(displayName = "Z9", extramuralKey = "Z9 (Кафедра)"),
             parseAppLink(teacherShareUrl("Z9", -1, "", "Z9 (Кафедра)")),
         )
-        assertEquals(NavigationRoute(building = "lab"), parseAppLink("https://www.madieasy.ru/?native=0#/nav?building=lab"))
+        assertEquals(NavigationRoute(building = "lab"), parseAppLink("https://madieasy.ru/?native=0#/nav?building=lab"))
         assertEquals(null, parseAppLink("https://madieasy.ru/"))
         assertEquals(null, parseAppLink("https://evil.example/?from=a&to=b"))
     }
