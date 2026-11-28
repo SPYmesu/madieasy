@@ -64,4 +64,23 @@ class NavigationHelpersTest {
         assertEquals(WebPageRoute("#/news/winter?x=1"), parseBridgeHash("#/news/winter?x=1"))
     }
 
+    @Test
+    fun `ссылка на сайт открывает нативный экран`() {
+        assertEquals(
+            NavigationRoute(from = "main-entrance-glk", to = "913н"),
+            parseAppLink("https://madieasy.ru/?from=main-entrance-glk&to=913%D0%BD&ref=nav-qr"),
+        )
+        val teacher = teacherShareUrl("Иванов Иван Иванович", 42, "Иванов И.И.", "")
+        assertEquals(
+            TeacherScheduleRoute(displayName = "Иванов Иван Иванович", fullTimeId = 42, fullTimeName = "Иванов И.И."),
+            parseAppLink(teacher),
+        )
+        assertEquals(
+            TeacherScheduleRoute(displayName = "Z9", extramuralKey = "Z9 (Кафедра)"),
+            parseAppLink(teacherShareUrl("Z9", -1, "", "Z9 (Кафедра)")),
+        )
+        assertEquals(NavigationRoute(building = "lab"), parseAppLink("https://www.madieasy.ru/?native=0#/nav?building=lab"))
+        assertEquals(null, parseAppLink("https://madieasy.ru/"))
+        assertEquals(null, parseAppLink("https://evil.example/?from=a&to=b"))
+    }
 }

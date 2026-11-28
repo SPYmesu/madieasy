@@ -10,7 +10,7 @@ import { atom } from './state.js';
 import { initRouter, navigate, onBeforeRoute, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
-import { loadAllTeachers } from './subject.js';
+import { loadAllTeachers, teacherHashFromQuery } from './subject.js';
 import {
     platformName, isVkMobile, isAppWebView, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
 } from './platform.js';
@@ -310,6 +310,15 @@ async function main() {
         urlParams.delete('to');
         const rest = urlParams.toString();
         history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
+    }
+
+    // Ссылка «Поделиться» преподавателя (`teacherShareUrl`): `/?teacher=<id>&name=…`
+    // переносим в хэш его расписания так же, как маршрут.
+    const teacherHash = groupFromUrl ? null : teacherHashFromQuery(urlParams);
+    if (teacherHash) {
+        for (const key of ['teacher', 'name', 'ftName', 'exKey']) urlParams.delete(key);
+        const rest = urlParams.toString();
+        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + teacherHash);
     }
 
     // Карточка бота несёт свою дату спереди: `d20261024-group-1234`.

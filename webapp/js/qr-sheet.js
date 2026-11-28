@@ -10,7 +10,7 @@ import { el, spinner, emptyState, openSheet, copyText } from './components.js';
 import { t } from './i18n.js';
 import { api } from './api.js';
 import { event as analyticsEvent } from './analytics.js';
-import { openLink, appBridge, isAppWebView } from './platform.js';
+import { openLink, appBridge, isAppWebView, SHARE_ORIGIN } from './platform.js';
 import { icons } from './icons.js';
 
 /** Сторона PNG, который уходит в шаринг и в скачивание. */
@@ -18,14 +18,6 @@ const PNG_SIZE = 1024;
 
 /** Сколько держим подсказку под кнопками (снекбара в webapp нет). */
 const HINT_MS = 1600;
-
-/**
- * Ссылки ведут на основное имя сайта, как и QR с сервера: у каждого домена
- * своё хранилище, и получатель ссылки на madieasy.spyme.su, зайдя потом на
- * madieasy.ru, считался бы вторым человеком. Локальный сервер — как есть.
- */
-const SHARE_ORIGIN = ['madieasy.ru', 'www.madieasy.ru', 'madieasy.spyme.su'].includes(location.hostname)
-    ? 'https://madieasy.ru' : location.origin;
 
 /**
  * @param {object} opts

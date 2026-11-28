@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,8 @@ import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.navigation.RoomBadge
+import su.spyme.madieasy.ui.navigation.teacherShareUrl
+import su.spyme.madieasy.shareLink
 import su.spyme.madieasy.ui.schedule.ExamCard
 import su.spyme.madieasy.ui.exams.RetakesBlock
 import su.spyme.madieasy.ui.schedule.LessonTypeChip
@@ -98,6 +101,15 @@ fun TeacherScheduleScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        track(name = "teacher_shared", screen = "TeacherSchedule", extra = extraOf("teacher" to viewModel.displayName))
+                        shareLink(
+                            text = viewModel.displayName,
+                            url = teacherShareUrl(viewModel.displayName, viewModel.fullTimeId, viewModel.fullTimeName, viewModel.extramuralKey),
+                        )
+                    }) {
+                        Icon(Icons.Filled.Share, contentDescription = s.navShare)
+                    }
                     // Звезда — у любого преподавателя, включая заочного-only:
                     // у него есть свой ключ избранного.
                     if (viewModel.canFavorite) {

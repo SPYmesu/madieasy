@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import io.ktor.http.decodeURLQueryComponent
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.flow.MutableStateFlow
 import su.spyme.madieasy.BuildInfo
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.data.model.ScheduleSubject
@@ -197,4 +198,52 @@ internal fun parseBridgeHash(hash: String): Any? {
         )
     }
     return WebPageRoute("#" + hash.removePrefix("#"))
+}
+
+/**
+ * Ссылка на расписание преподавателя, как `teacherShareUrl` в webapp/js/subject.js:
+ * у кого есть приложение – откроется в нём ([parseAppLink]), у остальных – в webapp.
+ */
+fun teacherShareUrl(displayName: String, fullTimeId: Int, fullTimeName: String, extramuralKey: String): String =
+    buildString {
+        append("https://madieasy.ru/?teacher=").append(if (fullTimeId >= 0) fullTimeId.toString() else "_")
+        append("&name=").append(displayName.encodeURLParameter())
+        if (fullTimeName.isNotEmpty()) append("&ftName=").append(fullTimeName.encodeURLParameter())
+        if (extramuralKey.isNotEmpty()) append("&exKey=").append(extramuralKey.encodeURLParameter())
+        append("&ref=teacher-share")
+    }
+
+/** Ссылка, которой открыли приложение: кладёт платформа (MainActivity), забирает App.kt. */
+object PendingAppLink {
+    val url = MutableStateFlow<String?>(null)
+}
+
+/** Хосты, ссылки которых открываются в приложении (App Links в AndroidManifest.xml). */
+private val LINK_HOSTS = setOf("madieasy.ru", "www.madieasy.ru")
+
+/**
+ * Ссылка на сайт → нативный экран. Хэш в превью мессенджеров обрезается,
+ * поэтому шарим через квери главной: `/?from=…&to=…` – маршрут (qr-sheet.js),
+ * `/?teacher=<id>&name=…` – расписание преподавателя (`teacherShareUrl` в
+ * subject.js). Ссылка с хэш-роутом (`/#/nav?…`, скопированная из адресной
+ * строки) разбирается как адрес мостика. Остальное – null: обычный старт.
+ */
+internal fun parseAppLink(url: String): Any? {
+    val afterScheme = url.substringAfter("://", "")
+    val host = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#').lowercase()
+    if (host !in LINK_HOSTS) return null
+    val hash = url.substringAfter('#', "")
+    if (hash.isNotEmpty()) parseBridgeHash(hash)?.let { return it }
+    val params = queryParams(url.substringBefore('#').substringAfter('?', ""))
+    val from = params["from"]?.takeIf { it.isNotBlank() }
+    val to = params["to"]?.takeIf { it.isNotBlank() }
+    if (from != null || to != null) return NavigationRoute(from = from, to = to)
+    val teacherId = params["teacher"] ?: return null
+    val name = params["name"]?.takeIf { it.isNotBlank() } ?: return null
+    return TeacherScheduleRoute(
+        displayName = name,
+        fullTimeId = teacherId.toIntOrNull() ?: -1,
+        fullTimeName = params["ftName"].orEmpty(),
+        extramuralKey = params["exKey"].orEmpty(),
+    )
 }

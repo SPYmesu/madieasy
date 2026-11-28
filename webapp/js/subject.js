@@ -83,6 +83,36 @@ export function teacherHref(teacher) {
     return `#/settings/teacher/${id}?${q.toString()}`;
 }
 
+/**
+ * Ссылка «Поделиться» на расписание преподавателя. Хэш в превью мессенджеров
+ * обрезается, поэтому всё в квери главной, как у маршрута (qr-sheet.js).
+ * Тот же формат собирает приложение (`teacherShareUrl` в NavigationScreen.kt)
+ * и открывает такие ссылки у себя.
+ */
+export function teacherShareUrl(teacher, origin) {
+    const q = new URLSearchParams();
+    q.set('teacher', teacher.fullTimeId != null ? teacher.fullTimeId : '_');
+    q.set('name', teacher.displayName);
+    if (teacher.fullTimeName) q.set('ftName', teacher.fullTimeName);
+    if (teacher.extramuralKey) q.set('exKey', teacher.extramuralKey);
+    q.set('ref', 'teacher-share');
+    return `${origin}/?${q.toString()}`;
+}
+
+/** Квери ссылки `?teacher=<id>&name=…` → хэш расписания преподавателя, иначе null. */
+export function teacherHashFromQuery(params) {
+    const id = params.get('teacher');
+    const displayName = params.get('name');
+    if (!id || !displayName) return null;
+    const fullTimeId = /^\d+$/.test(id) ? Number(id) : null;
+    return teacherHref({
+        displayName,
+        fullTimeId,
+        fullTimeName: params.get('ftName') || '',
+        extramuralKey: params.get('exKey') || '',
+    });
+}
+
 const RU_DATE = /(\d{2})\.(\d{2})\.(\d{4})/;
 
 // Дата вида «22.09.2025» из строки-раздела → ключ 'YYYY-MM-DD'.

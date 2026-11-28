@@ -1,4 +1,5 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems } from '../components.js';
+import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems, copyText } from '../components.js';
+import { appBridge, SHARE_ORIGIN } from '../platform.js';
 import { examCard, retakesBlock } from '../exam-card.js';
 import { isTabRoot } from '../tab-bar.js';
 import { api, errorText } from '../api.js';
@@ -15,7 +16,7 @@ import { roomBadge } from '../nav-helpers.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
     loadAllTeachers, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
-    teacherHref,
+    teacherHref, teacherShareUrl,
     searchMatches,
 } from '../subject.js';
 
@@ -177,6 +178,24 @@ export async function renderTeacherSchedule(params) {
         },
     }) : null;
     if (starBtn && state.isFav) starBtn.classList.add('starred');
+
+    const shareBtn = iconButton({
+        label: t('navShare'),
+        glyph: icons.msShare(),
+        onClick: async () => {
+            const url = teacherShareUrl(subject, SHARE_ORIGIN);
+            analyticsEvent('teacher_shared', 'TeacherSchedule', { teacher: displayName });
+            if (appBridge.canShare) { appBridge.share(displayName, url); return; }
+            if (navigator.share) {
+                // Закрытая системная шторка – AbortError, не ошибка.
+                try { await navigator.share({ title: displayName, url }); } catch {}
+                return;
+            }
+            copyText(url);
+            shareBtn.replaceChildren(icons.msCheck());
+            setTimeout(() => shareBtn.replaceChildren(icons.msShare()), 1600);
+        },
+    });
 
     // Экзамены есть только у очного: без очного источника переключатель
     // вёл бы в вечную заглушку.
@@ -366,7 +385,7 @@ export async function renderTeacherSchedule(params) {
         topBar: topBar({
             title: displayName,
             onBack: back,
-            actions: [starBtn].filter(Boolean),
+            actions: [shareBtn, starBtn].filter(Boolean),
         }),
         children: [modeTabs, weekTabs, body].filter(Boolean),
     });

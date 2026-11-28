@@ -21,10 +21,23 @@
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="uiMode"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.MadiEasy">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Ссылки маршрута и преподавателя (/?from=…&to=…, /?teacher=…) открываются
+                 в приложении. Подтверждение – webapp/.well-known/assetlinks.json.
+                 Только главная: /history, /ios и прочие страницы остаются в браузере. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="madieasy.ru" />
+                <data android:host="www.madieasy.ru" />
+                <data android:path="/" />
             </intent-filter>
         </activity>
 

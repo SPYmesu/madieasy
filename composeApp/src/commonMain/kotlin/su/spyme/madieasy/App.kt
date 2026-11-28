@@ -44,8 +44,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
@@ -119,8 +121,10 @@ import su.spyme.madieasy.ui.navigation.ScheduleRoute
 import su.spyme.madieasy.ui.navigation.SettingsRoute
 import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
 import su.spyme.madieasy.ui.navigation.TeacherScheduleRoute
+import su.spyme.madieasy.ui.navigation.PendingAppLink
 import su.spyme.madieasy.ui.navigation.WebPageRoute
 import su.spyme.madieasy.ui.navigation.WebPageScreen
+import su.spyme.madieasy.ui.navigation.parseAppLink
 import su.spyme.madieasy.ui.schedule.ScheduleScreen
 import su.spyme.madieasy.ui.setup.StudySetupScreen
 import su.spyme.madieasy.ui.schedule.ScheduleViewModel
@@ -700,6 +704,20 @@ fun App() {
                     }
                 }
 
+                // Ссылка madieasy.ru, которой открыли приложение (App Links).
+                // collect, а не LaunchedEffect(ссылка): обнуление ссылки перезапускало
+                // эффект и отменяло ожидание пробы навигации.
+                LaunchedEffect(Unit) {
+                    PendingAppLink.url.filterNotNull().collect { link ->
+                        PendingAppLink.url.value = null
+                        val route = parseAppLink(link) ?: return@collect
+                        // Экран навигатора сам закрывается, пока проба не подтвердила бэкенд.
+                        if (route is NavigationRoute &&
+                            withTimeoutOrNull(10_000) { AppDependencies.navAvailable.first { it } } == null
+                        ) return@collect
+                        navController.navigate(route)
+                    }
+                }
 
                 AnimatedVisibility(
                     visible = barVisible,

@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "su.spyme.madieasy",
+      "sha256_cert_fingerprints": [
+        "49:32:B6:D3:03:73:D5:FE:8E:89:FE:16:CD:D9:AC:F9:5E:55:76:43:F4:EE:0B:29:74:00:8F:F7:A4:70:1F:C5",
+        "F1:91:10:79:FF:DB:0F:E0:D8:BC:59:4D:4C:34:90:37:6D:DB:05:1E:D5:8F:43:DF:01:8E:AA:7A:EF:9B:87:8D"
+      ]
+    }
+  }
+]

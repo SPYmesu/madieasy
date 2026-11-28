@@ -170,6 +170,14 @@ export const backButton = isTelegram
 // вкладку. Android даёт объект MadiEasyApp (addJavascriptInterface), iOS —
 // обработчик сообщений madiEasy (WKScriptMessageHandler).
 
+/**
+ * Ссылки ведут на основное имя сайта, как и QR с сервера: у каждого домена
+ * своё хранилище, и получатель ссылки на madieasy.spyme.su, зайдя потом на
+ * madieasy.ru, считался бы вторым человеком. Локальный сервер – как есть.
+ */
+export const SHARE_ORIGIN = ['madieasy.ru', 'www.madieasy.ru', 'madieasy.spyme.su'].includes(location.hostname)
+    ? 'https://madieasy.ru' : location.origin;
+
 /** Страница открыта в WebView приложения: оно добавляет `?native=1`. */
 export const isAppWebView = new URLSearchParams(location.search).get('native') === '1';
 
