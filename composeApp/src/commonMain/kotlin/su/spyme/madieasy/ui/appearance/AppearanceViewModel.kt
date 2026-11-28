@@ -40,6 +40,10 @@ class AppearanceViewModel(
         viewModelScope.launch { settingsRepository.setLanguage(lang) }
     }
 
+    fun setWinterDecor(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setWinterDecor(enabled) }
+    }
+
     fun setCustomColors(colors: CustomThemeColors) {
         viewModelScope.launch { settingsRepository.setCustomColors(colors) }
     }

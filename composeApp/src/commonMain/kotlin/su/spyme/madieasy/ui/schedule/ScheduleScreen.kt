@@ -33,6 +33,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.luminance
+import su.spyme.madieasy.ui.winter.LocalSnowfall
+import su.spyme.madieasy.ui.winter.SnowKind
+import su.spyme.madieasy.ui.winter.Snowfall
+import su.spyme.madieasy.ui.winter.isWinterSeason
+import su.spyme.madieasy.ui.winter.snowOverlay
+import su.spyme.madieasy.ui.winter.snowSurface
+import su.spyme.madieasy.ui.winter.garland
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +103,7 @@ fun ScheduleScreen(
     onOpenMaterials: (kafedra: String) -> Unit = {},
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
     navAvailable: Boolean = false,
+    winterDecor: Boolean = true,
 ) {
     val s = LocalStrings.current
     TrackScreenView("Schedule")
@@ -298,7 +307,14 @@ fun ScheduleScreen(
         }
     }
 
+    // Зимой на плитках сугробы, под ними гирлянда, сверху идёт снег.
+    val winter = winterDecor && isWinterSeason(today)
+    val density = LocalDensity.current.density
+    val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val snowfall = remember(winter, density, lightTheme) { if (winter) Snowfall(density, lightTheme) else null }
+    CompositionLocalProvider(LocalSnowfall provides snowfall) {
     Scaffold(
+        modifier = snowfall?.let { Modifier.snowOverlay(it) } ?: Modifier,
         topBar = {
             TopAppBar(
                 title = {
@@ -361,6 +377,7 @@ fun ScheduleScreen(
             WeekStrip(
                 today = today,
                 pagerState = pagerState,
+                winter = winter,
                 // Число пар над днём считается так же, как страница дня:
                 // в выходные, праздники, каникулы и практику пар нет, в
                 // сессию — экзамены этого дня.
@@ -614,6 +631,7 @@ fun ScheduleScreen(
         }
         }
     }
+    }
 }
 
 /**
@@ -625,6 +643,7 @@ fun ScheduleScreen(
 private fun WeekStrip(
     today: LocalDate,
     pagerState: PagerState,
+    winter: Boolean,
     lessonCount: (LocalDate) -> Int,
     onPageSelected: (Int) -> Unit,
     onWeekSwipe: (Int) -> Unit,
@@ -647,10 +666,17 @@ private fun WeekStrip(
                 orientation = Orientation.Horizontal,
                 onDragStarted = { dragged = 0f },
                 onDragStopped = { if (abs(dragged) > threshold) onWeekSwipe(if (dragged < 0) 1 else -1) },
-            )
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+            ),
     ) { weekStart ->
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Отступы внутри ряда: гирлянда тянется до краёв экрана и въезжает вместе с неделей.
+        // Зимой сверху место под сугробы, снизу под гирлянду.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (winter) Modifier.garland(MaterialTheme.colorScheme.outline, sidePad = 16.dp, gap = 6.dp, bottomPad = 30.dp) else Modifier)
+                .padding(start = 16.dp, end = 16.dp, top = if (winter) 10.dp else 4.dp, bottom = if (winter) 30.dp else 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             for (i in 0..6) {
                 val date = weekStart.plus(i, DateTimeUnit.DAY)
                 val page = CENTER_PAGE + (date.toEpochDays() - today.toEpochDays())
@@ -690,12 +716,14 @@ private fun DayCell(
         }
     )
     val shape = RoundedCornerShape(14.dp)
+    val snow = LocalSnowfall.current
     Column(
         modifier = modifier
+            .snowSurface(SnowKind.DAY, 14.dp, key = date)
             .clip(shape)
             .background(background)
             .then(if (isToday && !isSelected) Modifier.border(1.5.dp, colors.primary, shape) else Modifier)
-            .clickable(onClick = onClick)
+            .clickable { snow?.shake(date); onClick() }
             .semantics { contentDescription = "${s.daysFull[dayIndex]}, ${s.dayMonth(date)}" }
             .padding(top = 8.dp, bottom = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1221,6 +1249,7 @@ private fun LessonCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .snowSurface(SnowKind.CARD, 18.dp)
             // Прошедшая пара приглушена целиком, а не цветом каждой строки.
             .alpha(if (lessonState == LessonState.PAST) 0.62f else 1f)
             .then(
@@ -1365,7 +1394,7 @@ private fun DayEventCard(event: DayEvent, navFrom: String, ui: DayEventsUi) {
     val colors = MaterialTheme.colorScheme
     val navTo = if (ui.onOpenRoute != null) routableRoom(event.room) else null
     Card(
-        modifier = Modifier.fillMaxWidth().clickable { ui.onEdit(event) },
+        modifier = Modifier.fillMaxWidth().snowSurface(SnowKind.CARD, 18.dp).clickable { ui.onEdit(event) },
         colors = CardDefaults.cardColors(containerColor = colors.surface),
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, colors.tertiary.copy(alpha = 0.45f)),

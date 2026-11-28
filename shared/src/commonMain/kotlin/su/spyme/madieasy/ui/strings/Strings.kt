@@ -462,6 +462,8 @@ fun stringsRu() = Strings(
     colorGroupSurface = "Фон, карточки и текст",
     colorGroupOutline = "Линии",
     texts = mapOf(
+        "winterDecorTitle" to "Зимнее оформление",
+        "winterDecorSubtitle" to "Снег и гирлянда в расписании с 25 ноября по 1 марта",
         "offlineCachedFrom" to "Нет интернета — показано расписание от {date}",
         "madiDownCachedFrom" to "Сайт МАДИ не отвечает — показано расписание от {date}",
         "madiDownLoadingReserve" to "Сайт raspisanie.madi.ru недоступен, загружаем с резервного сервера",
@@ -899,6 +901,8 @@ fun stringsEn() = Strings(
     colorGroupSurface = "Background, cards and text",
     colorGroupOutline = "Lines",
     texts = mapOf(
+        "winterDecorTitle" to "Winter decorations",
+        "winterDecorSubtitle" to "Snow and a garland in the schedule from November 25 to March 1",
         "offlineCachedFrom" to "No internet — showing the schedule from {date}",
         "madiDownCachedFrom" to "The MADI website isn’t responding — showing the schedule from {date}",
         "madiDownLoadingReserve" to "raspisanie.madi.ru is unavailable, loading from the backup server",
@@ -1336,6 +1340,8 @@ fun stringsAr() = Strings(
     colorGroupSurface = "الخلفية والبطاقات والنص",
     colorGroupOutline = "الخطوط",
     texts = mapOf(
+        "winterDecorTitle" to "زينة الشتاء",
+        "winterDecorSubtitle" to "ثلج وزينة أضواء في الجدول من 25 نوفمبر إلى 1 مارس",
         "offlineCachedFrom" to "لا يوجد إنترنت — يُعرض الجدول من {date}",
         "madiDownCachedFrom" to "موقع MADI لا يستجيب — يُعرض الجدول من {date}",
         "madiDownLoadingReserve" to "الموقع raspisanie.madi.ru غير متاح، نحمّل البيانات من الخادم الاحتياطي",
@@ -1773,6 +1779,8 @@ fun stringsFr() = Strings(
     colorGroupSurface = "Fond, cartes et texte",
     colorGroupOutline = "Lignes",
     texts = mapOf(
+        "winterDecorTitle" to "Décor d'hiver",
+        "winterDecorSubtitle" to "Neige et guirlande dans l'emploi du temps du 25 novembre au 1er mars",
         "offlineCachedFrom" to "Pas d’internet — emploi du temps du {date}",
         "madiDownCachedFrom" to "Le site du MADI ne répond pas — emploi du temps du {date}",
         "madiDownLoadingReserve" to "raspisanie.madi.ru est indisponible, chargement depuis le serveur de secours",
@@ -2216,6 +2224,8 @@ fun stringsPt() = Strings(
     colorGroupSurface = "Fundo, cartões e texto",
     colorGroupOutline = "Linhas",
     texts = mapOf(
+        "winterDecorTitle" to "Decoração de inverno",
+        "winterDecorSubtitle" to "Neve e pisca-pisca no horário de 25 de novembro a 1º de março",
         "offlineCachedFrom" to "Sem internet — a mostrar o horário de {date}",
         "madiDownCachedFrom" to "O site do MADI não responde — a mostrar o horário de {date}",
         "madiDownLoadingReserve" to "raspisanie.madi.ru está indisponível, a carregar do servidor de reserva",

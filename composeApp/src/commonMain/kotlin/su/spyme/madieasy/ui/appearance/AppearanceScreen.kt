@@ -1,5 +1,9 @@
 package su.spyme.madieasy.ui.appearance
 
+import su.spyme.madieasy.ui.settings.MenuSwitchRow
+import su.spyme.madieasy.ui.winter.isWinterSeason
+import su.spyme.madieasy.data.model.MadiTimeZone
+import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.ui.components.pressClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -167,6 +171,23 @@ fun AppearanceScreen(
                         if (own) Icons.Default.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = if (own) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Тумблер виден только в сезон: летом он ничего бы не включал.
+            if (isWinterSeason(kotlinx.datetime.Clock.System.now().toLocalDateTime(MadiTimeZone).date)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                ) {
+                    MenuSwitchRow(
+                        title = s.text("winterDecorTitle"),
+                        subtitle = s.text("winterDecorSubtitle"),
+                        checked = settings.winterDecor,
+                        onCheckedChange = viewModel::setWinterDecor,
                     )
                 }
             }

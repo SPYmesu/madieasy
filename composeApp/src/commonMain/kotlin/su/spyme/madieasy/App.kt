@@ -347,6 +347,7 @@ fun App() {
                     composable<ScheduleRoute> {
                         ScheduleScreen(
                             viewModel = scheduleViewModel,
+                            winterDecor = settings.winterDecor,
                             onSetupCalendar = {
                                 navController.navigate(CalendarSetupRoute)
                             },

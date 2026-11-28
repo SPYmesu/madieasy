@@ -31,6 +31,7 @@ class SettingsRepository(
         private val ANONYMOUS_ID = stringPreferencesKey("anonymous_id")
         private val SHARE_ANALYTICS = booleanPreferencesKey("share_analytics")
         private val AUTO_SETUP_GROUP = stringPreferencesKey("auto_setup_group")
+        private val WINTER_DECOR = booleanPreferencesKey("winter_decor")
     }
 
     val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
@@ -41,7 +42,10 @@ class SettingsRepository(
         val centerAction = prefs[CENTER_ACTION]?.let {
             runCatching { CenterAction.valueOf(it) }.getOrNull()
         } ?: CenterAction.TEACHER
-        AppSettings(themeMode = themeMode, language = language, centerAction = centerAction)
+        AppSettings(
+            themeMode = themeMode, language = language, centerAction = centerAction,
+            winterDecor = prefs[WINTER_DECOR] ?: true,
+        )
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -54,6 +58,10 @@ class SettingsRepository(
 
     suspend fun setCenterAction(action: CenterAction) {
         dataStore.edit { it[CENTER_ACTION] = action.name }
+    }
+
+    suspend fun setWinterDecor(enabled: Boolean) {
+        dataStore.edit { it[WINTER_DECOR] = enabled }
     }
 
     val yearTransitionSeenFlow: Flow<String?> = dataStore.data.map { it[YEAR_TRANSITION_SEEN] }

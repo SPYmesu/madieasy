@@ -40,7 +40,9 @@ enum class CenterAction {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val language: AppLanguage = AppLanguage.RU,
-    val centerAction: CenterAction = CenterAction.TEACHER
+    val centerAction: CenterAction = CenterAction.TEACHER,
+    /** Снег и гирлянда в расписании в сезон (ui/winter). */
+    val winterDecor: Boolean = true
 )
 
 @Serializable
