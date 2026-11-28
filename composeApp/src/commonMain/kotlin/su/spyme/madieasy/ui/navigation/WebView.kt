@@ -33,10 +33,14 @@ import su.spyme.madieasy.ui.strings.LocalStrings
  * Начало query нашего webapp в WebView: `native=1` и аналитика приложения.
  * Страница считает человека тем же id, что и приложение, а при отказе от
  * аналитики ничего не шлёт (webapp/js/analytics-launch.js).
+ *
+ * `bridge` – версия мостика: 2 – есть `share(text, url)` (`appBridge` в
+ * webapp/js/platform.js). У 1.0.x параметра нет, страница считает его 1.
  */
 fun webAppQuery(): String {
     val analytics = AppDependencies.analytics
-    return if (analytics.isEnabled()) "native=1&aid=${analytics.anonymousId}" else "native=1&analytics=0"
+    val base = if (analytics.isEnabled()) "native=1&aid=${analytics.anonymousId}" else "native=1&analytics=0"
+    return "$base&bridge=2"
 }
 
 /**

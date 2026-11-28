@@ -10,7 +10,7 @@ import { el, spinner, emptyState, openSheet, copyText } from './components.js';
 import { t } from './i18n.js';
 import { api } from './api.js';
 import { event as analyticsEvent } from './analytics.js';
-import { openLink } from './platform.js';
+import { openLink, appBridge, isAppWebView } from './platform.js';
 import { icons } from './icons.js';
 
 /** Сторона PNG, который уходит в шаринг и в скачивание. */
@@ -75,7 +75,8 @@ export function openQrSheet({ from, to, caption }) {
     const shareBtn = el('button.lesson-sheet-action.qr-sheet-action', {
         onClick: () => share(),
     }, t('navShare'));
-    const downloadBtn = el('button.lesson-sheet-action.qr-sheet-action', {
+    // WebView приложения не скачивает blob: кнопка молча ничего не делала.
+    const downloadBtn = isAppWebView ? null : el('button.lesson-sheet-action.qr-sheet-action', {
         onClick: () => download(),
     }, t('navDownloadQr'));
     const actions = el('div.qr-sheet-actions', null, shareBtn, downloadBtn);
@@ -115,6 +116,12 @@ export function openQrSheet({ from, to, caption }) {
 
     async function share() {
         if (!ready) return;
+        if (appBridge.canShare) {
+            // Картинку через мостик не передаём – ссылки достаточно.
+            appBridge.share(text, linkUrl);
+            analyticsEvent('nav_qr_shared', null, { navFrom: from, navTo: to, outcome: 'link' });
+            return;
+        }
         try {
             const blob = await toPng();
             const file = blob && new File([blob], fileName(from, to), { type: 'image/png' });

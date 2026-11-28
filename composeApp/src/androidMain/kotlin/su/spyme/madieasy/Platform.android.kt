@@ -117,6 +117,18 @@ actual fun shareText(text: String, fileName: String) {
     })
 }
 
+actual fun shareLink(text: String, url: String) {
+    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_TEXT, if (text.isBlank()) url else "$text\n$url")
+    }
+    runCatching {
+        appContext.startActivity(android.content.Intent.createChooser(intent, null).apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    }
+}
+
 actual fun copyText(text: String) {
     val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MadiEasy", text))

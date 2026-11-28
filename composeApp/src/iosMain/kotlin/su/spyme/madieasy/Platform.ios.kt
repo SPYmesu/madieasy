@@ -155,6 +155,19 @@ actual fun shareText(text: String, fileName: String) {
     rootVc.presentViewController(activityVc, animated = true, completion = null)
 }
 
+actual fun shareLink(text: String, url: String) {
+    val scene = UIApplication.sharedApplication.connectedScenes.firstOrNull() as? platform.UIKit.UIWindowScene
+    val rootVc = scene?.windows?.firstOrNull { (it as? platform.UIKit.UIWindow)?.isKeyWindow() == true }
+        ?.let { (it as platform.UIKit.UIWindow).rootViewController }
+        ?: UIApplication.sharedApplication.keyWindow?.rootViewController
+        ?: return
+    // Поверх уже открытого (шторки, модалки) – иначе present молча не сработает.
+    var top: platform.UIKit.UIViewController = rootVc
+    while (true) top = top.presentedViewController ?: break
+    val items = listOfNotNull(text.takeIf { it.isNotBlank() }, NSURL.URLWithString(url) ?: url)
+    top.presentViewController(UIActivityViewController(items, null), animated = true, completion = null)
+}
+
 actual fun copyText(text: String) {
     platform.UIKit.UIPasteboard.generalPasteboard.string = text
 }

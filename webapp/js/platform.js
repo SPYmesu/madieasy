@@ -173,8 +173,17 @@ export const backButton = isTelegram
 /** Страница открыта в WebView приложения: оно добавляет `?native=1`. */
 export const isAppWebView = new URLSearchParams(location.search).get('native') === '1';
 
+/** Версия мостика из `?bridge=` (webAppQuery в WebView.kt): 2 – есть share. Приложения 1.0.x его не передают. */
+const bridgeVersion = Number(new URLSearchParams(location.search).get('bridge')) || 1;
+
 export const appBridge = {
     get available() { return !!(window.MadiEasyApp || window.webkit?.messageHandlers?.madiEasy); },
+    /** Системное «Поделиться» приложения: в WebView нет navigator.share. */
+    get canShare() { return this.available && bridgeVersion >= 2; },
+    share(text, url) {
+        if (window.MadiEasyApp) window.MadiEasyApp.share(text, url);
+        else window.webkit.messageHandlers.madiEasy.postMessage('share:' + url + '\n' + text);
+    },
     open(hash) {
         if (window.MadiEasyApp) window.MadiEasyApp.open(hash);
         else window.webkit.messageHandlers.madiEasy.postMessage('open:' + hash);

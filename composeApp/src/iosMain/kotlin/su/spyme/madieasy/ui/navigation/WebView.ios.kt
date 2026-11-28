@@ -17,6 +17,7 @@ import platform.WebKit.WKNavigationAction
 import platform.WebKit.WKNavigationActionPolicy
 import platform.WebKit.WKNavigationDelegateProtocol
 import su.spyme.madieasy.openUrl
+import su.spyme.madieasy.shareLink
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerProtocol
 import platform.WebKit.WKUserContentController
@@ -90,13 +91,18 @@ private fun createWebView(holder: WebViewHolder, withBridge: Boolean): WKWebView
     val pagePrefs = WKWebpagePreferences().apply { allowsContentJavaScript = true }
     val config = WKWebViewConfiguration().apply { defaultWebpagePreferences = pagePrefs }
     if (withBridge) {
-        // window.webkit.messageHandlers.madiEasy.postMessage('back' | 'open:#/nav?…')
+        // window.webkit.messageHandlers.madiEasy.postMessage('back' | 'open:#/nav?…' | 'share:<url>\n<текст>')
         val handler = object : NSObject(), WKScriptMessageHandlerProtocol {
             override fun userContentController(
                 userContentController: WKUserContentController,
                 didReceiveScriptMessage: WKScriptMessage,
             ) {
                 val body = didReceiveScriptMessage.body as? String ?: return
+                if (body.startsWith("share:")) {
+                    val payload = body.removePrefix("share:")
+                    shareLink(text = payload.substringAfter('\n', ""), url = payload.substringBefore('\n'))
+                    return
+                }
                 val bridge = holder.bridge ?: return
                 if (body == "back") bridge.onBack()
                 else if (body.startsWith("open:")) bridge.onOpen(body.removePrefix("open:"))

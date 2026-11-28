@@ -42,27 +42,61 @@ fun NavigationScreen(
     group: ScheduleSubject.FullTimeGroup?,
     language: String,
     onBack: (() -> Unit)?,
-    /** [NavigationRoute] или [TeacherScheduleRoute]. */
+    /** Нативный маршрут из [parseBridgeHash]. */
     onOpen: (Any) -> Unit,
 ) {
     val s = LocalStrings.current
     TrackScreenView("Navigation")
+    val params = listOfNotNull(
+        from?.takeIf { it.isNotBlank() }?.let { "from=" + it.encodeURLParameter() },
+        to?.takeIf { it.isNotBlank() }?.let { "to=" + it.encodeURLParameter() },
+        building?.takeIf { it.isNotBlank() }?.let { "building=" + it.encodeURLParameter() },
+    )
+    // from/to – квери самого хэш-роута (#/nav?from=…).
+    val hash = if (params.isEmpty()) "#/nav" else "#/nav?" + params.joinToString("&")
+    BridgeWebScreen(hash, group, language, s.navFloorLoadFailed, onBack, onOpen)
+}
 
+/**
+ * Экран webapp без нативного двойника ([WebPageRoute]): та же страница с
+ * мостиком, что у навигатора, – шапку и «назад» рисует она сама.
+ */
+@Composable
+fun WebPageScreen(
+    hash: String,
+    group: ScheduleSubject.FullTimeGroup?,
+    language: String,
+    onBack: () -> Unit,
+    onOpen: (Any) -> Unit,
+) {
+    TrackScreenView("WebPage")
+    BridgeWebScreen(hash, group, language, LocalStrings.current.text("pageLoadFailed"), onBack, onOpen)
+}
+
+@Composable
+private fun BridgeWebScreen(
+    hash: String,
+    group: ScheduleSubject.FullTimeGroup?,
+    language: String,
+    errorTitle: String,
+    onBack: (() -> Unit)?,
+    onOpen: (Any) -> Unit,
+) {
     val palette = MaterialTheme.colorScheme.toUrlPalette()
     // Стрелка «назад» — по первому показу экрана. При смене вкладки App.kt
     // сразу меняет текущую вкладку, и уходящий навигатор на время анимации
     // получал стрелку: адрес менялся, и страница грузилась заново — и при
     // уходе, и при возврате.
     val hasBack = remember { onBack != null }
-    val url = remember(from, to, building, group, language, palette) {
-        buildNavUrl(from, to, building, group, language, palette, hasBack = hasBack)
+    val url = remember(hash, group, language, palette) {
+        buildBridgeUrl(hash, group, language, palette, hasBack = hasBack)
     }
     val currentOnBack by rememberUpdatedState(onBack)
     val currentOnOpen by rememberUpdatedState(onOpen)
     val bridge = remember {
         WebBridge(
             onBack = { currentOnBack?.invoke() },
-            onOpen = { hash -> parseBridgeHash(hash)?.let { currentOnOpen(it) } },
+            onOpen = { target -> parseBridgeHash(target)?.let { currentOnOpen(it) } },
         )
     }
     var lastError by remember(url) { mutableStateOf<String?>(null) }
@@ -79,7 +113,7 @@ fun NavigationScreen(
             onError = { lastError = it },
             bridge = bridge,
         )
-        lastError?.let { WebLoadError(s.navFloorLoadFailed, it, url) }
+        lastError?.let { WebLoadError(errorTitle, it, url) }
     }
 }
 
@@ -93,53 +127,74 @@ private fun ColorScheme.toUrlPalette(): String = listOf(
     outline, outlineVariant,
 ).joinToString("-") { (it.toArgb() and 0xFFFFFF).toString(16).padStart(6, '0') }
 
-private fun buildNavUrl(
-    from: String?,
-    to: String?,
-    building: String?,
+private fun buildBridgeUrl(
+    hash: String,
     group: ScheduleSubject.FullTimeGroup?,
     language: String,
     palette: String,
     hasBack: Boolean,
-): String {
-    val params = listOfNotNull(
-        from?.takeIf { it.isNotBlank() }?.let { "from=" + it.encodeURLParameter() },
-        to?.takeIf { it.isNotBlank() }?.let { "to=" + it.encodeURLParameter() },
-        building?.takeIf { it.isNotBlank() }?.let { "building=" + it.encodeURLParameter() },
-    )
-    return buildString {
-        append(BuildInfo.NAV_WEBAPP_URL.trimEnd('/'))
-        // native=1 — страница внутри приложения, shell=1 — шапку рисует она
-        // сама, back=1 — у экрана есть куда вернуться. Это квери до «#»;
-        // from/to — уже квери самого хэш-роута (#/nav?from=…).
-        append("/?").append(webAppQuery()).append("&shell=1")
-        if (hasBack) append("&back=1")
-        append("&lang=").append(language)
-        append("&palette=").append(palette)
-        if (group != null) append("&group=${group.id}&name=${group.name.encodeURLParameter()}")
-        append("#/nav")
-        if (params.isNotEmpty()) append('?').append(params.joinToString("&"))
-    }
+): String = buildString {
+    append(BuildInfo.NAV_WEBAPP_URL.trimEnd('/'))
+    // native=1 – страница внутри приложения, shell=1 – шапку рисует она
+    // сама, back=1 – у экрана есть куда вернуться. Это квери до «#».
+    append("/?").append(webAppQuery()).append("&shell=1")
+    if (hasBack) append("&back=1")
+    append("&lang=").append(language)
+    append("&palette=").append(palette)
+    if (group != null) append("&group=${group.id}&name=${group.name.encodeURLParameter()}")
+    append(hash)
 }
+
+private fun queryParams(query: String): Map<String, String> = query.split('&')
+    .filter { '=' in it }
+    .associate { it.substringBefore('=') to it.substringAfter('=').decodeURLQueryComponent(plusIsSpace = true) }
+
+/** Экраны webapp (`registerScreens` в webapp/js/main.js), у которых есть нативный двойник без параметров. */
+private val NATIVE_SCREENS: Map<String, Any> = mapOf(
+    "/settings/appearance" to AppearanceRoute,
+    "/settings/appearance/editor" to CustomThemeEditorRoute,
+    "/settings/exams" to ExamScheduleRoute,
+    "/settings/calendar" to CalendarRoute,
+    "/settings/calendar/setup" to CalendarSetupRoute,
+    "/settings/curriculum" to CurriculumRoute,
+    "/settings/curriculum/setup" to CurriculumSetupRoute,
+    "/settings/compare" to CompareScheduleRoute,
+    "/settings/room" to RoomSearchRoute,
+    "/settings/privacy" to PrivacyPolicyRoute,
+    "/news" to NewsRoute,
+    "/ratings" to RatingsRoute,
+)
+
+/** Корни вкладок и выбор группы: из навигатора на них не переходят, остаёмся на месте. */
+private val ROOT_SCREENS = setOf("/", "/schedule", "/groups", "/settings")
 
 /**
  * Адрес из мостика → нативный экран: `#/nav?from=…&to=…` — навигатор,
  * `#/settings/teacher/<id>?name=…&ftName=…&exKey=…` (`teacherHref` в
- * webapp/js/subject.js, id «_» — очного нет) — расписание преподавателя.
- * Чужие адреса — null.
+ * webapp/js/subject.js, id «_» – очного нет) – расписание преподавателя,
+ * экраны из [NATIVE_SCREENS] – их нативные двойники. Остальное – тот же
+ * адрес в [WebPageRoute]; корни вкладок и битые адреса – null.
  */
 internal fun parseBridgeHash(hash: String): Any? {
-    val path = hash.removePrefix("#").substringBefore('?')
-    val params = hash.substringAfter('?', "").split('&')
-        .filter { '=' in it }
-        .associate { it.substringBefore('=') to it.substringAfter('=').decodeURLQueryComponent(plusIsSpace = true) }
-    if (path == "/nav") return NavigationRoute(from = params["from"], to = params["to"], building = params["building"])
-    val teacherId = path.removePrefix("/settings/teacher/").takeIf { it != path && '/' !in it } ?: return null
-    val name = params["name"]?.takeIf { it.isNotBlank() } ?: return null
-    return TeacherScheduleRoute(
-        displayName = name,
-        fullTimeId = teacherId.toIntOrNull() ?: -1,
-        fullTimeName = params["ftName"].orEmpty(),
-        extramuralKey = params["exKey"].orEmpty(),
-    )
+    val path = hash.removePrefix("#").substringBefore('?').trimEnd('/').ifEmpty { "/" }
+    val params = queryParams(hash.substringAfter('?', ""))
+    if (path in ROOT_SCREENS) return null
+    NATIVE_SCREENS[path]?.let { return it }
+    when (path) {
+        "/nav" -> return NavigationRoute(from = params["from"], to = params["to"], building = params["building"])
+        "/materials" -> return MaterialsRoute(params["kafedra"].orEmpty())
+        "/settings/teacher-search" -> return TeacherSearchRoute(params["query"].orEmpty())
+    }
+    val teacherId = path.removePrefix("/settings/teacher/").takeIf { it != path }
+    if (teacherId != null) {
+        if ('/' in teacherId) return null
+        val name = params["name"]?.takeIf { it.isNotBlank() } ?: return null
+        return TeacherScheduleRoute(
+            displayName = name,
+            fullTimeId = teacherId.toIntOrNull() ?: -1,
+            fullTimeName = params["ftName"].orEmpty(),
+            extramuralKey = params["exKey"].orEmpty(),
+        )
+    }
+    return WebPageRoute("#" + hash.removePrefix("#"))
 }

@@ -10,6 +10,9 @@ expect fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient
 
 expect fun shareText(text: String, fileName: String)
 
+/** Системное «Поделиться» ссылкой; [text] – подпись перед ней. */
+expect fun shareLink(text: String, url: String)
+
 expect fun copyText(text: String)
 
 expect fun requestNotificationPermission()

@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import su.spyme.madieasy.shareLink
 
 /**
  * WebView экрана, пока экран в стеке. NavHost убирает экран из композиции
@@ -158,6 +159,10 @@ private fun createWebView(
 
             @JavascriptInterface
             fun open(hash: String) { main.post { holder.bridge?.let { it.onOpen(hash) } } }
+
+            // В WebView нет navigator.share – системное «Поделиться» даёт приложение.
+            @JavascriptInterface
+            fun share(text: String, url: String) { main.post { shareLink(text, url) } }
         }, "MadiEasyApp")
     }
     tag = url

@@ -119,6 +119,8 @@ import su.spyme.madieasy.ui.navigation.ScheduleRoute
 import su.spyme.madieasy.ui.navigation.SettingsRoute
 import su.spyme.madieasy.ui.navigation.TeacherSearchRoute
 import su.spyme.madieasy.ui.navigation.TeacherScheduleRoute
+import su.spyme.madieasy.ui.navigation.WebPageRoute
+import su.spyme.madieasy.ui.navigation.WebPageScreen
 import su.spyme.madieasy.ui.schedule.ScheduleScreen
 import su.spyme.madieasy.ui.setup.StudySetupScreen
 import su.spyme.madieasy.ui.schedule.ScheduleViewModel
@@ -686,7 +688,18 @@ fun App() {
                             )
                         }
                     }
+
+                    composable<WebPageRoute> { backStackEntry ->
+                        WebPageScreen(
+                            hash = backStackEntry.toRoute<WebPageRoute>().hash,
+                            group = selectedSubject as? ScheduleSubject.FullTimeGroup,
+                            language = settings.language.code,
+                            onBack = { navController.popBackStack() },
+                            onOpen = { navController.navigate(it) },
+                        )
+                    }
                 }
+
 
                 AnimatedVisibility(
                     visible = barVisible,

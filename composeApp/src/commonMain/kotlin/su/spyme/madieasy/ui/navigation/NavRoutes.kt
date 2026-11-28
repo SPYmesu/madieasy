@@ -69,3 +69,11 @@ data class NavigationRoute(
     val to: String? = null,
     val building: String? = null,
 )
+
+/**
+ * Экран webapp, у которого нет нативного двойника: навигатор просит его
+ * через мостик (`#/news/<slug>` и экраны, которых в приложении ещё нет).
+ * Так новые кнопки навигатора работают без релиза.
+ */
+@Serializable
+data class WebPageRoute(val hash: String)

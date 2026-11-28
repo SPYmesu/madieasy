@@ -54,7 +54,14 @@ class NavigationHelpersTest {
             TeacherScheduleRoute(displayName = "Z9", extramuralKey = "Z9 (Кафедра)"),
             parseBridgeHash("#/settings/teacher/_?name=Z9&exKey=Z9+%28%D0%9A%D0%B0%D1%84%D0%B5%D0%B4%D1%80%D0%B0%29"),
         )
+        assertEquals(MaterialsRoute("Кафедра"), parseBridgeHash("#/materials?kafedra=%D0%9A%D0%B0%D1%84%D0%B5%D0%B4%D1%80%D0%B0"))
+        assertEquals(TeacherSearchRoute("x"), parseBridgeHash("#/settings/teacher-search?query=x"))
+        assertEquals(RoomSearchRoute, parseBridgeHash("#/settings/room"))
+        // Корни вкладок – остаёмся на месте, а не открываем webapp поверх приложения.
         assertEquals(null, parseBridgeHash("#/settings"))
-        assertEquals(null, parseBridgeHash("#/settings/teacher-search?query=x"))
+        assertEquals(null, parseBridgeHash("#/"))
+        // Экрана нет в приложении – та же страница webapp в WebView.
+        assertEquals(WebPageRoute("#/news/winter?x=1"), parseBridgeHash("#/news/winter?x=1"))
     }
+
 }
