@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 /** Полезные точки («ближайший туалет») и карточка кабинета с кафедрой. */
 class NavigationPoiTest {
 
-    private val service = NavigationService.fromClasspath("navigation")
+    private val service = NavigationService.fromClasspath("nav-fixture")
 
     private fun nearestFrom(from: String, category: String): String {
         val out = service.route(from, NEAREST_PREFIX + category)

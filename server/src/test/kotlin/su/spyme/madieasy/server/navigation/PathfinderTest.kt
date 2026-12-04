@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 
 class PathfinderTest {
 
-    private val data = DataLoader.fromClasspath("navigation")
+    private val data = DataLoader.fromClasspath("nav-fixture")
     private val pathfinder = Pathfinder(data.graph)
 
     @Test

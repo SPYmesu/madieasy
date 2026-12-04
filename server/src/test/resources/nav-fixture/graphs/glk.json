@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "buildingId": "glk",
+  "nodes": [
+    { "id": "room-101-glk",        "kind": "room",     "floor": 1, "x": 140, "y": 280 },
+    { "id": "room-102-glk",        "kind": "room",     "floor": 1, "x": 300, "y": 280 },
+    { "id": "room-103-glk",        "kind": "room",     "floor": 1, "x": 140, "y": 360 },
+    { "id": "room-104-glk",        "kind": "room",     "floor": 1, "x": 300, "y": 360 },
+    { "id": "entry-102-b-glk",     "kind": "junction", "floor": 1, "x": 380, "y": 280, "entryOf": "room-102-glk" },
+
+    { "id": "room-201-glk",        "kind": "room",     "floor": 2, "x": 140, "y": 280 },
+    { "id": "room-202-glk",        "kind": "room",     "floor": 2, "x": 300, "y": 280 },
+    { "id": "actovy-zal-glk",      "kind": "room",     "floor": 2, "x": 600, "y": 360 },
+
+    { "id": "door-101-103-glk",         "kind": "junction", "floor": 1, "x": 140, "y": 320 },
+    { "id": "door-102-104-glk",         "kind": "junction", "floor": 1, "x": 300, "y": 320 },
+    { "id": "corr-glk-1f-junction-a",   "kind": "junction", "floor": 1, "x": 400, "y": 320 },
+    { "id": "corr-glk-1f-anchor-520",   "kind": "junction", "floor": 1, "x": 520, "y": 320 },
+    { "id": "corr-glk-1f-anchor-610",   "kind": "junction", "floor": 1, "x": 610, "y": 320 },
+    { "id": "corr-glk-1f-anchor-690",   "kind": "junction", "floor": 1, "x": 690, "y": 320 },
+    { "id": "corr-glk-1f-junction-b",   "kind": "junction", "floor": 1, "x": 400, "y": 500 },
+
+    { "id": "door-201-glk",             "kind": "junction", "floor": 2, "x": 140, "y": 320 },
+    { "id": "door-202-glk",             "kind": "junction", "floor": 2, "x": 300, "y": 320 },
+    { "id": "corr-glk-2f-junction-a",   "kind": "junction", "floor": 2, "x": 400, "y": 320 },
+    { "id": "corr-glk-2f-anchor-520",   "kind": "junction", "floor": 2, "x": 520, "y": 320 },
+    { "id": "corr-glk-2f-junction-b",   "kind": "junction", "floor": 2, "x": 610, "y": 320 },
+    { "id": "corr-glk-2f-anchor-690",   "kind": "junction", "floor": 2, "x": 690, "y": 320 },
+
+    { "id": "stairs-glk-a",        "kind": "stairs",   "floors": [1, 2], "x": 520, "y": 280 },
+    { "id": "elev-glk-a",          "kind": "elevator", "floors": [1, 2], "x": 610, "y": 280, "working": true, "upTo": 2 },
+    { "id": "elev-glk-b",          "kind": "elevator", "floors": [1, 2], "x": 690, "y": 280, "working": false },
+
+    { "id": "main-entrance-glk",   "kind": "entrance", "floor": 1, "x": 400, "y": 540, "isMain": true },
+
+    { "id": "bridge-glk-2-to-nk",  "kind": "bridge",   "floor": 2, "x": 740, "y": 320 },
+    { "id": "poi-wc-m-1-glk-1f",   "kind": "poi", "category": "wc-m", "floor": 1, "x": 690, "y": 300 },
+    { "id": "poi-wc-f-1-glk-1f",   "kind": "poi", "category": "wc-f", "floor": 1, "x": 140, "y": 300 },
+    { "id": "poi-wc-m-2-glk-2f",   "kind": "poi", "category": "wc-m", "floor": 2, "x": 140, "y": 300 }
+  ],
+  "edges": [
+    { "a": "room-101-glk",          "b": "door-101-103-glk",         "kind": "corridor", "lengthM": 4 },
+    { "a": "room-103-glk",          "b": "door-101-103-glk",         "kind": "corridor", "lengthM": 4 },
+    { "a": "room-102-glk",          "b": "door-102-104-glk",         "kind": "corridor", "lengthM": 4 },
+    { "a": "room-104-glk",          "b": "door-102-104-glk",         "kind": "corridor", "lengthM": 4 },
+    { "a": "door-101-103-glk",      "b": "door-102-104-glk",         "kind": "corridor", "lengthM": 16 },
+    { "a": "door-102-104-glk",      "b": "corr-glk-1f-junction-a",   "kind": "corridor", "lengthM": 10 },
+    { "a": "entry-102-b-glk",       "b": "corr-glk-1f-junction-a",   "kind": "corridor", "lengthM": 2 },
+    { "a": "corr-glk-1f-junction-a","b": "corr-glk-1f-anchor-520",   "kind": "corridor", "lengthM": 12 },
+    { "a": "corr-glk-1f-anchor-520","b": "stairs-glk-a:1",           "kind": "corridor", "lengthM": 4 },
+    { "a": "corr-glk-1f-anchor-520","b": "corr-glk-1f-anchor-610",   "kind": "corridor", "lengthM": 9 },
+    { "a": "corr-glk-1f-anchor-610","b": "elev-glk-a:1",             "kind": "corridor", "lengthM": 4 },
+    { "a": "corr-glk-1f-anchor-610","b": "corr-glk-1f-anchor-690",   "kind": "corridor", "lengthM": 8 },
+    { "a": "corr-glk-1f-anchor-690","b": "elev-glk-b:1",             "kind": "corridor", "lengthM": 4 },
+    { "a": "corr-glk-1f-junction-a","b": "corr-glk-1f-junction-b",   "kind": "corridor", "lengthM": 18 },
+    { "a": "corr-glk-1f-junction-b","b": "main-entrance-glk",        "kind": "corridor", "lengthM": 8 },
+
+    { "a": "room-201-glk",          "b": "door-201-glk",             "kind": "corridor", "lengthM": 4 },
+    { "a": "room-202-glk",          "b": "door-202-glk",             "kind": "corridor", "lengthM": 4 },
+    { "a": "door-201-glk",          "b": "door-202-glk",             "kind": "corridor", "lengthM": 16 },
+    { "a": "door-202-glk",          "b": "corr-glk-2f-junction-a",   "kind": "corridor", "lengthM": 10 },
+    { "a": "corr-glk-2f-junction-a","b": "corr-glk-2f-anchor-520",   "kind": "corridor", "lengthM": 12 },
+    { "a": "corr-glk-2f-anchor-520","b": "stairs-glk-a:2",           "kind": "corridor", "lengthM": 4 },
+    { "a": "corr-glk-2f-anchor-520","b": "corr-glk-2f-junction-b",   "kind": "corridor", "lengthM": 9 },
+    { "a": "corr-glk-2f-junction-b","b": "elev-glk-a:2",             "kind": "corridor", "lengthM": 4 },
+    { "a": "corr-glk-2f-junction-b","b": "actovy-zal-glk",           "kind": "corridor", "lengthM": 4 },
+    { "a": "corr-glk-2f-junction-b","b": "bridge-glk-2-to-nk",       "kind": "corridor", "lengthM": 13 },
+    { "a": "corr-glk-2f-junction-b","b": "corr-glk-2f-anchor-690",   "kind": "corridor", "lengthM": 8 },
+    { "a": "corr-glk-2f-anchor-690","b": "elev-glk-b:2",             "kind": "corridor", "lengthM": 4 },
+    { "a": "poi-wc-m-1-glk-1f",     "b": "corr-glk-1f-anchor-690",   "kind": "corridor", "lengthM": 2 },
+    { "a": "poi-wc-f-1-glk-1f",     "b": "door-101-103-glk",         "kind": "corridor", "lengthM": 2 },
+    { "a": "poi-wc-m-2-glk-2f",     "b": "door-201-glk",             "kind": "corridor", "lengthM": 2 }
+  ]
+}

@@ -167,7 +167,7 @@ class AppEventsLogTest {
 
     @Test
     fun `неудачный резолв навигации пишется событием сервера`() {
-        val service = NavigationService.fromClasspath("navigation")
+        val service = NavigationService.fromClasspath("nav-fixture")
         val lines = captureLog("AppEvents") {
             testApplication {
                 application {

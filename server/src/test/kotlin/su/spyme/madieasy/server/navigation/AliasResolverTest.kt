@@ -6,7 +6,7 @@ import kotlin.test.assertIs
 
 class AliasResolverTest {
 
-    private val data = DataLoader.fromClasspath("navigation")
+    private val data = DataLoader.fromClasspath("nav-fixture")
     private val resolver = AliasResolver(data.graph)
 
     @Test

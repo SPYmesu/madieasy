@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
 
 class NavigationQrRouteTest {
 
-    private val service = NavigationService.fromClasspath("navigation")
+    private val service = NavigationService.fromClasspath("nav-fixture")
     private val baseUrl = "https://madieasy.example"
 
     private fun ApplicationTestBuilder.configure() {

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "buildingId": "nk",
+  "nodes": [
+    { "id": "room-101-nk",            "kind": "room",     "floor": 1, "x": 140, "y": 280 },
+    { "id": "room-102-nk",            "kind": "room",     "floor": 1, "x": 300, "y": 280 },
+    { "id": "room-103-nk",            "kind": "room",     "floor": 1, "x": 140, "y": 360 },
+    { "id": "room-104-nk",            "kind": "room",     "floor": 1, "x": 300, "y": 360 },
+
+    { "id": "room-201-nk",            "kind": "room",     "floor": 2, "x": 140, "y": 280 },
+    { "id": "room-202-nk",            "kind": "room",     "floor": 2, "x": 300, "y": 280 },
+    { "id": "room-203-nk",            "kind": "room",     "floor": 2, "x": 140, "y": 360 },
+    { "id": "room-204-nk",            "kind": "room",     "floor": 2, "x": 300, "y": 360 },
+
+    { "id": "door-101-103-nk",        "kind": "junction", "floor": 1, "x": 140, "y": 320 },
+    { "id": "door-102-104-nk",        "kind": "junction", "floor": 1, "x": 300, "y": 320 },
+    { "id": "corr-nk-1f-junction-a",  "kind": "junction", "floor": 1, "x": 400, "y": 320 },
+    { "id": "corr-nk-1f-anchor-520",  "kind": "junction", "floor": 1, "x": 520, "y": 320 },
+    { "id": "corr-nk-1f-junction-c",  "kind": "junction", "floor": 1, "x": 600, "y": 320 },
+    { "id": "corr-nk-1f-junction-b",  "kind": "junction", "floor": 1, "x": 400, "y": 500 },
+
+    { "id": "door-201-203-nk",        "kind": "junction", "floor": 2, "x": 140, "y": 320 },
+    { "id": "door-202-204-nk",        "kind": "junction", "floor": 2, "x": 300, "y": 320 },
+    { "id": "corr-nk-2f-junction-a",  "kind": "junction", "floor": 2, "x": 400, "y": 320 },
+    { "id": "corr-nk-2f-anchor-520",  "kind": "junction", "floor": 2, "x": 520, "y": 320 },
+
+    { "id": "stairs-nk-a",            "kind": "stairs",   "floors": [1, 2], "x": 520, "y": 280 },
+
+    { "id": "main-entrance-nk",       "kind": "entrance", "floor": 1, "x": 400, "y": 540, "isMain": true },
+
+    { "id": "bridge-nk-1-to-glk",     "kind": "bridge",   "floor": 1, "x": 740, "y": 320 }
+  ],
+  "edges": [
+    { "a": "room-101-nk",           "b": "door-101-103-nk",        "kind": "corridor", "lengthM": 4 },
+    { "a": "room-103-nk",           "b": "door-101-103-nk",        "kind": "corridor", "lengthM": 4 },
+    { "a": "room-102-nk",           "b": "door-102-104-nk",        "kind": "corridor", "lengthM": 4 },
+    { "a": "room-104-nk",           "b": "door-102-104-nk",        "kind": "corridor", "lengthM": 4 },
+    { "a": "door-101-103-nk",       "b": "door-102-104-nk",        "kind": "corridor", "lengthM": 16 },
+    { "a": "door-102-104-nk",       "b": "corr-nk-1f-junction-a",  "kind": "corridor", "lengthM": 10 },
+    { "a": "corr-nk-1f-junction-a", "b": "corr-nk-1f-anchor-520",  "kind": "corridor", "lengthM": 12 },
+    { "a": "corr-nk-1f-anchor-520", "b": "stairs-nk-a:1",          "kind": "corridor", "lengthM": 4 },
+    { "a": "corr-nk-1f-anchor-520", "b": "corr-nk-1f-junction-c",  "kind": "corridor", "lengthM": 8 },
+    { "a": "corr-nk-1f-junction-c", "b": "bridge-nk-1-to-glk",     "kind": "corridor", "lengthM": 14 },
+    { "a": "corr-nk-1f-junction-a", "b": "corr-nk-1f-junction-b",  "kind": "corridor", "lengthM": 18 },
+    { "a": "corr-nk-1f-junction-b", "b": "main-entrance-nk",       "kind": "corridor", "lengthM": 8 },
+
+    { "a": "room-201-nk",           "b": "door-201-203-nk",        "kind": "corridor", "lengthM": 4 },
+    { "a": "room-203-nk",           "b": "door-201-203-nk",        "kind": "corridor", "lengthM": 4 },
+    { "a": "room-202-nk",           "b": "door-202-204-nk",        "kind": "corridor", "lengthM": 4 },
+    { "a": "room-204-nk",           "b": "door-202-204-nk",        "kind": "corridor", "lengthM": 4 },
+    { "a": "door-201-203-nk",       "b": "door-202-204-nk",        "kind": "corridor", "lengthM": 16 },
+    { "a": "door-202-204-nk",       "b": "corr-nk-2f-junction-a",  "kind": "corridor", "lengthM": 10 },
+    { "a": "corr-nk-2f-junction-a", "b": "corr-nk-2f-anchor-520",  "kind": "corridor", "lengthM": 12 },
+    { "a": "corr-nk-2f-anchor-520", "b": "stairs-nk-a:2",          "kind": "corridor", "lengthM": 4 }
+  ]
+}

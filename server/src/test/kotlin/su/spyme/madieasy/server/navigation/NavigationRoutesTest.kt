@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 
 class NavigationRoutesTest {
 
-    private val service = NavigationService.fromClasspath("navigation")
+    private val service = NavigationService.fromClasspath("nav-fixture")
     private val lenient = Json { ignoreUnknownKeys = true }
 
     @Test

@@ -7,11 +7,11 @@ import kotlin.test.assertNull
 /** Точки на стыке слоёв маршрута: у каждого слоя своя система координат. */
 class PolylineProjectionTest {
 
-    private val service = NavigationService.fromClasspath("navigation")
+    private val service = NavigationService.fromClasspath("nav-fixture")
 
-    private val yard = Node("yard-1", NodeKind.YARD_JUNCTION, null, null, 218.8, 426.8)
-    private val glkEntrance = Node("entrance-glk-a-1f", NodeKind.ENTRANCE, "glk", 1, 1010.3, 607.4, campusX = 192.3, campusY = 375.9)
-    private val nkBridge = Node("bridge-nk-1-to-glk", NodeKind.BRIDGE, "nk", 1, 740.0, 320.0, campusX = 22.5, campusY = 234.0)
+    private val yard = Node("yard-1", NodeKind.YARD_JUNCTION, null, null, 290.0, 392.0)
+    private val glkEntrance = Node("entrance-glk-a-1f", NodeKind.ENTRANCE, "glk", 1, 1000.0, 600.0, campusX = 120.0, campusY = 300.0)
+    private val nkBridge = Node("bridge-nk-1-to-glk", NodeKind.BRIDGE, "nk", 1, 740.0, 320.0, campusX = 50.0, campusY = 230.0)
     private val glkStairs = Node("stairs-glk-a:1", NodeKind.STAIRS, "glk", 1, 500.0, 300.0)
 
     @Test
@@ -21,7 +21,7 @@ class PolylineProjectionTest {
 
     @Test
     fun `вход корпуса ложится на двор кампусными координатами`() {
-        assertEquals(192.3 to 375.9, service.projectOnto(glkEntrance, "campus"))
+        assertEquals(120.0 to 300.0, service.projectOnto(glkEntrance, "campus"))
     }
 
     @Test

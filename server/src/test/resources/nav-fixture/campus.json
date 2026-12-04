@@ -1,0 +1,317 @@
+{
+ "version": 1,
+ "nodes": [
+  {
+   "id": "main-entrance-glk",
+   "kind": "entrance",
+   "building": "glk",
+   "floor": 1,
+   "x": 300.0,
+   "y": 400.0
+  },
+  {
+   "id": "main-entrance-lab",
+   "kind": "entrance",
+   "building": "lab",
+   "floor": 1,
+   "x": 200.0,
+   "y": 200.0
+  },
+  {
+   "id": "main-entrance-nk",
+   "kind": "entrance",
+   "building": "nk",
+   "floor": 1,
+   "x": 40.0,
+   "y": 150.0
+  },
+  {
+   "id": "yard-1",
+   "kind": "junction",
+   "x": 290.0,
+   "y": 377.0
+  },
+  {
+   "id": "yard-2",
+   "kind": "junction",
+   "x": 280.0,
+   "y": 354.0
+  },
+  {
+   "id": "yard-3",
+   "kind": "junction",
+   "x": 270.0,
+   "y": 331.0
+  },
+  {
+   "id": "yard-4",
+   "kind": "junction",
+   "x": 260.0,
+   "y": 308.0
+  },
+  {
+   "id": "yard-5",
+   "kind": "junction",
+   "x": 250.0,
+   "y": 360.0
+  },
+  {
+   "id": "yard-6",
+   "kind": "junction",
+   "x": 240.0,
+   "y": 337.0
+  },
+  {
+   "id": "yard-7",
+   "kind": "junction",
+   "x": 230.0,
+   "y": 314.0
+  },
+  {
+   "id": "yard-8",
+   "kind": "junction",
+   "x": 220.0,
+   "y": 291.0
+  },
+  {
+   "id": "yard-9",
+   "kind": "junction",
+   "x": 210.0,
+   "y": 268.0
+  },
+  {
+   "id": "yard-10",
+   "kind": "junction",
+   "x": 200.0,
+   "y": 320.0
+  },
+  {
+   "id": "yard-11",
+   "kind": "junction",
+   "x": 190.0,
+   "y": 297.0
+  },
+  {
+   "id": "yard-12",
+   "kind": "junction",
+   "x": 180.0,
+   "y": 274.0
+  },
+  {
+   "id": "yard-13",
+   "kind": "junction",
+   "x": 170.0,
+   "y": 251.0
+  },
+  {
+   "id": "yard-14",
+   "kind": "junction",
+   "x": 160.0,
+   "y": 228.0
+  },
+  {
+   "id": "yard-15",
+   "kind": "junction",
+   "x": 150.0,
+   "y": 280.0
+  },
+  {
+   "id": "yard-16",
+   "kind": "junction",
+   "x": 140.0,
+   "y": 257.0
+  },
+  {
+   "id": "yard-17",
+   "kind": "junction",
+   "x": 130.0,
+   "y": 234.0
+  },
+  {
+   "id": "yard-18",
+   "kind": "junction",
+   "x": 120.0,
+   "y": 211.0
+  },
+  {
+   "id": "yard-19",
+   "kind": "junction",
+   "x": 110.0,
+   "y": 188.0
+  },
+  {
+   "id": "yard-20",
+   "kind": "junction",
+   "x": 100.0,
+   "y": 240.0
+  },
+  {
+   "id": "yard-21",
+   "kind": "junction",
+   "x": 90.0,
+   "y": 217.0
+  },
+  {
+   "id": "bridge-glk-2-to-nk",
+   "kind": "bridge",
+   "building": "glk",
+   "floor": 2,
+   "x": 60.0,
+   "y": 260.0
+  },
+  {
+   "id": "bridge-nk-1-to-glk",
+   "kind": "bridge",
+   "building": "nk",
+   "floor": 1,
+   "x": 50.0,
+   "y": 230.0
+  }
+ ],
+ "edges": [
+  {
+   "a": "main-entrance-glk",
+   "b": "yard-1",
+   "kind": "outdoor",
+   "lengthM": 1
+  },
+  {
+   "a": "yard-1",
+   "b": "yard-2",
+   "kind": "outdoor",
+   "lengthM": 3
+  },
+  {
+   "a": "yard-2",
+   "b": "yard-3",
+   "kind": "outdoor",
+   "lengthM": 15
+  },
+  {
+   "a": "yard-3",
+   "b": "yard-4",
+   "kind": "outdoor",
+   "lengthM": 14
+  },
+  {
+   "a": "yard-4",
+   "b": "yard-5",
+   "kind": "outdoor",
+   "lengthM": 9
+  },
+  {
+   "a": "yard-5",
+   "b": "yard-6",
+   "kind": "outdoor",
+   "lengthM": 5
+  },
+  {
+   "a": "yard-6",
+   "b": "yard-7",
+   "kind": "outdoor",
+   "lengthM": 4
+  },
+  {
+   "a": "yard-7",
+   "b": "yard-8",
+   "kind": "outdoor",
+   "lengthM": 28
+  },
+  {
+   "a": "yard-8",
+   "b": "yard-9",
+   "kind": "outdoor",
+   "lengthM": 20
+  },
+  {
+   "a": "yard-9",
+   "b": "yard-10",
+   "kind": "outdoor",
+   "lengthM": 6
+  },
+  {
+   "a": "yard-10",
+   "b": "yard-11",
+   "kind": "outdoor",
+   "lengthM": 7
+  },
+  {
+   "a": "yard-11",
+   "b": "yard-12",
+   "kind": "outdoor",
+   "lengthM": 18
+  },
+  {
+   "a": "yard-12",
+   "b": "yard-13",
+   "kind": "outdoor",
+   "lengthM": 9
+  },
+  {
+   "a": "yard-13",
+   "b": "yard-14",
+   "kind": "outdoor",
+   "lengthM": 4
+  },
+  {
+   "a": "yard-14",
+   "b": "yard-15",
+   "kind": "outdoor",
+   "lengthM": 23
+  },
+  {
+   "a": "yard-15",
+   "b": "main-entrance-lab",
+   "kind": "outdoor",
+   "lengthM": 13
+  },
+  {
+   "a": "yard-13",
+   "b": "yard-16",
+   "kind": "outdoor",
+   "lengthM": 8
+  },
+  {
+   "a": "yard-16",
+   "b": "yard-17",
+   "kind": "outdoor",
+   "lengthM": 52
+  },
+  {
+   "a": "yard-17",
+   "b": "yard-18",
+   "kind": "outdoor",
+   "lengthM": 16
+  },
+  {
+   "a": "yard-18",
+   "b": "yard-19",
+   "kind": "outdoor",
+   "lengthM": 38
+  },
+  {
+   "a": "yard-19",
+   "b": "yard-20",
+   "kind": "outdoor",
+   "lengthM": 10
+  },
+  {
+   "a": "yard-20",
+   "b": "yard-21",
+   "kind": "outdoor",
+   "lengthM": 10
+  },
+  {
+   "a": "yard-21",
+   "b": "main-entrance-nk",
+   "kind": "outdoor",
+   "lengthM": 26
+  },
+  {
+   "a": "bridge-glk-2-to-nk",
+   "b": "bridge-nk-1-to-glk",
+   "kind": "skybridge",
+   "lengthM": 20
+  }
+ ]
+}

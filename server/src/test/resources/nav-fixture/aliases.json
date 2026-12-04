@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "rooms": [
+    {
+      "id": "actovy-zal-glk",
+      "canonicalName": "Актовый зал",
+      "displayName": "Актовый зал (ГК)",
+      "building": "glk",
+      "floor": 2,
+      "aliases": ["Акт. Зал", "Акт.зал", "Актовый зал", "А.З.", "актзал"]
+    }
+  ]
+}
