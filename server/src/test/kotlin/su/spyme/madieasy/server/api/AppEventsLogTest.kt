@@ -30,7 +30,7 @@ import kotlin.test.assertNull
 /**
  * Строки лога `AppEvents` в том виде, в каком их пишет боевой энкодер
  * logback: поля события лежат на верхнем уровне JSON — по ним Loki
- * разбирает `| json`, и по ним же строятся панели Grafana.
+ * разбирает `| json`, и по ним же строятся панели аналитики.
  */
 class AppEventsLogTest {
 
