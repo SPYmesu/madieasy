@@ -52,7 +52,7 @@ class NotificationReceiver : BroadcastReceiver() {
 
         // Телеметрия — действительно ли будильник доставлен AlarmManager, или
         // ОС роняет их после ухода в фон? События `alarm_fired`,
-        // посчитанные в Grafana, дают на это ответ. По возможности; к AppDependencies
+        // посчитанные по аналитике, дают на это ответ. По возможности; к AppDependencies
         // безопасно обращаться из BroadcastReceiver, потому что ленивая инициализация
         // не блокирует дольше одного чтения DataStore.
         runCatching {

@@ -118,7 +118,7 @@ class NotificationsTest {
     }
 
     @Test
-    fun `копия пересылает запрос на основном сервере вместе с initData`() = testApplication {
+    fun `копия пересылает запрос на upstream вместе с initData`() = testApplication {
         externalServices {
             hosts("https://upstream.test") {
                 routing {

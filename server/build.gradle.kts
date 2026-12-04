@@ -53,7 +53,7 @@ dependencies {
     implementation(libs.commonmark)
     implementation(libs.commonmark.ext.gfm.tables)
 
-    // Настройки уведомлений бота — Postgres на основном сервере
+    // Настройки уведомлений бота — Postgres
     implementation(libs.postgresql)
 
     // Ktor client (для MADI + Telegram-бота)
@@ -61,7 +61,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.logging)
 
-    // Логирование — JSON-line энкодер, чтобы Loki разбирали структурированные поля
+    // Логирование — JSON-line энкодер, чтобы сборщики логов разбирали структурированные поля
     // без regex.
     implementation(libs.logback.classic)
     implementation(libs.logstash.logback.encoder)

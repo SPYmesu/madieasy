@@ -80,7 +80,7 @@ class TelegramBot(
             put("drop_pending_updates", JsonPrimitive(true))
             // chosen_inline_result в дефолтный allow-list Telegram НЕ входит,
             // поэтому подписываемся явно. Без этого продуктовая панель
-            // «inline-режим» в Grafana никогда не увидит сигнал «пользователь
+            // «inline-режим» никогда не увидит сигнал «пользователь
             // выбрал группу X» — только поток inline_query, который шлётся
             // на каждое нажатие клавиши.
             put("allowed_updates", buildJsonArray {

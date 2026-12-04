@@ -42,7 +42,7 @@ data class KafedraCount(val kafedra: String, val count: Int)
 /**
  * «Материалы МАДИ»: методички, лабораторные, вопросы к сессии, графики
  * пересдач — копия с сайта университета, собранная `tools/madi-materials`.
- * Каталог [dir] лежит на серверах; копия без него пересылает запросы на
+ * Реплика без каталога [dir] пересылает запросы на
  * экземпляр, у которого он есть (см. `materialsRoutes`).
  */
 class MaterialsService(private val dir: File?) {
@@ -78,7 +78,7 @@ class MaterialsService(private val dir: File?) {
      * [kafedra] — все документы кафедры, без неё — ничего (экран показывает кафедры).
      */
     fun search(query: String, kafedra: String? = null, limit: Int = 60): List<MaterialHit> {
-        // вместо морфологии отрезаем окончание у длинных слов — «удельного
+        // Вместо морфологии отрезаем окончание у длинных слов — «удельного
         // сопротивления» находит «удельное сопротивление»; словарь — если этого не хватит.
         val words = norm(query).split(' ').filter { it.length >= 2 }.map { if (it.length >= 6) it.dropLast(2) else it }
         val pool = if (kafedra.isNullOrBlank()) entries else entries.filter { it.doc.kafedra == kafedra }

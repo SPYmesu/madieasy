@@ -34,10 +34,9 @@ fun RateLimitConfig.perIp(name: String) {
 
 /**
  * Адрес клиента. Сначала смотрим X-Forwarded-For — публичный трафик ходит
- * через proxy-хост, и без этого заголовка мы видели бы IP proxy-loopback'а,
- * а не реального клиента. Берём последний адрес: его дописал свой proxy (или
- * целиком записал входной прокси,прокси), а всё левее мог
- * прислать клиент.
+ * через обратный прокси, и без этого заголовка мы видели бы адрес прокси,
+ * а не реального клиента. Берём последний адрес: его дописал свой прокси (или
+ * целиком записал внешний вход), а всё левее мог прислать клиент.
  */
 fun ApplicationCall.clientAddress(): String =
     request.headers["X-Forwarded-For"]?.substringAfterLast(',')?.trim()?.takeIf { it.isNotEmpty() }
@@ -84,7 +83,7 @@ fun Application.configureCommon() {
         header("X-Content-Type-Options", "nosniff")
         header("Referrer-Policy", "strict-origin-when-cross-origin")
         // Боевая с 2026-11-17, после месяца в Report-Only. Нарушения по-прежнему
-        // приходят на /api/_csp и лежат в Loki (logger="CspReport"): новый
+        // приходят на /api/_csp и пишутся в лог (logger="CspReport"): новый
         // встраивающий сайт или источник — сюда же в список.
         header("Content-Security-Policy", CSP)
         // Без includeSubDomains: на поддоменах madieasy.ru живут чужие для

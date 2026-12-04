@@ -2,8 +2,8 @@
 <configuration>
 
     <!--
-      One JSON object per line on STDOUT — consumed by Loki without
-      regex parsing. Local dev: `docker logs madieasy-bot | jq -c '{level,logger,msg}'`
+      One JSON object per line on STDOUT — consumed by log collectors without
+      regex parsing. Local dev: `<app output> | jq -c '{level,logger,msg}'`
       is fine. Switch back to a pattern layout if structured logging ever
       becomes a problem (replace LogstashEncoder with the PatternLayout block).
     -->

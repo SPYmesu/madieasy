@@ -159,8 +159,7 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
 
     if (text.startsWith("/start")) {
         // Пишем chat.id в лог — админу удобно сходить в docker logs и
-        // вытащить свой ADMIN_CHAT_ID для Telegram-receiver'а
-        // Alertmanager'а.
+        // вытащить свой ADMIN_CHAT_ID.
         val username = (chat["username"] as? JsonPrimitive)?.content
         log.info("/start от chat.id=$chatId username=${username ?: "<нет>"}")
         val replyMarkup = buildJsonObject {

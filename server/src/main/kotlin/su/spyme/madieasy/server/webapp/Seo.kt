@@ -12,8 +12,8 @@ import io.ktor.server.routing.get
 
 /**
  * Имя, под которым сайт должен быть в поиске. Остальные имена той же копии
- * (madieasy.spyme.su — его ждут мобилка, бот и VK; madieasy.ru; прямые адреса)
- * отвечают как обычно, но с `noindex`, чтобы не плодить дубли.
+ * (madieasy.spyme.su — его ждут мобилка, бот и VK; прямые адреса
+ * экземпляров) отвечают как обычно, но с `noindex`, чтобы не плодить дубли.
  */
 const val SITE_HOST = "madieasy.ru"
 internal const val SITE_URL = "https://$SITE_HOST"

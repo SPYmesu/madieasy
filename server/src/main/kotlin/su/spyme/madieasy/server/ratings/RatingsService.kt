@@ -21,7 +21,7 @@ val RATING_DAYS = setOf(1, 7, 30)
 
 private val CACHE_TTL = 10.minutes
 
-// Те же события и фильтр синтетики, что на борде «Продукт» в Grafana.
+// Те же события и фильтр синтетики, что на продуктовой панели.
 private const val APP_STARTED = """{service="madieasy-bot", logger="AppEvents"} | json | name="app_started" | anonymousId !~ "(smoke.*|bot|e2e.*)""""
 
 // Источник — по префиксу anonymousId: в поле app у webapp одно значение на
@@ -72,8 +72,8 @@ internal fun readDonors(file: File): List<String> =
 
 /**
  * Рейтинги групп, устройств и источников: сколько разных людей запускали
- * приложение за период. Loki есть только на основном сервере — там считаем сами
- * ([lokiUrl]); копии берут готовые цифры у основного сервера ([upstreamUrl]). Донатеров
+ * приложение за период. Где задан [lokiUrl], считаем сами;
+ * иначе берём готовые цифры у upstream ([upstreamUrl]). Донатеров
  * каждый экземпляр читает из своего [donorsFile].
  */
 class RatingsService(
@@ -102,7 +102,7 @@ class RatingsService(
             .onFailure { log.warn("Рейтинги за $days дн. не получены: ${it.message}") }
             .getOrNull()
         if (fresh != null) cache[days] = fresh
-        // Старые цифры лучше пустого экрана, пока Loki или сервер недоступны.
+        // Старые цифры лучше пустого экрана, пока Loki или upstream недоступны.
         return fresh ?: cached
     }
 

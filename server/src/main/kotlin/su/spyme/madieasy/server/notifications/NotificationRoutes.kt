@@ -35,7 +35,7 @@ private val log = LoggerFactory.getLogger("NotificationRoutes")
 
 /**
  * Настройки уведомлений бота. Хранит и проверяет их только экземпляр с
- * ботом ([store] и [botToken] заданы — это сервер). Копии пересылают запрос
+ * ботом ([store] и [botToken] заданы). Реплики пересылают запрос
  * на [upstream] как есть, вместе с initData: токен бота им не нужен.
  *
  *  - `GET`    — текущие настройки, 404 если не включены;
@@ -97,7 +97,7 @@ private suspend fun RoutingCall.forwardTo(upstream: String, client: HttpClient) 
             }
         }
     }.getOrElse {
-        log.warn("Уведомления: основной сервер не ответил: ${it.message}")
+        log.warn("Уведомления: upstream не ответил: ${it.message}")
         return respond(HttpStatusCode.BadGateway)
     }
     respondText(response.bodyAsText(), ContentType.Application.Json, response.status)

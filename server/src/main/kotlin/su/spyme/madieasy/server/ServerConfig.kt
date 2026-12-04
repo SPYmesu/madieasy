@@ -20,8 +20,8 @@ data class ServerConfig(
     val metricsToken: String?,
     /**
      * С каких адресов пускать на /metrics (`METRICS_ALLOW`: адреса и подсети
-     * IPv4 через запятую, `192.0.2.0/24,198.51.100.1`). Бот доступен через
-     * несколько vhost'ов, и ограничивать в каждом proxy ненадёжно. Пусто —
+     * IPv4 через запятую, `192.0.2.0/24,198.51.100.1`). Приложение доступно
+     * через несколько входов, и ограничивать на каждом ненадёжно. Пусто —
      * пускаем всех, дальше решает токен.
      */
     val metricsAllow: List<String> = emptyList(),
@@ -37,13 +37,13 @@ data class ServerConfig(
      * Если папки нет — эндпоинт `/api/news` просто отдаёт пустой список.
      */
     val newsDir: File,
-    /** Loki для рейтингов (`LOKI_URL`). Есть только на основном сервере. */
+    /** Loki для рейтингов (`LOKI_URL`). Без него рейтинги берутся у `RATINGS_UPSTREAM`. */
     val lokiUrl: String?,
-    /** Экземпляр с Loki, у которого копия берёт рейтинги (`RATINGS_UPSTREAM`). */
+    /** Сервер с Loki, у которого этот экземпляр берёт рейтинги (`RATINGS_UPSTREAM`). */
     val ratingsUpstream: String?,
     /**
      * Postgres с настройками уведомлений бота (`DATABASE_URL`, JDBC). Есть
-     * только на основном сервере, рядом с ботом; без него и без токена уведомления не работают.
+     * только у экземпляра с ботом; без него и без токена уведомления не работают.
      */
     val databaseUrl: String?,
     val databaseUser: String,
@@ -54,7 +54,7 @@ data class ServerConfig(
     val stateDir: File? = null,
     /** Чат владельца (`ADMIN_CHAT_ID`): туда бот один раз загружает скриншоты рекламной карточки. */
     val adminChatId: Long? = null,
-    /** Каталог «Материалов МАДИ» (`MATERIALS_DIR`, собирает `tools/madi-materials`). Есть на всех серверах. */
+    /** Каталог «Материалов МАДИ» (`MATERIALS_DIR`, собирает `tools/madi-materials`). */
     val materialsDir: File? = null,
     /** Экземпляр с каталогом, куда копия без него пересылает материалы и пересдачи (`MATERIALS_UPSTREAM`). */
     val materialsUpstream: String? = null,

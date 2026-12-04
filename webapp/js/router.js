@@ -33,7 +33,7 @@ const before  = []; // массив хуков (route) -> void | Promise<void>, 
 
 /**
  * `name` — имя экрана для аналитики, то же, что мобилка передаёт в
- * TrackScreenView("X"): иначе панель «Использование разделов» в Grafana
+ * TrackScreenView("X"): иначе панель «Использование разделов» в аналитике
  * разделит `#/schedule` и `Schedule` на две колонки.
  */
 export function registerScreen(pattern, render, name) {
@@ -233,7 +233,7 @@ async function renderCurrent() {
     currentEl = next;
     updateBackButton();
     // Зеркалит мобильный TrackScreenView — одно событие на каждую
-    // навигацию, чтобы панель «Использование разделов» в Grafana
+    // навигацию, чтобы панель «Использование разделов» в аналитике
     // могла считать открытия по экранам.
     try { analyticsEvent('screen_view', match.name); } catch {}
 }
