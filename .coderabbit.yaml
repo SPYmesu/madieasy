@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: ru-RU
+
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "**"
+      instructions: >-
+        Репозиторий открытый. Отмечай любые сведения об инфраструктуре:
+        имена и роли серверов, IP-адреса, ssh-алиасы, пути на серверах,
+        шаги деплоя, топологию реплик. Публичные адреса сайта допустимы.
+    - path: "composeApp/**"
+      instructions: >-
+        webapp/ повторяет мобильное приложение один к одному. Если меняется
+        интерфейс, тексты или модель данных, проверь, что то же изменение
+        есть в webapp/, иначе отметь это.
+    - path: "webapp/**"
+      instructions: >-
+        webapp/ повторяет composeApp один к одному. Если меняется интерфейс,
+        тексты или модель данных, проверь, что то же изменение есть
+        в composeApp/ или shared/, иначе отметь это.
+    - path: "shared/src/commonMain/kotlin/su/spyme/madieasy/ui/strings/Strings.kt"
+      instructions: >-
+        Каждая новая строка должна быть на всех пяти языках (ru, en, ar, fr, pt)
+        с одинаковыми плейсхолдерами вида {n}.
