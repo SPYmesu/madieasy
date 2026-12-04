@@ -1,14 +1,15 @@
 name: Build
 
-# Тесты на каждый push в master, PR и по кнопке.
+# Тесты на каждый push в master, PR и по кнопке; Release вызывает их перед сборкой.
 on:
+  workflow_call:
   push:
     branches: [master]
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: ${{ github.workflow }}-build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

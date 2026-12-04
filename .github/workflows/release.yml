@@ -37,8 +37,13 @@ jobs:
               echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-  android:
+  test:
     needs: check
+    if: needs.check.outputs.new == 'true'
+    uses: ./.github/workflows/build.yml
+
+  android:
+    needs: [check, test]
     if: needs.check.outputs.new == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -56,6 +61,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "Нет секретов подписи ANDROID_*"; exit 1; }
           base64 -d <<<"$KEYSTORE_B64" > "$RUNNER_TEMP/release.jks"
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
               "$RUNNER_TEMP/release.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
@@ -68,7 +74,7 @@ jobs:
           if-no-files-found: error
 
   ios:
-    needs: check
+    needs: [check, test]
     if: needs.check.outputs.new == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
@@ -100,7 +106,7 @@ jobs:
           if-no-files-found: error
 
   web:
-    needs: check
+    needs: [check, test]
     if: needs.check.outputs.new == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
