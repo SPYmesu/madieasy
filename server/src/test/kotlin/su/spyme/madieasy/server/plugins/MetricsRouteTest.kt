@@ -99,7 +99,7 @@ class MetricsRouteTest {
         app(metricsToken = "s3cret", metricsAllow = listOf("192.0.2.0/24", "198.51.100.1"))
         suspend fun from(ip: String) = client.get("/metrics") {
             header(HttpHeaders.Authorization, "Bearer s3cret")
-            // Левее — что прислал клиент, последний адрес дописывает свой прокси.
+            // Левее – что прислал клиент, последний адрес дописывает свой прокси.
             header("X-Forwarded-For", "198.51.100.1, $ip")
         }.status
 

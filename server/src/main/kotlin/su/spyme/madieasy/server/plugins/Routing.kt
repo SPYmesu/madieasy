@@ -71,7 +71,7 @@ fun Application.configureRouting(
         }
 
         // Эндпоинт для Prometheus scrape. Закрыт METRICS_TOKEN: в открытый
-        // интернет /metrics торчать не должно. Токен приходит как `Authorization: Bearer <token>` —
+        // интернет /metrics торчать не должно. Токен приходит как `Authorization: Bearer <token>` –
         // так его шлёт Prometheus.
         get("/metrics") {
             val expected = config.metricsToken

@@ -78,7 +78,7 @@ class MaterialsService(private val dir: File?) {
      * [kafedra] — все документы кафедры, без неё — ничего (экран показывает кафедры).
      */
     fun search(query: String, kafedra: String? = null, limit: Int = 60): List<MaterialHit> {
-        // Вместо морфологии отрезаем окончание у длинных слов — «удельного
+        // Вместо морфологии отрезаем окончание у длинных слов – «удельного
         // сопротивления» находит «удельное сопротивление»; словарь — если этого не хватит.
         val words = norm(query).split(' ').filter { it.length >= 2 }.map { if (it.length >= 6) it.dropLast(2) else it }
         val pool = if (kafedra.isNullOrBlank()) entries else entries.filter { it.doc.kafedra == kafedra }

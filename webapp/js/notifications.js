@@ -52,6 +52,6 @@ export function startNotificationSync() {
         try {
             const current = await api.notifications.get(telegramInitData());
             await saveNotificationSettings(current.settings);
-        } catch { /* не включены или сервер недоступен — синхронизировать нечего */ }
+        } catch { /* не включены или сервер недоступен – синхронизировать нечего */ }
     });
 }

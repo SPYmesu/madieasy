@@ -88,7 +88,7 @@ fun Application.configureMetrics(registry: PrometheusMeterRegistry) {
     install(MicrometerMetrics) {
         this.registry = registry
         // Гистограммы с высокой точностью по перцентилям и стандартный
-        // RED-набор бакетов — чтобы heatmap-панель работала
+        // RED-набор бакетов – чтобы heatmap-панель работала
         // «из коробки», без подкручивания запросов.
         distributionStatisticConfig = DistributionStatisticConfig.Builder()
             .percentilesHistogram(true)
