@@ -1,0 +1,161 @@
+name: Release
+
+# Версия берётся из madieasyVersion в gradle.properties. Если релиз v<версия>
+# уже опубликован, остальные задания пропускаются.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      new: ${{ steps.v.outputs.new }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(sed -n 's/^madieasyVersion=//p' gradle.properties | tr -d '\r')
+          [ -n "$ver" ] || { echo "madieasyVersion не найден в gradle.properties"; exit 1; }
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          if gh release view "v$ver" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Релиз v$ver уже есть, пропускаю"
+              echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+              echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  android:
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Подпись и сборка APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          base64 -d <<<"$KEYSTORE_B64" > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/release.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
+          ./gradlew --console=plain :composeApp:assembleRelease
+      - run: cp composeApp/build/outputs/apk/release/composeApp-release.apk "madieasy-${{ needs.check.outputs.version }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: madieasy-*.apk
+          if-no-files-found: error
+
+  ios:
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: brew install xcodegen
+      # Kotlin-фреймворк собирает Gradle в pre-build скрипте таргета (см. iosApp/project.yml).
+      - name: Неподписанный .ipa
+        run: |
+          xcodegen generate --spec iosApp/project.yml
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme MadiEasy -configuration Release \
+              -sdk iphoneos -destination 'generic/platform=iOS' \
+              -derivedDataPath "$RUNNER_TEMP/dd" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              build
+          app=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphoneos/*.app | head -n1)
+          mkdir Payload
+          cp -R "$app" Payload/
+          zip -qry "madieasy-${{ needs.check.outputs.version }}.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: madieasy-*.ipa
+          if-no-files-found: error
+
+  web:
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew --console=plain :server:generateWebappAssets :server:installDist
+      - name: Архивы
+        run: |
+          ver="${{ needs.check.outputs.version }}"
+          zip -qr "webapp-$ver.zip" webapp \
+              -x 'webapp/tests/*' 'webapp/assets/floors/*' 'webapp/promo/floors/*' 'webapp/assets/generated/zaoch/*'
+          mkdir stage
+          cp -R server/build/install/server stage/server
+          tar -czf "server-$ver.tar.gz" -C stage server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: |
+            webapp-*.zip
+            server-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [check, android, ios, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="${{ needs.check.outputs.version }}"
+          ls -l assets
+          gh release create "v$ver" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "MadiEasy $ver" --generate-notes \
+              "assets/madieasy-$ver.apk" "assets/madieasy-$ver.ipa" \
+              "assets/webapp-$ver.zip" "assets/server-$ver.tar.gz"
+      # Уведомление внешнего потребителя релиза: только если оба секрета заданы.
+      - name: Уведомление
+        env:
+          HOOK_TOKEN: ${{ secrets.DEPLOY_HOOK_TOKEN }}
+          HOOK_REPO: ${{ secrets.DEPLOY_HOOK_REPO }}
+        run: |
+          if [ -n "$HOOK_TOKEN" ] && [ -n "$HOOK_REPO" ]; then
+              GH_TOKEN="$HOOK_TOKEN" gh api "repos/$HOOK_REPO/dispatches" \
+                  -f event_type=app-release -f "client_payload[tag]=v${{ needs.check.outputs.version }}"
+          fi

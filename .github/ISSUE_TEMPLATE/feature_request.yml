@@ -1,0 +1,22 @@
+name: Предложить идею
+description: Новая функция или улучшение
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу это решает
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Как это могло бы работать
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Где нужно
+      multiple: true
+      options: [Android, iOS, Сайт, Telegram mini-app]

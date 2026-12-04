@@ -1,0 +1,43 @@
+name: Сообщить об ошибке
+description: Что-то работает не так, как задумано
+labels: [bug]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Платформа
+      options: [Android, iOS, Сайт, Telegram mini-app]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия приложения
+      description: Раздел «О приложении» или номер релиза
+      placeholder: "1.1.0"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть ...
+        2. Нажать ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что получилось
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Скриншоты
+      description: Можно перетащить файлы прямо в поле
