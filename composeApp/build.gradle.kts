@@ -52,6 +52,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 kotlin {
@@ -101,6 +102,8 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.appcompat)
             implementation(libs.androidx.glance.appwidget)
+            // Функции приложения для системного ассистента (Gemini), assistant/MadiAppFunctions.kt.
+            implementation(libs.androidx.appfunctions)
             implementation(libs.ktor.client.okhttp)
             // Направляет вывод SLF4J (Ktor client, OkHttp, kotlinx) в android.util.Log
             // чтобы запросы/ответы HttpClient и трейсы исключений были видны в logcat
@@ -131,7 +134,8 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "su.spyme.madieasy"
-    compileSdk = 35
+    // 37 – минимум для androidx.appfunctions; targetSdk поднимается отдельно.
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "su.spyme.madieasy"
@@ -177,6 +181,11 @@ android {
     }
 }
 
+// KSP генерирует из @AppFunctionServiceEntryPoint сервис и XML-схему функций.
+dependencies {
+    add("kspAndroid", libs.androidx.appfunctions.compiler)
+}
+
 // Генерируем номер сборки как Kotlin-файл, доступный из commonMain
 val generatedDir = layout.buildDirectory.dir("generated/buildinfo/kotlin")
 val generateBuildInfo = tasks.register("generateBuildInfo") {
@@ -201,11 +210,10 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
         )
     }
 }
+// srcDir от задачи, а не от папки: Gradle сам ставит её перед всеми, кто читает
+// исходники commonMain (компиляция, KSP).
 kotlin.sourceSets.commonMain {
-    kotlin.srcDir(generatedDir)
-}
-tasks.matching { it.name.startsWith("compile") && it.name.contains("Kotlin") }.configureEach {
-    dependsOn(generateBuildInfo)
+    kotlin.srcDir(generateBuildInfo)
 }
 
 compose.resources {

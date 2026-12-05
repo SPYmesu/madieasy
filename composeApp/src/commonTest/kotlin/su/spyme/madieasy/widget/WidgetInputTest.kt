@@ -1,5 +1,6 @@
 package su.spyme.madieasy.widget
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -65,5 +66,19 @@ class WidgetInputTest {
                 .map { it.toEpochMilliseconds() },
             entries.drop(1).map { it.at },
         )
+    }
+
+    @Test
+    fun `ассистент – пара на момент, следующая и день без пар`() {
+        assertEquals("Матан", input.lessonAt(at(12, 9, 30))?.subject)
+        // Вторник пустой: «во вторник в 13» – ближайшая, в среду.
+        assertEquals("Химия", input.lessonAt(at(13, 13, 0))?.subject)
+        // Идущую пару «следующая» пропускает.
+        assertEquals("Физика", input.nextLesson(at(12, 9, 30))?.subject)
+
+        val tuesday = input.dayAt(LocalDate(2026, 10, 13))
+        assertEquals(emptyList(), tuesday.lessons)
+        assertEquals(stringsRu().noLessons, tuesday.message)
+        assertEquals(listOf("Матан", "Физика"), input.dayAt(LocalDate(2026, 10, 12)).lessons.map { it.subject })
     }
 }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Описание приложения для ассистента (AppFunctions), см. assistant/MadiAppFunctions.kt. -->
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="MadiEasy is the timetable app of MADI (Moscow Automobile and Road Construction State Technical University). It knows the class timetable of the student group the user picked in the app, opens timetables of university teachers and builds walking routes between rooms inside the university buildings. Times are Moscow local time. To route the user to a lesson, get the lesson first and pass its room to openRoute." />

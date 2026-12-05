@@ -147,6 +147,34 @@ class WidgetInput(
         return entries
     }
 
+    /** Пара, идущая в [at], а если её нет – ближайшая после; ищем на две недели вперёд. */
+    fun lessonAt(at: Instant): WidgetLesson? = lessonsFrom(at).firstOrNull()
+
+    /** Ближайшая ещё не начавшаяся пара: идущую в [now] пропускает. */
+    fun nextLesson(now: Instant): WidgetLesson? =
+        lessonsFrom(now).firstOrNull { it.startAt > now.toEpochMilliseconds() }
+
+    /** Пары даты [date]; без пар – [WidgetEntry.message] с причиной, соседние дни не подставляются. */
+    fun dayAt(date: LocalDate): WidgetEntry {
+        val ms = date.atStartOfDayIn(tz).toEpochMilliseconds()
+        if (schedule == null) return WidgetEntry(ms, message = strings.text("widgetOpenApp"))
+        return when (val view = dayView(date)) {
+            is DayView.Pairs -> WidgetEntry(ms, "", weekLabel(date), view.slots.map { it.lesson })
+            is DayView.Status -> WidgetEntry(ms, message = view.title, detail = view.detail)
+            is DayView.AllDay -> WidgetEntry(ms, "", weekLabel(date), message = view.title, detail = view.label)
+            DayView.Empty -> WidgetEntry(ms, message = strings.noLessons)
+        }
+    }
+
+    private fun lessonsFrom(at: Instant): Sequence<WidgetLesson> {
+        val today = at.toLocalDateTime(tz).date
+        val ms = at.toEpochMilliseconds()
+        return (0..14).asSequence()
+            .flatMap { (dayView(today.plus(it, DateTimeUnit.DAY)) as? DayView.Pairs)?.slots.orEmpty() }
+            .map { it.lesson }
+            .filter { it.endAt > ms }
+    }
+
     private fun nextDayEntry(ms: Long, today: LocalDate): WidgetEntry {
         for (i in 1..14) {
             val date = today.plus(i, DateTimeUnit.DAY)
@@ -219,10 +247,9 @@ class WidgetInput(
     }
 }
 
-/** Собирает снимок виджета из кэша приложения; сеть не трогает. */
-suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7): WidgetSnapshot {
-    val settingsRepo = AppDependencies.settingsRepository
-    val settings = settingsRepo.settings.first()
+/** Пары выбранной группы из кэша приложения; сеть не трогает. Читают виджет и функции ассистента. */
+suspend fun loadWidgetInput(): WidgetInput {
+    val settings = AppDependencies.settingsRepository.settings.first()
     val strings = stringsFor(settings.language)
     val repo = AppDependencies.scheduleRepository
     // Кэш один на всех и при смене группы не чистится: после перехода на другую
@@ -232,7 +259,7 @@ suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7)
     val cachedExams = repo.getCachedExamSchedule()?.takeIf { selected != null && it.groupId == selected.id }
     val weekCalendar = repo.getCachedWeekCalendar()
     val cachedType = repo.getCachedWeekType()
-    val input = WidgetInput(
+    return WidgetInput(
         schedule = cached?.schedule,
         calendar = AppDependencies.calendarRepository.getCachedCalendar()?.calendar,
         exams = (cachedExams?.state as? ExamScheduleState.Ready)?.exams.orEmpty(),
@@ -242,6 +269,15 @@ suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7)
         strings = strings,
         tz = su.spyme.madieasy.data.model.MadiTimeZone,
     )
+}
+
+/** Собирает снимок виджета из кэша приложения; сеть не трогает. */
+suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7): WidgetSnapshot {
+    val settingsRepo = AppDependencies.settingsRepository
+    val settings = settingsRepo.settings.first()
+    val strings = stringsFor(settings.language)
+    val selected = AppDependencies.scheduleRepository.getSelectedGroup()
+    val input = loadWidgetInput()
     val (light, dark) = when (settings.themeMode) {
         ThemeMode.SYSTEM -> DefaultThemeColors.Light to DefaultThemeColors.Dark
         ThemeMode.LIGHT -> DefaultThemeColors.Light to DefaultThemeColors.Light
