@@ -146,7 +146,8 @@ abstract class BaseMadiAppFunctionService : AppFunctionService() {
         if (teacherName.isBlank()) throw AppFunctionInvalidArgumentException("Teacher name is empty.")
         val all = runCatching { loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository) }
             .getOrElse { throw AppFunctionElementNotFoundException("Teacher list is unavailable, check the connection.") }
-        val found = matchTeachers(all, teacherName)
+        val own = loadWidgetInput().schedule?.days.orEmpty().flatMap { day -> day.lessons.map { it.teacher } }
+        val found = matchTeachers(all, teacherName, own)
         val teacher = when (found.size) {
             0 -> throw AppFunctionElementNotFoundException("No teacher matches \"$teacherName\".")
             1 -> found.single()
@@ -185,8 +186,25 @@ private fun WidgetLesson.toAssistant(at: Instant) = AssistantLesson(
     isOngoing = at.toEpochMilliseconds() in startAt until endAt,
 )
 
-/** Преподаватели под запрос ассистента; точное совпадение ФИО отсекает однофамильцев. */
-internal fun matchTeachers(all: List<ScheduleSubject.Teacher>, query: String): List<ScheduleSubject.Teacher> {
-    val found = all.filter { searchMatches(it.displayName, query) }
-    return found.filter { it.displayName.equals(query.trim(), ignoreCase = true) }.ifEmpty { found }
+/**
+ * Преподаватели под запрос ассистента. Широкий [searchMatches] сужается по шагам, пока остаётся
+ * хоть кто-то: по фамилии, а не отчеству («Иванов» – не «Иванович»), фамилия целиком
+ * («Иванов» раньше «Ивановой»), точное ФИО,
+ * преподаватели из расписания своей группы [ownTeachers] (однофамильцы с другой кафедры).
+ */
+internal fun matchTeachers(
+    all: List<ScheduleSubject.Teacher>,
+    query: String,
+    ownTeachers: List<String> = emptyList(),
+): List<ScheduleSubject.Teacher> {
+    val q = query.trim()
+    fun surname(s: String) = s.trim().substringBefore(' ').lowercase().replace('ё', 'е')
+    val own = ownTeachers.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
+    return all.filter { searchMatches(it.displayName, q) }
+        .narrow { surname(it.displayName).startsWith(surname(q)) }
+        .narrow { surname(it.displayName) == surname(q) }
+        .narrow { it.displayName.equals(q, ignoreCase = true) }
+        .narrow { t -> own.any { searchMatches(t.displayName, it) } }
 }
+
+private fun <T> List<T>.narrow(keep: (T) -> Boolean): List<T> = filter(keep).ifEmpty { this }
