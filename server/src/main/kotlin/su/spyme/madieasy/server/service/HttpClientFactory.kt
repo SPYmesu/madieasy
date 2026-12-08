@@ -104,6 +104,13 @@ object HttpClientFactory {
                     // без короткого таймаута каждый запрос ждал бы 10 с, прежде чем
                     // OkHttp перейдёт к следующему адресу из MADI_EGRESS_IPS.
                     connectTimeout(3, TimeUnit.SECONDS)
+                    // А подключившись, МАДИ бывает отвечает по 20–30 с. Со стандартными 10 с
+                    // свежих данных не было бы совсем; пользователя это ожидание не держит,
+                    // пока в кэше есть старая запись (CacheService.STALE_WAIT).
+                    addInterceptor { chain ->
+                        val call = if (chain.request().url.host == MADI_HOST) chain.withReadTimeout(40, TimeUnit.SECONDS) else chain
+                        call.proceed(chain.request())
+                    }
                     retryOnConnectionFailure(true)
                     dns(madiDns(egress))
                 }

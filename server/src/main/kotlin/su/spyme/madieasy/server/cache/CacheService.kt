@@ -4,10 +4,15 @@ import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -22,6 +27,7 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * In-memory кэш с TTL на каждую запись, потокобезопасный.
@@ -43,8 +49,8 @@ import kotlin.time.Duration.Companion.minutes
  *   загрузки с outcome=ok|error. По ней видно, «МАДИ тормозит» это или
  *   «МАДИ отвечает ошибкой».
  * - `cache_invalidations_total{prefix}` — ручные сбросы кэша.
- * - `cache_stale_served_total{prefix}` — загрузка упала или МАДИ недавно не
- *   отвечал, отдали протухшую запись.
+ * - `cache_stale_served_total{prefix}` — загрузка упала, не уложилась в
+ *   [STALE_WAIT] или МАДИ недавно не отвечал, отдали протухшую запись.
  * - `cache_size` — gauge с текущим количеством записей.
  */
 class CacheService(
@@ -73,6 +79,9 @@ class CacheService(
     private val keyMutexes = mutableMapOf<String, Mutex>()
     private val globalMutex = Mutex()
 
+    /** Загрузки, которые запрос перестал ждать: доживают сами и кладут ответ в кэш. */
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     /**
      * До этого момента МАДИ считается лежащим: протухшие записи отдаются сразу,
      * без запроса, который висел бы до таймаута. 0 — МАДИ отвечает.
@@ -98,13 +107,14 @@ class CacheService(
     ): T {
         val prefix = key.substringBefore(':')
         // Быстрый путь: значение есть и не протухло.
-        synchronized(store) {
+        val stale = synchronized(store) {
             val entry = current(key, serializer)
             if (entry != null && entry.expiresAtMillis > now()) {
                 registry.counter("cache_hits_total", "prefix", prefix).increment()
                 @Suppress("UNCHECKED_CAST")
                 return entry.value as T
             }
+            entry
         }
         registry.counter("cache_misses_total", "prefix", prefix).increment()
         // Медленный путь — берём mutex именно по этому ключу, чтобы
@@ -112,6 +122,27 @@ class CacheService(
         val mutex = globalMutex.withLock {
             keyMutexes.getOrPut(key) { Mutex() }
         }
+        if (stale == null) return load(key, ttl, prefix, serializer, mutex, loader)
+        // Есть протухшая запись: медленный МАДИ не должен держать запрос. Пока ключ уже
+        // грузится, отдаём старое сразу; сами ждём загрузку не дольше STALE_WAIT, дальше
+        // она идёт в фоне и обновит кэш, когда МАДИ наконец ответит.
+        if (!mutex.isLocked) {
+            val loading = background.async { load(key, ttl, prefix, serializer, mutex, loader) }
+            withTimeoutOrNull(STALE_WAIT) { loading.await() }?.let { return it }
+        }
+        registry.counter("cache_stale_served_total", "prefix", prefix).increment()
+        @Suppress("UNCHECKED_CAST")
+        return stale.value as T
+    }
+
+    private suspend fun <T : Any> load(
+        key: String,
+        ttl: Duration,
+        prefix: String,
+        serializer: KSerializer<T>?,
+        mutex: Mutex,
+        loader: suspend () -> T,
+    ): T {
         try {
             return loadLocked(key, ttl, prefix, serializer, mutex, loader)
         } finally {
@@ -256,6 +287,9 @@ class CacheService(
 
     internal companion object {
         val STALE_RETRY = 1.minutes
+
+        /** Сколько запрос с протухшей записью ждёт МАДИ, прежде чем ответить старым. */
+        val STALE_WAIT = 2.seconds
 
         // Живых ключей несколько тысяч (группы × расписание и экзамены, преподаватели).
         const val MAX_ENTRIES = 10_000

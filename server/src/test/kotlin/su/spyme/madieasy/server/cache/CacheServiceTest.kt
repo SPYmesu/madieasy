@@ -101,6 +101,24 @@ class CacheServiceTest {
     }
 
     @Test
+    fun `медленный МАДИ не держит запросы с протухшей записью, но обновляет кэш`() = runBlocking {
+        cache.getOrLoad("weekType", 50.milliseconds) { "старое" }
+        delay(100.milliseconds)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        suspend fun get() = cache.getOrLoad("weekType", 1.hours) { started.complete(Unit); release.await(); "новое" }
+
+        val first = async(Dispatchers.Default) { get() }
+        started.await()
+        // Ключ уже грузится – остальные не встают в очередь за медленным МАДИ.
+        assertEquals("старое", withTimeout(500.milliseconds) { get() })
+        assertEquals("старое", withTimeout(CacheService.STALE_WAIT + 1.seconds) { first.await() })
+
+        release.complete(Unit)
+        withTimeout(5.seconds) { while (get() != "новое") delay(10.milliseconds) }
+    }
+
+    @Test
     fun `после сетевого сбоя другие протухшие ключи отдаются без запроса к МАДИ`() = runBlocking {
         cache.getOrLoad("a", 50.milliseconds) { "старое a" }
         cache.getOrLoad("b", 50.milliseconds) { "старое b" }
