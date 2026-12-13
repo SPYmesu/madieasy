@@ -30,6 +30,7 @@ import { renderNavigation }      from './screens/navigation.js';
 import { renderNewsList, renderNewsArticle } from './screens/news.js';
 import { renderRatings } from './screens/ratings.js';
 import { renderMaterials } from './screens/materials.js';
+import { renderKnowledge, renderKnowledgeEntry, kbHashFromQuery } from './screens/knowledge.js';
 import { startNotificationSync } from './notifications.js';
 import { initTabBar } from './tab-bar.js';
 
@@ -157,6 +158,8 @@ function registerScreens() {
     registerScreen('/news/{slug}',          renderNewsArticle,       'NewsArticle');
     registerScreen('/ratings',              renderRatings,           'Ratings');
     registerScreen('/materials',            renderMaterials,         'Materials');
+    registerScreen('/kb',                   renderKnowledge,         'Knowledge');
+    registerScreen('/kb/{id}',              renderKnowledgeEntry,    'KnowledgeEntry');
     registerScreen('/nav',                  renderNavigation,        'Navigation');
 }
 
@@ -319,6 +322,14 @@ async function main() {
         for (const key of ['teacher', 'name', 'ftName', 'exKey']) urlParams.delete(key);
         const rest = urlParams.toString();
         history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + teacherHash);
+    }
+
+    // Ссылка «Поделиться» вопроса базы знаний (`kbShareUrl`): `/?kb=<id>`.
+    const kbHash = kbHashFromQuery(urlParams);
+    if (kbHash) {
+        urlParams.delete('kb');
+        const rest = urlParams.toString();
+        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + kbHash);
     }
 
     // Карточка бота несёт свою дату спереди: `d20261024-group-1234`.

@@ -4,7 +4,8 @@
  * выглядел один-в-один на обеих платформах.
  */
 
-import { setVerticalSwipes } from './platform.js';
+import { setVerticalSwipes, appBridge } from './platform.js';
+import { icons } from './icons.js';
 
 /** Фабрика DOM-элементов. `el('div.card', { onClick, dataset: {…} }, children…)`. */
 export function el(tag, props, ...children) {
@@ -105,6 +106,31 @@ function backArrowSvg() {
 /** Кнопка-иконка для действий верхней панели. */
 export function iconButton({ label, onClick, glyph, title }) {
     return el('button.icon-btn', { onClick, 'aria-label': label, title }, glyph);
+}
+
+/**
+ * Кнопка «Поделиться» ссылкой: системная шторка приложения или браузера,
+ * без неё – копия в буфер и галочка на секунду.
+ */
+export function shareButton({ label, title, url, onShare }) {
+    const btn = iconButton({
+        label,
+        glyph: icons.msShare(),
+        onClick: async () => {
+            const link = url();
+            onShare?.();
+            if (appBridge.canShare) { appBridge.share(title, link); return; }
+            if (navigator.share) {
+                // Закрытая системная шторка – AbortError, не ошибка.
+                try { await navigator.share({ title, url: link }); } catch {}
+                return;
+            }
+            copyText(link);
+            btn.replaceChildren(icons.msCheck());
+            setTimeout(() => btn.replaceChildren(icons.msShare()), 1600);
+        },
+    });
+    return btn;
 }
 
 /** Кладёт текст в буфер обмена; где Clipboard API нет или он запрещён — через execCommand. */

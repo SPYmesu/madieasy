@@ -225,7 +225,7 @@ private val LINK_HOSTS = setOf("madieasy.ru")
  * Ссылка на сайт → нативный экран. Хэш в превью мессенджеров обрезается,
  * поэтому шарим через квери главной: `/?from=…&to=…` – маршрут (qr-sheet.js),
  * `/?teacher=<id>&name=…` – расписание преподавателя (`teacherShareUrl` в
- * subject.js). Ссылка с хэш-роутом (`/#/nav?…`, скопированная из адресной
+ * subject.js), `/?kb=<id>` – вопрос базы знаний (`kbShareUrl` в knowledge.js). Ссылка с хэш-роутом (`/#/nav?…`, скопированная из адресной
  * строки) разбирается как адрес мостика. Остальное – null: обычный старт.
  */
 internal fun parseAppLink(url: String): Any? {
@@ -238,6 +238,7 @@ internal fun parseAppLink(url: String): Any? {
     val from = params["from"]?.takeIf { it.isNotBlank() }
     val to = params["to"]?.takeIf { it.isNotBlank() }
     if (from != null || to != null) return NavigationRoute(from = from, to = to)
+    params["kb"]?.takeIf { id -> id.isNotEmpty() && id.all { it.isDigit() } }?.let { return WebPageRoute("#/kb/$it") }
     val teacherId = params["teacher"] ?: return null
     val name = params["name"]?.takeIf { it.isNotBlank() } ?: return null
     return TeacherScheduleRoute(

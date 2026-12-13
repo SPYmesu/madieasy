@@ -80,6 +80,9 @@ class NavigationHelpersTest {
             parseAppLink(teacherShareUrl("Z9", -1, "", "Z9 (Кафедра)")),
         )
         assertEquals(NavigationRoute(building = "lab"), parseAppLink("https://madieasy.ru/?native=0#/nav?building=lab"))
+        // Вопрос базы знаний (`kbShareUrl` в knowledge.js) – страница webapp.
+        assertEquals(WebPageRoute("#/kb/123"), parseAppLink("https://madieasy.ru/?kb=123&ref=kb-share"))
+        assertEquals(null, parseAppLink("https://madieasy.ru/?kb=../x"))
         assertEquals(null, parseAppLink("https://madieasy.ru/"))
         assertEquals(null, parseAppLink("https://evil.example/?from=a&to=b"))
     }

@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
+import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.materials.MaterialsService
 import io.ktor.server.application.install
 import io.ktor.server.plugins.ratelimit.RateLimit
@@ -75,6 +76,8 @@ fun main() {
     val materials = MaterialsService(config.materialsDir)
     log.info("Материалы МАДИ: ${if (materials.available) "свой каталог" else config.materialsUpstream?.let { "у $it" } ?: "выключены"}")
 
+    val knowledge = KnowledgeService(config.materialsDir)
+
     val ratings = RatingsService(httpClient, config.lokiUrl, config.ratingsUpstream, File(config.newsDir, "donors.txt"))
     log.info("Рейтинги: ${config.lokiUrl?.let { "Loki $it" } ?: config.ratingsUpstream?.let { "у $it" } ?: "выключены"}")
 
@@ -118,7 +121,7 @@ fun main() {
     }
 
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient, materials)
+        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient, materials, knowledge)
     }.start(wait = true)
 }
 
@@ -133,6 +136,7 @@ fun Application.module(
     notifications: NotificationStore?,
     httpClient: HttpClient,
     materials: MaterialsService,
+    knowledge: KnowledgeService = KnowledgeService(null),
 ) {
     configureCommon()
     configureMetrics(registry)
@@ -150,6 +154,6 @@ fun Application.module(
     // а студентов из России вход в Тольятти приводит и на экземпляр с ботом.
     val rooms = RoomIndex(service, config.stateDir?.let { File(it, "rooms.json.gz") })
     rooms.start(this)
-    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient, materials)
+    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient, materials, knowledge)
     if (notifications != null && bot != null) NotificationService(notifications, service, bot, registry).start(this)
 }

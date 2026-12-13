@@ -29,6 +29,8 @@ import su.spyme.madieasy.server.service.RoomIndex
 import su.spyme.madieasy.server.api.teacherRoutes
 import su.spyme.madieasy.server.bot.botRoutes
 import su.spyme.madieasy.server.bot.TelegramBot
+import su.spyme.madieasy.server.kb.KnowledgeService
+import su.spyme.madieasy.server.kb.knowledgeRoutes
 import su.spyme.madieasy.server.materials.MaterialsService
 import su.spyme.madieasy.server.materials.materialsRoutes
 import su.spyme.madieasy.server.navigation.NavigationService
@@ -61,6 +63,7 @@ fun Application.configureRouting(
     notifications: NotificationStore?,
     httpClient: HttpClient,
     materials: MaterialsService = MaterialsService(null),
+    knowledge: KnowledgeService = KnowledgeService(null),
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
     val cspLog = LoggerFactory.getLogger("CspReport")
@@ -138,6 +141,7 @@ fun Application.configureRouting(
         ratingsRoutes(ratings)
         notificationRoutes(notifications, config.botToken, config.notificationsUpstream, httpClient)
         materialsRoutes(materials, config.materialsUpstream, httpClient)
+        knowledgeRoutes(knowledge, config.materialsUpstream, httpClient)
 
         // Публичные страницы групп и преподавателей — из ночного снимка расписаний,
         // заочные группы — из статики скрапера.
