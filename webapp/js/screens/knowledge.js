@@ -89,7 +89,8 @@ export async function renderKnowledge(params) {
         children: [
             textField({
                 placeholder: t('kbSearchHint'),
-                onInput: (value) => { query = value; clearTimeout(timer); timer = setTimeout(load, 300); },
+                // seq++ сразу: ответ на прежний текст, пришедший во время паузы, уже не нужен.
+                onInput: (value) => { query = value; seq++; clearTimeout(timer); timer = setTimeout(load, 300); },
             }),
             chipsRow,
             listEl,

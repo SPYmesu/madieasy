@@ -9,7 +9,7 @@ import io.ktor.server.routing.route
 import su.spyme.madieasy.server.materials.forwardTo
 
 /**
- * База знаний. Экземпляр без `kb.jsonl` пересылает запросы туда же, куда материалы.
+ * База знаний. Без своего `kb.jsonl` запросы уходят на `upstream`.
  *
  *  - `GET /api/kb/search?q=&category=&exclude=` – поиск; пустой `q` – категория или свежие;
  *  - `GET /api/kb/categories` – категории с числом вопросов;

@@ -121,9 +121,11 @@ export function shareButton({ label, title, url, onShare }) {
             onShare?.();
             if (appBridge.canShare) { appBridge.share(title, link); return; }
             if (navigator.share) {
-                // Закрытая системная шторка – AbortError, не ошибка.
-                try { await navigator.share({ title, url: link }); } catch {}
-                return;
+                try { await navigator.share({ title, url: link }); return; } catch (e) {
+                    // Закрытая системная шторка – AbortError, не ошибка; запрет
+                    // web-share (NotAllowedError) и прочее – копируем ссылку.
+                    if (e?.name === 'AbortError') return;
+                }
             }
             copyText(link);
             btn.replaceChildren(icons.msCheck());
