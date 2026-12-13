@@ -301,6 +301,19 @@ fun App() {
                     }
                 }
 
+                // Маршрут из WebView или ссылки: корень вкладки переключает её, остальное – в стек.
+                // Меню – именно корень: openTab восстановил бы сохранённый стек вкладки.
+                fun openRoute(route: Any) {
+                    when (route) {
+                        ScheduleRoute -> openTab(AppTab.SCHEDULE)
+                        SettingsRoute -> {
+                            openTab(AppTab.MENU)
+                            navController.popBackStack(SettingsRoute, inclusive = false)
+                        }
+                        else -> navController.navigate(route)
+                    }
+                }
+
                 // Корень вкладки открывается без стрелки «назад».
                 fun backOrRoot(tab: AppTab): (() -> Unit)? =
                     if (currentTab == tab && navController.previousBackStackEntry?.destination?.hasRoute<ScheduleRoute>() == true) null
@@ -690,7 +703,7 @@ fun App() {
                                 group = selectedSubject as? ScheduleSubject.FullTimeGroup,
                                 language = settings.language.code,
                                 onBack = backOrRoot(AppTab.NAVIGATOR),
-                                onOpen = { navController.navigate(it) },
+                                onOpen = ::openRoute,
                             )
                         }
                     }
@@ -701,7 +714,7 @@ fun App() {
                             group = selectedSubject as? ScheduleSubject.FullTimeGroup,
                             language = settings.language.code,
                             onBack = { navController.popBackStack() },
-                            onOpen = { navController.navigate(it) },
+                            onOpen = ::openRoute,
                         )
                     }
                 }
@@ -717,7 +730,7 @@ fun App() {
                         if (route is NavigationRoute &&
                             withTimeoutOrNull(10_000) { AppDependencies.navAvailable.first { it } } == null
                         ) return@collect
-                        navController.navigate(route)
+                        openRoute(route)
                     }
                 }
 

@@ -55,7 +55,7 @@ class KnowledgeService(dir: File?) {
         if (entries.size < lines.size) log.warn("База знаний: пропустил ${lines.size - entries.size} битых строк в $file")
         docs = entries.map { e ->
             // Вопрос весит вдвое больше ответа: BM25F на двух полях, сведённых в одно.
-            val terms = tokens(e.question).let { it + it } + tokens(e.answer)
+            val terms = tokens(e.question).let { it + it } + tokens(plain(e.answer))
             Doc(e, terms.groupingBy { it }.eachCount(), terms.size)
         }
         byId = entries.associateBy { it.id }
@@ -106,6 +106,11 @@ class KnowledgeService(dir: File?) {
          * редкие пары («пересдача» и «переселение»), Snowball-стеммер – если будет мешать.
          */
         fun stem(w: String) = if (w.length > 5) w.take(5) else w
+
+        /** `[текст](адрес)` → текст: адреса ссылок (`kb-links.js` в webapp) не должны находиться поиском. */
+        private val LINK = Regex("""\[([^\]\n]+)]\((#/[^)\s]*|https://[^)\s]+)\)""")
+
+        fun plain(answer: String) = answer.replace(LINK, "$1")
 
         fun tokens(s: String): List<String> =
             MaterialsService.norm(s).split(' ').filter { it.length >= 2 && it !in STOP }.map(::stem)

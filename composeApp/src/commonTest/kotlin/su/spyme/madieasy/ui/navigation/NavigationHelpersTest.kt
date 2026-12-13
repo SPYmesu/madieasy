@@ -57,8 +57,10 @@ class NavigationHelpersTest {
         assertEquals(MaterialsRoute("Кафедра"), parseBridgeHash("#/materials?kafedra=%D0%9A%D0%B0%D1%84%D0%B5%D0%B4%D1%80%D0%B0"))
         assertEquals(TeacherSearchRoute("x"), parseBridgeHash("#/settings/teacher-search?query=x"))
         assertEquals(RoomSearchRoute, parseBridgeHash("#/settings/room"))
-        // Корни вкладок – остаёмся на месте, а не открываем webapp поверх приложения.
-        assertEquals(null, parseBridgeHash("#/settings"))
+        // Корни вкладок – переключение вкладки; главная и выбор группы – остаёмся на месте.
+        assertEquals(SettingsRoute, parseBridgeHash("#/settings"))
+        assertEquals(ScheduleRoute, parseBridgeHash("#/schedule"))
+        assertEquals(null, parseBridgeHash("#/groups"))
         assertEquals(null, parseBridgeHash("#/"))
         // Экрана нет в приложении – та же страница webapp в WebView.
         assertEquals(WebPageRoute("#/news/winter?x=1"), parseBridgeHash("#/news/winter?x=1"))
