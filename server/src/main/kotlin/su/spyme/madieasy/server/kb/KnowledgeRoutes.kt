@@ -11,9 +11,9 @@ import su.spyme.madieasy.server.materials.forwardTo
 /**
  * База знаний. Экземпляр без `kb.jsonl` пересылает запросы туда же, куда материалы.
  *
- *  - `GET /api/kb/search?q=&category=&exclude=` — поиск; пустой `q` — категория или свежие;
- *  - `GET /api/kb/categories` — категории с числом вопросов;
- *  - `GET /api/kb/{id}` — один вопрос (прямая ссылка).
+ *  - `GET /api/kb/search?q=&category=&exclude=` – поиск; пустой `q` – категория или свежие;
+ *  - `GET /api/kb/categories` – категории с числом вопросов;
+ *  - `GET /api/kb/{id}` – один вопрос (прямая ссылка).
  */
 fun Route.knowledgeRoutes(service: KnowledgeService, upstream: String?, client: HttpClient) {
     if (!service.available) {

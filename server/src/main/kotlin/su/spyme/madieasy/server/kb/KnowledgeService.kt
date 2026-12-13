@@ -45,12 +45,15 @@ class KnowledgeService(dir: File?) {
     init {
         val json = Json { ignoreUnknownKeys = true }
         val file = dir?.let { File(it, "kb.jsonl") }?.takeIf { it.isFile }
-        val entries = file?.let { f ->
-            runCatching {
-                f.readLines().filter { it.isNotBlank() }.map { json.decodeFromString<KbLine>(it) }
-                    .map { KbEntry(it.id, it.date, it.category, it.question, it.answer) }
-            }.onFailure { log.warn("База знаний: не прочитал $f: ${it.message}") }.getOrNull()
-        }.orEmpty()
+        // Построчно: одна битая запись не должна выключать всю базу.
+        val lines = runCatching { file?.readLines().orEmpty() }
+            .onFailure { log.warn("База знаний: не прочитал $file: ${it.message}") }.getOrDefault(emptyList())
+            .filter { it.isNotBlank() }
+        val entries = lines.mapNotNull { line ->
+            runCatching { json.decodeFromString<KbLine>(line) }.getOrNull()
+                ?.let { KbEntry(it.id, it.date, it.category, it.question, it.answer) }
+        }
+        if (entries.size < lines.size) log.warn("База знаний: пропустил ${lines.size - entries.size} битых строк в $file")
         docs = entries.map { e ->
             // Вопрос весит вдвое больше ответа: BM25F на двух полях, сведённых в одно.
             val terms = tokens(e.question).let { it + it } + tokens(e.answer)
@@ -80,7 +83,8 @@ class KnowledgeService(dir: File?) {
         val terms = queryTerms(query)
         if (terms.isEmpty()) {
             val recent = pool.sortedByDescending { it.entry.date }.map { it.entry }
-            return if (category.isNullOrBlank()) recent.take(limit) else recent
+            // Категорию – целиком, но с потолком: длинный список всё равно никто не листает.
+            return recent.take(if (category.isNullOrBlank()) limit else CATEGORY_LIMIT)
         }
         val scored = pool.map { d ->
             d to terms.entries.sumOf { (t, weight) ->
@@ -95,6 +99,7 @@ class KnowledgeService(dir: File?) {
     internal companion object {
         private const val K1 = 1.2
         private const val B = 0.75
+        private const val CATEGORY_LIMIT = 300
 
         /**
          * Основа слова – первые 5 букв: «экзамена» и «экзамены», «преподу» и
@@ -114,7 +119,7 @@ class KnowledgeService(dir: File?) {
             val words = MaterialsService.norm(q).split(' ').filter { it.length >= 2 && it !in STOP }
             val terms = words.associate { stem(it) to 1.0 }.toMutableMap()
             for (w in words) for ((short, full) in SLANG) {
-                if (w.startsWith(short) && w.length <= short.length + 3) full.split(' ').let { parts -> parts.forEach { terms[stem(it)] = 2.0 / parts.size } }
+                if (w.startsWith(short) && w.length <= short.length + 3) full.split(' ').let { parts -> parts.forEach { terms.merge(stem(it), 2.0 / parts.size, ::maxOf) } }
             }
             return terms
         }
@@ -136,7 +141,6 @@ class KnowledgeService(dir: File?) {
             "студб" to "студенческий билет",
             "хвост" to "задолженность долг",
             "академ" to "академический отпуск",
-            "домаш" to "домашнее задание",
             "курсач" to "курсовая работа",
         )
 

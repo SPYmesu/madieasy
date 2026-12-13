@@ -55,6 +55,7 @@ export async function renderKnowledge(params) {
     let query = '';
     let timer = 0;
     let seq = 0;
+    let logged = '';
 
     async function load() {
         const mine = ++seq;
@@ -63,7 +64,9 @@ export async function renderKnowledge(params) {
             const entries = await api.kb.search(query.trim(), category || undefined);
             if (mine !== seq) return;
             listEl.replaceChildren(...(entries.length ? entries.map(entryCard) : [emptyState({ subtitle: t('nothingFound') })]));
-            if (query.trim()) analyticsEvent('kb_search', 'Knowledge', { found: entries.length });
+            // Один раз на запрос, а не на каждую паузу в наборе и смену категории.
+            const q = query.trim();
+            if (q && q !== logged) { logged = q; analyticsEvent('kb_search', 'Knowledge', { count: entries.length }); }
         } catch {
             if (mine === seq) listEl.replaceChildren(emptyState({ title: t('kbLoadFailed') }));
         }
