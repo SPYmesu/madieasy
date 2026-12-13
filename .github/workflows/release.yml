@@ -152,9 +152,14 @@ jobs:
         run: |
           ver="${{ needs.check.outputs.version }}"
           ls -l assets
-          gh release create "v$ver" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "MadiEasy $ver" --generate-notes \
-              "assets/webapp-$ver.zip" "assets/server-$ver.tar.gz"
+          files=("assets/webapp-$ver.zip" "assets/server-$ver.tar.gz")
+          # Перезапуск после сбоя уведомления: релиз уже создан.
+          if gh release view "v$ver" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "v$ver" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          else
+              gh release create "v$ver" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                  --title "MadiEasy $ver" --generate-notes "${files[@]}"
+          fi
       # Уведомление внешнего потребителя релиза: только если оба секрета заданы.
       - name: Уведомление
         env:
