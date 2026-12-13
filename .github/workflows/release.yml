@@ -1,7 +1,8 @@
 name: Release
 
 # Версия берётся из madieasyVersion в gradle.properties. Если релиз v<версия>
-# уже опубликован, остальные задания пропускаются.
+# уже опубликован, остальные задания пропускаются; если в нём нет APK или ipa
+# (упала сборка), собираются и докладываются только они, из текущего коммита.
 on:
   push:
     branches: [master]
@@ -21,6 +22,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       new: ${{ steps.v.outputs.new }}
+      build: ${{ steps.v.outputs.build }}
     steps:
       - uses: actions/checkout@v7
       - id: v
@@ -30,21 +32,28 @@ jobs:
           ver=$(sed -n 's/^madieasyVersion=//p' gradle.properties | tr -d '\r')
           [ -n "$ver" ] || { echo "madieasyVersion не найден в gradle.properties"; exit 1; }
           echo "version=$ver" >> "$GITHUB_OUTPUT"
-          if gh release view "v$ver" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              echo "Релиз v$ver уже есть, пропускаю"
+          if assets=$(gh release view "v$ver" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null); then
               echo "new=false" >> "$GITHUB_OUTPUT"
+              if [ "$(grep -cxE "madieasy-$ver\.(apk|ipa)" <<<"$assets")" = 2 ]; then
+                  echo "Релиз v$ver уже есть, пропускаю"
+                  echo "build=false" >> "$GITHUB_OUTPUT"
+              else
+                  echo "В релизе v$ver нет APK или ipa – собираю их из $GITHUB_SHA"
+                  echo "build=true" >> "$GITHUB_OUTPUT"
+              fi
           else
               echo "new=true" >> "$GITHUB_OUTPUT"
+              echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
   test:
     needs: check
-    if: needs.check.outputs.new == 'true'
+    if: needs.check.outputs.build == 'true'
     uses: ./.github/workflows/build.yml
 
   android:
     needs: [check, test]
-    if: needs.check.outputs.new == 'true'
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -75,7 +84,7 @@ jobs:
 
   ios:
     needs: [check, test]
-    if: needs.check.outputs.new == 'true'
+    if: needs.check.outputs.build == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -171,11 +180,15 @@ jobs:
                   -f event_type=app-release -f "client_payload[tag]=v${{ needs.check.outputs.version }}"
           fi
 
-  # APK и ipa докладываются в уже вышедший релиз. Если сборка упала, её чинит
-  # «Re-run failed jobs»: check с new=true не перезапускается, а «Re-run all
-  # jobs» увидел бы готовый релиз и всё пропустил.
+  # APK и ipa докладываются в уже вышедший релиз. Если сборка упала: сбой
+  # раннера чинит «Re-run failed jobs», ошибку в коде – push исправления с той
+  # же версией (check увидит релиз без APK или ipa и соберёт только их).
+  # publish пропущен, когда релиз уже был (new=false).
   binaries:
     needs: [check, publish, android, ios]
+    if: >
+      always() && needs.android.result == 'success' && needs.ios.result == 'success' &&
+      (needs.publish.result == 'success' || needs.check.outputs.new == 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
