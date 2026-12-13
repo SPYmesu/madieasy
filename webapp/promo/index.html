@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -101,7 +101,7 @@
             </button>
             <div class="theme-tooltip" id="themeTooltip">Сменить тему</div>
         </div>
-        <a href="https://madieasy.ru" target="_blank" rel="noopener" class="nav-cta">Открыть</a>
+        <a href="https://madieasy.ru" target="_blank" rel="noopener" class="nav-cta">Открыть <span aria-hidden="true">↗</span></a>
     </div>
 </nav>
 
@@ -113,30 +113,36 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
                 Android · iPhone · Веб · Telegram · VK
             </div>
-            <h1>Расписание <span>МАДИ</span> всегда под&nbsp;рукой</h1>
-            <p class="hero-desc">
-                Пары и сессия в одной ленте, маршрут до аудитории по корпусам, преподаватели, свободные кабинеты, заметки к парам и 25 тем оформления. Без регистрации и без рекламы.
-            </p>
+            <h1>Расписание <span>МАДИ</span><br> всегда под&nbsp;рукой</h1>
+            <p class="hero-desc">Пары и экзамены, заметки и маршрут до нужной аудитории — в одном приложении.</p>
+            <a href="https://madieasy.ru" target="_blank" rel="noopener" class="btn-primary hero-open">
+                <svg><use href="#i-globe"/></svg>Открыть в браузере<svg><use href="#i-arrow"/></svg>
+            </a>
             <div class="store-buttons">
                 <a href="https://www.rustore.ru/catalog/app/su.spyme.madieasy" target="_blank" rel="noopener" class="btn-store">
                     <svg><use href="#i-rustore"/></svg>
-                    <div class="btn-store-text"><small>Android в</small><strong>RuStore</strong></div>
+                    RuStore
                 </a>
                 <a href="https://t.me/madieasy_bot" target="_blank" rel="noopener" class="btn-store btn-store-tg">
                     <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="18" fill="#2AABEE"/><use href="#i-tg" x="6" y="6" width="24" height="24" fill="#fff"/></svg>
-                    <div class="btn-store-text"><small>Мини-приложение</small><strong>Telegram</strong></div>
+                    Telegram
                 </a>
-                <a href="#iphone" class="btn-store btn-store-apple">
+                <a href="#iphone" class="btn-store" aria-label="Как установить на iPhone">
                     <svg fill="currentColor"><use href="#i-apple"/></svg>
-                    <div class="btn-store-text"><small>Как установить на</small><strong>iPhone</strong></div>
-                </a>
-                <a href="https://madieasy.ru" target="_blank" rel="noopener" class="btn-store btn-store-web">
-                    <svg fill="currentColor"><use href="#i-globe"/></svg>
-                    <div class="btn-store-text"><small>В браузере</small><strong>madieasy.ru</strong></div>
+                    iPhone
                 </a>
             </div>
+            <p class="hero-note">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/>
+                </svg>Без регистрации и рекламы
+            </p>
         </div>
         <div class="hero-mockup reveal">
+            <svg class="hero-route" viewBox="0 0 600 320" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M56 306C14 94 476 240 568 36" stroke-dasharray="7 9"/>
+                <use href="#i-place" x="552" y="2" width="32" height="32" fill="currentColor" stroke="none"/>
+            </svg>
             <div class="hero-float f1"><svg><use href="#i-walk"/></svg>До 534 — 3 минуты</div>
             <div class="hero-float f2"><svg><use href="#i-palette"/></svg>25 готовых тем</div>
             <div class="phone">
@@ -189,69 +195,66 @@
 <section class="section features-section" id="features">
     <div class="container">
         <h2 class="section-title reveal">Всё для студента МАДИ</h2>
-        <p class="section-subtitle reveal">И для преподавателя тоже — выберите себя вместо группы</p>
         <div class="features-grid">
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-cal"/></svg></div>
                 <h3>Расписание по дням</h3>
-                <p>Неделя одной полосой, точки под днём — сколько пар; свайпы, «Перейти к дате» и «Сегодня». Числитель и знаменатель, отсчёт до конца пары, окна. Очные и заочные группы.</p>
+                <p>Пары, аудитории и преподаватели на каждый день.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-school"/></svg></div>
                 <h3>Сессия в ленте</h3>
-                <p>Экзамены встают прямо в расписание, а в меню видно ближайший. Каникулы, практика и праздники тоже отмечены.</p>
+                <p>Экзамены и зачёты в расписании группы.</p>
             </div>
             <div class="feature-card reveal">
-                <span class="feature-new">Новое</span>
                 <div class="feature-icon"><svg><use href="#i-walk"/></svg></div>
                 <h3>Маршрут по корпусам</h3>
-                <p>Нажми на аудиторию в карточке пары или открой вкладку «Навигатор» — и увидишь путь по этажам ГК, Лабораторного корпуса и НК.</p>
+                <p>Путь до аудитории по этажам и переходам.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-person"/></svg></div>
                 <h3>Преподаватели</h3>
-                <p>Расписание любого преподавателя. Поиск понимает «ё», латинскую раскладку и инициалы, избранные — сверху.</p>
+                <p>Выбери преподавателя вместо группы, чтобы увидеть его пары.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-place"/></svg></div>
                 <h3>Поиск аудитории</h3>
-                <p>Кто занимается в кабинете и когда — по всему МАДИ. Отсюда же можно построить маршрут.</p>
+                <p>Узнай, когда кабинет свободен и кто в нём занимается.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-swap"/></svg></div>
                 <h3>Сравнение расписаний</h3>
-                <p>Две группы в соседних колонках с переключателем недели — сразу видно общие окна.</p>
+                <p>Сравни две группы и найди общие окна.</p>
             </div>
             <div class="feature-card reveal">
-                <span class="feature-new">Новое</span>
                 <div class="feature-icon"><svg><use href="#i-edit"/></svg></div>
                 <h3>Заметки к парам</h3>
-                <p>Разовая или на каждую неделю — текст виден прямо на карточке пары.</p>
+                <p>Добавь заметку на один день или на каждую неделю.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-pin"/></svg></div>
                 <h3>Закрепление пар</h3>
-                <p>Когда в одном слоте висят пары «раз в месяц» — закрепи нужную на эту неделю.</p>
+                <p>Выбери нужную пару, если на одно время выпало несколько.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-range"/></svg></div>
                 <h3>Добавить в календарь</h3>
-                <p>Весь семестр одним файлом .ics: числитель и знаменатель в свои недели, праздники и каникулы пропущены.</p>
+                <p>Сохрани расписание на семестр в формате .ics.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-bell"/></svg></div>
                 <h3>Напоминания</h3>
-                <p>О первой паре дня и о паре после окна — время настраивается. В Android-приложении.</p>
+                <p>Получай уведомления о первой паре и занятиях после окна на Android.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-offline"/></svg></div>
                 <h3>Без интернета</h3>
-                <p>Нет сети или лёг сайт МАДИ — покажем сохранённое расписание и честно напишем, от какого оно числа.</p>
+                <p>Смотри сохранённое расписание и дату обновления без сети.</p>
             </div>
             <div class="feature-card reveal">
                 <div class="feature-icon"><svg><use href="#i-book"/></svg></div>
                 <h3>График и учебный план</h3>
-                <p>График учебного процесса и рабочий учебный план подтягиваются по группе сами. А в «Новостях» — что нового в приложении.</p>
+                <p>Учебный план и график семестра для твоей группы.</p>
             </div>
         </div>
     </div>
@@ -787,20 +790,6 @@
         setTheme(saved);
     } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
         setTheme('dark');
-    }
-
-    // Theme tooltip
-    const tooltip = document.getElementById('themeTooltip');
-    if (tooltip && !sessionStorage.getItem('me-tooltip-shown')) {
-        setTimeout(() => tooltip.classList.add('visible'), 800);
-        setTimeout(() => {
-            tooltip.classList.remove('visible');
-            sessionStorage.setItem('me-tooltip-shown', '1');
-        }, 15000);
-        themeToggle.addEventListener('click', () => {
-            tooltip.classList.remove('visible');
-            sessionStorage.setItem('me-tooltip-shown', '1');
-        }, { once: true });
     }
 
     // Navbar shadow on scroll
