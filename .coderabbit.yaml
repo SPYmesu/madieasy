@@ -6,6 +6,9 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+  # Approve после закрытия блокирующих тредов и ревью последнего коммита.
+  auto_approvals:
+    enabled: true
   path_instructions:
     - path: "**"
       instructions: >-
