@@ -127,7 +127,8 @@ export function shareButton({ label, title, url, onShare }) {
                     if (e?.name === 'AbortError') return;
                 }
             }
-            copyText(link);
+            // Галочка – только если ссылка правда в буфере.
+            if (!await copyText(link)) return;
             btn.replaceChildren(icons.msCheck());
             setTimeout(() => btn.replaceChildren(icons.msShare()), 1600);
         },
@@ -135,13 +136,12 @@ export function shareButton({ label, title, url, onShare }) {
     return btn;
 }
 
-/** Кладёт текст в буфер обмена; где Clipboard API нет или он запрещён — через execCommand. */
-export function copyText(text) {
+/** Кладёт текст в буфер обмена; где Clipboard API нет или он запрещён – через execCommand. Промис – удалось ли. */
+export async function copyText(text) {
     if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-        return;
+        try { await navigator.clipboard.writeText(text); return true; } catch { /* ниже – execCommand */ }
     }
-    fallbackCopy(text);
+    return fallbackCopy(text);
 }
 
 function fallbackCopy(text) {
@@ -152,7 +152,9 @@ function fallbackCopy(text) {
     document.body.appendChild(area);
     area.select();
     try {
-        document.execCommand('copy');
+        return document.execCommand('copy');
+    } catch {
+        return false;
     } finally {
         area.remove();
     }

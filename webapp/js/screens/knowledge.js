@@ -18,8 +18,9 @@ export function kbHashFromQuery(params) {
     return id && /^\d+$/.test(id) ? `#/kb/${id}` : null;
 }
 
-// Вопрос, открытый из списка: с него «назад» возвращает в список, а не к выбору группы.
-let openedFromList = null;
+// Последний поиск списка: «назад» из вопроса рисует список заново, без этого
+// запрос и категория сбрасывались бы.
+const lastSearch = { query: '', category: '' };
 
 /**
  * «Назад» экранов базы. Без группы (открыли по ссылке) идти некуда, кроме
@@ -33,7 +34,9 @@ function onBack(fromList = false) {
 function entryCard(e) {
     return el('button.news-card.kb-card', {
         type: 'button',
-        onClick: () => { openedFromList = e.id; navigate(`#/kb/${e.id}`); },
+        // `from=list` в самом адресе: вопрос, открытый из базы, возвращает «назад»
+        // в неё, даже когда роутер рисует его заново после похожего вопроса.
+        onClick: () => navigate(`#/kb/${e.id}?from=list`),
     },
         el('div.news-card-title', null, e.question),
         el('div.news-card-summary', null, e.answer),
@@ -51,14 +54,15 @@ const note = () => el('div.materials-note', null, t('kbSource'));
 export async function renderKnowledge(params) {
     const listEl = el('div');
     const chipsRow = el('div.filter-chips');
-    let category = params.category || '';
-    let query = '';
+    let category = params.category ?? lastSearch.category;
+    let query = lastSearch.query;
     let timer = 0;
     let seq = 0;
     let logged = '';
 
     async function load() {
         const mine = ++seq;
+        Object.assign(lastSearch, { query, category });
         listEl.replaceChildren(el('div.center-pad', null, spinner()));
         try {
             const entries = await api.kb.search(query.trim(), category || undefined);
@@ -88,6 +92,7 @@ export async function renderKnowledge(params) {
         topBar: topBar({ title: t('kbMenu'), onBack: onBack() }),
         children: [
             textField({
+                value: query,
                 placeholder: t('kbSearchHint'),
                 // seq++ сразу: ответ на прежний текст, пришедший во время паузы, уже не нужен.
                 onInput: (value) => { query = value; seq++; clearTimeout(timer); timer = setTimeout(load, 300); },
@@ -102,8 +107,7 @@ export async function renderKnowledge(params) {
 /** Один вопрос по прямой ссылке `#/kb/<id>` и похожие на него. */
 export async function renderKnowledgeEntry(params) {
     const id = Number(params.id);
-    const fromList = openedFromList === id;
-    openedFromList = null;
+    const fromList = params.from === 'list';
     const bar = (actions = []) => topBar({ title: t('kbMenu'), onBack: onBack(fromList), actions });
 
     let entry;

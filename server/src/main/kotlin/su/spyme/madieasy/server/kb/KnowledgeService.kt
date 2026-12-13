@@ -8,7 +8,7 @@ import su.spyme.madieasy.server.materials.MaterialsService
 import java.io.File
 import kotlin.math.ln
 
-/** Вопрос с ответом из `kb.jsonl` (собран из чата студентов, см. madieasy-infra). */
+/** Вопрос с ответом из `kb.jsonl` (собран из чата студентов). */
 @Serializable
 data class KbEntry(
     val id: Int,
