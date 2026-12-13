@@ -166,15 +166,19 @@ private val NATIVE_SCREENS: Map<String, Any> = mapOf(
     "/ratings" to RatingsRoute,
 )
 
-/** Корни вкладок и выбор группы: из навигатора на них не переходят, остаёмся на месте. */
-private val ROOT_SCREENS = setOf("/", "/schedule", "/groups", "/settings")
+/**
+ * Главная и выбор группы: остаёмся на месте. Выбор группы webapp открывает и сам
+ * (`healPlaceholderGroup` в main.js), а не только по нажатию.
+ */
+private val ROOT_SCREENS = setOf("/", "/groups")
 
 /**
  * Адрес из мостика → нативный экран: `#/nav?from=…&to=…` — навигатор,
  * `#/settings/teacher/<id>?name=…&ftName=…&exKey=…` (`teacherHref` в
  * webapp/js/subject.js, id «_» – очного нет) – расписание преподавателя,
  * экраны из [NATIVE_SCREENS] – их нативные двойники. Остальное – тот же
- * адрес в [WebPageRoute]; корни вкладок и битые адреса – null.
+ * адрес в [WebPageRoute]; `#/schedule` и `#/settings` – корни вкладок (App.kt
+ * переключает вкладку), [ROOT_SCREENS] и битые адреса – null.
  */
 internal fun parseBridgeHash(hash: String): Any? {
     val path = hash.removePrefix("#").substringBefore('?').trimEnd('/').ifEmpty { "/" }
@@ -182,6 +186,9 @@ internal fun parseBridgeHash(hash: String): Any? {
     if (path in ROOT_SCREENS) return null
     NATIVE_SCREENS[path]?.let { return it }
     when (path) {
+        // Корни вкладок (ссылки базы знаний): App.kt переключает вкладку, а не кладёт второй корень в стек.
+        "/schedule" -> return ScheduleRoute
+        "/settings" -> return SettingsRoute
         "/nav" -> return NavigationRoute(from = params["from"], to = params["to"], building = params["building"])
         "/materials" -> return MaterialsRoute(params["kafedra"].orEmpty())
         "/settings/teacher-search" -> return TeacherSearchRoute(params["query"].orEmpty())

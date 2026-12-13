@@ -16,7 +16,7 @@ class KnowledgeServiceTest {
             {"post_id": 1, "date": "2026-09-01", "category": "общежитие", "question": "Как заселиться в общежитие на первом курсе?", "answer": "Нужно подать заявление в деканат и пройти медосмотр.", "answer_sources": [1]}
             {"post_id": 2, "date": "2026-10-01", "category": "учёба и сессия", "question": "Что будет, если пропустить экзамен по болезни?", "answer": "Со справкой экзамен переносят, без неё ставят неявку.", "answer_sources": [2]}
             {"post_id": 3, "date": "2026-11-01", "category": "военная кафедра", "question": "Как поступить на военную кафедру?", "answer": "Отбор по физподготовке и оценкам за последний семестр."}
-            {"post_id": 4, "date": "2026-08-01", "category": "учёба и сессия", "question": "Сколько раз можно пересдавать экзамен?", "answer": "Две пересдачи, потом комиссия."}
+            {"post_id": 4, "date": "2026-08-01", "category": "учёба и сессия", "question": "Сколько раз можно пересдавать экзамен?", "answer": "Две пересдачи, потом комиссия. Даты – в [расписании сессии](#/settings/exams)."}
             {"post_id": "битая строка не выключает базу"}
             {"post_id": 5, "date": "2026-08-01", "categ
 
@@ -57,5 +57,11 @@ class KnowledgeServiceTest {
     fun `без файла выключена`() {
         assertFalse(KnowledgeService(null).available)
         assertFalse(KnowledgeService(createTempDirectory("empty").toFile()).available)
+    }
+
+    @Test
+    fun `адрес ссылки в ответе не находится поиском`() {
+        assertTrue(service.search("settings exams").isEmpty())
+        assertEquals(4, service.search("расписание сессии").first().id)
     }
 }

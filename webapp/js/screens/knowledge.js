@@ -2,10 +2,31 @@ import { el, topBar, scaffold, spinner, emptyState, textField, shareButton } fro
 import { isTabRoot } from '../tab-bar.js';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { back, navigate } from '../router.js';
-import { appBridge, SHARE_ORIGIN } from '../platform.js';
+import { back, navigate, resetTab, switchTab, tabStacks } from '../router.js';
+import { appBridge, SHARE_ORIGIN, openLink } from '../platform.js';
 import { appState } from '../main.js';
 import { event as analyticsEvent } from '../analytics.js';
+import { answerParts, plainAnswer } from '../kb-links.js';
+
+const TAB_ROOTS = { '#/schedule': 'schedule', '#/settings': 'menu' };
+
+/** Ответ с кликабельными ссылками: `#/…` – экран MadiEasy (в приложении – нативный), остальное – браузер. */
+function answerNodes(answer) {
+    return answerParts(answer).map(p => typeof p === 'string' ? p : el('a', {
+        href: p.href,
+        onClick: (ev) => {
+            ev.preventDefault();
+            analyticsEvent('kb_link', 'KnowledgeEntry', { to: p.href.startsWith('#') ? p.href.split('?')[0] : 'web' });
+            // Корень вкладки: открываем его, как openRoute в App.kt. navigate() положил бы
+            // второй корень меню в стек, а #/schedule сбросил бы стеки остальных вкладок.
+            // Путь без query и завершающего слэша, как в parseBridgeHash.
+            const root = p.href.split('?')[0].replace(/(.)\/+$/, '$1');
+            const tab = TAB_ROOTS[root];
+            if (tab && tabStacks()) { resetTab(tab, root); switchTab(tab); }
+            else if (p.href.startsWith('#')) navigate(p.href); else openLink(p.href);
+        },
+    }, p.text));
+}
 
 /** Ссылка «Поделиться» на вопрос: хэш мессенджеры обрезают, поэтому квери главной (`kbHashFromQuery`). */
 export function kbShareUrl(id, origin) {
@@ -39,7 +60,7 @@ function entryCard(e) {
         onClick: () => navigate(`#/kb/${e.id}?from=list`),
     },
         el('div.news-card-title', null, e.question),
-        el('div.news-card-summary', null, e.answer),
+        el('div.news-card-summary', null, plainAnswer(e.answer)),
         el('div.news-card-date', null, e.category),
     );
 }
@@ -136,7 +157,7 @@ export async function renderKnowledgeEntry(params) {
             el('article.news-article', null,
                 el('div.news-article-date', null, `${entry.category} · ${entry.date.split('-').reverse().join('.')}`),
                 el('h1.news-article-title', null, entry.question),
-                el('p.kb-answer', null, entry.answer),
+                el('p.kb-answer', null, ...answerNodes(entry.answer)),
             ),
             similar,
             note(),

@@ -858,7 +858,7 @@
 .news-body p { margin: 0 0 12px; }
 .news-body ul, .news-body ol { margin: 0 0 12px; padding-left: 22px; }
 .news-body li { margin-bottom: 4px; }
-.news-body a { color: var(--md-primary); }
+.news-body a, .kb-answer a { color: var(--md-primary); }
 .news-body img { display: block; width: 100%; height: auto; margin: 4px 0 16px; border-radius: 16px; outline: 1px solid rgb(127 127 127 / 0.15); outline-offset: -1px; }
 .news-body blockquote {
     margin: 0 0 12px;
