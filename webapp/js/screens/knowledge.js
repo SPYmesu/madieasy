@@ -8,6 +8,8 @@ import { appState } from '../main.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { answerParts, plainAnswer } from '../kb-links.js';
 
+const TAB_ROOTS = { '#/schedule': 'schedule', '#/settings': 'menu' };
+
 /** Ответ с кликабельными ссылками: `#/…` – экран MadiEasy (в приложении – нативный), остальное – браузер. */
 function answerNodes(answer) {
     return answerParts(answer).map(p => typeof p === 'string' ? p : el('a', {
@@ -15,8 +17,10 @@ function answerNodes(answer) {
         onClick: (ev) => {
             ev.preventDefault();
             analyticsEvent('kb_link', 'KnowledgeEntry', { to: p.href.startsWith('#') ? p.href.split('?')[0] : 'web' });
-            // Меню – корень вкладки: открываем её корень, как App.kt, а не кладём второй корень в стек.
-            if (p.href === '#/settings' && tabStacks()) { resetTab('menu', '#/settings'); switchTab('menu'); }
+            // Корень вкладки: открываем его, как openRoute в App.kt. navigate() положил бы
+            // второй корень меню в стек, а #/schedule сбросил бы стеки остальных вкладок.
+            const tab = TAB_ROOTS[p.href];
+            if (tab && tabStacks()) { resetTab(tab, p.href); switchTab(tab); }
             else if (p.href.startsWith('#')) navigate(p.href); else openLink(p.href);
         },
     }, p.text));
