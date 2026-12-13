@@ -1,0 +1,61 @@
+package su.spyme.madieasy.server.kb
+
+import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class KnowledgeServiceTest {
+
+    private val dir: File = createTempDirectory("kb").toFile().apply {
+        resolve("kb.jsonl").writeText(
+            """
+            {"post_id": 1, "date": "2026-09-01", "category": "общежитие", "question": "Как заселиться в общежитие на первом курсе?", "answer": "Нужно подать заявление в деканат и пройти медосмотр.", "answer_sources": [1]}
+            {"post_id": 2, "date": "2026-10-01", "category": "учёба и сессия", "question": "Что будет, если пропустить экзамен по болезни?", "answer": "Со справкой экзамен переносят, без неё ставят неявку.", "answer_sources": [2]}
+            {"post_id": 3, "date": "2026-11-01", "category": "военная кафедра", "question": "Как поступить на военную кафедру?", "answer": "Отбор по физподготовке и оценкам за последний семестр."}
+            {"post_id": 4, "date": "2026-08-01", "category": "учёба и сессия", "question": "Сколько раз можно пересдавать экзамен?", "answer": "Две пересдачи, потом комиссия."}
+            {"post_id": "битая строка не выключает базу"}
+            {"post_id": 5, "date": "2026-08-01", "categ
+
+            """.trimIndent(),
+        )
+    }
+
+    private val service = KnowledgeService(dir)
+
+    @Test
+    fun `ищет своими словами, а не все слова запроса`() {
+        assertEquals(2, service.search("заболел и пропустил экзамен что делать").first().id)
+        // «пересдать» и «пересдавать» – одна основа, лишние слова запроса не мешают.
+        assertEquals(4, service.search("сколько раз дают пересдать экзамен у нас в мади").first().id)
+    }
+
+    @Test
+    fun `понимает студенческие сокращения`() {
+        assertEquals(listOf(1), service.search("общага").map { it.id })
+        assertEquals(3, service.search("как попасть на военку").first().id)
+    }
+
+    @Test
+    fun `пустой запрос – категория целиком или свежие`() {
+        assertEquals(listOf(2, 4), service.search("", "учёба и сессия").map { it.id })
+        assertEquals(listOf(3, 2, 1), service.search("", limit = 3).map { it.id })
+        assertTrue(service.search("квантовая хромодинамика").isEmpty())
+    }
+
+    @Test
+    fun `прямая ссылка и похожие без самого вопроса`() {
+        assertEquals("Как поступить на военную кафедру?", service.entry(3)?.question)
+        assertNull(service.entry(99))
+        assertFalse(service.search("пересдать экзамен", exclude = 4).any { it.id == 4 })
+    }
+
+    @Test
+    fun `без файла выключена`() {
+        assertFalse(KnowledgeService(null).available)
+        assertFalse(KnowledgeService(createTempDirectory("empty").toFile()).available)
+    }
+}

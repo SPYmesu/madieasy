@@ -72,7 +72,7 @@ fun Route.materialsRoutes(service: MaterialsService, upstream: String?, client: 
     }
 }
 
-private suspend fun RoutingCall.forwardTo(upstream: String, client: HttpClient) {
+internal suspend fun RoutingCall.forwardTo(upstream: String, client: HttpClient) {
     runCatching {
         client.prepareGet(upstream + request.uri).execute { upstreamResponse ->
             upstreamResponse.headers[HttpHeaders.ContentDisposition]?.let { response.header(HttpHeaders.ContentDisposition, it) }

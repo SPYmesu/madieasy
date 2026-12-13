@@ -4,7 +4,8 @@
  * выглядел один-в-один на обеих платформах.
  */
 
-import { setVerticalSwipes } from './platform.js';
+import { setVerticalSwipes, appBridge } from './platform.js';
+import { icons } from './icons.js';
 
 /** Фабрика DOM-элементов. `el('div.card', { onClick, dataset: {…} }, children…)`. */
 export function el(tag, props, ...children) {
@@ -107,13 +108,40 @@ export function iconButton({ label, onClick, glyph, title }) {
     return el('button.icon-btn', { onClick, 'aria-label': label, title }, glyph);
 }
 
-/** Кладёт текст в буфер обмена; где Clipboard API нет или он запрещён — через execCommand. */
-export function copyText(text) {
+/**
+ * Кнопка «Поделиться» ссылкой: системная шторка приложения или браузера,
+ * без неё – копия в буфер и галочка на секунду.
+ */
+export function shareButton({ label, title, url, onShare }) {
+    const btn = iconButton({
+        label,
+        glyph: icons.msShare(),
+        onClick: async () => {
+            const link = url();
+            onShare?.();
+            if (appBridge.canShare) { appBridge.share(title, link); return; }
+            if (navigator.share) {
+                try { await navigator.share({ title, url: link }); return; } catch (e) {
+                    // Закрытая системная шторка – AbortError, не ошибка; запрет
+                    // web-share (NotAllowedError) и прочее – копируем ссылку.
+                    if (e?.name === 'AbortError') return;
+                }
+            }
+            // Галочка – только если ссылка правда в буфере.
+            if (!await copyText(link)) return;
+            btn.replaceChildren(icons.msCheck());
+            setTimeout(() => btn.replaceChildren(icons.msShare()), 1600);
+        },
+    });
+    return btn;
+}
+
+/** Кладёт текст в буфер обмена; где Clipboard API нет или он запрещён – через execCommand. Промис – удалось ли. */
+export async function copyText(text) {
     if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-        return;
+        try { await navigator.clipboard.writeText(text); return true; } catch { /* ниже – execCommand */ }
     }
-    fallbackCopy(text);
+    return fallbackCopy(text);
 }
 
 function fallbackCopy(text) {
@@ -124,7 +152,9 @@ function fallbackCopy(text) {
     document.body.appendChild(area);
     area.select();
     try {
-        document.execCommand('copy');
+        return document.execCommand('copy');
+    } catch {
+        return false;
     } finally {
         area.remove();
     }

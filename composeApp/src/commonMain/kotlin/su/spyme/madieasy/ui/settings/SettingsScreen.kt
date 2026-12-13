@@ -69,6 +69,7 @@ fun SettingsScreen(
     onOpenNews: () -> Unit,
     onOpenRatings: () -> Unit,
     onOpenMaterials: () -> Unit,
+    onOpenKnowledge: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
     onOpenCenterAction: () -> Unit
 ) {
@@ -150,6 +151,7 @@ fun SettingsScreen(
                 { MenuRow(Res.drawable.ms_date_range, s.academicCalendarMenu, calendarSubtitle, onClick = onOpenCalendar) },
                 { MenuRow(Res.drawable.ms_menu_book, s.curriculumMenu, curriculumSubtitle, onClick = onOpenCurriculum) },
                 { MenuRow(Res.drawable.ms_description, s.text("materialsMenu"), onClick = onOpenMaterials) },
+                { MenuRow(Res.drawable.ms_quiz, s.text("kbMenu"), onClick = onOpenKnowledge) },
             )
 
             val center = centerInfo(settings.centerAction, s)

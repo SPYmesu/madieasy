@@ -455,6 +455,8 @@ fun App() {
                             onOpenMaterials = {
                                 navController.navigate(MaterialsRoute())
                             },
+                            // База знаний живёт только в webapp (screens/knowledge.js).
+                            onOpenKnowledge = { navController.navigate(WebPageRoute("#/kb")) },
                             onExportSchedule = {
                                 if (scheduleViewModel.schedule.value != null &&
                                     scheduleViewModel.selectedGroup.value != null

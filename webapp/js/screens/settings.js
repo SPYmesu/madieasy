@@ -105,6 +105,7 @@ export async function renderSettings() {
                 menuRow({ icon: icons.msDateRange(), tint: true, title: t('academicCalendarMenu'), subtitle: calendarSubtitle, onClick: () => navigate('#/settings/calendar') }),
                 menuRow({ icon: icons.msMenuBook(), tint: true, title: t('curriculumMenu'), subtitle: curriculumSubtitle, onClick: () => navigate('#/settings/curriculum') }),
                 menuRow({ icon: icons.msDescription(), tint: true, title: t('materialsMenu'), onClick: () => navigate('#/materials') }),
+                menuRow({ icon: icons.msQuiz(), tint: true, title: t('kbMenu'), onClick: () => navigate('#/kb') }),
             ),
 
             menuTitle(t('menuApp')),

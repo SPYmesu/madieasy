@@ -114,6 +114,12 @@ export const api = {
         ofSubject: (name)          => request('/api/materials/subject', { query: { name } }),
     },
     retakes: (query) => request('/api/retakes', { query }),
+    // База знаний: вопросы студентов с ответами (server kb/KnowledgeRoutes.kt).
+    kb: {
+        search:     (q, category, exclude) => request('/api/kb/search', { query: { q, category, exclude } }),
+        categories: ()                     => request('/api/kb/categories'),
+        get:        (id)                   => request(`/api/kb/${encodeURIComponent(id)}`),
+    },
     // Занятость аудиторий по всему МАДИ; 503 rooms_not_ready — сервер ещё собирает.
     rooms: {
         search: (q) => request('/api/rooms/search', { query: { q } }),
