@@ -19,8 +19,9 @@ function answerNodes(answer) {
             analyticsEvent('kb_link', 'KnowledgeEntry', { to: p.href.startsWith('#') ? p.href.split('?')[0] : 'web' });
             // Корень вкладки: открываем его, как openRoute в App.kt. navigate() положил бы
             // второй корень меню в стек, а #/schedule сбросил бы стеки остальных вкладок.
-            const tab = TAB_ROOTS[p.href];
-            if (tab && tabStacks()) { resetTab(tab, p.href); switchTab(tab); }
+            const root = p.href.split('?')[0]; // query не меняет вкладку, как в parseBridgeHash
+            const tab = TAB_ROOTS[root];
+            if (tab && tabStacks()) { resetTab(tab, root); switchTab(tab); }
             else if (p.href.startsWith('#')) navigate(p.href); else openLink(p.href);
         },
     }, p.text));
