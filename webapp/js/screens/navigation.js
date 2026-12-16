@@ -49,13 +49,29 @@ const POI_ICONS = {
     wardrobe: icons.msCheckroom,
     library: icons.msLocalLibrary,
 };
+export const poiIcon = (category) => POI_ICONS[category]();
 let poisRequest = null;
 
-/** Полезные точки слоя со значками; список грузится раз за сессию. */
+/** Все полезные точки; список грузится раз за сессию. */
+export function loadPois() {
+    poisRequest ??= api.navigation.pois()
+        .then(all => (Array.isArray(all) ? all : []))
+        .catch(() => { poisRequest = null; return []; });
+    return poisRequest;
+}
+
+/**
+ * Имя точки без корпуса и этажа, когда они и так стоят рядом:
+ * «Гардероб (ГК, 1 этаж)» → «Гардероб», «Библиотека (ЛК, 3 этаж, 302л)» → «Библиотека (302л)».
+ */
+export function shortPointName(name, where) {
+    return name.replace(` (${where})`, '').replace(`(${where}, `, '(');
+}
+
+/** Полезные точки слоя со значками. */
 function poisOf(layer) {
-    poisRequest ??= api.navigation.pois().catch(() => { poisRequest = null; return []; });
     const [building, floor] = layer.split(':');
-    return poisRequest.then(all => (Array.isArray(all) ? all : [])
+    return loadPois().then(all => all
         .filter(p => p.building === building && String(p.floor) === floor && POI_ICONS[p.category])
         .map(p => ({ ...p, icon: POI_ICONS[p.category]() })));
 }
@@ -122,12 +138,14 @@ function backButton() {
 
 /**
  * Карта на весь экран: план слоя, его название слева сверху и колонка
- * слоёв справа. `layers` — ключи слоёв в порядке показа.
+ * слоёв справа. `layers` — ключи слоёв в порядке показа, `railHead` —
+ * узел над слоями в той же колонке (переключатель корпусов на планах).
  */
-function createMap({ onSelect, floorsOnly = false }) {
+function createMap({ onSelect, floorsOnly = false, railHead = null }) {
     const canvas = el('div.nav-canvas-full');
     const name = el('div.nav-layer-name');
-    const rail = el('div.nav-rail', { role: 'group', 'aria-label': t('navFloors') });
+    const steps = el('div.nav-rail-steps');
+    const rail = el('div.nav-rail', { role: 'group', 'aria-label': t('navFloors') }, railHead, steps);
     const popup = el('div.nav-point-popup');
     popup.hidden = true;
     const root = el('div.nav-map', null, canvas, name, rail, popup);
@@ -137,7 +155,7 @@ function createMap({ onSelect, floorsOnly = false }) {
 
     function setLayers(list) {
         layers = list;
-        rail.replaceChildren(...list.map((layer, i) => {
+        steps.replaceChildren(...list.map((layer, i) => {
             const [building, floor] = layer.split(':');
             return el('button.nav-rail-btn', {
                 type: 'button',
@@ -146,13 +164,13 @@ function createMap({ onSelect, floorsOnly = false }) {
                 onClick: () => onSelect(i),
             }, floor ?? '', floorsOnly ? null : el('small', null, layer === 'campus' ? t('navCampus') : buildingShortName(building)));
         }));
-        rail.hidden = list.length < 2;
+        rail.hidden = list.length < 2 && !railHead;
     }
 
     function setActive(i) {
         name.textContent = layers[i] ? layerLabel(layers[i]) : '';
         name.hidden = !layers[i];
-        [...rail.children].forEach((btn, j) => btn.setAttribute('aria-pressed', String(i === j)));
+        [...steps.children].forEach((btn, j) => btn.setAttribute('aria-pressed', String(i === j)));
     }
 
     function clear() {
@@ -181,7 +199,7 @@ function createMap({ onSelect, floorsOnly = false }) {
         // этаж уже в названии («Актовый зал (ГК, 3 этаж)») — его оттуда убираем.
         const where = layerLabel(`${point.building}:${point.floor}`);
         popup.replaceChildren(
-            el('b', null, point.displayName.replace(` (${where})`, '')),
+            el('b', null, shortPointName(point.displayName, where)),
             el('small', null, where),
             el('div.nav-point-acts', null,
                 btn(t('navFromHere'), onFrom, 'btn-tonal'),
@@ -286,9 +304,10 @@ function renderRoute(params) {
 
     const top = el('div.route-top', null,
         backButton(),
-        el('div.route-points', null, fromInput.root, toInput.root),
+        el('div.route-points', null, fromInput.root, toInput.root,
+            el('button.icon-btn.route-swap', { type: 'button', onClick: swapPoints, 'aria-label': t('navSwap'), title: t('navSwap') }, icons.msSwapVert()),
+        ),
         el('div.route-acts', null,
-            el('button.icon-btn', { type: 'button', onClick: swapPoints, 'aria-label': t('navSwap'), title: t('navSwap') }, icons.msSwapVert()),
             el('button.icon-btn', { type: 'button', onClick: () => openShareSheet(state), 'aria-label': t('navShareTitle'), title: t('navShareTitle') }, icons.msShare()),
         ),
     );
@@ -550,9 +569,13 @@ function onMapTap(map, renderer, id, at, { onFrom, onTo }) {
     });
 }
 
-/** Планы корпуса по этажам `#/nav?building=glk&floor=1` — без маршрута. */
+/**
+ * Планы корпуса по этажам `#/nav?building=glk&floor=1` — без маршрута.
+ * Над этажами в колонке — корпуса: план соседнего открывается тут же.
+ */
 async function renderBuilding(params) {
-    const map = createMap({ onSelect: (i) => show(i), floorsOnly: true });
+    const buildingsHead = el('div.nav-rail-head');
+    const map = createMap({ onSelect: (i) => show(i), floorsOnly: true, railHead: buildingsHead });
     const renderer = createFloorRenderer(map.canvas);
     const title = el('div.topbar-title-main');
     const screen = el('section.screen.nav-screen.nav-floors', null,
@@ -562,10 +585,23 @@ async function renderBuilding(params) {
         map.root,
     );
     let layers = [];
+    let buildings = [];
+
+    function openBuilding(id, floor) {
+        const building = buildings.find(b => b.id === id);
+        if (!building) throw new Error(id);
+        title.textContent = building.name;
+        [...buildingsHead.children].forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.id === id)));
+        layers = building.floors.map(f => `${building.id}:${f.num}`);
+        map.setLayers(layers);
+        const wanted = layers.indexOf(`${building.id}:${floor ?? 1}`);
+        show(wanted >= 0 ? wanted : 0);
+    }
 
     function show(i) {
         map.setActive(i);
-        replaceHash(`#/nav?building=${encodeURIComponent(params.building)}&floor=${layers[i].split(':')[1]}`);
+        const [building, floor] = layers[i].split(':');
+        replaceHash(`#/nav?building=${encodeURIComponent(building)}&floor=${floor}`);
         map.hidePopup();
         poisOf(layers[i]).then(pois => renderer.show({
             svgUrl: layerSvgUrl(layers[i]),
@@ -581,13 +617,15 @@ async function renderBuilding(params) {
     }
 
     try {
-        const building = (await loadBuildings()).find(b => b.id === params.building);
-        if (!building) throw new Error(params.building);
-        title.textContent = building.name;
-        layers = building.floors.map(f => `${building.id}:${f.num}`);
-        map.setLayers(layers);
-        const wanted = layers.indexOf(`${building.id}:${params.floor ?? 1}`);
-        show(wanted >= 0 ? wanted : 0);
+        buildings = await loadBuildings();
+        buildingsHead.replaceChildren(...buildings.map(b => el('button.nav-rail-btn.nav-rail-building', {
+            type: 'button',
+            dataset: { id: b.id },
+            'aria-label': b.name,
+            'aria-pressed': 'false',
+            onClick: () => openBuilding(b.id),
+        }, b.shortName)));
+        openBuilding(params.building, params.floor);
     } catch {
         map.canvas.replaceChildren(emptyState({ title: t('navFloorLoadFailed'), subtitle: '' }));
     }
@@ -731,8 +769,10 @@ function describeElement(context, pick) {
  * `extra` — узел справа (этаж цели), `autofocus` — сразу поставить курсор,
  * `from` — текущая точка «откуда»: от неё сервер решает, предлагать ли
  * «Ближайший туалет» (туалеты ищутся только в своём корпусе).
+ * `presets` — что показать в фокусе при пустом поле: функция, отдающая
+ * промис точек в формате поиска (`meta` вместо корпуса и этажа — можно).
  */
-export function createSearchInput({ kind, placeholder, value, onPick, onClear, icon, extra, autofocus, from }) {
+export function createSearchInput({ kind, placeholder, value, onPick, onClear, icon, extra, autofocus, from, presets }) {
     const input = el('input.nav-search-input', {
         type: 'text',
         placeholder,
@@ -753,38 +793,49 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     const root = el('div.nav-search-row', { dataset: { kind } }, marker, input, extra, clearBtn, suggestions);
 
     let pickGuard = false;
+    // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
+    const nearest = (r) => r.id.startsWith('nearest:');
+    const metaOf = (r) => r.meta ?? (nearest(r) || !r.building ? null : layerLabel(`${r.building}:${r.floor}`));
+
+    function showList(results) {
+        suggestions.replaceChildren(...results.filter(r => kind !== 'from' || !nearest(r)).map(r =>
+            el('button.nav-suggestion', {
+                type: 'button',
+                onClick: (e) => {
+                    e.preventDefault();
+                    pickGuard = true;
+                    // В поле показываем человеческое имя, а в state
+                    // через onPick улетает стабильный id.
+                    input.value = r.displayName;
+                    suggestions.replaceChildren();
+                    pick(r.id, r);
+                },
+            },
+                el('span.nav-suggestion-name', null, r.displayName),
+                metaOf(r) ? el('span.nav-suggestion-meta', null, metaOf(r)) : null,
+            )));
+    }
+
+    // Список «по умолчанию» — только пока поле пустое и в фокусе: ответ мог прийти, когда уже печатают.
+    function showPresets() {
+        if (!presets) return suggestions.replaceChildren();
+        presets().then(list => {
+            if (!input.value.trim() && document.activeElement === input) showList(list);
+        }).catch(() => {});
+    }
+
     const debounced = debounce(async (q) => {
         if (!q || q.length < 1) {
-            suggestions.replaceChildren();
+            showPresets();
             return;
         }
         try {
-            const results = await api.navigation.search(q, 10, from?.() || undefined);
-            suggestions.replaceChildren();
-            // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
-            const nearest = (r) => r.id.startsWith('nearest:');
-            for (const r of results.filter(r => kind !== 'from' || !nearest(r))) {
-                const item = el('button.nav-suggestion', {
-                    type: 'button',
-                    onClick: (e) => {
-                        e.preventDefault();
-                        pickGuard = true;
-                        // В поле показываем человеческое имя, а в state
-                        // через onPick улетает стабильный id.
-                        input.value = r.displayName;
-                        suggestions.replaceChildren();
-                        pick(r.id, r);
-                    },
-                },
-                    el('span.nav-suggestion-name', null, r.displayName),
-                    nearest(r) ? null : el('span.nav-suggestion-meta', null, layerLabel(`${r.building}:${r.floor}`)),
-                );
-                suggestions.appendChild(item);
-            }
+            showList(await api.navigation.search(q, 10, from?.() || undefined));
         } catch {
             suggestions.replaceChildren();
         }
     }, 200);
+    input.addEventListener('focus', () => { if (!input.value.trim()) showPresets(); });
 
     function pick(id, point) {
         onPick(id, point);
@@ -818,6 +869,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
         root,
         get value() { return input.value; },
         setValue(v) { input.value = v; },
+        showPresets,
     };
 }
 
