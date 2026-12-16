@@ -166,6 +166,7 @@ private fun bfs(startIds: List<NodeId>, graph: NavGraph): Set<NodeId> {
     while (queue.isNotEmpty()) {
         val current = queue.removeFirst()
         for (edge in graph.edgesFrom(current)) {
+            if (!edge.passableFrom(current)) continue
             val next = edge.other(current)
             if (visited.add(next)) queue.add(next)
         }
