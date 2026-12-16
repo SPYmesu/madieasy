@@ -53,16 +53,19 @@ export const poiIcon = (category) => POI_ICONS[category]();
 let poisRequest = null;
 
 /** Все полезные точки; список грузится раз за сессию. */
-function loadPois() {
+export function loadPois() {
     poisRequest ??= api.navigation.pois()
         .then(all => (Array.isArray(all) ? all : []))
         .catch(() => { poisRequest = null; return []; });
     return poisRequest;
 }
 
-/** Категории, точки которых есть на планах, в порядке [POI_ICONS]. */
-export function poiCategories() {
-    return loadPois().then(all => Object.keys(POI_ICONS).filter(c => all.some(p => p.category === c)));
+/**
+ * Имя точки без корпуса и этажа, когда они и так стоят рядом:
+ * «Гардероб (ГК, 1 этаж)» → «Гардероб», «Библиотека (ЛК, 3 этаж, 302л)» → «Библиотека (302л)».
+ */
+export function shortPointName(name, where) {
+    return name.replace(` (${where})`, '').replace(`(${where}, `, '(');
 }
 
 /** Полезные точки слоя со значками. */
@@ -196,7 +199,7 @@ function createMap({ onSelect, floorsOnly = false, railHead = null }) {
         // этаж уже в названии («Актовый зал (ГК, 3 этаж)») — его оттуда убираем.
         const where = layerLabel(`${point.building}:${point.floor}`);
         popup.replaceChildren(
-            el('b', null, point.displayName.replace(` (${where})`, '')),
+            el('b', null, shortPointName(point.displayName, where)),
             el('small', null, where),
             el('div.nav-point-acts', null,
                 btn(t('navFromHere'), onFrom, 'btn-tonal'),

@@ -4,7 +4,7 @@
  * Отсюда уходят на маршрут
  * `#/nav?from=…&to=…` и на планы корпуса `#/nav?building=…`.
  */
-import { el, topBar, scaffold } from '../components.js';
+import { el, topBar, scaffold, openSheet } from '../components.js';
 import { isTabRoot } from '../tab-bar.js';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
@@ -18,12 +18,28 @@ import {
 } from '../dateutil.js';
 import { DEFAULT_NAV_FROM, firstRoomToken, whenRoutable } from '../nav-helpers.js';
 import { pickNavLesson } from '../nav-route.js';
-import { createSearchInput, layerLabel, poiCategories, poiIcon } from './navigation.js';
+import { createSearchInput, layerLabel, loadPois, poiIcon, shortPointName } from './navigation.js';
 
 const RECENT_KEY = 'nav.recent';
 const RECENT_MAX = 5;
 /** Кнопка карты открывает главный корпус, соседние переключаются в колонке этажей. */
 const DEFAULT_MAP_BUILDING = 'glk';
+
+/**
+ * Кнопки мест под точкой старта. Туалет ведёт сразу к ближайшему — его
+ * выбирать незачем; остальное открывает список, чтобы выбрать точнее.
+ * «Еда» собирает столовые, буфеты и автоматы. Подпись — `navPoi_<key>`,
+ * значок — первой категории группы.
+ */
+const PLACE_GROUPS = [
+    { key: 'wc-m', categories: ['wc-m'], nearest: true },
+    { key: 'wc-f', categories: ['wc-f'], nearest: true },
+    { key: 'food', categories: ['canteen', 'food', 'coffee'] },
+    { key: 'coworking', categories: ['coworking'] },
+    { key: 'wardrobe', categories: ['wardrobe'] },
+    { key: 'library', categories: ['library'] },
+    { key: 'atm', categories: ['atm'] },
+];
 
 function readRecent() {
     try {
@@ -102,7 +118,7 @@ export function renderNavHome(params) {
         ),
     });
     // Поиск снизу, вне прокрутки: закреплён над таббаром, как в картах.
-    screen.appendChild(el('div.nav-home-bar', null,
+    const bar = el('div.nav-home-bar', null,
         el('div.nav-home-search', null,
             el('button.icon-btn', {
                 type: 'button',
@@ -112,15 +128,26 @@ export function renderNavHome(params) {
             }, icons.msMap()),
             toInput.root,
         ),
-    ));
+    );
+    screen.appendChild(bar);
+    // Пока выбирают точку старта, поиск снизу уезжает вместе с таббаром и не спорит со списком.
+    fromField.addEventListener('focus', () => bar.classList.add('is-away'));
+    fromField.addEventListener('blur', () => bar.classList.remove('is-away'));
 
-    // Кнопки только тех категорий, что есть на планах: банкомат появится сам вместе с данными.
-    poiCategories().then(list => {
-        categoriesHost.replaceChildren(...list.map(c =>
-            el('button.nav-cat', { type: 'button', onClick: () => navigate(routeHash(from, `nearest:${c}`)) },
-                el('span.nav-cat-ic', null, poiIcon(c)),
-                el('span', null, t(`navPoi_${c}`)),
-            )));
+    // Кнопки только тех групп, что есть на планах: банкомат появится сам вместе с данными.
+    loadPois().then(pois => {
+        categoriesHost.replaceChildren(...PLACE_GROUPS.flatMap(group => {
+            const points = pois.filter(p => group.categories.includes(p.category));
+            if (!points.length) return [];
+            const title = t(`navPoi_${group.key}`);
+            const onClick = group.nearest
+                ? () => navigate(routeHash(from, `nearest:${group.key}`))
+                : () => openPlacesSheet(title, points, (id) => navigate(routeHash(from, id)));
+            return [el('button.nav-cat', { type: 'button', onClick },
+                el('span.nav-cat-ic', null, poiIcon(group.categories[0])),
+                el('span', null, title),
+            )];
+        }));
     });
 
     lesson.then(found => {
@@ -139,6 +166,24 @@ export function renderNavHome(params) {
     return screen;
 }
 
+/** Шторка со всеми точками группы по корпусам и этажам; выбор строит маршрут. */
+function openPlacesSheet(title, points, onPick) {
+    const sorted = [...points].sort((a, b) => a.building.localeCompare(b.building) || a.floor - b.floor);
+    const sheet = el('div.bottom-sheet.nav-places-sheet');
+    const close = openSheet(sheet);
+    sheet.append(
+        el('div.bottom-sheet-handle'),
+        el('div.lesson-sheet-subject', null, title),
+        el('div.nav-recent', null, ...sorted.map(p => {
+            const where = layerLabel(`${p.building}:${p.floor}`);
+            return el('button.nav-recent-row', { type: 'button', onClick: () => { close(); onPick(p.id); } },
+                el('span.nav-recent-ic', null, poiIcon(p.category)),
+                el('span.nav-recent-text', null, el('b', null, shortPointName(p.displayName, where)), el('span', null, where)),
+            );
+        })),
+    );
+}
+
 /**
  * Что предложить в пустом поле «Откуда»: кабинет идущей пары, входы
  * корпусов и места из недавних маршрутов, без повторов.
@@ -146,8 +191,9 @@ export function renderNavHome(params) {
 async function startPresets(lesson, recent) {
     const [found, entrances] = await Promise.all([
         lesson,
-        // Входы ищутся по слову из названий на сервере — они там русские.
-        api.navigation.search('вход', 10).catch(() => []),
+        // Входы ищутся по слову из названий на сервере (они там русские); «у входа» в
+        // имени туалета тоже находится — оставляем только сами входы.
+        api.navigation.search('вход', 10).then(r => r.filter(p => p.id.startsWith('main-entrance'))).catch(() => []),
     ]);
     const room = found?.current ? firstRoomToken(found.lesson.room) : null;
     const roomPoint = room
