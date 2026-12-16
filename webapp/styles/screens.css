@@ -1005,6 +1005,20 @@ html.native-embed .nav-screen {
     scrollbar-width: none;
 }
 .nav-rail[hidden] { display: none; }
+.nav-rail-steps { display: contents; }
+/* Корпуса над этажами на планах: отделены чертой и своей подложкой. */
+.nav-rail-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--md-outline-variant);
+}
+.nav-rail-head:empty { display: none; }
+.nav-rail-btn.nav-rail-building[aria-pressed="true"] {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
 .nav-rail-btn {
     flex: none;
     width: 44px;
@@ -1106,8 +1120,75 @@ html.native-embed .nav-screen {
 
 /* ---------- Главный экран навигатора ---------- */
 
-.nav-home-head { padding: 4px 16px 0; }
-.nav-home-head .route-points .nav-search-row { height: 48px; padding: 0 8px 0 16px; }
+/* 560 у капсулы поиска + по 16 полей: края текста совпадают с её краями. */
+.nav-home-col { max-width: 592px; margin: 0 auto; }
+
+/* Точка старта: в покое — крупное имя, по тапу то же поле ищет другую точку. */
+.nav-start { padding: 8px 16px 4px; }
+.nav-start small { display: block; padding-left: 4px; font-size: 12px; color: var(--md-on-surface-variant); }
+.nav-start .nav-search-row { height: 40px; padding: 0 4px; background: transparent; }
+.nav-start .nav-search-marker { display: none; }
+.nav-start .nav-search-input { padding: 4px 0; font-size: 20px; font-weight: 600; }
+
+.nav-cats {
+    display: flex;
+    gap: 4px;
+    padding: 8px 12px 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.nav-cats:empty { display: none; }
+.nav-cat {
+    flex: none;
+    width: 76px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    text-align: center;
+    color: var(--md-on-surface);
+    transition: scale 150ms ease;
+}
+.nav-cat-ic {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--md-surface-variant);
+    color: var(--md-on-surface-variant);
+}
+.nav-cat-ic svg { width: 26px; height: 26px; }
+
+/* Поиск снизу поверх прокрутки; с таббаром — над ним. */
+.nav-home-bar {
+    position: sticky;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    z-index: 5;
+    padding: 0 14px;
+}
+body.has-tab-bar .nav-home-bar { bottom: calc(92px + env(safe-area-inset-bottom)); }
+.nav-home-search {
+    position: relative;
+    max-width: 560px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 56px;
+    padding: 0 8px;
+    border-radius: 28px;
+    background: var(--md-surface);
+    box-shadow: 0 0 0 1px var(--md-outline-variant), 0 12px 32px -12px rgb(0 0 0 / 0.5);
+}
+.nav-home-search .icon-btn svg { width: 22px; height: 22px; }
+/* Подсказки — на всю ширину капсулы и вверх: снизу им места нет. */
+.nav-home-search .nav-search-row { position: static; flex: 1; min-width: 0; padding: 0 4px; background: transparent; }
+.nav-home-search .nav-search-marker { display: none; }
+.nav-home-search .nav-suggestions { top: auto; bottom: calc(100% + 8px); }
+
 .nav-lesson-card {
     margin: 12px 16px 0;
     padding: 14px 14px 14px 16px;
@@ -1156,24 +1237,6 @@ html.native-embed .nav-screen {
 .nav-recent-text b { display: block; font-weight: 500; overflow-wrap: anywhere; }
 .nav-recent-from { font-weight: 400; color: var(--md-on-surface-variant); }
 .nav-recent-text span { font-size: 13px; color: var(--md-on-surface-variant); }
-.nav-buildings {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    padding: 4px 16px 16px;
-}
-.nav-building {
-    min-width: 0;
-    padding: 12px;
-    border-radius: 16px;
-    background: var(--md-surface);
-    color: var(--md-on-surface);
-    text-align: left;
-    transition: scale 150ms ease;
-}
-.nav-building:active { scale: 0.96; }
-.nav-building b { display: block; font-size: 18px; font-weight: 600; }
-.nav-building span { display: block; font-size: 12px; line-height: 1.3; color: var(--md-on-surface-variant); }
 
 @media (prefers-reduced-motion: reduce) {
     .nav-hint-text.is-new, .nav-lesson-card { animation: none; }

@@ -1,6 +1,7 @@
 /**
- * Главный экран навигатора `#/nav`: куда идём, откуда, маршрут до своей
- * пары, недавние маршруты и планы корпусов. Отсюда уходят на маршрут
+ * Главный экран навигатора `#/nav`: точка старта, ближайшие туалет,
+ * гардероб и прочее, маршрут до своей пары, недавние и поиск с картой снизу.
+ * Отсюда уходят на маршрут
  * `#/nav?from=…&to=…` и на планы корпуса `#/nav?building=…`.
  */
 import { el, topBar, scaffold } from '../components.js';
@@ -17,10 +18,12 @@ import {
 } from '../dateutil.js';
 import { DEFAULT_NAV_FROM, firstRoomToken, whenRoutable } from '../nav-helpers.js';
 import { pickNavLesson } from '../nav-route.js';
-import { createSearchInput, loadBuildings, layerLabel } from './navigation.js';
+import { createSearchInput, layerLabel, poiCategories, poiIcon } from './navigation.js';
 
 const RECENT_KEY = 'nav.recent';
 const RECENT_MAX = 5;
+/** Кнопка карты открывает главный корпус, соседние переключаются в колонке этажей. */
+const DEFAULT_MAP_BUILDING = 'glk';
 
 function readRecent() {
     try {
@@ -48,32 +51,42 @@ const routeHash = (from, to) => `#/nav?from=${encodeURIComponent(from)}&to=${enc
 
 export function renderNavHome(params) {
     let from = params.from || DEFAULT_NAV_FROM;
+    let fromName = '';
 
-    // Оба поля — как на экране маршрута: «откуда» уже заполнено, его
-    // можно сразу поменять, а выбор «куда» ведёт на маршрут.
+    // Точка старта сверху: в покое показывает имя, тап — поиск другой точки.
+    // Ушли из поля без выбора — имя возвращается.
     const fromInput = createSearchInput({
         kind: 'from',
         placeholder: t('navFromHint'),
-        onPick: (id) => { from = id; },
-        onClear: () => { from = ''; fromInput.setValue(''); },
+        onPick: (id, point) => { from = id; fromName = point?.displayName || id; },
+        onClear: () => fromInput.setValue(''),
     });
+    const fromField = fromInput.root.querySelector('input');
+    fromField.addEventListener('focus', () => fromField.select());
+    fromField.addEventListener('blur', () => setTimeout(() => fromInput.setValue(fromName), 200));
+    pointName(from).then(name => {
+        fromName = name;
+        if (document.activeElement !== fromField) fromInput.setValue(name);
+    });
+
     const toInput = createSearchInput({
         kind: 'to',
-        placeholder: t('navSearchHint'),
+        placeholder: t('navWhatSearch'),
         from: () => from,
         onPick: (to) => navigate(routeHash(from, to)),
         onClear: () => toInput.setValue(''),
     });
-    pointName(from).then(name => { if (!fromInput.value) fromInput.setValue(name); });
 
+    const categoriesHost = el('div.nav-cats');
     const lessonHost = el('div');
     const recent = readRecent();
-    const buildingsHost = el('div');
 
     const screen = scaffold({
         topBar: topBar({ title: t('tabNavigator'), onBack: isTabRoot() ? null : back }),
-        children: [
-            el('div.nav-home-head', null, el('div.route-points', null, fromInput.root, toInput.root)),
+        // Колонка шириной с поиск снизу: на широком экране всё по центру.
+        children: el('div.nav-home-col', null,
+            el('div.nav-start', null, el('small', null, t('navFromHint')), fromInput.root),
+            categoriesHost,
             lessonHost,
             recent.length ? el('h2.menu-section-title', null, t('navRecent')) : null,
             recent.length ? el('div.nav-recent', null, ...recent.map(r =>
@@ -81,18 +94,29 @@ export function renderNavHome(params) {
                     el('span.nav-recent-ic', null, icons.msHistory()),
                     el('span.nav-recent-text', null, recentTitle(r), el('span', null, layerLabel(r.toLayer))),
                 ))) : null,
-            buildingsHost,
-        ],
+        ),
     });
+    // Поиск снизу, вне прокрутки: закреплён над таббаром, как в картах.
+    screen.appendChild(el('div.nav-home-bar', null,
+        el('div.nav-home-search', null,
+            el('button.icon-btn', {
+                type: 'button',
+                onClick: () => navigate(`#/nav?building=${DEFAULT_MAP_BUILDING}`),
+                'aria-label': t('navOpenMap'),
+                title: t('navOpenMap'),
+            }, icons.msMap()),
+            toInput.root,
+        ),
+    ));
 
-    loadBuildings().then(list => {
-        buildingsHost.replaceChildren(
-            el('h2.menu-section-title', null, t('navBuildings')),
-            el('div.nav-buildings', null, ...list.map(b =>
-                el('button.nav-building', { type: 'button', onClick: () => navigate(`#/nav?building=${encodeURIComponent(b.id)}`) },
-                    el('b', null, b.shortName), el('span', null, b.name)))),
-        );
-    }).catch(() => {});
+    // Кнопки только тех категорий, что есть на планах: банкомат появится сам вместе с данными.
+    poiCategories().then(list => {
+        categoriesHost.replaceChildren(...list.map(c =>
+            el('button.nav-cat', { type: 'button', onClick: () => navigate(routeHash(from, `nearest:${c}`)) },
+                el('span.nav-cat-ic', null, poiIcon(c)),
+                el('span', null, t(`navPoi_${c}`)),
+            )));
+    });
 
     lessonForRoute().then(found => {
         if (!found) return;
