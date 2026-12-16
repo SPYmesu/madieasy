@@ -29,3 +29,7 @@ body {
     background: var(--md-background);
     color: var(--md-on-background);
 }
+
+/* Полосы прокрутки в цветах темы: без этого браузер рисует белые системные. */
+:root { scrollbar-color: var(--md-outline) transparent; }
+* { scrollbar-width: thin; }
