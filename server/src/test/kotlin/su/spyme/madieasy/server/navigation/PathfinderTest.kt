@@ -97,8 +97,6 @@ class PathfinderTest {
     }
 
     @Test
-
-    @Test
     fun `лифт с upTo возит только вверх`() {
         // elev-glk-a в фикстуре — upTo 2: вверх лифтом, вниз только лестницей.
         val up = pathfinder.findPath("elev-glk-a:1", "elev-glk-a:2")
