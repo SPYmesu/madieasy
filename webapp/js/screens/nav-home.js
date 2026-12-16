@@ -53,19 +53,25 @@ export function renderNavHome(params) {
     let from = params.from || DEFAULT_NAV_FROM;
     let fromName = '';
 
-    // Точка старта сверху: в покое показывает имя, тап — поиск другой точки.
+    const recent = readRecent();
+    const lesson = lessonForRoute();
+
+    // Точка старта сверху: в покое показывает имя. Тап очищает поле (имя
+    // остаётся подсказкой) и сразу открывает список, откуда обычно идут.
     // Ушли из поля без выбора — имя возвращается.
     const fromInput = createSearchInput({
         kind: 'from',
         placeholder: t('navFromHint'),
-        onPick: (id, point) => { from = id; fromName = point?.displayName || id; },
+        onPick: (id, point) => { from = id; setFromName(point?.displayName || id); },
         onClear: () => fromInput.setValue(''),
+        presets: () => startPresets(lesson, recent).then(list => list.filter(p => p.id !== from)),
     });
     const fromField = fromInput.root.querySelector('input');
-    fromField.addEventListener('focus', () => fromField.select());
+    const setFromName = (name) => { fromName = name; fromField.placeholder = name; };
+    fromField.addEventListener('focus', () => { fromInput.setValue(''); fromInput.showPresets(); });
     fromField.addEventListener('blur', () => setTimeout(() => fromInput.setValue(fromName), 200));
     pointName(from).then(name => {
-        fromName = name;
+        setFromName(name);
         if (document.activeElement !== fromField) fromInput.setValue(name);
     });
 
@@ -79,7 +85,6 @@ export function renderNavHome(params) {
 
     const categoriesHost = el('div.nav-cats');
     const lessonHost = el('div');
-    const recent = readRecent();
 
     const screen = scaffold({
         topBar: topBar({ title: t('tabNavigator'), onBack: isTabRoot() ? null : back }),
@@ -118,7 +123,7 @@ export function renderNavHome(params) {
             )));
     });
 
-    lessonForRoute().then(found => {
+    lesson.then(found => {
         if (!found) return;
         const room = firstRoomToken(found.lesson.room);
         whenRoutable(room, () => {
@@ -132,6 +137,32 @@ export function renderNavHome(params) {
     });
 
     return screen;
+}
+
+/**
+ * Что предложить в пустом поле «Откуда»: кабинет идущей пары, входы
+ * корпусов и места из недавних маршрутов, без повторов.
+ */
+async function startPresets(lesson, recent) {
+    const [found, entrances] = await Promise.all([
+        lesson,
+        // Входы ищутся по слову из названий на сервере — они там русские.
+        api.navigation.search('вход', 10).catch(() => []),
+    ]);
+    const room = found?.current ? firstRoomToken(found.lesson.room) : null;
+    const roomPoint = room
+        ? await api.navigation.search(room, 1).then(r => (r[0]?.id === room ? r[0] : null)).catch(() => null)
+        : null;
+    const list = [
+        ...(roomPoint ? [{ ...roomPoint, meta: t('navLessonNow') }] : []),
+        ...entrances,
+        ...recent.flatMap(r => [
+            { id: r.to, displayName: r.toName, meta: layerLabel(r.toLayer) },
+            { id: r.from, displayName: r.fromName },
+        ]),
+    ];
+    const seen = new Set();
+    return list.filter(p => p.displayName && !seen.has(p.id) && seen.add(p.id));
 }
 
 /**

@@ -766,8 +766,10 @@ function describeElement(context, pick) {
  * `extra` — узел справа (этаж цели), `autofocus` — сразу поставить курсор,
  * `from` — текущая точка «откуда»: от неё сервер решает, предлагать ли
  * «Ближайший туалет» (туалеты ищутся только в своём корпусе).
+ * `presets` — что показать в фокусе при пустом поле: функция, отдающая
+ * промис точек в формате поиска (`meta` вместо корпуса и этажа — можно).
  */
-export function createSearchInput({ kind, placeholder, value, onPick, onClear, icon, extra, autofocus, from }) {
+export function createSearchInput({ kind, placeholder, value, onPick, onClear, icon, extra, autofocus, from, presets }) {
     const input = el('input.nav-search-input', {
         type: 'text',
         placeholder,
@@ -788,38 +790,49 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     const root = el('div.nav-search-row', { dataset: { kind } }, marker, input, extra, clearBtn, suggestions);
 
     let pickGuard = false;
+    // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
+    const nearest = (r) => r.id.startsWith('nearest:');
+    const metaOf = (r) => r.meta ?? (nearest(r) || !r.building ? null : layerLabel(`${r.building}:${r.floor}`));
+
+    function showList(results) {
+        suggestions.replaceChildren(...results.filter(r => kind !== 'from' || !nearest(r)).map(r =>
+            el('button.nav-suggestion', {
+                type: 'button',
+                onClick: (e) => {
+                    e.preventDefault();
+                    pickGuard = true;
+                    // В поле показываем человеческое имя, а в state
+                    // через onPick улетает стабильный id.
+                    input.value = r.displayName;
+                    suggestions.replaceChildren();
+                    pick(r.id, r);
+                },
+            },
+                el('span.nav-suggestion-name', null, r.displayName),
+                metaOf(r) ? el('span.nav-suggestion-meta', null, metaOf(r)) : null,
+            )));
+    }
+
+    // Список «по умолчанию» — только пока поле пустое и в фокусе: ответ мог прийти, когда уже печатают.
+    function showPresets() {
+        if (!presets) return suggestions.replaceChildren();
+        presets().then(list => {
+            if (!input.value.trim() && document.activeElement === input) showList(list);
+        }).catch(() => {});
+    }
+
     const debounced = debounce(async (q) => {
         if (!q || q.length < 1) {
-            suggestions.replaceChildren();
+            showPresets();
             return;
         }
         try {
-            const results = await api.navigation.search(q, 10, from?.() || undefined);
-            suggestions.replaceChildren();
-            // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
-            const nearest = (r) => r.id.startsWith('nearest:');
-            for (const r of results.filter(r => kind !== 'from' || !nearest(r))) {
-                const item = el('button.nav-suggestion', {
-                    type: 'button',
-                    onClick: (e) => {
-                        e.preventDefault();
-                        pickGuard = true;
-                        // В поле показываем человеческое имя, а в state
-                        // через onPick улетает стабильный id.
-                        input.value = r.displayName;
-                        suggestions.replaceChildren();
-                        pick(r.id, r);
-                    },
-                },
-                    el('span.nav-suggestion-name', null, r.displayName),
-                    nearest(r) ? null : el('span.nav-suggestion-meta', null, layerLabel(`${r.building}:${r.floor}`)),
-                );
-                suggestions.appendChild(item);
-            }
+            showList(await api.navigation.search(q, 10, from?.() || undefined));
         } catch {
             suggestions.replaceChildren();
         }
     }, 200);
+    input.addEventListener('focus', () => { if (!input.value.trim()) showPresets(); });
 
     function pick(id, point) {
         onPick(id, point);
@@ -853,6 +866,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
         root,
         get value() { return input.value; },
         setValue(v) { input.value = v; },
+        showPresets,
     };
 }
 
