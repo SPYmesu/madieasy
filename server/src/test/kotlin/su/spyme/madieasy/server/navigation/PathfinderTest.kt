@@ -97,6 +97,20 @@ class PathfinderTest {
     }
 
     @Test
+    fun `площадка лестницы на этаже берётся из positions`() {
+        // Без positions маршрут прыгал в общую точку узла и петлял у клетки.
+        val graph = loadSingleGraph(
+            """{"buildingId":"t","nodes":[
+                {"id":"s","kind":"stairs","floors":[1,2,3],"x":50,"y":50,
+                 "positions":{"1":{"x":10,"y":20},"2":{"x":11,"y":21}}}],
+              "edges":[]}""",
+        ).graph
+        assertEquals(10.0 to 20.0, graph.node("s:1")!!.let { it.x to it.y })
+        assertEquals(11.0 to 21.0, graph.node("s:2")!!.let { it.x to it.y })
+        assertEquals(50.0 to 50.0, graph.node("s:3")!!.let { it.x to it.y }, "этажа нет в positions – общая точка")
+    }
+
+    @Test
     fun `лифт с upTo возит только вверх`() {
         // elev-glk-a в фикстуре — upTo 2: вверх лифтом, вниз только лестницей.
         val up = pathfinder.findPath("elev-glk-a:1", "elev-glk-a:2")

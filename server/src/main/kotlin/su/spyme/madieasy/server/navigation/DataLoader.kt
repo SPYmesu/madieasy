@@ -166,13 +166,15 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             val kind = n.kind
             for (f in floors) {
                 val instanceId = "$id:$f"
+                // Площадка этажа стоит в своей клетке; общие x,y – только запас для данных без positions.
+                val at = n.positions?.get(f.toString())
                 outNodes[instanceId] = Node(
                     id = instanceId,
                     kind = kind,
                     building = buildingId,
                     floor = f,
-                    x = n.x,
-                    y = n.y,
+                    x = at?.x ?: n.x,
+                    y = at?.y ?: n.y,
                 )
             }
             // Между этажами добавляем автогенерённые рёбра. У лестницы —
@@ -455,6 +457,8 @@ private data class NodeDto(
     val floors: List<Int>? = null,
     val x: Double = 0.0,
     val y: Double = 0.0,
+    /** Площадки лестницы или лифта по этажам: `"3": {"x": …, "y": …}`. */
+    val positions: Map<String, PointDto>? = null,
     val working: Boolean = true,
     val isMain: Boolean = false,
     val entryOf: String? = null,
@@ -462,6 +466,9 @@ private data class NodeDto(
     val waitSec: Double? = null,
     val category: String? = null,
 )
+
+@Serializable
+private data class PointDto(val x: Double, val y: Double)
 
 @Serializable
 private data class EdgeDto(
