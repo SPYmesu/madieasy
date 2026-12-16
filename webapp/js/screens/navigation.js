@@ -286,9 +286,10 @@ function renderRoute(params) {
 
     const top = el('div.route-top', null,
         backButton(),
-        el('div.route-points', null, fromInput.root, toInput.root),
+        el('div.route-points', null, fromInput.root, toInput.root,
+            el('button.icon-btn.route-swap', { type: 'button', onClick: swapPoints, 'aria-label': t('navSwap'), title: t('navSwap') }, icons.msSwapVert()),
+        ),
         el('div.route-acts', null,
-            el('button.icon-btn', { type: 'button', onClick: swapPoints, 'aria-label': t('navSwap'), title: t('navSwap') }, icons.msSwapVert()),
             el('button.icon-btn', { type: 'button', onClick: () => openShareSheet(state), 'aria-label': t('navShareTitle'), title: t('navShareTitle') }, icons.msShare()),
         ),
     );

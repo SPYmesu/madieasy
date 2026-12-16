@@ -835,6 +835,26 @@ html.native-embed .nav-screen {
 .route-points .nav-search-row + .nav-search-row {
     box-shadow: inset 0 1px 0 var(--md-outline-variant);
 }
+/* На экране маршрута swap сидит на стыке полей, разделитель доходит до неё.
+   Линия на карточке, а не на строке: при анимации обмена строки едут, она стоит. */
+.route-top .route-points { position: relative; }
+.route-top .route-points .nav-search-row { padding-right: 44px; }
+.route-top .route-points .nav-search-row + .nav-search-row { box-shadow: none; }
+.route-top .route-points::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 44px;
+    top: 50%;
+    height: 1px;
+    background: var(--md-outline-variant);
+}
+.route-swap {
+    position: absolute;
+    right: 4px;
+    top: calc(50% - 20px);
+    z-index: 1;
+}
 .route-point-meta {
     flex: none;
     font-size: 12px;
@@ -846,8 +866,10 @@ html.native-embed .nav-screen {
     flex: none;
     display: flex;
     flex-direction: column;
+    align-self: flex-start;
+    margin-top: 2px;
 }
-.route-acts svg, .route-back svg { width: 22px; height: 22px; }
+.route-acts svg, .route-swap svg, .route-back svg { width: 22px; height: 22px; }
 
 .nav-search-row {
     position: relative;
