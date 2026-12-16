@@ -81,6 +81,24 @@ class PathfinderTest {
     }
 
     @Test
+    fun `ребро oneWay из графа проходится только от a к b`() {
+        // Короткий проход a → b только на вход, обратно – в обход через c.
+        val graph = loadSingleGraph(
+            """{"buildingId":"t","nodes":[
+                {"id":"a","kind":"junction","floor":1},{"id":"b","kind":"junction","floor":1},
+                {"id":"c","kind":"junction","floor":1}],
+              "edges":[
+                {"a":"a","b":"b","kind":"corridor","lengthM":1,"oneWay":true},
+                {"a":"a","b":"c","kind":"corridor","lengthM":5},
+                {"a":"c","b":"b","kind":"corridor","lengthM":5}]}""",
+        ).graph
+        assertEquals(listOf("a", "b"), Pathfinder(graph).findPath("a", "b")?.nodes)
+        assertEquals(listOf("b", "c", "a"), Pathfinder(graph).findPath("b", "a")?.nodes)
+    }
+
+    @Test
+
+    @Test
     fun `лифт с upTo возит только вверх`() {
         // elev-glk-a в фикстуре — upTo 2: вверх лифтом, вниз только лестницей.
         val up = pathfinder.findPath("elev-glk-a:1", "elev-glk-a:2")

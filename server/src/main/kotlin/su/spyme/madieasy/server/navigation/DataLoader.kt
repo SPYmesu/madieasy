@@ -234,7 +234,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         for (e in file.edges) {
             val kind = e.kind
             val weight = baseWeight(kind, e.lengthM)
-            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
+            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight, oneWay = e.oneWay)
         }
     }
 
@@ -303,7 +303,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         for (e in file.edges) {
             val kind = e.kind
             val weight = baseWeight(kind, e.lengthM)
-            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
+            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight, oneWay = e.oneWay)
         }
     }
 
@@ -509,6 +509,8 @@ private data class EdgeDto(
     val b: String,
     val kind: EdgeKind,
     val lengthM: Double = 1.0,
+    /** Проход только из a в b: турникет на вход, дверь «только выход». */
+    val oneWay: Boolean = false,
 )
 
 @Serializable

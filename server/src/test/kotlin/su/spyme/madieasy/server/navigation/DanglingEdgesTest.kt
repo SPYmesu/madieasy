@@ -5,22 +5,25 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/** Данные навигации из одного графа корпуса `t` (двор и список корпусов пустые). */
+internal fun loadSingleGraph(graphJson: String): NavData {
+    val dir = Files.createTempDirectory("nav-single").toFile()
+    try {
+        File(dir, "buildings.json").writeText(
+            """{"buildings":[{"id":"t","name":"Т","shortName":"Т","floors":[],"entrances":[]}]}""",
+        )
+        File(dir, "campus.json").writeText("""{"nodes":[],"edges":[]}""")
+        File(dir, "graphs").mkdir()
+        File(dir, "graphs/t.json").writeText(graphJson)
+        return DataLoader.fromDirectory(dir)
+    } finally {
+        dir.deleteRecursively()
+    }
+}
+
 class DanglingEdgesTest {
 
-    private fun load(graphJson: String): NavData {
-        val dir = Files.createTempDirectory("nav-dangling").toFile()
-        try {
-            File(dir, "buildings.json").writeText(
-                """{"buildings":[{"id":"t","name":"Т","shortName":"Т","floors":[],"entrances":[]}]}""",
-            )
-            File(dir, "campus.json").writeText("""{"nodes":[],"edges":[]}""")
-            File(dir, "graphs").mkdir()
-            File(dir, "graphs/t.json").writeText(graphJson)
-            return DataLoader.fromDirectory(dir)
-        } finally {
-            dir.deleteRecursively()
-        }
-    }
+    private fun load(graphJson: String) = loadSingleGraph(graphJson)
 
     @Test
     fun `ребро к несуществующему узлу попадает в danglingEdges`() {
