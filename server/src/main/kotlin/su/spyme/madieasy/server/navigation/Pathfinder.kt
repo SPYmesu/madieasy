@@ -10,17 +10,21 @@ import kotlin.math.sqrt
  * Эвристика безопасна (admissible — никогда не переоценивает реальную
  * стоимость пути): между двумя точками в одном корпусе евклид ≤ путь
  * по коридорам, а множитель «коридор» в стоимости — 1.0. Если узлы
- * лежат в разных корпусах или в кампусном слое, эвристика обнуляется
- * — A* в этом случае вырождается в Dijkstra (всё ещё корректно).
+ * лежат в разных корпусах или в кампусном слое, эвристика обнуляется.
+ * При межкорпусных переходах используется Dijkstra: короткий путь
+ * может выйти из корпуса и вернуться в него.
  */
 class Pathfinder(private val graph: NavGraph) {
 
     private val pxPerMeterByBuilding: Map<String, Double> =
         graph.buildings.associate { it.id to it.pxPerMeter }
+    private val hasBridges = graph.allNodes().any { it.kind == NodeKind.BRIDGE }
 
     /** [avoid] — виды рёбер, которыми маршрут не пользуется (второй вариант «без лифта»). */
     fun findPath(from: NodeId, to: NodeId, avoid: Set<EdgeKind> = emptySet()): PathResult? {
-        if (graph.node(from) == null || graph.node(to) == null) return null
+        val fromNode = graph.node(from) ?: return null
+        val toNode = graph.node(to) ?: return null
+        if (fromNode.closed || toNode.closed || !fromNode.navigation || !toNode.navigation) return null
         if (from == to) return PathResult(listOf(from), emptyList(), 0.0)
         return search(from, listOf(to), avoid)
     }
@@ -65,6 +69,8 @@ class Pathfinder(private val graph: NavGraph) {
             for (edge in graph.edgesFrom(current.id)) {
                 if (!edge.passableFrom(current.id) || edge.kind in avoid) continue
                 val neighbor = edge.other(current.id)
+                val nNode = graph.node(neighbor) ?: continue
+                if (nNode.closed || !nNode.navigation) continue
                 if (neighbor in closed) continue
                 val tentative = currentG + edge.weight
                 val known = gScore[neighbor]
@@ -72,7 +78,6 @@ class Pathfinder(private val graph: NavGraph) {
                     gScore[neighbor] = tentative
                     cameFrom[neighbor] = current.id
                     edgeUsed[neighbor] = edge
-                    val nNode = graph.node(neighbor) ?: continue
                     open += ScoredNode(neighbor, tentative + estimate(nNode))
                 }
             }
@@ -99,6 +104,8 @@ class Pathfinder(private val graph: NavGraph) {
     }
 
     private fun heuristic(a: Node, b: Node): Double {
+        // Прямая внутри корпуса может быть длиннее обхода через соседний корпус.
+        if (hasBridges) return 0.0
         // Стоимость рёбер измеряется в секундах. Эвристика — нижняя
         // оценка времени по прямой, со скоростью внутри здания. Для
         // узлов разных корпусов или кампусного слоя возвращаем 0

@@ -4,7 +4,7 @@ package su.spyme.madieasy.server.navigation
  * Резолвит строку из `Lesson.room` (например, `"302н"`, `"Акт. Зал"`,
  * `"225 (РТФ)"`) в узел графа.
  *
- * Работает в два уровня:
+ * Работает в два уровня, явные имена и алиасы имеют приоритет:
  * 1) **Pattern.** Каноничные кабинеты МАДИ именуются как
  *    `<этаж><NN>[аб]?` (главный корпус), `<этаж><NN>н` (новый),
  *    `<этаж><NN>л` (лабораторный). Из этой схемы id узла выводится
@@ -44,13 +44,13 @@ class AliasResolver(
     private fun resolveInternal(raw: String, depth: Int): Outcome {
         val n = normalize(raw)
 
+        // Явные переопределения aliases.json имеют приоритет над номером из шаблона.
+        graph.findBySearchKey(n)?.let { return Outcome.Found(it) }
+
         // 1. Pattern. Если строка похожа на «этаж + кабинет + суффикс»,
         // нам не нужен лookup — id вычисляется детерминированно.
         val byPattern = resolveByPattern(n)
         if (byPattern != null) return byPattern
-
-        // 2. Lookup по индексу имён.
-        graph.findBySearchKey(n)?.let { return Outcome.Found(it) }
 
         // 3. Фолбэк: отбрасываем всё после пробела или скобки и
         // пробуем ещё раз. Глубину ограничиваем, чтобы рекурсия точно

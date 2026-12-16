@@ -14,6 +14,8 @@ import kotlinx.serialization.Serializable
  * на лифте, `stairs` — если только лестницами, `null` — этаж не меняется.
  * `alternative` — тот же маршрут другим способом (без лифта или без
  * лестниц), если такой есть; у него самого `alternative` всегда `null`.
+ * При повторном посещении слоя `polylineSegmentsByFloor` содержит
+ * все его части, которые фронт рисует отдельными ломаными.
  */
 @Serializable
 data class RouteResponse(
@@ -23,6 +25,8 @@ data class RouteResponse(
     val etaMinutes: Int,
     val steps: List<Step>,
     val polylineByFloor: Map<String, List<List<Double>>>,
+    /** Отдельные посещения одного слоя; каждый массив рисуется самостоятельной линией. */
+    val polylineSegmentsByFloor: Map<String, List<List<List<Double>>>> = emptyMap(),
     val etaSeconds: Int,
     val vertical: String? = null,
     val alternative: RouteResponse? = null,

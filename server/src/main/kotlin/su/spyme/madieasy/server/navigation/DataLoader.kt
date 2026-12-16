@@ -41,6 +41,16 @@ internal object Weights {
  */
 class DataLoader private constructor(private val read: (String) -> String?) {
 
+    /**
+     * Источник данных. Передаётся в [load] как набор уже прочитанных
+     * строк — это позволяет одинаково тестировать на classpath
+     * resources и на реальной директории, не таская I/O в Pathfinder.
+     */
+    fun interface Source {
+        /** Содержимое файла по относительному пути (`"graphs/glk.json"`) или `null`, если файла нет. */
+        fun read(relativePath: String): String?
+    }
+
     /** Id нерабочих лестниц и лифтов (без номера этажа): рёбра к ним выбрасываются намеренно. */
     private val removedVertical = HashSet<String>()
 
@@ -57,6 +67,8 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                 if (f.isFile) f.readText(Charsets.UTF_8) else null
             }.load()
         }
+
+        fun fromSource(source: Source): NavData = DataLoader(source::read).load()
 
         fun fromClasspath(basePath: String, loader: ClassLoader = DataLoader::class.java.classLoader): NavData {
             val prefix = basePath.trimEnd('/')
@@ -155,7 +167,12 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                 y = n.y,
                 isMain = n.isMain,
                 entryOf = n.entryOf,
-                category = n.category,
+                roomType = n.roomType,
+                restroomType = n.restroomType,
+                closed = n.closed,
+                navigation = n.navigation,
+                // Туалет-помещение сам «ближайший туалет»: отдельная точка poi-wc-* ему не нужна.
+                category = n.category ?: if (n.roomType == "restroom") restroomCategory[n.restroomType] else null,
             )
         }
 
@@ -163,16 +180,23 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         for ((id, n) in poEtazhno) {
             val floors = n.floors
                 ?: error("navigation data: у узла $id ($buildingId) типа ${n.kind} нет поля 'floors'")
+            require(n.positions?.keys?.all { it in floors } != false) {
+                "navigation data: координаты $id заданы для этажа, которого нет в floors"
+            }
+            require(n.positions?.values?.all { it.x.isFinite() && it.y.isFinite() } != false) {
+                "navigation data: координаты $id должны быть конечными числами"
+            }
             val kind = n.kind
             for (f in floors) {
                 val instanceId = "$id:$f"
+                val position = n.positions?.get(f)
                 outNodes[instanceId] = Node(
                     id = instanceId,
                     kind = kind,
                     building = buildingId,
                     floor = f,
-                    x = n.x,
-                    y = n.y,
+                    x = position?.x ?: n.x,
+                    y = position?.y ?: n.y,
                 )
             }
             // Между этажами добавляем автогенерённые рёбра. У лестницы —
@@ -333,18 +357,18 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             if (node.kind != NodeKind.ROOM) return@mapValues node
             // Нет в aliases — выводим имя из id по каноничной схеме МАДИ:
             //   room-302-glk → "302",   room-302a-glk → "302а"
-            //   room-302-nk  → "302н",  room-501a-nk → "501ан"
+            //   room-302-nk  → "302н",  room-501a-nk → "501а"
             //   room-403-lab → "403л"
             val base = node.id.removePrefix("room-").substringBeforeLast('-')
-            val suffix = when (node.building) {
-                "nk" -> "н"
-                "lab" -> "л"
-                else -> ""
-            }
             // Подкабинеты в id хранятся латиницей — на выводе возвращаем
             // кириллицу, как привычно студенту.
             val letter = ROOM_LETTERS.entries.find { it.value == base.takeLast(1) }
                 ?.takeIf { base.length > 1 && base[base.length - 2].isDigit() }
+            val suffix = when (node.building) {
+                "nk" -> if (letter == null) "н" else ""
+                "lab" -> "л"
+                else -> ""
+            }
             val short = (letter?.let { base.dropLast(1) + it.key } ?: base) + suffix
             node.copy(canonicalName = short, displayName = short)
         }
@@ -376,7 +400,15 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         val out = HashMap<String, Node>()
         for (n in nodes.values) {
             if (n.kind != NodeKind.ROOM) continue
-            n.canonicalName?.let { out[normalize(it)] = n }
+            n.canonicalName?.let { name ->
+                out[normalize(name)] = n
+                // Старые названия подкабинетов НК сохраняются для поиска и ссылок.
+                if (n.building == "nk" && name.takeLast(1) in ROOM_LETTERS &&
+                    name.dropLast(1).all(Char::isDigit)) {
+                    out[normalize(name + "н")] = n
+                    out[normalize(name.dropLast(1) + "н/" + name.last())] = n
+                }
+            }
         }
         // aliases добавляются после кабинетов: если есть конфликт, имя
         // из aliases.json побеждает (это нужно для именных и переопределений).
@@ -460,8 +492,16 @@ private data class NodeDto(
     val entryOf: String? = null,
     val upTo: Int? = null,
     val waitSec: Double? = null,
+    val positions: Map<Int, NodePositionDto>? = null,
+    val roomType: String? = null,
+    val restroomType: String? = null,
+    val closed: Boolean = false,
+    val navigation: Boolean = true,
     val category: String? = null,
 )
+
+@Serializable
+private data class NodePositionDto(val x: Double, val y: Double)
 
 @Serializable
 private data class EdgeDto(
@@ -497,3 +537,6 @@ internal fun normalize(s: String): String =
 
 /** Буква подкабинета: как её пишет МАДИ → как она хранится в id узла. */
 internal val ROOM_LETTERS = mapOf("а" to "a", "б" to "b", "в" to "v", "г" to "g", "к" to "k")
+
+/** restroomType туалета-помещения → категория «ближайшего» ([PoiCategory]). */
+private val restroomCategory = mapOf("male" to PoiCategory.WC_M.id, "female" to PoiCategory.WC_F.id)

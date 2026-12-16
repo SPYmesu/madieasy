@@ -125,17 +125,7 @@ fun Route.navigationRoutes(
                     )
                     return@get
                 }
-                when (val out = service.route(from, to, accessible)) {
-                    is RouteOutcome.Success -> call.respond(out.response)
-                    is RouteOutcome.InvalidRoom -> call.respond(
-                        HttpStatusCode.BadRequest,
-                        RouteError("invalid_room", unresolved = out.unresolved, input = out.input),
-                    )
-                    RouteOutcome.NoPath -> call.respond(
-                        HttpStatusCode.NotFound,
-                        RouteError("no_path"),
-                    )
-                }
+                call.respondNavigation(service.route(from, to, accessible))
             }
         }
 
@@ -164,6 +154,16 @@ fun Route.navigationRoutes(
             call.response.header(HttpHeaders.CacheControl, "public, max-age=604800, immutable")
             call.respondText(svg, ContentType.Image.SVG)
         }
+    }
+}
+
+private suspend fun io.ktor.server.application.ApplicationCall.respondNavigation(out: RouteOutcome) {
+    when (out) {
+        is RouteOutcome.Success -> respond(out.response)
+        is RouteOutcome.InvalidRoom -> respond(HttpStatusCode.BadRequest,
+            RouteError("invalid_room", unresolved = out.unresolved, input = out.input))
+        RouteOutcome.NoPath -> respond(HttpStatusCode.NotFound, RouteError("no_path"))
+        RouteOutcome.RoomClosed -> respond(HttpStatusCode.NotFound, RouteError("room_closed"))
     }
 }
 

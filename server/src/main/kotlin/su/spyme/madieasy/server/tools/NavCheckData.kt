@@ -20,24 +20,25 @@ import kotlin.system.exitProcess
  *   - данные парсятся без ошибок (DataLoader валится с осмысленным сообщением);
  *   - длины рёбер положительные;
  *   - алиасы не дублируются между разными кабинетами;
- *   - все room достижимы хотя бы от одного главного входа (`isMain: true`);
+ *   - все room с подтверждённым входом достижимы от главного входа (`isMain: true`);
+ *   - закрытые помещения и помещения с `navigation: false` не имеют доступных рёбер;
  *   - для каждого узла графа, кроме точек двора (yard-N, они в SVG не рисуются), в плане
  *     его этажа есть элемент с тем же id; расхождение и отсутствие плана — ошибки;
  *   - нет рёбер, ведущих к несуществующему узлу (рёбра к нерабочим лифтам не в счёт).
  *
  * Exit code 0 — данные валидны, 1 — найдены ошибки.
  */
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = checkNavigationData(args)
+
+internal fun checkNavigationData(args: Array<String>) {
     val dataDir = args.getOrNull(0)?.let(::File) ?: run {
         System.err.println("Использование: NavCheckData <каталог nav-data> [каталог SVG-планов]")
         exitProcess(2)
     }
     val svgDir = args.getOrNull(1)?.let(::File)
 
-    if (!dataDir.isDirectory) {
-        System.err.println("Директории $dataDir нет.")
-        exitProcess(1)
-    }
+    require(dataDir.isDirectory) { "Директории навигационных данных $dataDir нет" }
+    require(svgDir == null || svgDir.isDirectory) { "SVG-директории $svgDir нет" }
 
     val errors = mutableListOf<String>()
     val warnings = mutableListOf<String>()
@@ -54,10 +55,8 @@ fun main(args: Array<String>) {
     checkAliasDuplicates(navData.aliases, errors)
     checkConnectivity(navData.graph, errors, warnings)
     checkPoisAndDepartments(navData, warnings)
-    if (svgDir != null && svgDir.isDirectory) {
+    if (svgDir != null) {
         checkSvgIdsMatch(navData.graph, svgDir, errors)
-    } else if (svgDir != null) {
-        warnings += "SVG-директории $svgDir нет — пропускаю проверку соответствия id."
     }
 
     if (warnings.isNotEmpty()) {
@@ -109,11 +108,25 @@ private fun checkConnectivity(
         .filter { it.kind == NodeKind.ENTRANCE && it.isMain }
         .map { it.id }
     if (mainEntrances.isEmpty()) {
-        warnings += "В графе нет ни одного entrance с isMain=true — связность не проверяется"
+        if (graph.rooms().isNotEmpty()) {
+            errors += "В графе с кабинетами нет entrance с isMain=true — достижимость не подтверждена"
+        } else {
+            warnings += "В графе нет кабинетов и главного входа — связность не проверяется"
+        }
         return
     }
     val reachable = bfs(mainEntrances, graph)
     for (room in graph.rooms() + graph.pois) {
+        if (room.closed) {
+            if (graph.edgesFrom(room.id).isNotEmpty()) errors += "Закрытое помещение ${room.id} имеет доступные рёбра"
+            continue
+        }
+        if (!room.navigation) {
+            if (graph.entrancesOf(room.id).any { graph.edgesFrom(it).isNotEmpty() }) {
+                errors += "Помещение ${room.id} без подтверждённого входа имеет доступные рёбра"
+            }
+            continue
+        }
         if (room.id !in reachable) {
             errors += "Кабинет ${room.id} (${room.displayName ?: ""}) не достижим ни от одного главного входа"
         }
