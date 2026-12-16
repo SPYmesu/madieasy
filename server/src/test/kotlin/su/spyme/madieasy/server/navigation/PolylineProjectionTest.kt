@@ -30,7 +30,9 @@ class PolylineProjectionTest {
     }
 
     @Test
-    fun `лестница переносится на соседний этаж своего корпуса`() {
-        assertEquals(500.0 to 300.0, service.projectOnto(glkStairs, "glk:2"))
+    fun `площадка лестницы не переносится на соседний этаж`() {
+        // У каждого этажа своя площадка (positions): чужая на плане дала бы петлю у клетки.
+        assertNull(service.projectOnto(glkStairs, "glk:2"))
+        assertEquals(500.0 to 300.0, service.projectOnto(glkStairs, "glk:1"))
     }
 }
