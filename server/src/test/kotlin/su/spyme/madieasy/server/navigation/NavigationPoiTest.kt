@@ -22,7 +22,13 @@ class NavigationPoiTest {
         // С 1 этажа до туалета на своём этаже 61 м, до того, что над кабинетом, — 90 м и лестница.
         assertEquals("poi-wc-m-1-glk-1f", nearestFrom("room-101-glk", "wc-m"))
         assertEquals("poi-wc-m-2-glk-2f", nearestFrom("room-201-glk", "wc-m"))
-        assertEquals("poi-wc-f-1-glk-1f", nearestFrom("room-201-glk", "wc-f"))
+        assertEquals("poi-wc-f-1-glk-1f", nearestFrom("room-101-glk", "wc-f"))
+    }
+
+    @Test
+    fun `туалет-помещение без точки poi сам находится как ближайший`() {
+        // 202 в фикстуре – женский туалет (roomType/restroomType), отдельной точки poi-wc-f у него нет.
+        assertEquals("room-202-glk", nearestFrom("room-201-glk", "wc-f"))
     }
 
     @Test

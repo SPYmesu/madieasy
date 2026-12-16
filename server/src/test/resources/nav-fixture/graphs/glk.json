@@ -9,7 +9,7 @@
     { "id": "entry-102-b-glk",     "kind": "junction", "floor": 1, "x": 380, "y": 280, "entryOf": "room-102-glk" },
 
     { "id": "room-201-glk",        "kind": "room",     "floor": 2, "x": 140, "y": 280 },
-    { "id": "room-202-glk",        "kind": "room",     "floor": 2, "x": 300, "y": 280 },
+    { "id": "room-202-glk",        "kind": "room",     "floor": 2, "x": 300, "y": 280, "roomType": "restroom", "restroomType": "female" },
     { "id": "actovy-zal-glk",      "kind": "room",     "floor": 2, "x": 600, "y": 360 },
 
     { "id": "door-101-103-glk",         "kind": "junction", "floor": 1, "x": 140, "y": 320 },

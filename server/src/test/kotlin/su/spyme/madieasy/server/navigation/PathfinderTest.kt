@@ -115,6 +115,29 @@ class PathfinderTest {
         assertNull(pathfinder.findPath("room-101-glk", "room-999-glk"))
     }
 
+    @Test
+    fun `a shorter path can leave and return to the same building`() {
+        val nodes = listOf(
+            Node("start", NodeKind.ROOM, "glk", 1, 0.0, 0.0),
+            Node("goal", NodeKind.ROOM, "glk", 1, 1000.0, 0.0),
+            Node("glk-passage", NodeKind.BRIDGE, "glk", 1, -100.0, 0.0),
+            Node("nk-passage-a", NodeKind.BRIDGE, "nk", 1, 0.0, 0.0),
+            Node("nk-passage-b", NodeKind.BRIDGE, "nk", 1, 10.0, 0.0),
+        )
+        val edges = listOf(
+            Edge("start", "goal", EdgeKind.CORRIDOR, 100.0, 100.0 / Weights.WALK_SPEED_INDOOR),
+            Edge("start", "glk-passage", EdgeKind.CORRIDOR, 10.0, 10.0 / Weights.WALK_SPEED_INDOOR),
+            Edge("glk-passage", "nk-passage-a", EdgeKind.SKYBRIDGE, 1.0, 1.0 / Weights.WALK_SPEED_INDOOR),
+            Edge("nk-passage-a", "nk-passage-b", EdgeKind.CORRIDOR, 1.0, 1.0 / Weights.WALK_SPEED_INDOOR),
+            Edge("nk-passage-b", "goal", EdgeKind.SKYBRIDGE, 1.0, 1.0 / Weights.WALK_SPEED_INDOOR),
+        )
+        val graph = NavGraph(data.graph.buildings, nodes.associateBy { it.id },
+            nodes.associate { node -> node.id to edges.filter { it.a == node.id || it.b == node.id } }, emptyMap())
+        val result = assertNotNull(Pathfinder(graph).findPath("start", "goal"))
+        assertEquals(listOf("start", "glk-passage", "nk-passage-a", "nk-passage-b", "goal"), result.nodes)
+        assertEquals(13.0 / Weights.WALK_SPEED_INDOOR, result.totalCost, 1e-6)
+    }
+
     /**
      * Ромб A–D с двумя ветками. Ветка через C лежит на прямой A–D, и эвристика
      * тянет поиск туда первой, но она дороже: 6.5 + 12 = 18.5 с. Ветка через B
