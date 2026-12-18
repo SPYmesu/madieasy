@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -724,18 +725,22 @@ fun App() {
                 }
 
                 // Ссылка madieasy.ru, которой открыли приложение (App Links).
-                // collect, а не LaunchedEffect(ссылка): обнуление ссылки перезапускало
-                // эффект и отменяло ожидание пробы навигации. Обнуляем, когда экран уже
+                // collectLatest, а не LaunchedEffect(ссылка): обнуление ссылки перезапускало
+                // эффект и отменяло ожидание пробы навигации. Новая ссылка отменяет разбор
+                // предыдущей, чтобы та не открылась следом. Обнуляем, когда экран уже
                 // выбран: поворот во время загрузки справочника отменяет этот эффект, и
                 // новая композиция подхватывает ту же ссылку (MainActivity её второй раз не кладёт).
                 LaunchedEffect(Unit) {
-                    PendingAppLink.url.filterNotNull().collect { link ->
+                    PendingAppLink.url.filterNotNull().collectLatest { link ->
                         val route = when (val parsed = parseAppLink(link)) {
                             // В ссылке только id: имена – из того же справочника, что в поиске.
                             // Справочник не загрузился или человека в нём нет – поиск преподавателей
                             // (покажет свою ошибку сети), а не молча главная.
+                            // Не дольше, чем ждёт сайт: иначе экран выскочил бы поверх уже начатой работы.
                             is ShareLink.Teacher -> runCatching {
-                                loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository)
+                                withTimeoutOrNull(8_000) {
+                                    loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository)
+                                }
                             }.getOrNull()?.let(parsed::find)?.let {
                                 TeacherScheduleRoute(
                                     displayName = it.displayName,

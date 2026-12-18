@@ -291,8 +291,9 @@ async function main() {
     // Цель короткой ссылки – только из токена, как в приложении: дописанные к ней старые
     // `?kb=`/`?teacher=`/`?group=`/`?from=` не должны открыть не то, что сервер показал в превью.
     // Вычищаем их сразу, иначе они переживут перенос в хэш и сработают при перезагрузке.
+    // `ref` тоже: метку короткой ссылки аналитика берёт из токена (startupRef), в адрес она не выносится.
     if (shared) {
-        for (const key of ['group', 'name', 'teacher', 'ftName', 'exKey', 'from', 'to', 'kb', 'startapp']) urlParams.delete(key);
+        for (const key of ['group', 'name', 'teacher', 'ftName', 'exKey', 'from', 'to', 'kb', 'startapp', 'ref']) urlParams.delete(key);
     }
     const legacy = urlParams;
     // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
@@ -418,12 +419,13 @@ async function main() {
         // ссылкой с выдуманным именем подменяли группу. Берём имя из
         // /api/groups; если id не существует, сбрасываем выбор и кидаем
         // пользователя на GroupSelection.
-        healPlaceholderGroup(groupFromUrl);
+        healPlaceholderGroup(groupFromUrl, !shared);
     }
     dbg.clear();
 }
 
-function healPlaceholderGroup(fromUrl) {
+// redirect=false – открыта цель короткой ссылки: выбор сбрасываем, но с неё не уводим.
+function healPlaceholderGroup(fromUrl, redirect) {
     const subj = appState.selectedSubject.get();
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
     if (!fromUrl && !subj.name.startsWith('#')) return;
@@ -433,7 +435,7 @@ function healPlaceholderGroup(fromUrl) {
             if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);
-            navigate('#/groups');
+            if (redirect) navigate('#/groups');
         }
     }).catch(() => {});
 }
