@@ -44,6 +44,8 @@ class NavigationPeopleTest {
         assertEquals("Кафедра «__SMOKE__»", found.single().personNote)
         assertEquals("office", found.single().personReason)
         assertEquals(emptyList(), service.search("те").filter { it.person != null })
+        // Как в расписании – фамилия с инициалами.
+        assertEquals(listOf("room-102-glk"), service.search("Тестов П.И.").filter { it.person != null }.map { it.id })
     }
 
     @Test

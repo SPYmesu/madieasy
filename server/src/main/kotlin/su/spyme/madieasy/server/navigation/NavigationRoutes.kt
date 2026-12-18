@@ -12,12 +12,15 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
+import kotlinx.coroutines.withTimeoutOrNull
 import su.spyme.madieasy.data.export.QrEncoder
 import su.spyme.madieasy.data.export.QrSvgRenderer
 import su.spyme.madieasy.server.navigation.model.RouteError
+import kotlin.time.Duration.Companion.seconds
 
 private const val SEARCH_LIMIT_DEFAULT = 10
 private const val SEARCH_LIMIT_MAX = 50
+private val PEOPLE_TIMEOUT = 2.seconds
 
 /** Столько кабинетов проверяет один запрос /known — с запасом на неделю расписания. */
 private const val KNOWN_ROOMS_MAX = 100
@@ -110,7 +113,13 @@ fun Route.navigationRoutes(
             val limit = call.request.queryParameters["limit"]?.toIntOrNull()
                 ?.coerceIn(1, SEARCH_LIMIT_MAX)
                 ?: SEARCH_LIMIT_DEFAULT
-            val people = if (q.count { it.isLetter() } >= 3) runCatching { schedulePeople() }.getOrDefault(emptyList()) else emptyList()
+            // Расписание людей нужно только поиску по фамилии: не для id точки (тап по плану)
+            // и не дольше пары секунд, если МАДИ отвечает медленно.
+            val people = if (q.count { it.isLetter() } >= 3 && service.graph.node(q.trim()) == null) {
+                withTimeoutOrNull(PEOPLE_TIMEOUT) { schedulePeople() }.orEmpty()
+            } else {
+                emptyList()
+            }
             call.respond(service.search(q, limit, call.request.queryParameters["from"], people))
         }
 

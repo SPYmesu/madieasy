@@ -16,6 +16,7 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.weekTypeForDate
 import org.slf4j.LoggerFactory
 import java.io.File
@@ -141,10 +142,11 @@ fun Application.configureRouting(
         navigation?.let {
             navigationRoutes(it, SITE_URL) {
                 val today = Clock.System.now().toLocalDateTime(TimeZone.of("Europe/Moscow"))
-                val current = service.getWeekType()
+                // Сбой МАДИ не должен гасить остальное: неделя по календарю, без преподавателей – пусто.
+                val current = runCatching { service.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
                 val calendar = runCatching { service.getWeekCalendar() }.getOrDefault(emptyList())
                 val week = weekTypeForDate(today.date, today.date, current, calendar)
-                schedulePeople(service.getTeachers(), rooms.snapshot, week, today)
+                schedulePeople(runCatching { service.getTeachers() }.getOrDefault(emptyList()), rooms.snapshot, week, today)
             }
         }
         newsRoutes(news)
