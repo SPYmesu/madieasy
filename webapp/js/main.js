@@ -289,8 +289,12 @@ async function main() {
     const shared = parseShareLink(location.pathname);
     const appPath = shared ? '/' : location.pathname;
     // Цель короткой ссылки – только из токена, как в приложении: дописанные к ней старые
-    // `?kb=`/`?teacher=`/`?from=` не должны открыть не то, что сервер показал в превью.
-    const legacy = shared ? new URLSearchParams() : urlParams;
+    // `?kb=`/`?teacher=`/`?group=`/`?from=` не должны открыть не то, что сервер показал в превью.
+    // Вычищаем их сразу, иначе они переживут перенос в хэш и сработают при перезагрузке.
+    if (shared) {
+        for (const key of ['group', 'name', 'teacher', 'ftName', 'exKey', 'from', 'to', 'kb']) urlParams.delete(key);
+    }
+    const legacy = urlParams;
     // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
     const sharedTeachers = shared?.kind === 'prep' ? loadAllTeachers(api).catch(() => null) : null;
     const groupId = parseInt(urlParams.get('group'), 10);
