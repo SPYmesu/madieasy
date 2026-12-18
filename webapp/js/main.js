@@ -288,6 +288,9 @@ async function main() {
     // (навигация недоступна, справочник не загрузился) – путь остаётся, перезагрузка повторит.
     const shared = parseShareLink(location.pathname);
     const appPath = shared ? '/' : location.pathname;
+    // Цель короткой ссылки – только из токена, как в приложении: дописанные к ней старые
+    // `?kb=`/`?teacher=`/`?from=` не должны открыть не то, что сервер показал в превью.
+    const legacy = shared ? new URLSearchParams() : urlParams;
     // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
     const sharedTeachers = shared?.kind === 'prep' ? loadAllTeachers(api).catch(() => null) : null;
     const groupId = parseInt(urlParams.get('group'), 10);
@@ -300,8 +303,8 @@ async function main() {
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
     // аудиторий, экран /nav), когда backend отдал каталог корпусов.
-    const navFrom = shared?.kind === 'nav' ? shared.from : urlParams.get('from');
-    const navTo = shared?.kind === 'nav' ? shared.to : urlParams.get('to');
+    const navFrom = shared?.kind === 'nav' ? shared.from : legacy.get('from');
+    const navTo = shared?.kind === 'nav' ? shared.to : legacy.get('to');
     appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
     if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
 
@@ -326,7 +329,7 @@ async function main() {
     // Ссылка «Поделиться» преподавателя: в короткой только id, имена – из того же
     // справочника, что в поиске; старая `/?teacher=<id>&name=…` несёт их сама.
     // Переносим в хэш его расписания так же, как маршрут.
-    let teacherHash = groupFromUrl ? null : teacherHashFromQuery(urlParams);
+    let teacherHash = groupFromUrl ? null : teacherHashFromQuery(legacy);
     let teacherPath = appPath;
     if (sharedTeachers) {
         const all = await withTimeout('sharedTeacher', 8000, sharedTeachers).catch(() => null);
@@ -343,7 +346,7 @@ async function main() {
     }
 
     // Ссылка «Поделиться» вопроса базы знаний: короткая или старая `/?kb=<id>`.
-    const kbHash = shared?.kind === 'kb' ? `#/kb/${shared.id}` : kbHashFromQuery(urlParams);
+    const kbHash = shared?.kind === 'kb' ? `#/kb/${shared.id}` : kbHashFromQuery(legacy);
     if (kbHash) {
         urlParams.delete('kb');
         const rest = urlParams.toString();
