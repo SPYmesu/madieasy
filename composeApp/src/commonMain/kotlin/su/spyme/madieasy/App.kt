@@ -44,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -744,6 +746,9 @@ fun App() {
                             } ?: TeacherSearchRoute()
                             else -> parsed
                         }
+                        // runCatching глотает и отмену: поворот во время загрузки иначе обнулил бы
+                        // ссылку ниже, и новая композиция её уже не получила бы.
+                        currentCoroutineContext().ensureActive()
                         // Экран навигатора сам закрывается, пока проба не подтвердила бэкенд.
                         val ready = route !is NavigationRoute ||
                             withTimeoutOrNull(10_000) { AppDependencies.navAvailable.first { it } } != null

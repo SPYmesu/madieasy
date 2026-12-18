@@ -292,7 +292,7 @@ async function main() {
     // `?kb=`/`?teacher=`/`?group=`/`?from=` не должны открыть не то, что сервер показал в превью.
     // Вычищаем их сразу, иначе они переживут перенос в хэш и сработают при перезагрузке.
     if (shared) {
-        for (const key of ['group', 'name', 'teacher', 'ftName', 'exKey', 'from', 'to', 'kb']) urlParams.delete(key);
+        for (const key of ['group', 'name', 'teacher', 'ftName', 'exKey', 'from', 'to', 'kb', 'startapp']) urlParams.delete(key);
     }
     const legacy = urlParams;
     // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
@@ -359,7 +359,8 @@ async function main() {
 
     // Карточка бота несёт свою дату спереди: `d20261024-group-1234`.
     // Спереди — потому что в base64 имени заочной группы бывают `-` и `_`.
-    let deepLink = startParam();
+    // У короткой ссылки и `?startapp=` не меняет цель: путь `/link/…` мог остаться в адресе.
+    let deepLink = shared ? null : startParam();
     const dated = /^d(\d{4})(\d{2})(\d{2})-/.exec(deepLink || '');
     if (dated) deepLink = deepLink.slice(dated[0].length);
     // Группа из ссылки: выставляем, если своей ещё нет. Дату применяем,
