@@ -781,8 +781,11 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
                         pick(r.id, r);
                     },
                 },
-                    el('span.nav-suggestion-name', null, r.displayName),
-                    nearest(r) ? null : el('span.nav-suggestion-meta', null, layerLabel(`${r.building}:${r.floor}`)),
+                    el('span.nav-suggestion-name', null, r.person || r.displayName),
+                    nearest(r) ? null : el('span.nav-suggestion-meta', null, r.person
+                        // «ФИО · сейчас пара · 403л» или «ФИО · должность/кафедра · 389а».
+                        ? `${r.personReason === 'now' ? t('navPersonNow') : (r.personNote || t('navPersonOffice'))} · ${r.canonicalName}`
+                        : layerLabel(`${r.building}:${r.floor}`)),
                 );
                 suggestions.appendChild(item);
             }
