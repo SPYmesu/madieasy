@@ -59,9 +59,12 @@ export function openRoomSheet({ id, name, meta, onFrom, onTo }) {
             const range = parseTimeRange(s.time);
             return s.day === today && range && range.start <= now && now < range.end && shouldShowLesson(s, weekType);
         });
-        status.hidden = false;
-        status.classList.toggle('is-busy', !!current);
-        status.textContent = current ? `${t('navRoomNow', { subject: current.subject })} · ${current.time}` : t('navRoomFree');
+        // Без пар «свободен» ничего не говорит: кабинет может быть вовсе не учебным.
+        if (slots.length) {
+            status.hidden = false;
+            status.classList.toggle('is-busy', !!current);
+            status.textContent = current ? `${t('navRoomNow', { subject: current.subject })} · ${current.time}` : t('navRoomFree');
+        }
         if (slots.length) lessons.replaceChildren(...slots.map(s => roomSlotRow(s, { now: s === current })));
     }).catch(() => {
         lessons.replaceChildren(el('div.room-sheet-empty', null, t('navRoomScheduleUnavailable')));

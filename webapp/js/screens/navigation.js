@@ -180,9 +180,14 @@ function createMap({ onSelect, floorsOnly = false }) {
         // Как у кабинетов: имя, под ним корпус и этаж. У именных помещений
         // этаж уже в названии («Актовый зал (ГК, 3 этаж)») — его оттуда убираем.
         const where = layerLabel(`${point.building}:${point.floor}`);
+        const kindKey = `roomKind_${point.kind}`;
+        const kindLabel = point.kind && t(kindKey) !== kindKey ? t(kindKey) : '';
         popup.replaceChildren(
             el('b', null, point.displayName.replace(` (${where})`, '')),
             el('small', null, where),
+            // Тип и подразделение – из room-types.json; незнакомый код типа не показываем.
+            kindLabel ? el('small', null, kindLabel) : null,
+            point.unit ? el('small', null, point.unit) : null,
             el('div.nav-point-acts', null,
                 btn(t('navFromHere'), onFrom, 'btn-tonal'),
                 btn(t('navToHere'), onTo, 'btn-primary'),
