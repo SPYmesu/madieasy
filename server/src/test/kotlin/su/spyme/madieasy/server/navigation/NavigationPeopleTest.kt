@@ -41,7 +41,7 @@ class NavigationPeopleTest {
         val found = service.search("тестов").filter { it.person != null }
         assertEquals(listOf("room-102-glk"), found.map { it.id })
         assertEquals("Тестов Пётр Иванович", found.single().person)
-        assertEquals("доцент", found.single().personNote)
+        assertEquals("Кафедра «__SMOKE__»", found.single().personNote)
         assertEquals("office", found.single().personReason)
         assertEquals(emptyList(), service.search("те").filter { it.person != null })
     }
