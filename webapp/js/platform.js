@@ -307,7 +307,9 @@ export function startupSource() {
 export function startupRef() {
     if (!isWeb) return null;
     // Короткая ссылка несёт метку в токене; main.js переписывает путь на `/`, поэтому берём стартовый.
-    const tag = parseShareLink(LAUNCH_PATH)?.ref || new URLSearchParams(location.search).get('ref');
+    // Валидный токен решает и пустой меткой: дописанный `?ref=` его не подменяет.
+    const short = parseShareLink(LAUNCH_PATH);
+    const tag = short ? short.ref : new URLSearchParams(location.search).get('ref');
     if (tag) return tag.slice(0, 40);
     try {
         const host = document.referrer && new URL(document.referrer).hostname;

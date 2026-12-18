@@ -294,6 +294,9 @@ async function main() {
     // `ref` тоже: метку короткой ссылки аналитика берёт из токена (startupRef), в адрес она не выносится.
     if (shared) {
         for (const key of ['group', 'name', 'teacher', 'ftName', 'exKey', 'from', 'to', 'kb', 'startapp', 'ref']) urlParams.delete(key);
+        // И в самом адресе: экран может не открыться (навигация недоступна), и путь `/link/…` останется.
+        const rest = urlParams.toString();
+        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
     }
     const legacy = urlParams;
     // Справочник преподавателей – параллельно с пробой навигации, а не после неё.

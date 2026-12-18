@@ -732,6 +732,8 @@ fun App() {
                 // новая композиция подхватывает ту же ссылку (MainActivity её второй раз не кладёт).
                 LaunchedEffect(Unit) {
                     PendingAppLink.url.filterNotNull().collectLatest { link ->
+                        // Ушёл на другой экран, пока грузился справочник, – ссылку поверх не открываем.
+                        val entryId = navController.currentBackStackEntry?.id
                         val route = when (val parsed = parseAppLink(link)) {
                             // В ссылке только id: имена – из того же справочника, что в поиске.
                             // Справочник не загрузился или человека в нём нет – поиск преподавателей
@@ -758,8 +760,9 @@ fun App() {
                         val ready = route !is NavigationRoute ||
                             withTimeoutOrNull(10_000) { AppDependencies.navAvailable.first { it } } != null
                         // Пока ждали, могла прийти новая ссылка – её не трогаем.
-                        PendingAppLink.url.compareAndSet(link, null)
-                        if (route != null && ready) openRoute(route)
+                        val consumed = PendingAppLink.url.compareAndSet(link, null)
+                        val stayed = navController.currentBackStackEntry?.id == entryId
+                        if (consumed && stayed && route != null && ready) openRoute(route)
                     }
                 }
 
