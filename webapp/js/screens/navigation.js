@@ -204,8 +204,9 @@ function createMap({ onSelect, floorsOnly = false, railHead = null }) {
             el('b', null, shortPointName(point.displayName, where)),
             el('small', null, where),
             // Тип и подразделение – из room-types.json; незнакомый код типа не показываем.
-            kindLabel ? el('small', null, kindLabel) : null,
-            point.unit ? el('small', null, point.unit) : null,
+            // replaceChildren пишет null текстом «null» – пустые строки раскрываем в ничто.
+            ...(kindLabel ? [el('small', null, kindLabel)] : []),
+            ...(point.unit ? [el('small', null, point.unit)] : []),
             el('div.nav-point-acts', null,
                 btn(t('navFromHere'), onFrom, 'btn-tonal'),
                 btn(t('navToHere'), onTo, 'btn-primary'),
