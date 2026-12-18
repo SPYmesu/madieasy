@@ -229,11 +229,14 @@ internal fun parseAppLink(url: String): Any? {
     val afterScheme = url.substringAfter("://", "")
     val host = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#').lowercase()
     if (host !in LINK_HOSTS) return null
-    when (val link = parseShareLink("/" + afterScheme.substringAfter('/', ""))) {
+    val path = "/" + afterScheme.substringAfter('/', "")
+    when (val link = parseShareLink(path)) {
         is ShareLink.Route -> return NavigationRoute(from = link.from.ifEmpty { null }, to = link.to.ifEmpty { null })
         is ShareLink.Kb -> return WebPageRoute("#/kb/${link.id}")
         is ShareLink.Teacher -> return link
-        null -> {}
+        // Испорченная короткая ссылка – обычный старт, как редирект на главную у сервера,
+        // а не разбор её квери старыми правилами.
+        null -> if (path.startsWith("/link/")) return null
     }
     val hash = url.substringAfter('#', "")
     if (hash.isNotEmpty()) parseBridgeHash(hash)?.let { return it }

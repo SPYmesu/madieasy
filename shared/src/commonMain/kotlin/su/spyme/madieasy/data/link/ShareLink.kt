@@ -38,7 +38,8 @@ sealed interface ShareLink {
 
         companion object {
             fun of(fullTimeId: Int?, extramuralKey: String?): Teacher {
-                val id = fullTimeId?.takeIf { it >= 0 }
+                // id + 1 в ссылке: Int.MAX_VALUE переполнился бы в 0 («заочный»).
+                val id = fullTimeId?.takeIf { it in 0 until Int.MAX_VALUE }
                 return Teacher(id, if (id == null) teacherHash(extramuralKey.orEmpty()) else null)
             }
         }

@@ -327,16 +327,19 @@ async function main() {
     // справочника, что в поиске; старая `/?teacher=<id>&name=…` несёт их сама.
     // Переносим в хэш его расписания так же, как маршрут.
     let teacherHash = groupFromUrl ? null : teacherHashFromQuery(urlParams);
+    let teacherPath = appPath;
     if (sharedTeachers) {
         const all = await withTimeout('sharedTeacher', 8000, sharedTeachers).catch(() => null);
         const found = all && findLinkedTeacher(shared, all);
         // Как в приложении: справочник не загрузился или человека нет – поиск преподавателей.
+        // Путь `/link/…` тогда остаётся: перезагрузка повторит поиск по ссылке.
         teacherHash = found ? teacherHref(found) : '#/settings/teacher-search';
+        if (!found) teacherPath = location.pathname;
     }
     if (teacherHash) {
         for (const key of ['teacher', 'name', 'ftName', 'exKey']) urlParams.delete(key);
         const rest = urlParams.toString();
-        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + teacherHash);
+        history.replaceState(null, '', teacherPath + (rest ? '?' + rest : '') + teacherHash);
     }
 
     // Ссылка «Поделиться» вопроса базы знаний: короткая или старая `/?kb=<id>`.

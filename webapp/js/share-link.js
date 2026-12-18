@@ -51,7 +51,8 @@ function toBase64Url(bytes) {
 /** Ссылка на преподавателя: очный id, а у кого его нет – хеш заочного ключа. */
 export function teacherLink(teacher) {
     const id = teacher.fullTimeId;
-    return id != null && id >= 0
+    // id + 1 в ссылке: как в Kotlin, где Int.MAX_VALUE переполнился бы в «заочный».
+    return id != null && id >= 0 && id < 2147483647
         ? { kind: 'prep', fullTimeId: id, extramuralHash: null }
         : { kind: 'prep', fullTimeId: null, extramuralHash: teacherHash(teacher.extramuralKey || '') };
 }
