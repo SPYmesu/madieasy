@@ -28,7 +28,12 @@ data class Department(
 )
 
 @Serializable
-data class Person(val name: String, val role: String = "")
+data class Person(
+    val name: String,
+    val role: String = "",
+    /** Личный кабинет, как его пишут в расписании («254», «389а»). */
+    val room: String = "",
+)
 
 /** Полезная точка для значка на плане; координаты — в `viewBox` плана этажа. */
 @Serializable

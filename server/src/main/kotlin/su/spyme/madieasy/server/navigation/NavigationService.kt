@@ -9,6 +9,7 @@ import su.spyme.madieasy.server.navigation.model.FloorGraph
 import su.spyme.madieasy.server.navigation.model.GraphEdge
 import su.spyme.madieasy.server.navigation.model.GraphNode
 import su.spyme.madieasy.server.navigation.model.NavRoom
+import su.spyme.madieasy.server.navigation.model.RoomType
 import su.spyme.madieasy.server.navigation.model.PoiPoint
 import su.spyme.madieasy.server.navigation.model.RoomInfo
 import su.spyme.madieasy.server.navigation.model.RouteResponse
@@ -26,7 +27,12 @@ private val telemetryLog = LoggerFactory.getLogger("AppEvents")
  * имён и поиск пути в одну операцию: «по строкам from/to отдай
  * `RouteResponse` или внятную ошибку».
  */
-class NavigationService(val graph: NavGraph, departments: List<Department> = emptyList()) {
+class NavigationService(
+    val graph: NavGraph,
+    private val departments: List<Department> = emptyList(),
+    /** Тип и подразделение по id кабинета из `room-types.json`. */
+    private val roomTypes: Map<NodeId, RoomType> = emptyMap(),
+) {
 
     private val resolver = AliasResolver(graph)
     private val pathfinder = Pathfinder(graph)
@@ -76,9 +82,11 @@ class NavigationService(val graph: NavGraph, departments: List<Department> = emp
         .mapValues { (_, names) -> names.first() }
 
     companion object {
-        fun fromDirectory(dir: File): NavigationService = DataLoader.fromDirectory(dir).let { NavigationService(it.graph, it.departments) }
-        fun fromClasspath(basePath: String): NavigationService = DataLoader.fromClasspath(basePath).let { NavigationService(it.graph, it.departments) }
-        fun fromData(data: NavData): NavigationService = NavigationService(data.graph, data.departments)
+        fun fromDirectory(dir: File): NavigationService =
+            DataLoader.fromDirectory(dir).let { NavigationService(it.graph, it.departments, it.roomTypes) }
+        fun fromClasspath(basePath: String): NavigationService =
+            DataLoader.fromClasspath(basePath).let { NavigationService(it.graph, it.departments, it.roomTypes) }
+        fun fromData(data: NavData): NavigationService = NavigationService(data.graph, data.departments, data.roomTypes)
     }
 
     /** Карточка кабинета (или полезной точки) по id или имени; null — такого нет. */
@@ -135,7 +143,12 @@ class NavigationService(val graph: NavGraph, departments: List<Department> = emp
      * заменить на trie, но при ~10k кабинетов хватает линейного
      * прохода.
      */
-    fun search(q: String, limit: Int = 10, from: String? = null): List<NavRoom> {
+    fun search(
+        q: String,
+        limit: Int = 10,
+        from: String? = null,
+        schedule: List<SchedulePerson> = emptyList(),
+    ): List<NavRoom> {
         val needle = normalize(q)
         if (needle.isEmpty()) return emptyList()
         // Точный id (main-entrance-glk из ссылки) — по нему webapp узнаёт
@@ -175,7 +188,58 @@ class NavigationService(val graph: NavGraph, departments: List<Department> = emp
         val nearest = PoiCategory.entries
             .filter { c -> c.matches(needle) && graph.pois.any { it.category == c.id && c.serves(it, fromBuilding) } }
             .map { it.toNavRoom() }
-        return (nearest + exact + prefix + contains).take(limit)
+        // Люди – перед совпадениями по подстроке: иначе десяток «содержит» вытесняет их за limit.
+        return (nearest + exact + prefix + searchPeople(needle, schedule) + contains).take(limit)
+    }
+
+    private fun nodeFor(room: String) = (resolver.resolve(room) as? AliasResolver.Outcome.Found)?.node
+
+    /**
+     * Люди по фамилии или ФИО (префикс): до двух кабинетов на человека – где у него
+     * сейчас пара (`now`) и где его найти (`office`: личный, иначе кафедры).
+     * Пара «сейчас» привязывается по ключу фамилии и инициалов; ключ, под которым
+     * разные люди, пропускаем – как в [teacherFullNames].
+     */
+    private fun searchPeople(needle: String, schedule: List<SchedulePerson>): List<NavRoom> {
+        if (needle.count { it.isLetter() } < 3) return emptyList()
+        val nowByKey = schedule.filter { it.nowRoom != null }
+            .groupBy({ normalizeTeacherKey(it.name) }, { it.nowRoom!! })
+            .mapValues { it.value.first() }
+        val staff = departments.flatMap { d -> d.people.map { it to d } }
+        val byName = staff.groupBy { normalize(it.first.name) }
+        val ambiguous = byName.keys.groupBy { normalizeTeacherKey(it) }.filterValues { it.size > 1 }.keys
+        val out = mutableListOf<NavRoom>()
+
+        for ((norm, entries) in byName) {
+            // «Фомин» – префикс ФИО; «Фомин А.С.» – как пишет расписание, по ключу фамилии и инициалов.
+            if (!norm.startsWith(needle) && normalizeTeacherKey(norm) != normalizeTeacherKey(needle)) continue
+            val person = entries.first().first
+            val key = normalizeTeacherKey(person.name)
+            val now = nowByKey[key]?.takeIf { key !in ambiguous }?.let(::nodeFor)
+            // Личный кабинет, иначе кабинеты кафедр: пометка – кафедра (по ней студент узнаёт человека), без неё – должность.
+            val places = entries.map { (p, d) -> p.room to d.title.ifBlank { p.role } } +
+                entries.flatMap { (p, d) -> d.rooms.map { it to d.title.ifBlank { p.role } } }
+            val office = places.firstNotNullOfOrNull { (r, note) ->
+                r.takeIf { it.isNotBlank() }?.let(::nodeFor)?.let { it to note }
+            }
+            now?.let { out += it.toNavRoom(needle).copy(person = person.name, personReason = "now") }
+            if (office != null && office.first.id != now?.id) {
+                out += office.first.toNavRoom(needle)
+                    .copy(person = person.name, personNote = office.second, personReason = "office")
+            }
+        }
+
+        // Остальные преподаватели расписания – только «сейчас пара».
+        val known = byName.keys.mapTo(mutableSetOf()) { normalizeTeacherKey(it) }
+        // Однофамильцы с одинаковыми инициалами в расписании неразличимы – их пропускаем.
+        val scheduleKeys = schedule.groupingBy { normalizeTeacherKey(it.name) }.eachCount()
+        for (p in schedule) {
+            val key = normalizeTeacherKey(p.name)
+            if (normalize(p.name).startsWith(needle) && key !in known && scheduleKeys[key] == 1) {
+                p.nowRoom?.let(::nodeFor)?.let { out += it.toNavRoom(needle).copy(person = p.name, personReason = "now") }
+            }
+        }
+        return out
     }
 
     /**
@@ -445,6 +509,8 @@ class NavigationService(val graph: NavGraph, departments: List<Department> = emp
         restroomType = if (roomType == "restroom") restroomType ?: "unknown" else null,
         closed = closed,
         category = category,
+        kind = roomTypes[id]?.kind,
+        unit = roomTypes[id]?.unit,
     )
 }
 

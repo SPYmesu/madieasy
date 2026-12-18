@@ -198,9 +198,14 @@ function createMap({ onSelect, floorsOnly = false, railHead = null }) {
         // Как у кабинетов: имя, под ним корпус и этаж. У именных помещений
         // этаж уже в названии («Актовый зал (ГК, 3 этаж)») — его оттуда убираем.
         const where = layerLabel(`${point.building}:${point.floor}`);
+        const kindKey = `roomKind_${point.kind}`;
+        const kindLabel = point.kind && t(kindKey) !== kindKey ? t(kindKey) : '';
         popup.replaceChildren(
             el('b', null, shortPointName(point.displayName, where)),
             el('small', null, where),
+            // Тип и подразделение – из room-types.json; незнакомый код типа не показываем.
+            kindLabel ? el('small', null, kindLabel) : null,
+            point.unit ? el('small', null, point.unit) : null,
             el('div.nav-point-acts', null,
                 btn(t('navFromHere'), onFrom, 'btn-tonal'),
                 btn(t('navToHere'), onTo, 'btn-primary'),
@@ -795,7 +800,9 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     let pickGuard = false;
     // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
     const nearest = (r) => r.id.startsWith('nearest:');
-    const metaOf = (r) => r.meta ?? (nearest(r) || !r.building ? null : layerLabel(`${r.building}:${r.floor}`));
+    // У преподавателя: «сейчас пара · 403л» или «кафедра · 389а».
+    const personMeta = (r) => `${r.personReason === 'now' ? t('navPersonNow') : (r.personNote || t('navPersonOffice'))} · ${r.canonicalName}`;
+    const metaOf = (r) => r.meta ?? (r.person ? personMeta(r) : nearest(r) || !r.building ? null : layerLabel(`${r.building}:${r.floor}`));
 
     function showList(results) {
         suggestions.replaceChildren(...results.filter(r => kind !== 'from' || !nearest(r)).map(r =>
@@ -811,7 +818,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
                     pick(r.id, r);
                 },
             },
-                el('span.nav-suggestion-name', null, r.displayName),
+                el('span.nav-suggestion-name', null, r.person || r.displayName),
                 metaOf(r) ? el('span.nav-suggestion-meta', null, metaOf(r)) : null,
             )));
     }

@@ -16,6 +16,8 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.weekTypeForDate
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.security.MessageDigest
@@ -37,6 +39,7 @@ import su.spyme.madieasy.server.navigation.NavigationService
 import su.spyme.madieasy.server.notifications.NotificationStore
 import su.spyme.madieasy.server.notifications.notificationRoutes
 import su.spyme.madieasy.server.navigation.navigationRoutes
+import su.spyme.madieasy.server.navigation.schedulePeople
 import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.news.newsRoutes
 import su.spyme.madieasy.server.ratings.RatingsService
@@ -136,7 +139,16 @@ fun Application.configureRouting(
         eventsRoutes(registry, service) { zaoch().groups.keys }
         // QR ведёт на основное имя сайта, а не на адрес мини-приложения: у каждого
         // домена своё хранилище, и человек на втором считался бы вторым.
-        navigation?.let { navigationRoutes(it, SITE_URL) }
+        navigation?.let {
+            navigationRoutes(it, SITE_URL) {
+                val today = Clock.System.now().toLocalDateTime(TimeZone.of("Europe/Moscow"))
+                // Сбой МАДИ не должен гасить остальное: неделя по календарю, без преподавателей – пусто.
+                val current = runCatching { service.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
+                val calendar = runCatching { service.getWeekCalendar() }.getOrDefault(emptyList())
+                val week = weekTypeForDate(today.date, today.date, current, calendar)
+                schedulePeople(runCatching { service.getTeachers() }.getOrDefault(emptyList()), rooms.snapshot, week, today)
+            }
+        }
         newsRoutes(news)
         ratingsRoutes(ratings)
         notificationRoutes(notifications, config.botToken, config.notificationsUpstream, httpClient)

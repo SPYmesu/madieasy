@@ -3,6 +3,7 @@ package su.spyme.madieasy.server.navigation
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.server.navigation.model.Department
+import su.spyme.madieasy.server.navigation.model.RoomType
 import java.io.File
 
 /**
@@ -126,7 +127,10 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         val departments = read("rooms-info.json")
             ?.let { json.decodeFromString<RoomsInfoFile>(it).departments }
             .orEmpty()
-        return NavData(graph, aliases, dangling, departments)
+        val roomTypes = read("room-types.json")
+            ?.let { json.decodeFromString<RoomTypesFile>(it).rooms }
+            .orEmpty()
+        return NavData(graph, aliases, dangling, departments, roomTypes)
     }
 
     private fun collectBuildingGraph(
@@ -444,6 +448,7 @@ data class NavData(
     val aliases: List<AliasEntry>,
     val danglingEdges: List<String> = emptyList(),
     val departments: List<Department> = emptyList(),
+    val roomTypes: Map<NodeId, RoomType> = emptyMap(),
 )
 
 /**
@@ -470,6 +475,9 @@ private data class AliasesFile(val version: Int = 1, val rooms: List<AliasEntry>
 
 @Serializable
 private data class RoomsInfoFile(val version: Int = 1, val departments: List<Department> = emptyList())
+
+@Serializable
+private data class RoomTypesFile(val version: Int = 1, val rooms: Map<NodeId, RoomType> = emptyMap())
 
 @Serializable
 private data class GraphFile(

@@ -75,6 +75,14 @@ class NavigationPoiTest {
     }
 
     @Test
+    fun `поиск отдаёт тип и подразделение из room-types`() {
+        val room = service.search("102").first { it.id == "room-102-glk" }
+        assertEquals("lab", room.kind)
+        assertEquals("Кафедра «Тест»", room.unit)
+        assertNull(service.search("101").first { it.id == "room-101-glk" }.kind)
+    }
+
+    @Test
     fun `полные ФИО сотрудников — только однозначные`() {
         assertEquals(
             mapOf(
