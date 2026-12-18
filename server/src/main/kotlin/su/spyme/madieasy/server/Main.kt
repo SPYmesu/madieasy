@@ -145,6 +145,7 @@ fun Application.module(
     install(RateLimit) {
         perIp("app-events")
         perIp("csp")
+        perIp("share-link")
         if (navigation != null) perIp("nav-route")
     }
     configureSerialization()

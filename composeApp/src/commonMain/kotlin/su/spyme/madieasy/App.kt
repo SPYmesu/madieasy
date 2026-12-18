@@ -729,6 +729,8 @@ fun App() {
                         PendingAppLink.url.value = null
                         val route = when (val parsed = parseAppLink(link)) {
                             // В ссылке только id: имена – из того же справочника, что в поиске.
+                            // Справочник не загрузился или человека в нём нет – поиск преподавателей
+                            // (покажет свою ошибку сети), а не молча главная.
                             is ShareLink.Teacher -> runCatching {
                                 loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository)
                             }.getOrNull()?.let(parsed::find)?.let {
@@ -738,7 +740,7 @@ fun App() {
                                     fullTimeName = it.fullTimeName ?: "",
                                     extramuralKey = it.extramuralKey ?: ""
                                 )
-                            }
+                            } ?: TeacherSearchRoute()
                             else -> parsed
                         } ?: return@collect
                         // Экран навигатора сам закрывается, пока проба не подтвердила бэкенд.

@@ -1,6 +1,7 @@
 package su.spyme.madieasy.data.link
 
 import su.spyme.madieasy.data.model.ScheduleSubject
+import su.spyme.madieasy.data.model.normalizeTeacherKey
 import kotlin.io.encoding.Base64
 
 /** Основное имя сайта: на нём App Links, туда и ведут ссылки «Поделиться». */
@@ -22,18 +23,23 @@ val SHARE_REFS = listOf("", "teacher-share", "nav-share", "nav-qr", "kb-share")
 sealed interface ShareLink {
     val ref: String
 
-    /** Преподаватель: очный id, а у кого его нет – хеш заочного ключа ([shortHash]). */
+    /**
+     * Преподаватель: очный id, а у кого его нет – хеш [normalizeTeacherKey] заочного ключа.
+     * Хешируем нормализованное имя, а не сырой ключ: кафедра в скобках меняется от семестра
+     * к семестру, а при объединении списков ([su.spyme.madieasy.data.model.mergeTeachers])
+     * из нескольких сырых ключей человека остаётся любой.
+     */
     data class Teacher(val fullTimeId: Int?, val extramuralHash: Int?, override val ref: String = "teacher-share") : ShareLink {
         /** Тот же человек в объединённом списке ([su.spyme.madieasy.data.model.mergeTeachers]). */
         fun find(teachers: List<ScheduleSubject.Teacher>): ScheduleSubject.Teacher? = teachers.firstOrNull {
             if (fullTimeId != null) it.fullTimeId == fullTimeId
-            else it.fullTimeId == null && it.extramuralKey?.let(::shortHash) == extramuralHash
+            else (it.extramuralKey ?: it.fullTimeName)?.let(::teacherHash) == extramuralHash
         }
 
         companion object {
             fun of(fullTimeId: Int?, extramuralKey: String?): Teacher {
                 val id = fullTimeId?.takeIf { it >= 0 }
-                return Teacher(id, if (id == null) shortHash(extramuralKey.orEmpty()) else null)
+                return Teacher(id, if (id == null) teacherHash(extramuralKey.orEmpty()) else null)
             }
         }
     }
@@ -95,8 +101,8 @@ fun parseShareLink(path: String): ShareLink? {
     return link.takeIf { r.done }
 }
 
-/** FNV-1a 32 по UTF-8: хеш заочного ключа преподавателя и основа контрольной суммы. */
-fun shortHash(s: String): Int = fnv(s.encodeToByteArray())
+/** FNV-1a 32 по UTF-8 от [normalizeTeacherKey]: тот же человек при любой кафедре в скобках. */
+fun teacherHash(name: String): Int = fnv(normalizeTeacherKey(name).encodeToByteArray())
 
 private fun fnv(bytes: ByteArray): Int {
     var h = 0x811c9dc5.toInt()
@@ -108,7 +114,7 @@ private fun fnv(bytes: ByteArray): Int {
  * Старшие три байта FNV от вида и данных. Не подпись: код открыт, и подделать токен
  * можно, но он всё равно укажет только на существующего преподавателя, точку или вопрос.
  */
-private fun check(segment: String, payload: ByteArray): ByteArray {
+internal fun check(segment: String, payload: ByteArray): ByteArray {
     val h = fnv("madieasy:$segment:".encodeToByteArray() + payload)
     return byteArrayOf((h ushr 24).toByte(), (h ushr 16).toByte(), (h ushr 8).toByte())
 }
@@ -126,10 +132,12 @@ private class Reader(private val bytes: ByteArray) {
 
     fun byte(): Int = if (pos < bytes.size) bytes[pos++].toInt() and 0xff else { broken = true; 0 }
 
+    // Не больше Int.MAX_VALUE: старшие биты пятого байта дали бы отрицательную длину.
     fun varint(): Int {
         var v = 0
         for (shift in 0..28 step 7) {
             val b = byte()
+            if (shift == 28 && b > 0x07) break
             v = v or ((b and 0x7f) shl shift)
             if (b and 0x80 == 0) return v
         }

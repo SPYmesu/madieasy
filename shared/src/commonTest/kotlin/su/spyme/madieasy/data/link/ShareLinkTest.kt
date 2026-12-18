@@ -1,6 +1,7 @@
 package su.spyme.madieasy.data.link
 
 import su.spyme.madieasy.data.model.ScheduleSubject
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -11,7 +12,7 @@ class ShareLinkTest {
     // Те же токены в webapp/tests/share-link.test.js: приложение и сайт собирают и читают одинаково.
     private val golden = listOf(
         ShareLink.Teacher.of(2162, null) to "/link/prep/AfMQISGp",
-        ShareLink.Teacher.of(-1, exKey) to "/link/prep/AQCmgtQHKu_X",
+        ShareLink.Teacher.of(-1, exKey) to "/link/prep/AQDMCBcfeHdS",
         ShareLink.Route("room-101-glk", "Актовый", ref = "nav-qr") to "/link/nav/Awxyb29tLTEwMS1nbGsO0JDQutGC0L7QstGL0Lm_Yuk",
         ShareLink.Route("", "913н") to "/link/nav/AgAFOTEz0L38U2I",
         ShareLink.Kb(123) to "/link/kb/BHtpRDs",
@@ -32,15 +33,22 @@ class ShareLinkTest {
         assertNull(parseShareLink("/link/kb/BHtpRDt"))
         assertNull(parseShareLink("/link/prep/"))
         assertNull(parseShareLink("/"))
+        // Длина строки сверх Int.MAX_VALUE с верной суммой – null, а не исключение.
+        val payload = byteArrayOf(2, -1, -1, -1, -1, 0x0f, 0)
+        val token = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(payload + check("nav", payload))
+        assertNull(parseShareLink("/link/nav/$token"))
     }
 
     @Test
     fun `преподаватель ищется по id, а без очного – по заочному ключу`() {
         val teachers = listOf(
-            ScheduleSubject.Teacher("Иванов", fullTimeId = 2162, extramuralKey = exKey),
+            ScheduleSubject.Teacher("Иванов", fullTimeId = 2162, fullTimeName = "Иванов И.И."),
             ScheduleSubject.Teacher("Аббасов", extramuralKey = exKey),
         )
         assertEquals("Иванов", (parseShareLink(golden[0].second) as ShareLink.Teacher).find(teachers)?.displayName)
         assertEquals("Аббасов", (parseShareLink(golden[1].second) as ShareLink.Teacher).find(teachers)?.displayName)
+        // Кафедра в скобках сменилась (новый семестр, другой ключ при объединении) – ссылка та же.
+        val moved = listOf(ScheduleSubject.Teacher("Аббасов", extramuralKey = "Аббасов Эльшан Магеррам оглы (Физики)"))
+        assertEquals("Аббасов", ShareLink.Teacher.of(null, exKey).find(moved)?.displayName)
     }
 }

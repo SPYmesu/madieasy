@@ -6,15 +6,20 @@
 // контрольной суммы: имена клиент берёт из справочников, свой текст в ссылку
 // не подставить, а исправленный вручную токен не проходит проверку.
 
+import { normalizeTeacherKey } from './subject.js';
+
 /** Метки источника для аналитики; номер входит в формат ссылок – новые только в конец. */
 export const SHARE_REFS = ['', 'teacher-share', 'nav-share', 'nav-qr', 'kb-share'];
 
 const DEFAULT_REF = { prep: 'teacher-share', nav: 'nav-share', kb: 'kb-share' };
 const utf8 = new TextEncoder();
 
-/** FNV-1a 32 по UTF-8 (беззнаковое): хеш заочного ключа и основа контрольной суммы. */
-export function shortHash(str) {
-    return fnv(utf8.encode(str));
+/**
+ * FNV-1a 32 (беззнаковое) по UTF-8 от `normalizeTeacherKey`: кафедра в скобках
+ * меняется от семестра к семестру, а при объединении списков остаётся любой из ключей.
+ */
+export function teacherHash(name) {
+    return fnv(utf8.encode(normalizeTeacherKey(name)));
 }
 
 function fnv(bytes) {
@@ -48,7 +53,7 @@ export function teacherLink(teacher) {
     const id = teacher.fullTimeId;
     return id != null && id >= 0
         ? { kind: 'prep', fullTimeId: id, extramuralHash: null }
-        : { kind: 'prep', fullTimeId: null, extramuralHash: shortHash(teacher.extramuralKey || '') };
+        : { kind: 'prep', fullTimeId: null, extramuralHash: teacherHash(teacher.extramuralKey || '') };
 }
 
 /** `{ kind: 'prep'|'nav'|'kb', …, ref? }` → полный адрес. */
@@ -94,8 +99,10 @@ export function parseShareLink(path) {
     const byte = () => (pos < payload.length ? payload[pos++] : (broken = true, 0));
     const readVarint = () => {
         let v = 0;
+        // Не больше 2^31 - 1, как в Kotlin.
         for (let shift = 0; shift <= 28; shift += 7) {
             const b = byte();
+            if (shift === 28 && b > 0x07) break;
             v += (b & 0x7f) * 2 ** shift;
             if (!(b & 0x80)) return v;
         }
@@ -130,5 +137,5 @@ export function parseShareLink(path) {
 export function findLinkedTeacher(link, teachers) {
     return teachers.find(t => link.fullTimeId != null
         ? t.fullTimeId === link.fullTimeId
-        : t.fullTimeId == null && t.extramuralKey && shortHash(t.extramuralKey) === link.extramuralHash) || null;
+        : !!(t.extramuralKey || t.fullTimeName) && teacherHash(t.extramuralKey || t.fullTimeName) === link.extramuralHash) || null;
 }

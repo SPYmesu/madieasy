@@ -21,7 +21,8 @@ class LinkPreview(val title: String, val description: String)
 /**
  * Короткие ссылки «Поделиться» (`/link/<вид>/<токен>`, [ShareLink]): та же главная
  * webapp, только с превью под ссылку. Экран по пути открывает main.js. Испорченный
- * токен – на главную; не нашли, о ком ссылка, – общее превью сайта.
+ * токен – на главную; не нашли, о ком ссылка, – общее превью сайта. Превью тянет
+ * справочники, поэтому маршрут в Routing.kt за лимитером `share-link`.
  */
 fun Route.shareLinkRoutes(dir: File, preview: suspend (ShareLink) -> LinkPreview?) {
     get("/link/{kind}/{token}") {
@@ -45,13 +46,18 @@ suspend fun sharePreview(
         link.find(all)?.let { LinkPreview(it.displayName, "Расписание преподавателя: занятия и экзамены. MadiEasy – расписание МАДИ.") }
     }
     is ShareLink.Route -> {
-        fun name(id: String) = navigation?.roomInfo(id)?.room?.displayName ?: id
+        // Только имена из графа: строки токена в превью не попадают, иначе любой
+        // собрал бы ссылку madieasy.ru с подписью на свой вкус (контрольная сумма не подпись).
+        fun name(id: String) = if (id.isEmpty()) "" else navigation?.roomInfo(id)?.room?.displayName
+        val from = name(link.from)
+        val to = name(link.to)
         val title = when {
-            link.from.isEmpty() -> "Маршрут до ${name(link.to)}"
-            link.to.isEmpty() -> "Маршрут от ${name(link.from)}"
-            else -> "Маршрут: ${name(link.from)} → ${name(link.to)}"
+            from == null || to == null -> null
+            from.isEmpty() -> "Маршрут до $to"
+            to.isEmpty() -> "Маршрут от $from"
+            else -> "Маршрут: $from → $to"
         }
-        LinkPreview(title, "Как пройти по корпусам МАДИ – навигатор MadiEasy.")
+        title?.let { LinkPreview(it, "Как пройти по корпусам МАДИ – навигатор MadiEasy.") }
     }
     is ShareLink.Kb -> knowledge.entry(link.id)?.let { LinkPreview(it.question, "Ответ из базы знаний MadiEasy.") }
 }

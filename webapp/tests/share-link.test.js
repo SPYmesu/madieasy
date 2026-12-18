@@ -9,7 +9,7 @@ const EX_KEY = 'Аббасов Эльшан Магеррам оглы (Элек�
 // Те же токены в ShareLinkTest.kt: приложение и сайт должны собирать и читать одинаково.
 const GOLDEN = [
     [teacherLink({ fullTimeId: 2162 }), '/link/prep/AfMQISGp'],
-    [teacherLink({ fullTimeId: null, extramuralKey: EX_KEY }), '/link/prep/AQCmgtQHKu_X'],
+    [teacherLink({ fullTimeId: null, extramuralKey: EX_KEY }), '/link/prep/AQDMCBcfeHdS'],
     [{ kind: 'nav', from: 'room-101-glk', to: 'Актовый', ref: 'nav-qr' }, '/link/nav/Awxyb29tLTEwMS1nbGsO0JDQutGC0L7QstGL0Lm_Yuk'],
     [{ kind: 'nav', from: '', to: '913н' }, '/link/nav/AgAFOTEz0L38U2I'],
     [{ kind: 'kb', id: 123 }, '/link/kb/BHtpRDs'],
@@ -33,7 +33,7 @@ test('исправленный токен и чужой вид не открыв
 
 test('преподаватель ищется по id, а без очного – по заочному ключу', () => {
     const teachers = [
-        { displayName: 'Иванов', fullTimeId: 2162, extramuralKey: EX_KEY },
+        { displayName: 'Иванов', fullTimeId: 2162, fullTimeName: 'Иванов И.И.', extramuralKey: null },
         { displayName: 'Аббасов', fullTimeId: null, extramuralKey: EX_KEY },
     ];
     assert.equal(findLinkedTeacher(parseShareLink(GOLDEN[0][1]), teachers).displayName, 'Иванов');

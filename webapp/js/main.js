@@ -283,10 +283,13 @@ async function main() {
     });
 
     const urlParams = new URLSearchParams(location.search);
-    // Короткая ссылка «Поделиться» (`/link/<вид>/<токен>`, share-link.js). Путь у
-    // приложения всегда `/`: экран откроется хэшем ниже, как у старых ссылок с квери.
+    // Короткая ссылка «Поделиться» (`/link/<вид>/<токен>`, share-link.js). Экран откроется
+    // хэшем ниже, как у старых ссылок с квери, и тогда путь станет `/`. Не открылся
+    // (навигация недоступна, справочник не загрузился) – путь остаётся, перезагрузка повторит.
     const shared = parseShareLink(location.pathname);
-    if (location.pathname.startsWith('/link/')) history.replaceState(null, '', '/' + location.search + location.hash);
+    const appPath = shared ? '/' : location.pathname;
+    // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
+    const sharedTeachers = shared?.kind === 'prep' ? loadAllTeachers(api).catch(() => null) : null;
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
@@ -317,22 +320,23 @@ async function main() {
         urlParams.delete('from');
         urlParams.delete('to');
         const rest = urlParams.toString();
-        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
     }
 
     // Ссылка «Поделиться» преподавателя: в короткой только id, имена – из того же
     // справочника, что в поиске; старая `/?teacher=<id>&name=…` несёт их сама.
     // Переносим в хэш его расписания так же, как маршрут.
     let teacherHash = groupFromUrl ? null : teacherHashFromQuery(urlParams);
-    if (shared?.kind === 'prep') {
-        const all = await withTimeout('sharedTeacher', 8000, loadAllTeachers(api)).catch(() => []);
-        const found = findLinkedTeacher(shared, all);
-        if (found) teacherHash = teacherHref(found);
+    if (sharedTeachers) {
+        const all = await withTimeout('sharedTeacher', 8000, sharedTeachers).catch(() => null);
+        const found = all && findLinkedTeacher(shared, all);
+        // Как в приложении: справочник не загрузился или человека нет – поиск преподавателей.
+        teacherHash = found ? teacherHref(found) : '#/settings/teacher-search';
     }
     if (teacherHash) {
         for (const key of ['teacher', 'name', 'ftName', 'exKey']) urlParams.delete(key);
         const rest = urlParams.toString();
-        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + teacherHash);
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + teacherHash);
     }
 
     // Ссылка «Поделиться» вопроса базы знаний: короткая или старая `/?kb=<id>`.
@@ -340,7 +344,7 @@ async function main() {
     if (kbHash) {
         urlParams.delete('kb');
         const rest = urlParams.toString();
-        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + kbHash);
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + kbHash);
     }
 
     // Карточка бота несёт свою дату спереди: `d20261024-group-1234`.

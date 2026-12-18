@@ -8,10 +8,13 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import su.spyme.madieasy.data.link.ShareLink
 import su.spyme.madieasy.data.link.url
+import kotlinx.coroutines.runBlocking
+import su.spyme.madieasy.server.kb.KnowledgeService
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ShareLinkRoutesTest {
@@ -45,5 +48,11 @@ class ShareLinkRoutesTest {
             .get(path.dropLast(token.length) + token.replaceRange(1, 2, if (token[1] == 'A') "B" else "A"))
         assertEquals(HttpStatusCode.Found, broken.status)
         assertEquals("/", broken.headers[HttpHeaders.Location])
+    }
+
+    @Test
+    fun `строки токена в превью не попадают – только имена из графа`() = runBlocking {
+        val forged = ShareLink.Route("", "Сайт закрыт, вход: evil.example")
+        assertNull(sharePreview(forged, { emptyList() }, dir, null, KnowledgeService(null)))
     }
 }

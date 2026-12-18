@@ -22,8 +22,6 @@ import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.MainActivity
-import su.spyme.madieasy.data.link.ShareLink
-import su.spyme.madieasy.data.link.url
 import su.spyme.madieasy.data.model.MadiTimeZone
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.madiToday
@@ -156,7 +154,14 @@ abstract class BaseMadiAppFunctionService : AppFunctionService() {
                 "Several teachers match \"$teacherName\": " + found.take(5).joinToString("; ") { it.displayName }
             )
         }
-        openLink(ShareLink.Teacher.of(teacher.fullTimeId, teacher.extramuralKey).url())
+        // Преподаватель уже найден: адрес мостика с именами (parseBridgeHash), а не короткая
+        // ссылка – той пришлось бы заново грузить справочник.
+        openLink(buildString {
+            append("https://madieasy.ru/#/settings/teacher/").append(teacher.fullTimeId?.toString() ?: "_")
+            append("?name=").append(teacher.displayName.encodeURLParameter())
+            teacher.fullTimeName?.let { append("&ftName=").append(it.encodeURLParameter()) }
+            teacher.extramuralKey?.let { append("&exKey=").append(it.encodeURLParameter()) }
+        })
     }
 
     private suspend fun scheduleInput(): WidgetInput =
