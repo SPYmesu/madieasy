@@ -3,7 +3,8 @@ package su.spyme.madieasy.server.navigation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.encodeURLParameter
+import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.link.url
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.response.header
@@ -172,14 +173,8 @@ fun Route.navigationRoutes(
  * готовой: иначе эндпоинт стал бы открытым QR-прокси, штампующим коды на чужие URL с нашего домена.
  * Параметры уходят только в percent-encoded query нашего же origin.
  *
- * `ref=nav-qr` отличает переходы по отсканированному коду от переходов по скопированной ссылке
- * (`ref=nav-share`, см. `webapp/js/screens/navigation.js`).
+ * Метка `nav-qr` в токене отличает переходы по отсканированному коду от переходов по
+ * скопированной ссылке (`nav-share`, см. `webapp/js/qr-sheet.js`).
  */
-internal fun navShareUrl(baseUrl: String, from: String, to: String): String = buildString {
-    append(baseUrl.trimEnd('/'))
-    append("/?from=")
-    append(from.encodeURLParameter())
-    append("&to=")
-    append(to.encodeURLParameter())
-    append("&ref=nav-qr")
-}
+internal fun navShareUrl(baseUrl: String, from: String, to: String): String =
+    ShareLink.Route(from, to, ref = "nav-qr").url(baseUrl)

@@ -20,6 +20,8 @@ import io.ktor.http.decodeURLQueryComponent
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.flow.MutableStateFlow
 import su.spyme.madieasy.BuildInfo
+import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.link.parseShareLink
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.ui.strings.LocalStrings
@@ -207,19 +209,6 @@ internal fun parseBridgeHash(hash: String): Any? {
     return WebPageRoute("#" + hash.removePrefix("#"))
 }
 
-/**
- * Ссылка на расписание преподавателя, как `teacherShareUrl` в webapp/js/subject.js:
- * у кого есть приложение – откроется в нём ([parseAppLink]), у остальных – в webapp.
- */
-fun teacherShareUrl(displayName: String, fullTimeId: Int, fullTimeName: String, extramuralKey: String): String =
-    buildString {
-        append("https://madieasy.ru/?teacher=").append(if (fullTimeId >= 0) fullTimeId.toString() else "_")
-        append("&name=").append(displayName.encodeURLParameter())
-        if (fullTimeName.isNotEmpty()) append("&ftName=").append(fullTimeName.encodeURLParameter())
-        if (extramuralKey.isNotEmpty()) append("&exKey=").append(extramuralKey.encodeURLParameter())
-        append("&ref=teacher-share")
-    }
-
 /** Ссылка, которой открыли приложение: кладёт платформа (MainActivity), забирает App.kt. */
 object PendingAppLink {
     val url = MutableStateFlow<String?>(null)
@@ -229,16 +218,23 @@ object PendingAppLink {
 private val LINK_HOSTS = setOf("madieasy.ru")
 
 /**
- * Ссылка на сайт → нативный экран. Хэш в превью мессенджеров обрезается,
- * поэтому шарим через квери главной: `/?from=…&to=…` – маршрут (qr-sheet.js),
- * `/?teacher=<id>&name=…` – расписание преподавателя (`teacherShareUrl` в
- * subject.js), `/?kb=<id>` – вопрос базы знаний (`kbShareUrl` в knowledge.js). Ссылка с хэш-роутом (`/#/nav?…`, скопированная из адресной
- * строки) разбирается как адрес мостика. Остальное – null: обычный старт.
+ * Ссылка на сайт → нативный экран. Ссылки «Поделиться» – `/link/<вид>/<токен>`
+ * ([ShareLink]): маршрут и вопрос базы знаний открываются сразу, преподавателя
+ * App.kt ищет по справочнику ([ShareLink.Teacher]). Старые ссылки с квери
+ * главной (`/?from=…&to=…`, `/?teacher=<id>&name=…`, `/?kb=<id>`) уже напечатаны
+ * в QR и разосланы – разбираем и их. Ссылка с хэш-роутом (`/#/nav?…`, скопированная
+ * из адресной строки) разбирается как адрес мостика. Остальное – null: обычный старт.
  */
 internal fun parseAppLink(url: String): Any? {
     val afterScheme = url.substringAfter("://", "")
     val host = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#').lowercase()
     if (host !in LINK_HOSTS) return null
+    when (val link = parseShareLink("/" + afterScheme.substringAfter('/', ""))) {
+        is ShareLink.Route -> return NavigationRoute(from = link.from.ifEmpty { null }, to = link.to.ifEmpty { null })
+        is ShareLink.Kb -> return WebPageRoute("#/kb/${link.id}")
+        is ShareLink.Teacher -> return link
+        null -> {}
+    }
     val hash = url.substringAfter('#', "")
     if (hash.isNotEmpty()) parseBridgeHash(hash)?.let { return it }
     val params = queryParams(url.substringBefore('#').substringAfter('?', ""))

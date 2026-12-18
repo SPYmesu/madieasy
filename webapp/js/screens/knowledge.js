@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate, resetTab, switchTab, tabStacks } from '../router.js';
 import { appBridge, SHARE_ORIGIN, openLink } from '../platform.js';
+import { shareUrl } from '../share-link.js';
 import { appState } from '../main.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { answerParts, plainAnswer } from '../kb-links.js';
@@ -28,12 +29,7 @@ function answerNodes(answer) {
     }, p.text));
 }
 
-/** Ссылка «Поделиться» на вопрос: хэш мессенджеры обрезают, поэтому квери главной (`kbHashFromQuery`). */
-export function kbShareUrl(id, origin) {
-    return `${origin}/?kb=${encodeURIComponent(id)}&ref=kb-share`;
-}
-
-/** Квери `?kb=<id>` → хэш вопроса, иначе null. */
+/** Квери старой ссылки «Поделиться» `?kb=<id>` → хэш вопроса, иначе null. Новые – share-link.js. */
 export function kbHashFromQuery(params) {
     const id = params.get('kb');
     return id && /^\d+$/.test(id) ? `#/kb/${id}` : null;
@@ -147,7 +143,7 @@ export async function renderKnowledgeEntry(params) {
     const share = shareButton({
         label: t('navShare'),
         title: entry.question,
-        url: () => kbShareUrl(id, SHARE_ORIGIN),
+        url: () => shareUrl({ kind: 'kb', id: Number(id) }, SHARE_ORIGIN),
         onShare: () => analyticsEvent('kb_shared', 'KnowledgeEntry'),
     });
 

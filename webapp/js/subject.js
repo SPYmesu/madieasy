@@ -84,22 +84,9 @@ export function teacherHref(teacher) {
 }
 
 /**
- * Ссылка «Поделиться» на расписание преподавателя. Хэш в превью мессенджеров
- * обрезается, поэтому всё в квери главной, как у маршрута (qr-sheet.js).
- * Тот же формат собирает приложение (`teacherShareUrl` в NavigationScreen.kt)
- * и открывает такие ссылки у себя.
+ * Квери старой ссылки «Поделиться» `?teacher=<id>&name=…` → хэш расписания
+ * преподавателя, иначе null. Новые ссылки короткие (share-link.js), а старые уже разосланы.
  */
-export function teacherShareUrl(teacher, origin) {
-    const q = new URLSearchParams();
-    q.set('teacher', teacher.fullTimeId != null ? teacher.fullTimeId : '_');
-    q.set('name', teacher.displayName);
-    if (teacher.fullTimeName) q.set('ftName', teacher.fullTimeName);
-    if (teacher.extramuralKey) q.set('exKey', teacher.extramuralKey);
-    q.set('ref', 'teacher-share');
-    return `${origin}/?${q.toString()}`;
-}
-
-/** Квери ссылки `?teacher=<id>&name=…` → хэш расписания преподавателя, иначе null. */
 export function teacherHashFromQuery(params) {
     const id = params.get('teacher');
     const displayName = params.get('name');

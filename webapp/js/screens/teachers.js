@@ -1,5 +1,6 @@
 import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, shareButton, pillSegments, weekSegmentItems } from '../components.js';
 import { SHARE_ORIGIN } from '../platform.js';
+import { shareUrl, teacherLink } from '../share-link.js';
 import { examCard, retakesBlock } from '../exam-card.js';
 import { isTabRoot } from '../tab-bar.js';
 import { api, errorText } from '../api.js';
@@ -16,7 +17,7 @@ import { roomBadge } from '../nav-helpers.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
     loadAllTeachers, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
-    teacherHref, teacherShareUrl,
+    teacherHref,
     searchMatches,
 } from '../subject.js';
 
@@ -182,7 +183,7 @@ export async function renderTeacherSchedule(params) {
     const shareBtn = shareButton({
         label: t('navShare'),
         title: displayName,
-        url: () => teacherShareUrl(subject, SHARE_ORIGIN),
+        url: () => shareUrl(teacherLink(subject), SHARE_ORIGIN),
         onShare: () => analyticsEvent('teacher_shared', 'TeacherSchedule', { teacher: displayName }),
     });
 

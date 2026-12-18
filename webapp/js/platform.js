@@ -11,7 +11,11 @@
  * ничего не знает.
  */
 
+import { parseShareLink } from './share-link.js';
+
 const TG = () => window.Telegram?.WebApp;
+// Путь, с которым открыли страницу: main.js переписывает его на `/` до отправки app_started.
+const LAUNCH_PATH = location.pathname;
 const VKB = () => window.vkBridge;
 
 // --- определение среды --------------------------------------------------
@@ -302,7 +306,8 @@ export function startupSource() {
  */
 export function startupRef() {
     if (!isWeb) return null;
-    const tag = new URLSearchParams(location.search).get('ref');
+    // Короткая ссылка несёт метку в токене; main.js переписывает путь на `/`, поэтому берём стартовый.
+    const tag = parseShareLink(LAUNCH_PATH)?.ref || new URLSearchParams(location.search).get('ref');
     if (tag) return tag.slice(0, 40);
     try {
         const host = document.referrer && new URL(document.referrer).hostname;

@@ -24,6 +24,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.link.url
 import su.spyme.madieasy.ui.components.LoadingIndicator
 import su.spyme.madieasy.ui.components.PillSegments
 import su.spyme.madieasy.ui.components.Segment
@@ -45,7 +47,6 @@ import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
 import su.spyme.madieasy.ui.navigation.RoomBadge
-import su.spyme.madieasy.ui.navigation.teacherShareUrl
 import su.spyme.madieasy.shareLink
 import su.spyme.madieasy.ui.schedule.ExamCard
 import su.spyme.madieasy.ui.exams.RetakesBlock
@@ -105,7 +106,7 @@ fun TeacherScheduleScreen(
                         track(name = "teacher_shared", screen = "TeacherSchedule", extra = extraOf("teacher" to viewModel.displayName))
                         shareLink(
                             text = viewModel.displayName,
-                            url = teacherShareUrl(viewModel.displayName, viewModel.fullTimeId, viewModel.fullTimeName, viewModel.extramuralKey),
+                            url = ShareLink.Teacher.of(viewModel.fullTimeId, viewModel.extramuralKey).url(),
                         )
                     }) {
                         Icon(Icons.Filled.Share, contentDescription = s.navShare)

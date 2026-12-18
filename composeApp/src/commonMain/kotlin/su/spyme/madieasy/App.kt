@@ -75,6 +75,8 @@ import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.findTeacher
+import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.repository.loadAllTeachers
 import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.model.stripKafedra
 import su.spyme.madieasy.di.AppDependencies
@@ -725,7 +727,20 @@ fun App() {
                 LaunchedEffect(Unit) {
                     PendingAppLink.url.filterNotNull().collect { link ->
                         PendingAppLink.url.value = null
-                        val route = parseAppLink(link) ?: return@collect
+                        val route = when (val parsed = parseAppLink(link)) {
+                            // В ссылке только id: имена – из того же справочника, что в поиске.
+                            is ShareLink.Teacher -> runCatching {
+                                loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository)
+                            }.getOrNull()?.let(parsed::find)?.let {
+                                TeacherScheduleRoute(
+                                    displayName = it.displayName,
+                                    fullTimeId = it.fullTimeId ?: -1,
+                                    fullTimeName = it.fullTimeName ?: "",
+                                    extramuralKey = it.extramuralKey ?: ""
+                                )
+                            }
+                            else -> parsed
+                        } ?: return@collect
                         // Экран навигатора сам закрывается, пока проба не подтвердила бэкенд.
                         if (route is NavigationRoute &&
                             withTimeoutOrNull(10_000) { AppDependencies.navAvailable.first { it } } == null

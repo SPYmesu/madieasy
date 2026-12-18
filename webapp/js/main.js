@@ -10,7 +10,8 @@ import { atom } from './state.js';
 import { initRouter, navigate, onBeforeRoute, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
-import { loadAllTeachers, teacherHashFromQuery } from './subject.js';
+import { loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
+import { parseShareLink, findLinkedTeacher } from './share-link.js';
 import {
     platformName, isVkMobile, isAppWebView, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
 } from './platform.js';
@@ -282,6 +283,10 @@ async function main() {
     });
 
     const urlParams = new URLSearchParams(location.search);
+    // Короткая ссылка «Поделиться» (`/link/<вид>/<токен>`, share-link.js). Путь у
+    // приложения всегда `/`: экран откроется хэшем ниже, как у старых ссылок с квери.
+    const shared = parseShareLink(location.pathname);
+    if (location.pathname.startsWith('/link/')) history.replaceState(null, '', '/' + location.search + location.hash);
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
@@ -292,8 +297,8 @@ async function main() {
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
     // аудиторий, экран /nav), когда backend отдал каталог корпусов.
-    const navFrom = urlParams.get('from');
-    const navTo = urlParams.get('to');
+    const navFrom = shared?.kind === 'nav' ? shared.from : urlParams.get('from');
+    const navTo = shared?.kind === 'nav' ? shared.to : urlParams.get('to');
     appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
     if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
 
@@ -315,17 +320,23 @@ async function main() {
         history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
     }
 
-    // Ссылка «Поделиться» преподавателя (`teacherShareUrl`): `/?teacher=<id>&name=…`
-    // переносим в хэш его расписания так же, как маршрут.
-    const teacherHash = groupFromUrl ? null : teacherHashFromQuery(urlParams);
+    // Ссылка «Поделиться» преподавателя: в короткой только id, имена – из того же
+    // справочника, что в поиске; старая `/?teacher=<id>&name=…` несёт их сама.
+    // Переносим в хэш его расписания так же, как маршрут.
+    let teacherHash = groupFromUrl ? null : teacherHashFromQuery(urlParams);
+    if (shared?.kind === 'prep') {
+        const all = await withTimeout('sharedTeacher', 8000, loadAllTeachers(api)).catch(() => []);
+        const found = findLinkedTeacher(shared, all);
+        if (found) teacherHash = teacherHref(found);
+    }
     if (teacherHash) {
         for (const key of ['teacher', 'name', 'ftName', 'exKey']) urlParams.delete(key);
         const rest = urlParams.toString();
         history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + teacherHash);
     }
 
-    // Ссылка «Поделиться» вопроса базы знаний (`kbShareUrl`): `/?kb=<id>`.
-    const kbHash = kbHashFromQuery(urlParams);
+    // Ссылка «Поделиться» вопроса базы знаний: короткая или старая `/?kb=<id>`.
+    const kbHash = shared?.kind === 'kb' ? `#/kb/${shared.id}` : kbHashFromQuery(urlParams);
     if (kbHash) {
         urlParams.delete('kb');
         const rest = urlParams.toString();

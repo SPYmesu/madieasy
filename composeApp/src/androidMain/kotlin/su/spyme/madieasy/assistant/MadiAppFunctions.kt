@@ -22,13 +22,14 @@ import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.MainActivity
+import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.link.url
 import su.spyme.madieasy.data.model.MadiTimeZone
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.madiToday
 import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.repository.loadAllTeachers
 import su.spyme.madieasy.di.AppDependencies
-import su.spyme.madieasy.ui.navigation.teacherShareUrl
 import su.spyme.madieasy.widget.WidgetInput
 import su.spyme.madieasy.widget.WidgetLesson
 import su.spyme.madieasy.widget.loadWidgetInput
@@ -155,14 +156,7 @@ abstract class BaseMadiAppFunctionService : AppFunctionService() {
                 "Several teachers match \"$teacherName\": " + found.take(5).joinToString("; ") { it.displayName }
             )
         }
-        openLink(
-            teacherShareUrl(
-                teacher.displayName,
-                teacher.fullTimeId ?: -1,
-                teacher.fullTimeName.orEmpty(),
-                teacher.extramuralKey.orEmpty(),
-            )
-        )
+        openLink(ShareLink.Teacher.of(teacher.fullTimeId, teacher.extramuralKey).url())
     }
 
     private suspend fun scheduleInput(): WidgetInput =

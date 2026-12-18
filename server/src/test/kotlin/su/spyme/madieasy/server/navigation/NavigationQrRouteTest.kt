@@ -17,6 +17,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import su.spyme.madieasy.data.export.QrEncoder
 import su.spyme.madieasy.data.export.QrSvgRenderer
+import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.link.url
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -62,27 +64,27 @@ class NavigationQrRouteTest {
     }
 
     /**
-     * Пинит всю цепочку разом: что в QR попадает ссылка на наш origin, с `ref=nav-qr`
-     * и percent-encoded параметрами — а не что-то другое.
+     * Пинит всю цепочку разом: что в QR попадает короткая ссылка на наш origin с меткой
+     * `nav-qr` – а не что-то другое.
      */
     @Test
-    fun `в QR зашита ссылка нашего origin с ref=nav-qr`() = testApplication {
+    fun `в QR зашита короткая ссылка нашего origin с меткой nav-qr`() = testApplication {
         configure()
         val body = client.get("/api/navigation/qr?from=room-101-glk&to=room-201-glk&client=web").bodyAsText()
 
-        val expectedUrl = "$baseUrl/?from=room-101-glk&to=room-201-glk&ref=nav-qr"
+        val expectedUrl = ShareLink.Route("room-101-glk", "room-201-glk", ref = "nav-qr").url(baseUrl)
+        assertTrue(expectedUrl.startsWith("$baseUrl/link/nav/"), expectedUrl)
         val expected = QrSvgRenderer.render(QrEncoder.encode(expectedUrl), logoDataUri = QrLogo.dataUri)
         assertEquals(expected, body)
     }
 
     @Test
-    fun `кириллица в параметрах кодируется, а не ломает ссылку`() = testApplication {
+    fun `кириллица в параметрах не ломает ссылку`() = testApplication {
         configure()
         val response = client.get("/api/navigation/qr?from=Б-317&to=Актовый&client=web")
         assertEquals(HttpStatusCode.OK, response.status)
 
-        val expectedUrl = "$baseUrl/?from=%D0%91-317" +
-            "&to=%D0%90%D0%BA%D1%82%D0%BE%D0%B2%D1%8B%D0%B9&ref=nav-qr"
+        val expectedUrl = ShareLink.Route("Б-317", "Актовый", ref = "nav-qr").url(baseUrl)
         assertEquals(
             QrSvgRenderer.render(QrEncoder.encode(expectedUrl), logoDataUri = QrLogo.dataUri),
             response.bodyAsText(),
