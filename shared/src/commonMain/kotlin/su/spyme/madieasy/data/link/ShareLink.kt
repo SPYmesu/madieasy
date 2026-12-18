@@ -79,8 +79,11 @@ fun ShareLink.url(origin: String = SHARE_ORIGIN): String {
 
 /** Путь `/link/<вид>/<токен>` (query и хэш допустимы) → ссылка; чужой путь и испорченный токен – null. */
 fun parseShareLink(path: String): ShareLink? {
-    val parts = path.substringBefore('?').substringBefore('#').trim('/').split('/')
-    if (parts.size != 3 || parts[0] != "link") return null
+    // Как в share-link.js: ровно `/link/<вид>/<токен>`, слэш на конце – не больше одного.
+    val clean = path.substringBefore('?').substringBefore('#').removeSuffix("/")
+    if (!clean.startsWith("/link/")) return null
+    val parts = clean.removePrefix("/").split('/')
+    if (parts.size != 3) return null
     val segment = parts[1]
     val bytes = runCatching { TOKEN.decode(parts[2]) }.getOrNull() ?: return null
     // Одна ссылка – одна запись: хвостовые биты base64 не дают вариантов того же токена.

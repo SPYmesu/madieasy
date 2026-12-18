@@ -314,6 +314,13 @@ async function main() {
     const navTo = shared?.kind === 'nav' ? shared.to : legacy.get('to');
     appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
     if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
+    // Навигация не ответила: маршрут короткой ссылки – в `?from=&to=`, как у старых ссылок,
+    // чтобы перезагрузка его открыла (путь `/link/…` уже снят).
+    if (shared?.kind === 'nav' && !appState.navAvailable.get()) {
+        if (navFrom) urlParams.set('from', navFrom);
+        if (navTo) urlParams.set('to', navTo);
+        history.replaceState(null, '', appPath + '?' + urlParams.toString() + location.hash);
+    }
 
     // QR-сценарий: гость кликнул прямую ссылку вида
     // `https://madieasy.ru/?from=...&to=...` без хэш-роута.
@@ -418,14 +425,12 @@ async function main() {
         // ссылкой с выдуманным именем подменяли группу. Берём имя из
         // /api/groups; если id не существует, сбрасываем выбор и кидаем
         // пользователя на GroupSelection.
-        // Не уводим только с открытой цели ссылки; маршрут без навигации не открылся – осталось расписание.
-        healPlaceholderGroup(groupFromUrl, !shared || (shared.kind === 'nav' && !appState.navAvailable.get()));
+        healPlaceholderGroup(groupFromUrl);
     }
     dbg.clear();
 }
 
-// redirect=false – открыта цель короткой ссылки: выбор сбрасываем, но с неё не уводим.
-function healPlaceholderGroup(fromUrl, redirect) {
+function healPlaceholderGroup(fromUrl) {
     const subj = appState.selectedSubject.get();
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
     if (!fromUrl && !subj.name.startsWith('#')) return;
@@ -435,7 +440,9 @@ function healPlaceholderGroup(fromUrl, redirect) {
             if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);
-            if (redirect) navigate('#/groups');
+            // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
+            // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
+            if (['', '#/', '#/schedule'].includes(location.hash.split('?')[0])) navigate('#/groups');
         }
     }).catch(() => {});
 }

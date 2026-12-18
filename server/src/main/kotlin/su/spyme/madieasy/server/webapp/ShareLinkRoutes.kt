@@ -5,6 +5,7 @@ import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.link.ShareLink
 import su.spyme.madieasy.data.link.parseShareLink
@@ -49,7 +50,9 @@ suspend fun sharePreview(
     knowledge: KnowledgeService,
 ): LinkPreview? = when (link) {
     is ShareLink.Teacher -> {
-        val all = mergeTeachers(teachers(), extramuralTeacherKeys(zaochDir), navigation?.teacherFullNames.orEmpty())
+        // Справочник МАДИ лёг – заочным хватит локального индекса.
+        val fullTime = try { teachers() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        val all = mergeTeachers(fullTime, extramuralTeacherKeys(zaochDir), navigation?.teacherFullNames.orEmpty())
         link.find(all)?.let { LinkPreview(it.displayName, "Расписание преподавателя: занятия и экзамены. MadiEasy – расписание МАДИ.") }
     }
     is ShareLink.Route -> {
@@ -71,11 +74,18 @@ suspend fun sharePreview(
 
 private val zaochJson = Json { ignoreUnknownKeys = true }
 
-// ponytail: индекс читается на каждое превью – их открывают боты мессенджеров изредка; кешировать по mtime, если станет заметно
+// Превью строится на каждое открытие ссылки, а индекс меняется только при выкладке – держим по mtime.
+@Volatile
+private var zaochKeys: Pair<Long, List<String>>? = null
+
 private fun extramuralTeacherKeys(zaochDir: File): List<String> {
     val file = File(zaochDir, "index.json").takeIf { it.isFile } ?: return emptyList()
+    val mtime = file.lastModified()
+    zaochKeys?.takeIf { it.first == mtime }?.let { return it.second }
     val index = zaochJson.decodeFromString<ZaochIndex>(file.readText())
-    return index.sections[ZaochRepository.ZAOCH_TEACHER_SECTIONS.first()]?.periods?.values?.flatten()?.distinct().orEmpty()
+    val keys = index.sections[ZaochRepository.ZAOCH_TEACHER_SECTIONS.first()]?.periods?.values?.flatten()?.distinct().orEmpty()
+    zaochKeys = mtime to keys
+    return keys
 }
 
 private val PREVIEW_META = Regex("""(<meta (?:property|name)="(og:title|og:description|og:url|description)" content=")[^"]*"""")

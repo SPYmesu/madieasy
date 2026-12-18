@@ -34,6 +34,10 @@ class ShareLinkTest {
         assertNull(parseShareLink("/link/prep/"))
         assertNull(parseShareLink("/"))
         assertNull(parseShareLink(ShareLink.Route("", "").url("")))
+        // Пути – как у share-link.js и маршрута сервера: один слэш на конце, не больше.
+        assertEquals(ShareLink.Kb(123), parseShareLink("/link/kb/BHtpRDs/"))
+        assertNull(parseShareLink("/link/kb/BHtpRDs//"))
+        assertNull(parseShareLink("link/kb/BHtpRDs"))
         // Длина строки сверх Int.MAX_VALUE с верной суммой – null, а не исключение.
         val payload = byteArrayOf(2, -1, -1, -1, -1, 0x0f, 0)
         val token = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(payload + check("nav", payload))
