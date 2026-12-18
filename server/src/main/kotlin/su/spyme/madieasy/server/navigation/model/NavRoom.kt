@@ -26,6 +26,12 @@ data class NavRoom(
     val kind: String? = null,
     /** Подразделение, которому принадлежит помещение. */
     val unit: String? = null,
+    /** Результат поиска по человеку: ФИО (полное, если известно, иначе как в расписании). */
+    val person: String? = null,
+    /** Должность человека или название его кафедры. */
+    val personNote: String? = null,
+    /** Почему кабинет предложен: `now` – у человека сейчас пара, `office` – его кабинет или кафедра. */
+    val personReason: String? = null,
 )
 
 /** Запись `room-types.json` по кабинету. */

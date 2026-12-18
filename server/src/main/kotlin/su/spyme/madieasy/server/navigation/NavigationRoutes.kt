@@ -35,6 +35,8 @@ private const val QR_PARAM_MAX_LENGTH = 64
 fun Route.navigationRoutes(
     service: NavigationService,
     publicBaseUrl: String = "https://madieasy.spyme.su",
+    /** Преподаватели расписания с кабинетом текущей пары; зовётся только для запроса с именем. */
+    schedulePeople: suspend () -> List<SchedulePerson> = { emptyList() },
 ) {
     // Полные ФИО преподавателей для списков приложения и webapp. Не за гейтом
     // client=web: нативное приложение берёт их само, а без ответа живёт
@@ -108,7 +110,8 @@ fun Route.navigationRoutes(
             val limit = call.request.queryParameters["limit"]?.toIntOrNull()
                 ?.coerceIn(1, SEARCH_LIMIT_MAX)
                 ?: SEARCH_LIMIT_DEFAULT
-            call.respond(service.search(q, limit, call.request.queryParameters["from"]))
+            val people = if (q.count { it.isLetter() } >= 3) runCatching { schedulePeople() }.getOrDefault(emptyList()) else emptyList()
+            call.respond(service.search(q, limit, call.request.queryParameters["from"], people))
         }
 
         rateLimit(RateLimitName("nav-route")) {
