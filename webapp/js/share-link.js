@@ -128,6 +128,8 @@ export function parseShareLink(path) {
             : { kind, fullTimeId: v - 1, extramuralHash: null, ref };
     } else if (kind === 'nav') {
         link = { kind, from: readString(), to: readString(), ref };
+        // Маршрут без обеих точек некуда открыть.
+        if (!link.from && !link.to) return null;
     } else {
         link = { kind, id: readVarint(), ref };
     }

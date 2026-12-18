@@ -284,8 +284,8 @@ async function main() {
 
     const urlParams = new URLSearchParams(location.search);
     // Короткая ссылка «Поделиться» (`/link/<вид>/<токен>`, share-link.js). Экран откроется
-    // хэшем ниже, как у старых ссылок с квери, и тогда путь станет `/`. Не открылся
-    // (навигация недоступна, справочник не загрузился) – путь остаётся, перезагрузка повторит.
+    // хэшем ниже, как у старых ссылок с квери. Путь сразу становится `/`, даже если экран
+    // не откроется: иначе адрес любого следующего экрана снова вёл бы на эту ссылку.
     const shared = parseShareLink(location.pathname);
     const appPath = shared ? '/' : location.pathname;
     // Цель короткой ссылки – только из токена, как в приложении: дописанные к ней старые
@@ -294,9 +294,8 @@ async function main() {
     // `ref` тоже: метку короткой ссылки аналитика берёт из токена (startupRef), в адрес она не выносится.
     if (shared) {
         for (const key of ['group', 'name', 'teacher', 'ftName', 'exKey', 'from', 'to', 'kb', 'startapp', 'ref']) urlParams.delete(key);
-        // И в самом адресе: экран может не открыться (навигация недоступна), и путь `/link/…` останется.
         const rest = urlParams.toString();
-        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + location.hash);
     }
     const legacy = urlParams;
     // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
@@ -338,19 +337,16 @@ async function main() {
     // справочника, что в поиске; старая `/?teacher=<id>&name=…` несёт их сама.
     // Переносим в хэш его расписания так же, как маршрут.
     let teacherHash = groupFromUrl ? null : teacherHashFromQuery(legacy);
-    let teacherPath = appPath;
     if (sharedTeachers) {
         const all = await withTimeout('sharedTeacher', 8000, sharedTeachers).catch(() => null);
         const found = all && findLinkedTeacher(shared, all);
         // Как в приложении: справочник не загрузился или человека нет – поиск преподавателей.
-        // Путь `/link/…` тогда остаётся: перезагрузка повторит поиск по ссылке.
         teacherHash = found ? teacherHref(found) : '#/settings/teacher-search';
-        if (!found) teacherPath = location.pathname;
     }
     if (teacherHash) {
         for (const key of ['teacher', 'name', 'ftName', 'exKey']) urlParams.delete(key);
         const rest = urlParams.toString();
-        history.replaceState(null, '', teacherPath + (rest ? '?' + rest : '') + teacherHash);
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + teacherHash);
     }
 
     // Ссылка «Поделиться» вопроса базы знаний: короткая или старая `/?kb=<id>`.
@@ -422,7 +418,8 @@ async function main() {
         // ссылкой с выдуманным именем подменяли группу. Берём имя из
         // /api/groups; если id не существует, сбрасываем выбор и кидаем
         // пользователя на GroupSelection.
-        healPlaceholderGroup(groupFromUrl, !shared);
+        // Не уводим только с открытой цели ссылки; маршрут без навигации не открылся – осталось расписание.
+        healPlaceholderGroup(groupFromUrl, !shared || (shared.kind === 'nav' && !appState.navAvailable.get()));
     }
     dbg.clear();
 }

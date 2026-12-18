@@ -42,6 +42,8 @@ class ShareLinkRoutesTest {
         assertTrue("""<meta property="og:title" content="Иванов &lt;Иван&gt; &quot;И.&quot;">""" in html, html)
         assertTrue("""<meta name="description" content="Расписание">""" in html, html)
         assertTrue("""<meta property="og:url" content="$SITE_URL$path">""" in html, html)
+        // Слэш на конце – та же ссылка, а не 404.
+        assertTrue("""<meta property="og:url" content="$SITE_URL$path">""" in client.get("$path/").bodyAsText())
 
         val token = path.substringAfterLast('/')
         val broken = createClient { followRedirects = false }

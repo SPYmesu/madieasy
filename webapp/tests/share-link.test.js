@@ -29,6 +29,7 @@ test('исправленный токен и чужой вид не открыв
     assert.equal(parseShareLink('/link/kb/BHtpRDt'), null);
     assert.equal(parseShareLink('/link/prep/'), null);
     assert.equal(parseShareLink('/'), null);
+    assert.equal(parseShareLink(shareUrl({ kind: 'nav', from: '', to: '' }, '')), null);
 });
 
 test('преподаватель ищется по id, а без очного – по заочному ключу', () => {

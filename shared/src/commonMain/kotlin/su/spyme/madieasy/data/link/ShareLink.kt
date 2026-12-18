@@ -95,7 +95,8 @@ fun parseShareLink(path: String): ShareLink? {
             0 -> ShareLink.Teacher(null, (r.byte() shl 24) or (r.byte() shl 16) or (r.byte() shl 8) or r.byte(), ref)
             else -> ShareLink.Teacher(v - 1, null, ref)
         }
-        "nav" -> ShareLink.Route(r.string(), r.string(), ref)
+        // Маршрут без обеих точек некуда открыть.
+        "nav" -> ShareLink.Route(r.string(), r.string(), ref).takeIf { it.from.isNotEmpty() || it.to.isNotEmpty() } ?: return null
         "kb" -> ShareLink.Kb(r.varint(), ref)
         else -> return null
     }

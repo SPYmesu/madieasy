@@ -183,7 +183,8 @@ export async function renderTeacherSchedule(params) {
     const shareBtn = shareButton({
         label: t('navShare'),
         title: displayName,
-        url: () => shareUrl(teacherLink(subject), SHARE_ORIGIN),
+        // id и без ftName, как в приложении: иначе ссылка ушла бы по пустому ключу и не открылась.
+        url: () => shareUrl(teacherLink({ ...subject, fullTimeId: Number.isFinite(fullTimeId) ? fullTimeId : null }), SHARE_ORIGIN),
         onShare: () => analyticsEvent('teacher_shared', 'TeacherSchedule', { teacher: displayName }),
     });
 

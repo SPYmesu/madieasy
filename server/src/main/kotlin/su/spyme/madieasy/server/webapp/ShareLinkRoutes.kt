@@ -4,6 +4,7 @@ import io.ktor.server.request.path
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.link.ShareLink
 import su.spyme.madieasy.data.link.parseShareLink
@@ -14,6 +15,7 @@ import su.spyme.madieasy.data.repository.ZaochRepository
 import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.navigation.NavigationService
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 
 /** Превью ссылки в мессенджере. */
 class LinkPreview(val title: String, val description: String)
@@ -21,17 +23,22 @@ class LinkPreview(val title: String, val description: String)
 /**
  * Короткие ссылки «Поделиться» (`/link/<вид>/<токен>`, [ShareLink]): та же главная
  * webapp, только с превью под ссылку. Экран по пути открывает main.js. Испорченный
- * токен – на главную; не нашли, о ком ссылка, – общее превью сайта. Превью тянет
- * справочники, поэтому маршрут в Routing.kt за лимитером `share-link`.
+ * токен – на главную; не нашли, о ком ссылка, – общее превью сайта. Без лимитера:
+ * по QR в корпусе страницу открывает много людей с одного IP, им нужна сама главная.
+ * Превью – из кешей и небольшого index.json, и не дольше [PREVIEW_TIMEOUT]: холодный
+ * справочник МАДИ не должен держать страницу.
  */
 fun Route.shareLinkRoutes(dir: File, preview: suspend (ShareLink) -> LinkPreview?) {
-    get("/link/{kind}/{token}") {
+    // Слэш на конце дописывают мессенджеры и люди; парсеры его принимают, маршрут – тоже.
+    for (pattern in listOf("/link/{kind}/{token}", "/link/{kind}/{token}/")) get(pattern) {
         val path = call.request.path()
         val link = parseShareLink(path) ?: return@get call.respondRedirect("/")
-        val p = runCatching { preview(link) }.getOrNull()
-        call.respondIndex(dir) { html -> p?.let { withPreview(html, it, SITE_URL + path) } ?: html }
+        val p = runCatching { withTimeoutOrNull(PREVIEW_TIMEOUT) { preview(link) } }.getOrNull()
+        call.respondIndex(dir) { html -> p?.let { withPreview(html, it, SITE_URL + path.trimEnd('/')) } ?: html }
     }
 }
+
+private val PREVIEW_TIMEOUT = 2.seconds
 
 /** Подписи из тех же справочников, что у клиентов: в токене только идентификаторы. */
 suspend fun sharePreview(

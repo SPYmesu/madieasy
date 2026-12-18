@@ -156,9 +156,7 @@ fun Application.configureRouting(
         }
 
         // Короткие ссылки «Поделиться» – главная webapp с превью под ссылку.
-        rateLimit(RateLimitName("share-link")) {
-            shareLinkRoutes(config.webappDir) { sharePreview(it, service::getTeachers, zaochDir, navigation, knowledge) }
-        }
+        shareLinkRoutes(config.webappDir) { sharePreview(it, service::getTeachers, zaochDir, navigation, knowledge) }
 
         // Статика WebApp, robots.txt и sitemap.xml со страницами выше.
         webappRoutes(config.webappDir) { schedulePagePaths(snapshot, service::getTeachers, zaoch) }
