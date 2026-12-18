@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "rooms": {
+    "room-102-glk": {"kind": "lab", "unit": "Кафедра «Тест»"}
+  }
+}

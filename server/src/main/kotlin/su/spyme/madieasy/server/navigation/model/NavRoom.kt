@@ -22,4 +22,12 @@ data class NavRoom(
     val matched: String? = null,
     /** Полезная точка — её категория (`wc-m`, `food`…); у кабинета нет. */
     val category: String? = null,
+    /** Тип помещения из `room-types.json` (`lab`, `office`…); клиент сам решает, что показать. */
+    val kind: String? = null,
+    /** Подразделение, которому принадлежит помещение. */
+    val unit: String? = null,
 )
+
+/** Запись `room-types.json` по кабинету. */
+@Serializable
+data class RoomType(val kind: String, val unit: String? = null)
