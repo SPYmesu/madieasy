@@ -84,6 +84,8 @@ class NavigationHelpersTest {
         assertEquals(WebPageRoute("#/kb/123"), parseAppLink(ShareLink.Kb(123).url()))
         assertEquals(null, parseAppLink("https://madieasy.ru/link/kb/BHtpRDt"))
         assertEquals(null, parseAppLink("https://madieasy.ru/link/kb/BHtpRDt?kb=123"))
+        // Путь ссылки – только сам путь, не `/link/…` из квери адреса без пути.
+        assertEquals(null, parseAppLink("https://madieasy.ru?x=/link/kb/BHtpRDs"))
         // Старые длинные ссылки уже разосланы и напечатаны в QR.
         assertEquals(
             TeacherScheduleRoute(displayName = "Z9", extramuralKey = "Z9 (Кафедра)"),

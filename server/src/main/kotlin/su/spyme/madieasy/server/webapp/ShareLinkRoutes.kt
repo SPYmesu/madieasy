@@ -60,7 +60,9 @@ suspend fun sharePreview(
         } catch (_: Exception) {
             emptyList()
         }
-        val all = mergeTeachers(fullTime, extramuralTeacherKeys(zaochDir), navigation?.teacherFullNames.orEmpty())
+        // Индекс недочитан (перезапись при выкладке) – ссылке по id он и не нужен.
+        val extramural = runCatching { extramuralTeacherKeys(zaochDir) }.getOrDefault(emptyList())
+        val all = mergeTeachers(fullTime, extramural, navigation?.teacherFullNames.orEmpty())
         link.find(all)?.let { LinkPreview(it.displayName, "Расписание преподавателя: занятия и экзамены. MadiEasy – расписание МАДИ.") }
     }
     is ShareLink.Route -> {

@@ -33,7 +33,8 @@ sealed interface ShareLink {
         /** Тот же человек в объединённом списке ([su.spyme.madieasy.data.model.mergeTeachers]). */
         fun find(teachers: List<ScheduleSubject.Teacher>): ScheduleSubject.Teacher? = teachers.firstOrNull {
             if (fullTimeId != null) it.fullTimeId == fullTimeId
-            else (it.extramuralKey ?: it.fullTimeName)?.let(::teacherHash) == extramuralHash
+            // Хеш собирается только из заочного ключа: сверка с очным именем открыла бы однофамильца.
+            else !it.extramuralKey.isNullOrEmpty() && teacherHash(it.extramuralKey) == extramuralHash
         }
 
         companion object {

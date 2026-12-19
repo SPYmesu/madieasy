@@ -229,7 +229,8 @@ internal fun parseAppLink(url: String): Any? {
     val afterScheme = url.substringAfter("://", "")
     val host = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#').lowercase()
     if (host !in LINK_HOSTS) return null
-    val path = "/" + afterScheme.substringAfter('/', "")
+    // Путь – до `?` и `#`: иначе у адреса без пути `/link/…` вычитался бы из квери.
+    val path = "/" + afterScheme.substringBefore('?').substringBefore('#').substringAfter('/', "")
     when (val link = parseShareLink(path)) {
         is ShareLink.Route -> return NavigationRoute(from = link.from.ifEmpty { null }, to = link.to.ifEmpty { null })
         is ShareLink.Kb -> return WebPageRoute("#/kb/${link.id}")

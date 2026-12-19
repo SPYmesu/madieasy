@@ -45,4 +45,7 @@ test('преподаватель ищется по id, а без очного �
     const namesakes = mergeTeachers([{ id: 101, name: 'Иванов И.И.' }, { id: 205, name: 'Иванов И.И.' }], []);
     assert.equal(findLinkedTeacher(teacherLink({ fullTimeId: 101 }), namesakes)?.fullTimeId, 101);
     assert.equal(findLinkedTeacher(teacherLink({ fullTimeId: 205 }), namesakes)?.fullTimeId, 205);
+    // Ссылка по хешу – к тому, у кого заочный ключ, а не к однофамильцу с тем же коротким именем.
+    const withEx = mergeTeachers([{ id: 101, name: 'Иванов И.И.' }, { id: 205, name: 'Иванов И.И.' }], ['Иванов Иван Иванович (Каф)']);
+    assert.equal(findLinkedTeacher(teacherLink({ fullTimeId: null, extramuralKey: 'Иванов Иван Иванович (Каф)' }), withEx)?.fullTimeId, 101);
 });

@@ -63,5 +63,8 @@ class ShareLinkTest {
         val namesakes = mergeTeachers(listOf(Teacher(101, "Иванов И.И."), Teacher(205, "Иванов И.И.")), emptyList())
         assertEquals(101, ShareLink.Teacher.of(101, null).find(namesakes)?.fullTimeId)
         assertEquals(205, ShareLink.Teacher.of(205, null).find(namesakes)?.fullTimeId)
+        // Ссылка по хешу – к тому, у кого заочный ключ, а не к однофамильцу с тем же коротким именем.
+        val withEx = mergeTeachers(listOf(Teacher(101, "Иванов И.И."), Teacher(205, "Иванов И.И.")), listOf("Иванов Иван Иванович (Каф)"))
+        assertEquals(101, ShareLink.Teacher.of(null, "Иванов Иван Иванович (Каф)").find(withEx)?.fullTimeId)
     }
 }

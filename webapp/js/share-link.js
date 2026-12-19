@@ -140,5 +140,6 @@ export function parseShareLink(path) {
 export function findLinkedTeacher(link, teachers) {
     return teachers.find(t => link.fullTimeId != null
         ? t.fullTimeId === link.fullTimeId
-        : !!(t.extramuralKey || t.fullTimeName) && teacherHash(t.extramuralKey || t.fullTimeName) === link.extramuralHash) || null;
+        // Хеш собирается только из заочного ключа: сверка с очным именем открыла бы однофамильца.
+        : !!t.extramuralKey && teacherHash(t.extramuralKey) === link.extramuralHash) || null;
 }
