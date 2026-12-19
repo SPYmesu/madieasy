@@ -880,7 +880,9 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
             // «ближайший …» или точное имя. Остальное («тир» → 415) – догадка поиска, маршрут по ней не строим.
             const top = q && shownFor === q ? shown[0] : null;
             const sure = top && (nearest(top) || [top.displayName, top.canonicalName].some(n => n?.toLowerCase() === q.toLowerCase()));
-            if (sure) return suggestions.querySelector('.nav-suggestion')?.click();
+            // Список могли закрыть Escape-ом: без кнопки идём по тексту, как без подсказки.
+            const button = sure && suggestions.querySelector('.nav-suggestion');
+            if (button) return button.click();
             suggestions.replaceChildren();
             if (q) {
                 searchEvent('nav_search_picked', { [slot]: q, navRank: 0, count: shown.length, source: 'search' });
