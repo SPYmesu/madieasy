@@ -9,6 +9,16 @@ export function layerOf(point) {
 }
 
 /** Ломаная, которую есть смысл показывать: хотя бы две разные точки. */
+/**
+ * Части маршрута на слое. Если маршрут уходит со слоя и возвращается,
+ * сервер кладёт все части в polylineSegmentsByFloor, а в polylineByFloor
+ * только первую.
+ */
+export function partsOf(route, layer) {
+    const line = route?.polylineByFloor?.[layer];
+    return route?.polylineSegmentsByFloor?.[layer] ?? (line ? [line] : []);
+}
+
 export function hasMeaningfulPolyline(points) {
     if (!points || points.length < 2) return false;
     const first = points[0];

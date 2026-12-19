@@ -8,7 +8,7 @@ import { createFloorRenderer } from '../floor-renderer.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { icons } from '../icons.js';
 import { openQrSheet } from '../qr-sheet.js';
-import { layerOf, hasMeaningfulPolyline, orderLayers, layerHints } from '../nav-route.js';
+import { layerOf, hasMeaningfulPolyline, orderLayers, layerHints, partsOf } from '../nav-route.js';
 import { renderNavHome, rememberRoute } from './nav-home.js';
 import { openRoomSheet } from '../room-sheet.js';
 import { DEFAULT_NAV_FROM } from '../nav-helpers.js';
@@ -337,20 +337,20 @@ function renderRoute(params) {
         map.setActive(idx);
         const layer = state.layers[idx];
         if (!layer) return;
-        const polyline = state.route.polylineByFloor[layer] || [];
+        const parts = partsOf(state.route, layer);
         // Второй вариант показываем только там, где он идёт иначе: на этажах,
         // где лифт и лестница ведут одним путём, серая линия лишь дублировала
         // бы основную.
-        const otherLine = state.variants.find(v => v !== state.route)?.polylineByFloor[layer];
-        const altPolyline = otherLine && JSON.stringify(otherLine) !== JSON.stringify(polyline) ? otherLine : null;
+        const otherParts = partsOf(state.variants.find(v => v !== state.route), layer);
+        const altParts = otherParts.length && JSON.stringify(otherParts) !== JSON.stringify(parts) ? otherParts : null;
         const highlight = {};
         if (layerOf(state.route.from) === layer) highlight.from = state.route.from.id;
         if (layerOf(state.route.to)   === layer) highlight.to   = state.route.to.id;
         map.hidePopup();
         poisOf(layer).then(pois => renderer.show({
             svgUrl: layerSvgUrl(layer),
-            polyline,
-            altPolyline,
+            parts,
+            altParts,
             highlight,
             debug,
             onPick: inspector ? (pick) => inspector.show(pick) : null,
@@ -366,7 +366,7 @@ function renderRoute(params) {
                 subtitle: err.message || '',
             }));
         });
-        if (inspector) loadFloorGraph(layer).then(graph => inspector.setLayer({ layer, polyline, graph }));
+        if (inspector) loadFloorGraph(layer).then(graph => inspector.setLayer({ layer, polyline: parts.flat(), graph }));
         showHint(layer);
     }
 
@@ -472,7 +472,7 @@ function renderRoute(params) {
     function applyRoute(route) {
         state.route = route;
         state.layers = orderLayers(Object.keys(route.polylineByFloor), route)
-            .filter(layer => hasMeaningfulPolyline(route.polylineByFloor[layer]));
+            .filter(layer => partsOf(route, layer).some(hasMeaningfulPolyline));
         state.hints = layerHints(route);
         map.setLayers(state.layers);
         renderVariants();
@@ -614,7 +614,6 @@ async function renderBuilding(params) {
         map.hidePopup();
         poisOf(layers[i]).then(pois => renderer.show({
             svgUrl: layerSvgUrl(layers[i]),
-            polyline: [],
             pois,
             onTap: (id, at) => onMapTap(map, renderer, id, at, {
                 onFrom: (point) => navigate(`#/nav?from=${encodeURIComponent(point.id)}&src=map`),

@@ -1,7 +1,7 @@
 // node --experimental-detect-module --test webapp/tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layerHints, pickNavLesson } from '../js/nav-route.js';
+import { layerHints, pickNavLesson, partsOf } from '../js/nav-route.js';
 
 const walk = (building, floor, lengthM, outdoor = null) => ({ kind: 'walk', building, floor, lengthM, outdoor });
 const vertical = (kind, building, fromFloor, toFloor) => ({ kind, building, fromFloor, toFloor });
@@ -58,4 +58,13 @@ test('пара для маршрута: идущая, иначе ближайш�
     assert.deepEqual(pickNavLesson(lessons, 600, rangeOf), { lesson: lessons[0], current: true });
     assert.deepEqual(pickNavLesson(lessons, 650, rangeOf), { lesson: lessons[3], current: false });
     assert.equal(pickNavLesson(lessons, 16 * 60, rangeOf), null);
+});
+
+test('маршрут, вернувшийся на этаж, отдаёт все свои части на этом этаже', () => {
+    const a = [[0, 0], [10, 0]];
+    const b = [[50, 0], [60, 0]];
+    const route = { polylineByFloor: { 'glk:1': a, 'glk:2': [[1, 1], [2, 2]] }, polylineSegmentsByFloor: { 'glk:1': [a, b] } };
+    assert.deepEqual(partsOf(route, 'glk:1'), [a, b]);
+    assert.deepEqual(partsOf(route, 'glk:2'), [[[1, 1], [2, 2]]]);
+    assert.deepEqual(partsOf(route, 'nk:3'), []);
 });
