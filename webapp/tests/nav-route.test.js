@@ -1,11 +1,16 @@
 // node --experimental-detect-module --test webapp/tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layerHints, pickNavLesson, partsOf } from '../js/nav-route.js';
+import { routeLegs, pickNavLesson, partsOf } from '../js/nav-route.js';
 
 const walk = (building, floor, lengthM, outdoor = null) => ({ kind: 'walk', building, floor, lengthM, outdoor });
 const vertical = (kind, building, fromFloor, toFloor) => ({ kind, building, fromFloor, toFloor });
 const rangeOf = (time) => { const [a, b] = time.split('-').map(x => x.split(':').map(Number)); return { start: a[0] * 60 + a[1], end: b[0] * 60 + b[1] }; };
+// Подсказки по слоям для маршрута без геометрии: на любом слое сколько угодно частей-линий.
+const line = [[0, 0], [1, 0]];
+const layerHints = (r) => Object.fromEntries(
+    routeLegs({ ...r, polylineSegmentsByFloor: new Proxy({}, { get: () => Array(9).fill(line) }) })
+        .filter(leg => leg.hint).map(leg => [leg.layer, leg.hint]));
 const route = (steps, to = { displayName: '913н', building: 'nk', floor: 9 }) =>
     ({ from: { building: 'glk', floor: 1 }, to, steps: [{ kind: 'start' }, ...steps, { kind: 'arrive' }] });
 
@@ -67,4 +72,34 @@ test('маршрут, вернувшийся на этаж, отдаёт все 
     assert.deepEqual(partsOf(route, 'glk:1'), [a, b]);
     assert.deepEqual(partsOf(route, 'glk:2'), [[[1, 1], [2, 2]]]);
     assert.deepEqual(partsOf(route, 'nk:3'), []);
+});
+
+test('маршрут, ушедший во двор и вернувшийся на этаж, – отдельный шаг со своей частью и подсказкой', () => {
+    // Главный вход ГК → столовая ГК 4: двором к другому входу ГК 1, лестницей наверх.
+    const out = [[1149, 792], [1278, 601]];
+    const back = [[1798, 486], [1890, 444]];
+    const yard = [[248, 374], [249, 357]];
+    const top = [[1892, 425], [1892, 430]];
+    const legs = routeLegs({
+        from: { building: 'glk', floor: 1 },
+        to: { displayName: 'Столовая', building: 'glk', floor: 4 },
+        steps: [
+            walk('glk', 1, 37.8), walk(null, null, 57.8, true), walk('glk', 1, 12.2, true), walk('glk', 1, 13),
+            vertical('stairs', 'glk', 1, 2), vertical('stairs', 'glk', 2, 3), vertical('stairs', 'glk', 3, 4),
+            walk('glk', 4, 6.5),
+        ],
+        polylineByFloor: { 'glk:2': [[1892, 425]], 'glk:3': [[1892, 425]], 'glk:1': out, campus: yard, 'glk:4': top },
+        polylineSegmentsByFloor: { 'glk:1': [out, back] },
+    });
+    assert.deepEqual(legs.map(leg => [leg.layer, leg.points]), [['glk:1', out], ['campus', yard], ['glk:1', back], ['glk:4', top]]);
+    assert.equal(legs[0].hint.key, 'navStepToYard');
+    assert.deepEqual(legs[2].hint, { kind: 'stairs', key: 'navStepStairsUp', params: { m: 13, floor: 4 } });
+    assert.equal(legs[3].hint.key, 'navStepArrive');
+});
+
+test('часть слоя, которой нет в шагах, не теряется', () => {
+    const a = [[0, 0], [10, 0]];
+    const b = [[50, 0], [60, 0]];
+    const legs = routeLegs({ from: { building: 'glk', floor: 1 }, to: { displayName: '101' }, steps: [walk('glk', 1, 5)], polylineByFloor: { 'glk:1': a }, polylineSegmentsByFloor: { 'glk:1': [a, b] } });
+    assert.deepEqual(legs.map(leg => leg.points), [a, b]);
 });

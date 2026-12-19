@@ -8,7 +8,7 @@ import { createFloorRenderer } from '../floor-renderer.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { icons } from '../icons.js';
 import { openQrSheet } from '../qr-sheet.js';
-import { layerOf, hasMeaningfulPolyline, orderLayers, layerHints, partsOf } from '../nav-route.js';
+import { layerOf, routeLegs } from '../nav-route.js';
 import { renderNavHome, rememberRoute } from './nav-home.js';
 import { openRoomSheet } from '../room-sheet.js';
 import { DEFAULT_NAV_FROM } from '../nav-helpers.js';
@@ -239,8 +239,8 @@ function renderRoute(params) {
         // Самый быстрый маршрут и, если есть, он же другим способом
         // (лифтом или лестницей). route — выбранный из них.
         variants: [],
-        layers: [],
-        hints: {},
+        // Шаги маршрута: заходы на слои плана по порядку (routeLegs).
+        legs: [],
         activeIdx: 0,
         // Сеть коридоров по слоям — тянется только в режиме разбора.
         graphs: new Map(),
@@ -335,14 +335,19 @@ function renderRoute(params) {
     function showLayer(idx) {
         state.activeIdx = idx;
         map.setActive(idx);
-        const layer = state.layers[idx];
-        if (!layer) return;
-        const parts = partsOf(state.route, layer);
+        const leg = state.legs[idx];
+        if (!leg) return;
+        const { layer } = leg;
+        // Только текущий заход на слой: другие части маршрута на этом же
+        // этаже – свои шаги, иначе карта вписывает их все и отдаляется.
+        const parts = [leg.points];
         // Второй вариант показываем только там, где он идёт иначе: на этажах,
         // где лифт и лестница ведут одним путём, серая линия лишь дублировала
-        // бы основную.
-        const otherParts = partsOf(state.variants.find(v => v !== state.route), layer);
-        const altParts = otherParts.length && JSON.stringify(otherParts) !== JSON.stringify(parts) ? otherParts : null;
+        // бы основную. Берём его заход на этот слой с тем же номером.
+        const nth = state.legs.slice(0, idx).filter(l => l.layer === layer).length;
+        const other = state.variants.find(v => v !== state.route);
+        const otherLine = other && routeLegs(other).filter(l => l.layer === layer)[nth]?.points;
+        const altParts = otherLine && JSON.stringify(otherLine) !== JSON.stringify(leg.points) ? [otherLine] : null;
         const highlight = {};
         if (layerOf(state.route.from) === layer) highlight.from = state.route.from.id;
         if (layerOf(state.route.to)   === layer) highlight.to   = state.route.to.id;
@@ -366,14 +371,14 @@ function renderRoute(params) {
                 subtitle: err.message || '',
             }));
         });
-        if (inspector) loadFloorGraph(layer).then(graph => inspector.setLayer({ layer, polyline: parts.flat(), graph }));
-        showHint(layer);
+        if (inspector) loadFloorGraph(layer).then(graph => inspector.setLayer({ layer, polyline: leg.points, graph }));
+        showHint(idx);
     }
 
-    /** Что делать на этом участке; у проходного слоя — подсказка предыдущего. */
-    function showHint(layer) {
+    /** Что делать на этом шаге; у проходного этажа – подсказка предыдущего. */
+    function showHint(idx) {
         let found = null;
-        for (let i = state.layers.indexOf(layer); i >= 0 && !found; i--) found = state.hints[state.layers[i]];
+        for (let i = idx; i >= 0 && !found; i--) found = state.legs[i].hint;
         if (!found) {
             hint.hidden = true;
             return;
@@ -447,7 +452,7 @@ function renderRoute(params) {
             toMeta.textContent = route.to.displayName.includes(toLayer) ? '' : toLayer;
             replaceHash(`#/nav?from=${encodeURIComponent(state.from)}&to=${encodeURIComponent(state.to)}`);
             rememberRoute(route);
-            if (state.layers.length > 0) {
+            if (state.legs.length > 0) {
                 showLayer(0);
             } else {
                 showEmpty(t('navNoPath'));
@@ -471,10 +476,8 @@ function renderRoute(params) {
 
     function applyRoute(route) {
         state.route = route;
-        state.layers = orderLayers(Object.keys(route.polylineByFloor), route)
-            .filter(layer => partsOf(route, layer).some(hasMeaningfulPolyline));
-        state.hints = layerHints(route);
-        map.setLayers(state.layers);
+        state.legs = routeLegs(route);
+        map.setLayers(state.legs.map(leg => leg.layer));
         renderVariants();
     }
 
@@ -510,7 +513,7 @@ function renderRoute(params) {
     }
 
     function selectVariant(variant) {
-        const layer = state.layers[state.activeIdx];
+        const layer = state.legs[state.activeIdx]?.layer;
         applyRoute(variant);
         analyticsEvent('nav_route_variant_selected', null, {
             navFrom: variant.from.id,
@@ -518,7 +521,7 @@ function renderRoute(params) {
             navVertical: variant.vertical,
         });
         // Этаж, который сейчас открыт, остаётся, если новый маршрут через него идёт.
-        showLayer(Math.max(0, state.layers.indexOf(layer)));
+        showLayer(Math.max(0, state.legs.findIndex(leg => leg.layer === layer)));
     }
 
     function showPointName(input, id) {
