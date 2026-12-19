@@ -525,8 +525,8 @@ function renderRoute(params) {
     /** Сеть коридоров слоя: тянем один раз и держим до ухода с экрана. */
     function loadFloorGraph(layer) {
         if (state.graphs.has(layer)) return Promise.resolve(state.graphs.get(layer));
-        const [building, floor] = layer.split(':');
-        if (!floor) return Promise.resolve(null); // слой двора — граф не поэтажный
+        // Двор – отдельный граф без этажей: сервер отдаёт его как building=campus.
+        const [building, floor] = layer === 'campus' ? ['campus', '0'] : layer.split(':');
         return api.navigation.graph(building, Number(floor))
             .then(graph => {
                 state.graphs.set(layer, graph);

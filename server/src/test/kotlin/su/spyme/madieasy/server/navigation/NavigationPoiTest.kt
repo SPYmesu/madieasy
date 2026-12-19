@@ -81,4 +81,12 @@ class NavigationPoiTest {
             service.teacherFullNames,
         )
     }
+
+    @Test
+    fun `граф двора для инспектора – точки двора и входы в координатах двора`() {
+        val g = service.floorGraph(CAMPUS_LAYER, 0)!!
+        val ids = g.nodes.map { it.id }.toSet()
+        assertTrue("yard-1" in ids && "main-entrance-glk" in ids)
+        assertTrue(g.edges.any { setOf(it.a, it.b) == setOf("main-entrance-glk", "yard-1") })
+    }
 }
