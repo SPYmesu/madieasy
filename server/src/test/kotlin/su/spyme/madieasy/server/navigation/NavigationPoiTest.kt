@@ -56,6 +56,8 @@ class NavigationPoiTest {
         assertEquals(setOf("room-103-glk", "room-201-glk"), ids("йотовые").toSet())
         assertEquals(setOf("room-103-glk", "room-201-glk"), ids("кафедра ЗЙС").toSet())
         assertTrue("room-103-glk" !in ids("кафедра апп"))
+        // Середина слова («товые» в «зеттовые») – не совпадение, как «тир» в «проектирование».
+        assertTrue("room-103-glk" !in ids("товые"))
     }
 
     @Test
