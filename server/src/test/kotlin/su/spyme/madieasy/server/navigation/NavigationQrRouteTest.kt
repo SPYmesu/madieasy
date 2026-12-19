@@ -18,6 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import su.spyme.madieasy.data.export.QrEncoder
 import su.spyme.madieasy.data.export.QrSvgRenderer
 import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.link.parseShareLink
 import su.spyme.madieasy.data.link.url
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,6 +86,8 @@ class NavigationQrRouteTest {
         assertEquals(HttpStatusCode.OK, response.status)
 
         val expectedUrl = ShareLink.Route("Б-317", "Актовый", ref = "nav-qr").url(baseUrl)
+        // Сверка с тем же url() сама по себе ничего не ловит: ссылка должна разобраться в исходную кириллицу.
+        assertEquals(ShareLink.Route("Б-317", "Актовый", ref = "nav-qr"), parseShareLink(expectedUrl.removePrefix(baseUrl)))
         assertEquals(
             QrSvgRenderer.render(QrEncoder.encode(expectedUrl), logoDataUri = QrLogo.dataUri),
             response.bodyAsText(),

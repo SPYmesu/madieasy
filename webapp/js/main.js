@@ -299,7 +299,7 @@ async function main() {
     }
     const legacy = urlParams;
     // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
-    const sharedTeachers = shared?.kind === 'prep' ? loadAllTeachers(api).catch(() => null) : null;
+    const sharedTeachers = shared?.kind === 'prep' ? loadAllTeachers(api, { fullTimeOptional: true }).catch(() => null) : null;
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;

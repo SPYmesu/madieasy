@@ -154,9 +154,10 @@ export async function loadZaochTeacherKeys(api) {
  * Единый список преподавателей. Без очного списка — ошибка; заочные и полные
  * ФИО — по возможности: их нет, и список просто короче или с короткими именами.
  */
-export async function loadAllTeachers(api) {
+export async function loadAllTeachers(api, { fullTimeOptional = false } = {}) {
     const [fullTime, extramural, fullNames] = await Promise.all([
-        api.teachers(),
+        // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
+        fullTimeOptional ? api.teachers().catch(() => []) : api.teachers(),
         loadZaochTeacherKeys(api),
         api.teacherFullNames().catch(() => ({})),
     ]);

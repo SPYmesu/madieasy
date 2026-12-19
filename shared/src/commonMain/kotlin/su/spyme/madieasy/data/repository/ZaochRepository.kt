@@ -104,8 +104,13 @@ class ZaochRepository(
  * полные ФИО с нашего сервера — по возможности. Сервер лежит — список тот же,
  * только без заочных и с короткими именами.
  */
-suspend fun loadAllTeachers(teachers: TeacherRepository, zaoch: ZaochRepository): List<ScheduleSubject.Teacher> {
-    val fullTime = teachers.getTeachers()
+suspend fun loadAllTeachers(
+    teachers: TeacherRepository,
+    zaoch: ZaochRepository,
+    // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
+    fullTimeOptional: Boolean = false,
+): List<ScheduleSubject.Teacher> {
+    val fullTime = if (fullTimeOptional) runCatching { teachers.getTeachers() }.getOrDefault(emptyList()) else teachers.getTeachers()
     val extramural = runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList())
     val fullNames = runCatching { zaoch.getTeacherFullNames() }.getOrDefault(emptyMap())
     return mergeTeachers(fullTime, extramural, fullNames)
