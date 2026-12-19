@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import su.spyme.madieasy.data.model.GroupChoice
 import su.spyme.madieasy.data.model.ScheduleSubject
+import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.analytics.track
@@ -122,7 +123,8 @@ fun GroupSelectionScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     if (teachers.isEmpty()) item { EmptyListHint(s.nothingFound) }
-                    items(teachers, key = { it.displayName }) { teacher ->
+                    // Имя не уникально: у однофамильцев с теми же инициалами оно одно.
+                    items(teachers, key = { FavoriteTeacherRepository.favKey(it) }) { teacher ->
                         SubjectItem(title = teacher.displayName, subtitle = null) {
                             track("teacher_selected", screen = "GroupSelection",
                                 extra = extraOf("teacher" to teacher.displayName))

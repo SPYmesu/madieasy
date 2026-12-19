@@ -32,6 +32,12 @@ class FindTeacherTest {
     }
 
     @Test
+    fun namesakesAreNotGuessed() {
+        val namesakes = mergeTeachers(listOf(Teacher(101, "Иванов И.И."), Teacher(205, "Иванов И.И.")), emptyList())
+        assertNull(findTeacher(namesakes, "Иванов И.И."))
+    }
+
+    @Test
     fun fullNameFromDirectoryReplacesShortOne() {
         val names = mapOf(normalizeTeacherKey("Очный Олег Олегович") to "Очный Олег Олегович")
         val withNames = mergeTeachers(listOf(Teacher(8, "Очный О.О."), Teacher(9, "Краткий К.К.")), emptyList(), names)

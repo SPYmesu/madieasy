@@ -42,6 +42,8 @@ data class GroupChoice(val name: String, val fullTimeId: Int?) {
     val isExtramural: Boolean get() = fullTimeId == null
 }
 
+private val SPACES = Regex("[\\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+")
+
 /**
  * Нормализует имя преподавателя к ключу «фамилия|инициалы», чтобы
  * сматчить очную запись «Аббасов Э.М.» и заочную «Аббасов Эльшан
@@ -52,7 +54,9 @@ data class GroupChoice(val name: String, val fullTimeId: Int?) {
  */
 fun normalizeTeacherKey(name: String): String {
     val clean = name.substringBefore('(').trim().replace('ё', 'е').replace('Ё', 'Е')
-    val parts = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+    // Те же пробелы, что у `\s` в JS (неразрывный и прочие): хеш имени в короткой ссылке
+    // общий для сайта и приложения, а `\s` Kotlin ловит только ASCII.
+    val parts = clean.split(SPACES).filter { it.isNotBlank() }
     if (parts.isEmpty()) return name.trim().lowercase()
     val surname = parts[0].lowercase()
     val initials = parts.drop(1)
@@ -99,9 +103,14 @@ fun mergeTeachers(
 ): List<ScheduleSubject.Teacher> {
     val byKey = LinkedHashMap<String, ScheduleSubject.Teacher>()
     for (t in fullTime) {
-        val key = normalizeTeacherKey(t.name)
+        val base = normalizeTeacherKey(t.name)
+        // Однофамильцы с теми же инициалами, но разными id – разные люди: не схлопываем
+        // (иначе ссылка и поиск теряли одного). Заочный ключ и полное ФИО – первому:
+        // чьё оно из двух, по ключу не понять.
+        val namesake = byKey[base].let { it != null && it.fullTimeId != t.id }
+        val key = if (namesake) "$base#${t.id}" else base
         byKey[key] = ScheduleSubject.Teacher(
-            displayName = fullNames[key] ?: t.name, fullTimeId = t.id, fullTimeName = t.name
+            displayName = (if (namesake) null else fullNames[base]) ?: t.name, fullTimeId = t.id, fullTimeName = t.name
         )
     }
     for (raw in extramuralKeys) {
@@ -123,5 +132,7 @@ fun mergeTeachers(
  */
 fun findTeacher(merged: List<ScheduleSubject.Teacher>, name: String): ScheduleSubject.Teacher? {
     val key = normalizeTeacherKey(name)
-    return merged.firstOrNull { normalizeTeacherKey(it.displayName) == key }
+    // Однофамильцев по имени с карточки не различить (id там нет) – null, и вызывающий
+    // откроет поиск по имени, где видны оба, а не расписание первого попавшегося.
+    return merged.filter { normalizeTeacherKey(it.displayName) == key }.singleOrNull()
 }

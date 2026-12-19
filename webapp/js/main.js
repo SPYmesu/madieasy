@@ -7,10 +7,11 @@ import { applyTheme, loadTheme, paletteFromParam } from './theme.js';
 import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { store } from './cache.js';
 import { atom } from './state.js';
-import { initRouter, navigate, onBeforeRoute, registerScreen } from './router.js';
+import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
-import { loadAllTeachers, teacherHashFromQuery } from './subject.js';
+import { loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
+import { parseShareLink, findLinkedTeacher } from './share-link.js';
 import {
     platformName, isVkMobile, isAppWebView, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
 } from './platform.js';
@@ -282,6 +283,23 @@ async function main() {
     });
 
     const urlParams = new URLSearchParams(location.search);
+    // Короткая ссылка «Поделиться» (`/link/<вид>/<токен>`, share-link.js). Экран откроется
+    // хэшем ниже, как у старых ссылок с квери. Путь сразу становится `/`, даже если экран
+    // не откроется: иначе адрес любого следующего экрана снова вёл бы на эту ссылку.
+    const shared = parseShareLink(location.pathname);
+    const appPath = shared ? '/' : location.pathname;
+    // Цель короткой ссылки – только из токена, как в приложении: дописанные к ней старые
+    // `?kb=`/`?teacher=`/`?group=`/`?from=` не должны открыть не то, что сервер показал в превью.
+    // Вычищаем их сразу, иначе они переживут перенос в хэш и сработают при перезагрузке.
+    // `ref` тоже: метку короткой ссылки аналитика берёт из токена (startupRef), в адрес она не выносится.
+    if (shared) {
+        for (const key of ['group', 'name', 'teacher', 'ftName', 'exKey', 'from', 'to', 'kb', 'startapp', 'ref']) urlParams.delete(key);
+        const rest = urlParams.toString();
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + location.hash);
+    }
+    const legacy = urlParams;
+    // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
+    const sharedTeachers = shared?.kind === 'prep' ? loadAllTeachers(api, { forShareLink: true, fullTimeOptional: shared.fullTimeId == null }).catch(() => null) : null;
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
@@ -292,10 +310,17 @@ async function main() {
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
     // аудиторий, экран /nav), когда backend отдал каталог корпусов.
-    const navFrom = urlParams.get('from');
-    const navTo = urlParams.get('to');
+    const navFrom = shared?.kind === 'nav' ? shared.from : legacy.get('from');
+    const navTo = shared?.kind === 'nav' ? shared.to : legacy.get('to');
     appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
     if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
+    // Навигация не ответила: маршрут короткой ссылки – в `?from=&to=`, как у старых ссылок,
+    // чтобы перезагрузка его открыла (путь `/link/…` уже снят).
+    if (shared?.kind === 'nav' && !appState.navAvailable.get()) {
+        if (navFrom) urlParams.set('from', navFrom);
+        if (navTo) urlParams.set('to', navTo);
+        history.replaceState(null, '', appPath + '?' + urlParams.toString() + location.hash);
+    }
 
     // QR-сценарий: гость кликнул прямую ссылку вида
     // `https://madieasy.ru/?from=...&to=...` без хэш-роута.
@@ -312,29 +337,37 @@ async function main() {
         urlParams.delete('from');
         urlParams.delete('to');
         const rest = urlParams.toString();
-        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + '#/nav?' + q.toString());
     }
 
-    // Ссылка «Поделиться» преподавателя (`teacherShareUrl`): `/?teacher=<id>&name=…`
-    // переносим в хэш его расписания так же, как маршрут.
-    const teacherHash = groupFromUrl ? null : teacherHashFromQuery(urlParams);
+    // Ссылка «Поделиться» преподавателя: в короткой только id, имена – из того же
+    // справочника, что в поиске; старая `/?teacher=<id>&name=…` несёт их сама.
+    // Переносим в хэш его расписания так же, как маршрут.
+    let teacherHash = groupFromUrl ? null : teacherHashFromQuery(legacy);
+    if (sharedTeachers) {
+        const all = await withTimeout('sharedTeacher', 8000, sharedTeachers).catch(() => null);
+        const found = all && findLinkedTeacher(shared, all);
+        // Как в приложении: справочник не загрузился или человека нет – поиск преподавателей.
+        teacherHash = found ? teacherHref(found) : '#/settings/teacher-search';
+    }
     if (teacherHash) {
         for (const key of ['teacher', 'name', 'ftName', 'exKey']) urlParams.delete(key);
         const rest = urlParams.toString();
-        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + teacherHash);
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + teacherHash);
     }
 
-    // Ссылка «Поделиться» вопроса базы знаний (`kbShareUrl`): `/?kb=<id>`.
-    const kbHash = kbHashFromQuery(urlParams);
+    // Ссылка «Поделиться» вопроса базы знаний: короткая или старая `/?kb=<id>`.
+    const kbHash = shared?.kind === 'kb' ? `#/kb/${shared.id}` : kbHashFromQuery(legacy);
     if (kbHash) {
         urlParams.delete('kb');
         const rest = urlParams.toString();
-        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + kbHash);
+        history.replaceState(null, '', appPath + (rest ? '?' + rest : '') + kbHash);
     }
 
     // Карточка бота несёт свою дату спереди: `d20261024-group-1234`.
     // Спереди — потому что в base64 имени заочной группы бывают `-` и `_`.
-    let deepLink = startParam();
+    // У короткой ссылки и `?startapp=` не меняет цель: путь `/link/…` мог остаться в адресе.
+    let deepLink = shared ? null : startParam();
     const dated = /^d(\d{4})(\d{2})(\d{2})-/.exec(deepLink || '');
     if (dated) deepLink = deepLink.slice(dated[0].length);
     // Группа из ссылки: выставляем, если своей ещё нет. Дату применяем,
@@ -402,12 +435,17 @@ function healPlaceholderGroup(fromUrl) {
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
     if (!fromUrl && !subj.name.startsWith('#')) return;
     api.groups().then(groups => {
+        // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
+        if (appState.selectedSubject.get() !== subj) return;
         const found = groups.find(g => g.id === subj.id);
         if (found?.name) {
             if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);
-            navigate('#/groups');
+            // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
+            // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
+            // Путь – как его видит роутер: в Telegram хэш занят `#tgWebAppData=…`, это тоже корень.
+            if (['/', '/schedule'].includes(parseHash().path)) navigate('#/groups');
         }
     }).catch(() => {});
 }
