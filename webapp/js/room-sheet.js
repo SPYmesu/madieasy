@@ -119,13 +119,14 @@ function linkTeachers(people, host, close) {
                 el('span', null, ...body), icons.msChevronRight())
             : el('div.room-sheet-person', null, el('span', null, ...body));
     };
-    // Однофамильцев по имени не различить – ведём в поиск, где видны оба. Нет в справочнике – строка без перехода.
+    // Однофамильцев по имени не различить – ведём в поиск по фамилии, где видны все: полное имя
+    // поиск с инициалами («Аббасов Э.М.») не сопоставит. Нет в справочнике – строка без перехода.
     const hrefOf = (all, name) => {
         const found = findTeacher(all, name);
         if (found) return teacherHref(found);
         const key = normalizeTeacherKey(name);
         return all.some(t => normalizeTeacherKey(t.displayName) === key)
-            ? `#/settings/teacher-search?query=${encodeURIComponent(stripKafedra(name))}`
+            ? `#/settings/teacher-search?query=${encodeURIComponent(stripKafedra(name).split(/\s+/)[0])}`
             : null;
     };
     host.replaceChildren(...people.map(p => row(p, null)));

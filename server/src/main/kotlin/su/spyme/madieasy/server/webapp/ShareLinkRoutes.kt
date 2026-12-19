@@ -63,7 +63,9 @@ suspend fun sharePreview(
             // Срок превью обрывает только ожидание: сама загрузка доживает в фоне и кладёт
             // ответ в кеш, а не прерывается посреди пробы МАДИ.
             // Одна на все превью: при висящем МАДИ каждое открытие QR иначе ставило бы свою.
-            val load = teachersLoad.get()?.takeIf { it.isActive } ?: previewLoads.async { teachers() }.also(teachersLoad::set)
+            val load = synchronized(teachersLoad) {
+                teachersLoad.get()?.takeIf { it.isActive } ?: previewLoads.async { teachers() }.also(teachersLoad::set)
+            }
             if (link.fullTimeId != null) load.await() else withTimeoutOrNull(1.seconds) { load.await() }.orEmpty()
         } catch (e: CancellationException) {
             throw e
