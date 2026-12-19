@@ -105,10 +105,12 @@ fun mergeTeachers(
     for (t in fullTime) {
         val base = normalizeTeacherKey(t.name)
         // Однофамильцы с теми же инициалами, но разными id – разные люди: не схлопываем
-        // (иначе ссылка и поиск теряли одного). Заочный ключ пристанет к первому.
-        val key = if (byKey[base].let { it != null && it.fullTimeId != t.id }) "$base#${t.id}" else base
+        // (иначе ссылка и поиск теряли одного). Заочный ключ и полное ФИО – первому:
+        // чьё оно из двух, по ключу не понять.
+        val namesake = byKey[base].let { it != null && it.fullTimeId != t.id }
+        val key = if (namesake) "$base#${t.id}" else base
         byKey[key] = ScheduleSubject.Teacher(
-            displayName = fullNames[base] ?: t.name, fullTimeId = t.id, fullTimeName = t.name
+            displayName = (if (namesake) null else fullNames[base]) ?: t.name, fullTimeId = t.id, fullTimeName = t.name
         )
     }
     for (raw in extramuralKeys) {

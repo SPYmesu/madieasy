@@ -49,11 +49,12 @@ export function mergeTeachers(fullTime, extramuralKeys, fullNames = {}) {
     for (const t of fullTime) {
         const base = normalizeTeacherKey(t.name);
         // Однофамильцы с теми же инициалами, но разными id – разные люди: не схлопываем
-        // (иначе ссылка и поиск теряли одного). Заочный ключ пристанет к первому.
+        // (иначе ссылка и поиск теряли одного). Заочный ключ и полное ФИО – первому:
+        // чьё оно из двух, по ключу не понять.
         const prev = byKey.get(base);
-        const key = prev && prev.fullTimeId !== t.id ? `${base}#${t.id}` : base;
-        byKey.set(key, {
-            displayName: fullNames[base] || t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
+        const namesake = !!prev && prev.fullTimeId !== t.id;
+        byKey.set(namesake ? `${base}#${t.id}` : base, {
+            displayName: (namesake ? null : fullNames[base]) || t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
         });
     }
     for (const raw of extramuralKeys) {

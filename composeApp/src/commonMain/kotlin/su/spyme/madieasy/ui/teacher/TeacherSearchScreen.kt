@@ -158,7 +158,8 @@ fun TeacherSearchScreen(
                         if (teachers.isEmpty() && error == null) item {
                             su.spyme.madieasy.ui.groups.EmptyListHint(s.nothingFound)
                         }
-                        items(teachers, key = { it.displayName }) { teacher ->
+                        // Имя не уникально: у однофамильцев с теми же инициалами оно одно.
+                        items(teachers, key = { FavoriteTeacherRepository.favKey(it) }) { teacher ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
