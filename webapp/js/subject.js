@@ -47,9 +47,13 @@ export function mergeGroupChoices(fullTime, extramural) {
 export function mergeTeachers(fullTime, extramuralKeys, fullNames = {}) {
     const byKey = new Map();
     for (const t of fullTime) {
-        const key = normalizeTeacherKey(t.name);
+        const base = normalizeTeacherKey(t.name);
+        // Однофамильцы с теми же инициалами, но разными id – разные люди: не схлопываем
+        // (иначе ссылка и поиск теряли одного). Заочный ключ пристанет к первому.
+        const prev = byKey.get(base);
+        const key = prev && prev.fullTimeId !== t.id ? `${base}#${t.id}` : base;
         byKey.set(key, {
-            displayName: fullNames[key] || t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
+            displayName: fullNames[base] || t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
         });
     }
     for (const raw of extramuralKeys) {

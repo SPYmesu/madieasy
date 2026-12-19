@@ -103,9 +103,12 @@ fun mergeTeachers(
 ): List<ScheduleSubject.Teacher> {
     val byKey = LinkedHashMap<String, ScheduleSubject.Teacher>()
     for (t in fullTime) {
-        val key = normalizeTeacherKey(t.name)
+        val base = normalizeTeacherKey(t.name)
+        // Однофамильцы с теми же инициалами, но разными id – разные люди: не схлопываем
+        // (иначе ссылка и поиск теряли одного). Заочный ключ пристанет к первому.
+        val key = if (byKey[base].let { it != null && it.fullTimeId != t.id }) "$base#${t.id}" else base
         byKey[key] = ScheduleSubject.Teacher(
-            displayName = fullNames[key] ?: t.name, fullTimeId = t.id, fullTimeName = t.name
+            displayName = fullNames[base] ?: t.name, fullTimeId = t.id, fullTimeName = t.name
         )
     }
     for (raw in extramuralKeys) {

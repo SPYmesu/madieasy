@@ -8,6 +8,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import su.spyme.madieasy.data.link.ShareLink
 import su.spyme.madieasy.data.link.url
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import su.spyme.madieasy.server.kb.KnowledgeService
 import java.nio.file.Files
@@ -50,6 +51,16 @@ class ShareLinkRoutesTest {
             .get(path.dropLast(token.length) + token.replaceRange(1, 2, if (token[1] == 'A') "B" else "A"))
         assertEquals(HttpStatusCode.Found, broken.status)
         assertEquals("/", broken.headers[HttpHeaders.Location])
+    }
+
+    @Test
+    fun `зависшее превью не держит страницу – она уходит без него`() = testApplication {
+        application {
+            routing { shareLinkRoutes(dir) { delay(60_000); LinkPreview("Не дождались", "") } }
+        }
+        val response = client.get(ShareLink.Teacher.of(42, null).url(""))
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertTrue("<title>MadiEasy</title>" in response.bodyAsText())
     }
 
     @Test

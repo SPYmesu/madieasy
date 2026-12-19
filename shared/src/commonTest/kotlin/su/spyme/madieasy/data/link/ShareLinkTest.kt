@@ -1,6 +1,8 @@
 package su.spyme.madieasy.data.link
 
 import su.spyme.madieasy.data.model.ScheduleSubject
+import su.spyme.madieasy.data.model.Teacher
+import su.spyme.madieasy.data.model.mergeTeachers
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,5 +59,9 @@ class ShareLinkTest {
         // Кафедра в скобках сменилась (новый семестр, другой ключ при объединении) – ссылка та же.
         val moved = listOf(ScheduleSubject.Teacher("Аббасов", extramuralKey = "Аббасов Эльшан Магеррам оглы (Физики)"))
         assertEquals("Аббасов", ShareLink.Teacher.of(null, exKey).find(moved)?.displayName)
+        // Однофамильцы с теми же инициалами в объединённом списке не схлопываются: ссылка на каждого открывается.
+        val namesakes = mergeTeachers(listOf(Teacher(101, "Иванов И.И."), Teacher(205, "Иванов И.И.")), emptyList())
+        assertEquals(101, ShareLink.Teacher.of(101, null).find(namesakes)?.fullTimeId)
+        assertEquals(205, ShareLink.Teacher.of(205, null).find(namesakes)?.fullTimeId)
     }
 }
