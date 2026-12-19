@@ -42,6 +42,8 @@ data class GroupChoice(val name: String, val fullTimeId: Int?) {
     val isExtramural: Boolean get() = fullTimeId == null
 }
 
+private val SPACES = Regex("[\\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+")
+
 /**
  * Нормализует имя преподавателя к ключу «фамилия|инициалы», чтобы
  * сматчить очную запись «Аббасов Э.М.» и заочную «Аббасов Эльшан
@@ -50,8 +52,6 @@ data class GroupChoice(val name: String, val fullTimeId: Int?) {
  * отсекаются `take(2)`). «Ё» — как «е»: madi.ru пишет «Подберёзкин», а
  * расписание — «Подберезкин».
  */
-private val SPACES = Regex("[\\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+")
-
 fun normalizeTeacherKey(name: String): String {
     val clean = name.substringBefore('(').trim().replace('ё', 'е').replace('Ё', 'Е')
     // Те же пробелы, что у `\s` в JS (неразрывный и прочие): хеш имени в короткой ссылке

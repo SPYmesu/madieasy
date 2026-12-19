@@ -51,7 +51,14 @@ suspend fun sharePreview(
 ): LinkPreview? = when (link) {
     is ShareLink.Teacher -> {
         // Справочник МАДИ лёг – заочным хватит локального индекса.
-        val fullTime = try { teachers() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        // Свой срок внутри PREVIEW_TIMEOUT: висящий справочник не должен съесть и заочных.
+        val fullTime = try {
+            withTimeoutOrNull(1.seconds) { teachers() }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
         val all = mergeTeachers(fullTime, extramuralTeacherKeys(zaochDir), navigation?.teacherFullNames.orEmpty())
         link.find(all)?.let { LinkPreview(it.displayName, "Расписание преподавателя: занятия и экзамены. MadiEasy – расписание МАДИ.") }
     }

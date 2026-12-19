@@ -157,7 +157,10 @@ export async function loadZaochTeacherKeys(api) {
 export async function loadAllTeachers(api, { fullTimeOptional = false } = {}) {
     const [fullTime, extramural, fullNames] = await Promise.all([
         // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
-        fullTimeOptional ? api.teachers().catch(() => []) : api.teachers(),
+        // Свой срок: справочник бывает не упавшим, а висящим, и общий таймаут съел бы заочную часть.
+        fullTimeOptional
+            ? Promise.race([api.teachers(), new Promise(resolve => setTimeout(resolve, 5000, []))]).catch(() => [])
+            : api.teachers(),
         loadZaochTeacherKeys(api),
         api.teacherFullNames().catch(() => ({})),
     ]);

@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
@@ -14,6 +15,7 @@ import su.spyme.madieasy.data.model.ZaochTable
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.model.parseZaochLessons
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Отдаёт заочное расписание из статики нашего сервера
@@ -110,7 +112,10 @@ suspend fun loadAllTeachers(
     // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
     fullTimeOptional: Boolean = false,
 ): List<ScheduleSubject.Teacher> {
-    val fullTime = if (fullTimeOptional) runCatching { teachers.getTeachers() }.getOrDefault(emptyList()) else teachers.getTeachers()
+    // Свой срок: справочник МАДИ бывает не упавшим, а висящим, и общий таймаут съел бы заочную часть.
+    val fullTime = if (fullTimeOptional) {
+        runCatching { withTimeoutOrNull(5.seconds) { teachers.getTeachers() } }.getOrNull().orEmpty()
+    } else teachers.getTeachers()
     val extramural = runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList())
     val fullNames = runCatching { zaoch.getTeacherFullNames() }.getOrDefault(emptyMap())
     return mergeTeachers(fullTime, extramural, fullNames)
