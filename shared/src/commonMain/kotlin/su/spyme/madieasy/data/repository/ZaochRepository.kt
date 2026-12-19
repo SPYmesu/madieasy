@@ -3,7 +3,10 @@ package su.spyme.madieasy.data.repository
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
@@ -14,6 +17,7 @@ import su.spyme.madieasy.data.model.ZaochTable
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.model.parseZaochLessons
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Отдаёт заочное расписание из статики нашего сервера
@@ -34,6 +38,8 @@ class ZaochRepository(
     private var index: ZaochIndex? = null
     private val tables = mutableMapOf<String, Map<String, ZaochTable>>()
     private var fullNames: Map<String, String>? = null
+    // Свой замок: запрос ФИО держит его до ответа, и висящий не должен задерживать индекс.
+    private val fullNamesMutex = Mutex()
 
     suspend fun getIndex(): ZaochIndex = mutex.withLock {
         index ?: repoJson.decodeFromString<ZaochIndex>(
@@ -45,7 +51,7 @@ class ZaochRepository(
      * Полные ФИО преподавателей с madi.ru: ключ `normalizeTeacherKey` → ФИО.
      * Неудачный запрос не запоминаем — спросим при следующем списке.
      */
-    suspend fun getTeacherFullNames(): Map<String, String> = mutex.withLock {
+    suspend fun getTeacherFullNames(): Map<String, String> = fullNamesMutex.withLock {
         fullNames ?: repoJson.decodeFromString<Map<String, String>>(
             client.get("$origin/api/teachers/full-names").bodyAsText()
         ).also { fullNames = it }
@@ -104,9 +110,25 @@ class ZaochRepository(
  * полные ФИО с нашего сервера — по возможности. Сервер лежит — список тот же,
  * только без заочных и с короткими именами.
  */
-suspend fun loadAllTeachers(teachers: TeacherRepository, zaoch: ZaochRepository): List<ScheduleSubject.Teacher> {
-    val fullTime = teachers.getTeachers()
-    val extramural = runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList())
-    val fullNames = runCatching { zaoch.getTeacherFullNames() }.getOrDefault(emptyMap())
-    return mergeTeachers(fullTime, extramural, fullNames)
+suspend fun loadAllTeachers(
+    teachers: TeacherRepository,
+    zaoch: ZaochRepository,
+    // Короткая ссылка: необязательные источники ждутся не дольше 5 с – висящий (а не упавший)
+    // не должен съесть общий таймаут ссылки и увести в поиск.
+    forShareLink: Boolean = false,
+    // Ссылке на заочного (по хешу) хватит заочного индекса, даже если справочник МАДИ лёг.
+    fullTimeOptional: Boolean = false,
+): List<ScheduleSubject.Teacher> = coroutineScope {
+    suspend fun <T> optional(fallback: T, load: suspend () -> T): T = runCatching {
+        if (forShareLink) withTimeoutOrNull(5.seconds) { load() } ?: fallback else load()
+    }.getOrDefault(fallback)
+    // Параллельно: по очереди сроки складывались бы. Заочный индекс ссылке по хешу не
+    // вспомогательный, а единственный нужный – ему общий срок ссылки, а не 5 с.
+    val extramural = async {
+        if (fullTimeOptional) runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList())
+        else optional(emptyList()) { zaoch.getTeacherKeys() }
+    }
+    val fullNames = async { optional(emptyMap()) { zaoch.getTeacherFullNames() } }
+    val fullTime = if (fullTimeOptional) optional(emptyList()) { teachers.getTeachers() } else teachers.getTeachers()
+    mergeTeachers(fullTime, extramural.await(), fullNames.await())
 }

@@ -28,7 +28,6 @@ import su.spyme.madieasy.data.model.madiToday
 import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.repository.loadAllTeachers
 import su.spyme.madieasy.di.AppDependencies
-import su.spyme.madieasy.ui.navigation.teacherShareUrl
 import su.spyme.madieasy.widget.WidgetInput
 import su.spyme.madieasy.widget.WidgetLesson
 import su.spyme.madieasy.widget.loadWidgetInput
@@ -155,14 +154,14 @@ abstract class BaseMadiAppFunctionService : AppFunctionService() {
                 "Several teachers match \"$teacherName\": " + found.take(5).joinToString("; ") { it.displayName }
             )
         }
-        openLink(
-            teacherShareUrl(
-                teacher.displayName,
-                teacher.fullTimeId ?: -1,
-                teacher.fullTimeName.orEmpty(),
-                teacher.extramuralKey.orEmpty(),
-            )
-        )
+        // Преподаватель уже найден: адрес мостика с именами (parseBridgeHash), а не короткая
+        // ссылка – той пришлось бы заново грузить справочник.
+        openLink(buildString {
+            append("https://madieasy.ru/#/settings/teacher/").append(teacher.fullTimeId?.toString() ?: "_")
+            append("?name=").append(teacher.displayName.encodeURLParameter())
+            teacher.fullTimeName?.let { append("&ftName=").append(it.encodeURLParameter()) }
+            teacher.extramuralKey?.let { append("&exKey=").append(it.encodeURLParameter()) }
+        })
     }
 
     private suspend fun scheduleInput(): WidgetInput =

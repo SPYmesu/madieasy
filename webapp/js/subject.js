@@ -47,9 +47,14 @@ export function mergeGroupChoices(fullTime, extramural) {
 export function mergeTeachers(fullTime, extramuralKeys, fullNames = {}) {
     const byKey = new Map();
     for (const t of fullTime) {
-        const key = normalizeTeacherKey(t.name);
-        byKey.set(key, {
-            displayName: fullNames[key] || t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
+        const base = normalizeTeacherKey(t.name);
+        // Однофамильцы с теми же инициалами, но разными id – разные люди: не схлопываем
+        // (иначе ссылка и поиск теряли одного). Заочный ключ и полное ФИО – первому:
+        // чьё оно из двух, по ключу не понять.
+        const prev = byKey.get(base);
+        const namesake = !!prev && prev.fullTimeId !== t.id;
+        byKey.set(namesake ? `${base}#${t.id}` : base, {
+            displayName: (namesake ? null : fullNames[base]) || t.name, fullTimeId: t.id, fullTimeName: t.name, extramuralKey: null,
         });
     }
     for (const raw of extramuralKeys) {
@@ -66,7 +71,10 @@ export function mergeTeachers(fullTime, extramuralKeys, fullNames = {}) {
 // пары оно короткое, у заочной — полное и с кафедрой. Зеркало findTeacher в shared.
 export function findTeacher(merged, name) {
     const key = normalizeTeacherKey(name);
-    return merged.find(t => normalizeTeacherKey(t.displayName) === key) || null;
+    // Однофамильцев по имени с карточки не различить (id там нет) – null, и вызывающий
+    // откроет поиск по имени, где видны оба, а не расписание первого попавшегося.
+    const matches = merged.filter(t => normalizeTeacherKey(t.displayName) === key);
+    return matches.length === 1 ? matches[0] : null;
 }
 
 /**
@@ -84,22 +92,9 @@ export function teacherHref(teacher) {
 }
 
 /**
- * Ссылка «Поделиться» на расписание преподавателя. Хэш в превью мессенджеров
- * обрезается, поэтому всё в квери главной, как у маршрута (qr-sheet.js).
- * Тот же формат собирает приложение (`teacherShareUrl` в NavigationScreen.kt)
- * и открывает такие ссылки у себя.
+ * Квери старой ссылки «Поделиться» `?teacher=<id>&name=…` → хэш расписания
+ * преподавателя, иначе null. Новые ссылки короткие (share-link.js), а старые уже разосланы.
  */
-export function teacherShareUrl(teacher, origin) {
-    const q = new URLSearchParams();
-    q.set('teacher', teacher.fullTimeId != null ? teacher.fullTimeId : '_');
-    q.set('name', teacher.displayName);
-    if (teacher.fullTimeName) q.set('ftName', teacher.fullTimeName);
-    if (teacher.extramuralKey) q.set('exKey', teacher.extramuralKey);
-    q.set('ref', 'teacher-share');
-    return `${origin}/?${q.toString()}`;
-}
-
-/** Квери ссылки `?teacher=<id>&name=…` → хэш расписания преподавателя, иначе null. */
 export function teacherHashFromQuery(params) {
     const id = params.get('teacher');
     const displayName = params.get('name');
@@ -167,11 +162,19 @@ export async function loadZaochTeacherKeys(api) {
  * Единый список преподавателей. Без очного списка — ошибка; заочные и полные
  * ФИО — по возможности: их нет, и список просто короче или с короткими именами.
  */
-export async function loadAllTeachers(api) {
+export async function loadAllTeachers(api, { forShareLink = false, fullTimeOptional = false } = {}) {
+    // forShareLink: необязательные источники ждутся не дольше 5 с – висящий (а не упавший)
+    // не должен съесть общий таймаут короткой ссылки и увести в поиск.
+    // fullTimeOptional: ссылке на заочного (по хешу) хватит заочного индекса, даже если справочник МАДИ лёг.
+    const optional = (request, fallback) => {
+        const safe = request.catch(() => fallback);
+        return forShareLink ? Promise.race([safe, new Promise(resolve => setTimeout(resolve, 5000, fallback))]) : safe;
+    };
     const [fullTime, extramural, fullNames] = await Promise.all([
-        api.teachers(),
-        loadZaochTeacherKeys(api),
-        api.teacherFullNames().catch(() => ({})),
+        fullTimeOptional ? optional(api.teachers(), []) : api.teachers(),
+        // Ссылке по хешу заочный индекс не вспомогательный, а единственный нужный – ему общий срок ссылки.
+        fullTimeOptional ? loadZaochTeacherKeys(api) : optional(loadZaochTeacherKeys(api), []),
+        optional(api.teacherFullNames(), {}),
     ]);
     return mergeTeachers(fullTime || [], extramural, fullNames || {});
 }

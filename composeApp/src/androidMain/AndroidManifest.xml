@@ -28,9 +28,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Ссылки маршрута и преподавателя (/?from=…&to=…, /?teacher=…) открываются
-                 в приложении. Подтверждение – webapp/.well-known/assetlinks.json.
-                 Только главная: /history, /ios и прочие страницы остаются в браузере. -->
+            <!-- Ссылки «Поделиться» (/link/…, ShareLink.kt) и старые ссылки с квери главной
+                 (/?from=…&to=…, /?teacher=…) открываются в приложении. Подтверждение –
+                 webapp/.well-known/assetlinks.json. /history, /ios и прочие страницы остаются в браузере. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -40,6 +40,7 @@
                      на Android 11 и ниже один неподтверждённый хост отключает весь фильтр. -->
                 <data android:host="madieasy.ru" />
                 <data android:path="/" />
+                <data android:pathPrefix="/link/" />
             </intent-filter>
         </activity>
 
