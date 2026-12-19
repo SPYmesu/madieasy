@@ -7,7 +7,7 @@ import { applyTheme, loadTheme, paletteFromParam } from './theme.js';
 import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { store } from './cache.js';
 import { atom } from './state.js';
-import { initRouter, navigate, onBeforeRoute, registerScreen } from './router.js';
+import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
 import { loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
@@ -299,7 +299,7 @@ async function main() {
     }
     const legacy = urlParams;
     // Справочник преподавателей – параллельно с пробой навигации, а не после неё.
-    const sharedTeachers = shared?.kind === 'prep' ? loadAllTeachers(api, { fullTimeOptional: true }).catch(() => null) : null;
+    const sharedTeachers = shared?.kind === 'prep' ? loadAllTeachers(api, { fullTimeOptional: shared.fullTimeId == null }).catch(() => null) : null;
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
@@ -444,7 +444,8 @@ function healPlaceholderGroup(fromUrl) {
             appState.selectedSubject.set(null);
             // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
             // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
-            if (['', '#/', '#/schedule'].includes(location.hash.split('?')[0])) navigate('#/groups');
+            // Путь – как его видит роутер: в Telegram хэш занят `#tgWebAppData=…`, это тоже корень.
+            if (['/', '/schedule'].includes(parseHash().path)) navigate('#/groups');
         }
     }).catch(() => {});
 }

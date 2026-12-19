@@ -51,9 +51,10 @@ suspend fun sharePreview(
 ): LinkPreview? = when (link) {
     is ShareLink.Teacher -> {
         // Справочник МАДИ лёг – заочным хватит локального индекса.
-        // Свой срок внутри PREVIEW_TIMEOUT: висящий справочник не должен съесть и заочных.
+        // Ссылке по id нужен очный список. Заочной (по хешу) – свой срок внутри PREVIEW_TIMEOUT:
+        // висящий справочник не должен съесть и заочных.
         val fullTime = try {
-            withTimeoutOrNull(1.seconds) { teachers() }.orEmpty()
+            if (link.fullTimeId != null) teachers() else withTimeoutOrNull(1.seconds) { teachers() }.orEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

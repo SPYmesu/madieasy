@@ -741,7 +741,8 @@ fun App() {
                             // Не дольше, чем ждёт сайт: иначе экран выскочил бы поверх уже начатой работы.
                             is ShareLink.Teacher -> runCatching {
                                 withTimeoutOrNull(8_000) {
-                                    loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository, fullTimeOptional = true)
+                                    // Ссылке по id очный список нужен, ждём его; заочной (по хешу) хватит индекса.
+                                    loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository, fullTimeOptional = parsed.fullTimeId == null)
                                 }
                             }.getOrNull()?.let(parsed::find)?.let {
                                 TeacherScheduleRoute(
