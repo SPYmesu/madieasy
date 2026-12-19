@@ -207,7 +207,7 @@ class NavigationService(
                 room.displayName?.let(::normalize),
             ) + synonyms[room.id].orEmpty() +
                 // Названия кафедр – только с начала слова: иначе «тир» находит «проектирование».
-                departmentKeys[room.id].orEmpty().filter { it.startsWith(needle) || it.contains(" $needle") }
+                departmentKeys[room.id].orEmpty().filter { it.startsWith(needle) || it.contains(" $needle") || it.contains("-$needle") }
             val match = haystacks.firstOrNull { it.contains(needle) } ?: continue
             val nav = room.toNavRoom(matched = needle)
             when {
@@ -310,7 +310,10 @@ class NavigationService(
         val toNode = if (to.startsWith(NEAREST_PREFIX)) {
             val category = PoiCategory.byId(to.removePrefix(NEAREST_PREFIX))
                 ?: return RouteOutcome.InvalidRoom("to", to)
-            val targets = graph.pois.filter { it.category == category.id && category.serves(it, fromNode.building) }.map { it.id }
+            // Закрытый туалет – тоже точка своей категории; до него маршрут не строится.
+            val targets = graph.pois
+                .filter { it.category == category.id && category.serves(it, fromNode.building) && !it.closed && it.navigation }
+                .map { it.id }
             val nearest = pathfinder.findNearest(fromNode.id, targets, avoid) ?: return RouteOutcome.NoPath
             graph.node(nearest) ?: return RouteOutcome.NoPath
         } else {

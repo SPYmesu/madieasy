@@ -10,6 +10,7 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -40,6 +41,17 @@ class RestroomNavigationTest {
             routing { navigationRoutes(service(g)) }
         }
         assertTrue(client.get("/api/navigation/route?from=start&to=closed&client=web").bodyAsText().contains("room_closed"))
+    }
+
+    @Test
+    fun `nearest toilet skips a closed one even when its door is open`() {
+        val closed = room("closed", "female", true).copy(category = "wc-f")
+        val door = Node("door-closed", NodeKind.JUNCTION, "nk", 1, 0.0, 0.0, entryOf = "closed")
+        val open = room("open", "female").copy(category = "wc-f")
+        val g = graph(listOf(room("start"), closed, door, open),
+            listOf(edge("start", "door-closed", .1), edge("door-closed", "closed", .1), edge("start", "open", 1.0)))
+        val route = assertIs<RouteOutcome.Success>(service(g).route("start", "nearest:wc-f"))
+        assertEquals("open", route.response.to.id)
     }
 
     @Test
