@@ -734,7 +734,7 @@ fun App() {
                     PendingAppLink.url.filterNotNull().collectLatest { link ->
                         // Ушёл на другой экран, пока грузился справочник, – ссылку поверх не открываем.
                         val entryId = navController.currentBackStackEntry?.id
-                        val route = when (val parsed = parseAppLink(link)) {
+                        val route = when (val parsed = parseAppLink(link.url)) {
                             // В ссылке только id: имена – из того же справочника, что в поиске.
                             // Справочник не загрузился или человека в нём нет – поиск преподавателей
                             // (покажет свою ошибку сети), а не молча главная.
@@ -742,7 +742,7 @@ fun App() {
                             is ShareLink.Teacher -> runCatching {
                                 withTimeoutOrNull(8_000) {
                                     // Ссылке по id очный список нужен, ждём его; заочной (по хешу) хватит индекса.
-                                    loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository, fullTimeOptional = parsed.fullTimeId == null)
+                                    loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository, forShareLink = true, fullTimeOptional = parsed.fullTimeId == null)
                                 }
                             }.getOrNull()?.let(parsed::find)?.let {
                                 TeacherScheduleRoute(

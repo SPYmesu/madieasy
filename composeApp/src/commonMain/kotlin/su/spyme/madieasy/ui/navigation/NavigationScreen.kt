@@ -209,9 +209,15 @@ internal fun parseBridgeHash(hash: String): Any? {
     return WebPageRoute("#" + hash.removePrefix("#"))
 }
 
+/**
+ * Одно открытие ссылки. Не data class: тот же адрес, открытый ещё раз, – новое значение,
+ * иначе StateFlow его не заметил бы, и повторное нажатие пропало бы.
+ */
+class AppLink(val url: String)
+
 /** Ссылка, которой открыли приложение: кладёт платформа (MainActivity), забирает App.kt. */
 object PendingAppLink {
-    val url = MutableStateFlow<String?>(null)
+    val url = MutableStateFlow<AppLink?>(null)
 }
 
 /** Хосты, ссылки которых открываются в приложении (App Links в AndroidManifest.xml). */

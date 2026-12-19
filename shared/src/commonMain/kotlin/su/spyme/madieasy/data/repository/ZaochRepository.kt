@@ -113,19 +113,22 @@ class ZaochRepository(
 suspend fun loadAllTeachers(
     teachers: TeacherRepository,
     zaoch: ZaochRepository,
-    // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
+    // Короткая ссылка: необязательные источники ждутся не дольше 5 с – висящий (а не упавший)
+    // не должен съесть общий таймаут ссылки и увести в поиск.
+    forShareLink: Boolean = false,
+    // Ссылке на заочного (по хешу) хватит заочного индекса, даже если справочник МАДИ лёг.
     fullTimeOptional: Boolean = false,
 ): List<ScheduleSubject.Teacher> = coroutineScope {
-    // Параллельно: по очереди сроки складывались бы и съедали общий таймаут ссылки.
-    val extramural = async { runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList()) }
-    // Необязательное для ссылки – со своим сроком: источник бывает не упавшим, а висящим.
-    val fullNames = async {
-        runCatching {
-            if (fullTimeOptional) withTimeoutOrNull(5.seconds) { zaoch.getTeacherFullNames() } else zaoch.getTeacherFullNames()
-        }.getOrNull().orEmpty()
+    suspend fun <T> optional(fallback: T, load: suspend () -> T): T = runCatching {
+        if (forShareLink) withTimeoutOrNull(5.seconds) { load() } ?: fallback else load()
+    }.getOrDefault(fallback)
+    // Параллельно: по очереди сроки складывались бы. Заочный индекс ссылке по хешу не
+    // вспомогательный, а единственный нужный – ему общий срок ссылки, а не 5 с.
+    val extramural = async {
+        if (fullTimeOptional) runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList())
+        else optional(emptyList()) { zaoch.getTeacherKeys() }
     }
-    val fullTime = if (fullTimeOptional) {
-        runCatching { withTimeoutOrNull(5.seconds) { teachers.getTeachers() } }.getOrNull().orEmpty()
-    } else teachers.getTeachers()
+    val fullNames = async { optional(emptyMap()) { zaoch.getTeacherFullNames() } }
+    val fullTime = if (fullTimeOptional) optional(emptyList()) { teachers.getTeachers() } else teachers.getTeachers()
     mergeTeachers(fullTime, extramural.await(), fullNames.await())
 }

@@ -159,17 +159,19 @@ export async function loadZaochTeacherKeys(api) {
  * Единый список преподавателей. Без очного списка — ошибка; заочные и полные
  * ФИО — по возможности: их нет, и список просто короче или с короткими именами.
  */
-export async function loadAllTeachers(api, { fullTimeOptional = false } = {}) {
-    // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
-    // Необязательное для неё – со своим сроком: источник бывает не упавшим, а висящим,
-    // и общий таймаут ссылки съел бы заочную часть.
-    const bounded = (request, fallback) => fullTimeOptional
-        ? Promise.race([request, new Promise(resolve => setTimeout(resolve, 5000, fallback))]).catch(() => fallback)
-        : request;
+export async function loadAllTeachers(api, { forShareLink = false, fullTimeOptional = false } = {}) {
+    // forShareLink: необязательные источники ждутся не дольше 5 с – висящий (а не упавший)
+    // не должен съесть общий таймаут короткой ссылки и увести в поиск.
+    // fullTimeOptional: ссылке на заочного (по хешу) хватит заочного индекса, даже если справочник МАДИ лёг.
+    const optional = (request, fallback) => {
+        const safe = request.catch(() => fallback);
+        return forShareLink ? Promise.race([safe, new Promise(resolve => setTimeout(resolve, 5000, fallback))]) : safe;
+    };
     const [fullTime, extramural, fullNames] = await Promise.all([
-        bounded(api.teachers(), []),
-        loadZaochTeacherKeys(api),
-        bounded(api.teacherFullNames().catch(() => ({})), {}),
+        fullTimeOptional ? optional(api.teachers(), []) : api.teachers(),
+        // Ссылке по хешу заочный индекс не вспомогательный, а единственный нужный – ему общий срок ссылки.
+        fullTimeOptional ? loadZaochTeacherKeys(api) : optional(loadZaochTeacherKeys(api), []),
+        optional(api.teacherFullNames(), {}),
     ]);
     return mergeTeachers(fullTime || [], extramural, fullNames || {});
 }
