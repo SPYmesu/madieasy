@@ -4,6 +4,11 @@ import io.ktor.server.request.path
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.Json
@@ -16,6 +21,7 @@ import su.spyme.madieasy.data.repository.ZaochRepository
 import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.navigation.NavigationService
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 
 /** Превью ссылки в мессенджере. */
@@ -54,7 +60,11 @@ suspend fun sharePreview(
         // Ссылке по id нужен очный список. Заочной (по хешу) – свой срок внутри PREVIEW_TIMEOUT:
         // висящий справочник не должен съесть и заочных.
         val fullTime = try {
-            if (link.fullTimeId != null) teachers() else withTimeoutOrNull(1.seconds) { teachers() }.orEmpty()
+            // Срок превью обрывает только ожидание: сама загрузка доживает в фоне и кладёт
+            // ответ в кеш, а не прерывается посреди пробы МАДИ.
+            // Одна на все превью: при висящем МАДИ каждое открытие QR иначе ставило бы свою.
+            val load = teachersLoad.get()?.takeIf { it.isActive } ?: previewLoads.async { teachers() }.also(teachersLoad::set)
+            if (link.fullTimeId != null) load.await() else withTimeoutOrNull(1.seconds) { load.await() }.orEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -83,6 +93,10 @@ suspend fun sharePreview(
 }
 
 private val zaochJson = Json { ignoreUnknownKeys = true }
+
+/** Загрузки справочника, которые превью перестало ждать. */
+private val previewLoads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val teachersLoad = AtomicReference<Deferred<List<Teacher>>?>(null)
 
 // Превью строится на каждое открытие ссылки, а индекс меняется только при выкладке – держим по mtime.
 @Volatile

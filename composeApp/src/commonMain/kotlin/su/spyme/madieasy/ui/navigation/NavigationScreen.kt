@@ -213,7 +213,12 @@ internal fun parseBridgeHash(hash: String): Any? {
  * Одно открытие ссылки. Не data class: тот же адрес, открытый ещё раз, – новое значение,
  * иначе StateFlow его не заметил бы, и повторное нажатие пропало бы.
  */
-class AppLink(val url: String)
+class AppLink(val url: String) {
+    // Экран, на котором начали обрабатывать ссылку: переживает поворот вместе с ней, иначе
+    // новая композиция сочла бы исходным экран, куда человек уже ушёл, и открыла бы поверх.
+    // Id записи стека NavController сохраняет при пересоздании.
+    var startEntryId: String? = null
+}
 
 /** Ссылка, которой открыли приложение: кладёт платформа (MainActivity), забирает App.kt. */
 object PendingAppLink {

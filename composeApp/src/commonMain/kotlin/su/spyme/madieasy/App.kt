@@ -733,7 +733,7 @@ fun App() {
                 LaunchedEffect(Unit) {
                     PendingAppLink.url.filterNotNull().collectLatest { link ->
                         // Ушёл на другой экран, пока грузился справочник, – ссылку поверх не открываем.
-                        val entryId = navController.currentBackStackEntry?.id
+                        val entryId = link.startEntryId ?: navController.currentBackStackEntry?.id.also { link.startEntryId = it }
                         val route = when (val parsed = parseAppLink(link.url)) {
                             // В ссылке только id: имена – из того же справочника, что в поиске.
                             // Справочник не загрузился или человека в нём нет – поиск преподавателей
