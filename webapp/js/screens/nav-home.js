@@ -197,7 +197,7 @@ async function startPresets(lesson, recent) {
     ]);
     const room = found?.current ? firstRoomToken(found.lesson.room) : null;
     const roomPoint = room
-        ? await api.navigation.search(room, 1).then(r => (r[0]?.id === room ? r[0] : null)).catch(() => null)
+        ? await api.navigation.room(room).then(r => r.room).catch(() => null)
         : null;
     const list = [
         ...(roomPoint ? [{ ...roomPoint, meta: t('navLessonNow') }] : []),
