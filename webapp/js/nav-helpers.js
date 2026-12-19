@@ -26,7 +26,7 @@ export function roomBadge(room, from = null) {
     const badge = el('span.lesson-room', null, room);
     const to = appState.navAvailable.get() ? firstRoomToken(room) : null;
     if (!to) return badge;
-    const query = (from ? `from=${encodeURIComponent(from)}&` : '') + `to=${encodeURIComponent(to)}`;
+    const query = (from ? `from=${encodeURIComponent(from)}&` : '') + `to=${encodeURIComponent(to)}&src=schedule`;
     // Стрелку ставим, только когда сервер подтвердил кабинет на схемах:
     // известный рисуется сразу, остальные — когда придёт ответ.
     whenRoutable(to, () => {

@@ -63,7 +63,7 @@ export function rememberRoute(route) {
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch {}
 }
 
-const routeHash = (from, to) => `#/nav?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+const routeHash = (from, to, src) => `#/nav?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&src=${src}`;
 
 export function renderNavHome(params) {
     let from = params.from || DEFAULT_NAV_FROM;
@@ -95,7 +95,7 @@ export function renderNavHome(params) {
         kind: 'to',
         placeholder: t('navWhatSearch'),
         from: () => from,
-        onPick: (to) => navigate(routeHash(from, to)),
+        onPick: (to, point) => navigate(routeHash(from, to, point?.person ? 'teacher' : 'search')),
         onClear: () => toInput.setValue(''),
     });
 
@@ -111,7 +111,7 @@ export function renderNavHome(params) {
             lessonHost,
             recent.length ? el('h2.menu-section-title', null, t('navRecent')) : null,
             recent.length ? el('div.nav-recent', null, ...recent.map(r =>
-                el('button.nav-recent-row', { type: 'button', onClick: () => navigate(routeHash(r.from, r.to)) },
+                el('button.nav-recent-row', { type: 'button', onClick: () => navigate(routeHash(r.from, r.to, 'recent')) },
                     el('span.nav-recent-ic', null, icons.msHistory()),
                     el('span.nav-recent-text', null, recentTitle(r), el('span', null, layerLabel(r.toLayer))),
                 ))) : null,
@@ -141,8 +141,8 @@ export function renderNavHome(params) {
             if (!points.length) return [];
             const title = t(`navPoi_${group.key}`);
             const onClick = group.nearest
-                ? () => navigate(routeHash(from, `nearest:${group.key}`))
-                : () => openPlacesSheet(title, points, (id) => navigate(routeHash(from, id)));
+                ? () => navigate(routeHash(from, `nearest:${group.key}`, 'category'))
+                : () => openPlacesSheet(title, points, (id) => navigate(routeHash(from, id, 'category')));
             return [el('button.nav-cat', { type: 'button', onClick },
                 el('span.nav-cat-ic', null, poiIcon(group.categories[0])),
                 el('span', null, title),
@@ -157,7 +157,7 @@ export function renderNavHome(params) {
             lessonHost.replaceChildren(el('section.nav-lesson-card', null,
                 el('small', null, `${t(found.current ? 'navLessonNow' : 'navLessonNext')} · ${found.lesson.time}`),
                 el('h3', null, found.lesson.subject),
-                el('button.btn.btn-primary.nav-lesson-go', { type: 'button', onClick: () => navigate(routeHash(from, room)) },
+                el('button.btn.btn-primary.nav-lesson-go', { type: 'button', onClick: () => navigate(routeHash(from, room, 'lesson')) },
                     icons.icFootprints(), t('navRouteTo', { room })),
             ));
         });

@@ -46,6 +46,9 @@ private val EXTRA_WHITELIST = setOf(
     // Indoor-навигация: id точек, пара корпусов маршрута и выбранный
     // вариант смены этажа (stairs / elevator).
     "navFrom", "navTo", "navBuildings", "navAccessible", "navVertical",
+    // Поиск навигатора: введённый текст и позиция выбранной подсказки
+    // (0 – Enter без выбора).
+    "navQuery", "navRank",
     // Новости: slug + заголовок новости и время чтения в миллисекундах.
     "newsSlug", "newsTitle", "readMs",
     // Webapp запущен с главного экрана как отдельное приложение.
