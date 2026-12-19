@@ -1,7 +1,7 @@
 // node --experimental-detect-module --test webapp/tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shareUrl, parseShareLink, teacherLink, findLinkedTeacher } from '../js/share-link.js';
+import { shareUrl, parseShareLink, teacherLink, findLinkedTeacher, teacherHash } from '../js/share-link.js';
 
 const ORIGIN = 'https://madieasy.ru';
 const EX_KEY = 'Аббасов Эльшан Магеррам оглы (Электротехники)';
@@ -30,6 +30,7 @@ test('исправленный токен и чужой вид не открыв
     assert.equal(parseShareLink('/link/prep/'), null);
     assert.equal(parseShareLink('/'), null);
     assert.equal(parseShareLink(shareUrl({ kind: 'nav', from: '', to: '' }, '')), null);
+    assert.equal(teacherHash('Иванов\u00a0Иван\u202fИванович'), teacherHash('Иванов Иван Иванович'));
 });
 
 test('преподаватель ищется по id, а без очного – по заочному ключу', () => {

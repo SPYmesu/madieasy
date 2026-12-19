@@ -180,13 +180,15 @@ export async function renderTeacherSchedule(params) {
     }) : null;
     if (starBtn && state.isFav) starBtn.classList.add('starred');
 
-    const shareBtn = shareButton({
+    // Ссылка держится на id или заочном ключе; без обоих её некуда открыть – кнопки нет, как в приложении.
+    const linkId = Number.isFinite(fullTimeId) && fullTimeId >= 0 ? fullTimeId : null;
+    const shareBtn = linkId != null || extramuralKey ? shareButton({
         label: t('navShare'),
         title: displayName,
         // id и без ftName, как в приложении: иначе ссылка ушла бы по пустому ключу и не открылась.
-        url: () => shareUrl(teacherLink({ ...subject, fullTimeId: Number.isFinite(fullTimeId) ? fullTimeId : null }), SHARE_ORIGIN),
+        url: () => shareUrl(teacherLink({ ...subject, fullTimeId: linkId }), SHARE_ORIGIN),
         onShare: () => analyticsEvent('teacher_shared', 'TeacherSchedule', { teacher: displayName }),
-    });
+    }) : null;
 
     // Экзамены есть только у очного: без очного источника переключатель
     // вёл бы в вечную заглушку.

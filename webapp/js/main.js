@@ -435,6 +435,8 @@ function healPlaceholderGroup(fromUrl) {
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
     if (!fromUrl && !subj.name.startsWith('#')) return;
     api.groups().then(groups => {
+        // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
+        if (appState.selectedSubject.get() !== subj) return;
         const found = groups.find(g => g.id === subj.id);
         if (found?.name) {
             if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });

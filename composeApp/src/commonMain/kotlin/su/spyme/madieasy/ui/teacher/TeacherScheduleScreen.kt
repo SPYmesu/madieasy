@@ -102,7 +102,8 @@ fun TeacherScheduleScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
+                    // Ссылка держится на id или заочном ключе; без обоих её некуда открыть.
+                    if (viewModel.fullTimeId >= 0 || viewModel.extramuralKey.isNotEmpty()) IconButton(onClick = {
                         track(name = "teacher_shared", screen = "TeacherSchedule", extra = extraOf("teacher" to viewModel.displayName))
                         shareLink(
                             text = viewModel.displayName,

@@ -50,9 +50,13 @@ data class GroupChoice(val name: String, val fullTimeId: Int?) {
  * отсекаются `take(2)`). «Ё» — как «е»: madi.ru пишет «Подберёзкин», а
  * расписание — «Подберезкин».
  */
+private val SPACES = Regex("[\\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+")
+
 fun normalizeTeacherKey(name: String): String {
     val clean = name.substringBefore('(').trim().replace('ё', 'е').replace('Ё', 'Е')
-    val parts = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+    // Те же пробелы, что у `\s` в JS (неразрывный и прочие): хеш имени в короткой ссылке
+    // общий для сайта и приложения, а `\s` Kotlin ловит только ASCII.
+    val parts = clean.split(SPACES).filter { it.isNotBlank() }
     if (parts.isEmpty()) return name.trim().lowercase()
     val surname = parts[0].lowercase()
     val initials = parts.drop(1)
