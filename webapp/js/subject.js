@@ -160,14 +160,16 @@ export async function loadZaochTeacherKeys(api) {
  * ФИО — по возможности: их нет, и список просто короче или с короткими именами.
  */
 export async function loadAllTeachers(api, { fullTimeOptional = false } = {}) {
+    // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
+    // Необязательное для неё – со своим сроком: источник бывает не упавшим, а висящим,
+    // и общий таймаут ссылки съел бы заочную часть.
+    const bounded = (request, fallback) => fullTimeOptional
+        ? Promise.race([request, new Promise(resolve => setTimeout(resolve, 5000, fallback))]).catch(() => fallback)
+        : request;
     const [fullTime, extramural, fullNames] = await Promise.all([
-        // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
-        // Свой срок: справочник бывает не упавшим, а висящим, и общий таймаут съел бы заочную часть.
-        fullTimeOptional
-            ? Promise.race([api.teachers(), new Promise(resolve => setTimeout(resolve, 5000, []))]).catch(() => [])
-            : api.teachers(),
+        bounded(api.teachers(), []),
         loadZaochTeacherKeys(api),
-        api.teacherFullNames().catch(() => ({})),
+        bounded(api.teacherFullNames().catch(() => ({})), {}),
     ]);
     return mergeTeachers(fullTime || [], extramural, fullNames || {});
 }

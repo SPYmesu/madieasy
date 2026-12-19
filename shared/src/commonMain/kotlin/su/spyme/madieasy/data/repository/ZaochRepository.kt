@@ -3,6 +3,8 @@ package su.spyme.madieasy.data.repository
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
@@ -111,12 +113,17 @@ suspend fun loadAllTeachers(
     zaoch: ZaochRepository,
     // Короткой ссылке на заочного хватит заочного индекса, даже если справочник МАДИ лёг.
     fullTimeOptional: Boolean = false,
-): List<ScheduleSubject.Teacher> {
-    // Свой срок: справочник МАДИ бывает не упавшим, а висящим, и общий таймаут съел бы заочную часть.
+): List<ScheduleSubject.Teacher> = coroutineScope {
+    // Параллельно: по очереди сроки складывались бы и съедали общий таймаут ссылки.
+    val extramural = async { runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList()) }
+    // Необязательное для ссылки – со своим сроком: источник бывает не упавшим, а висящим.
+    val fullNames = async {
+        runCatching {
+            if (fullTimeOptional) withTimeoutOrNull(5.seconds) { zaoch.getTeacherFullNames() } else zaoch.getTeacherFullNames()
+        }.getOrNull().orEmpty()
+    }
     val fullTime = if (fullTimeOptional) {
         runCatching { withTimeoutOrNull(5.seconds) { teachers.getTeachers() } }.getOrNull().orEmpty()
     } else teachers.getTeachers()
-    val extramural = runCatching { zaoch.getTeacherKeys() }.getOrDefault(emptyList())
-    val fullNames = runCatching { zaoch.getTeacherFullNames() }.getOrDefault(emptyMap())
-    return mergeTeachers(fullTime, extramural, fullNames)
+    mergeTeachers(fullTime, extramural.await(), fullNames.await())
 }
