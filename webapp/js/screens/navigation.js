@@ -233,6 +233,8 @@ function renderRoute(params) {
     const state = {
         from: params.from || '',
         to: params.to || '',
+        // Откуда запущен маршрут; без src – внешняя ссылка, QR или старая закладка.
+        src: params.src || 'link',
         route: null,
         // Самый быстрый маршрут и, если есть, он же другим способом
         // (лифтом или лестницей). route — выбранный из них.
@@ -257,7 +259,7 @@ function renderRoute(params) {
         kind: 'from',
         placeholder: t('navFromHint'),
         value: state.from,
-        onPick: (query) => { state.from = query; rebuild(); },
+        onPick: (query) => { state.from = query; state.src = 'search'; rebuild(); },
         onClear: () => { state.from = ''; fromInput.setValue(''); rebuild(); },
     });
     const toInput = createSearchInput({
@@ -266,7 +268,7 @@ function renderRoute(params) {
         value: state.to,
         extra: toMeta,
         from: () => state.from,
-        onPick: (query) => { state.to = query; rebuild(); },
+        onPick: (query) => { state.to = query; state.src = 'search'; rebuild(); },
         onClear: () => { state.to = ''; toInput.setValue(''); rebuild(); },
     });
 
@@ -278,6 +280,7 @@ function renderRoute(params) {
 
         const apply = () => {
             [state.from, state.to] = [state.to, state.from];
+            state.src = 'swap';
             const fromDisplay = fromInput.value;
             fromInput.setValue(toInput.value);
             toInput.setValue(fromDisplay);
@@ -352,8 +355,8 @@ function renderRoute(params) {
             debug,
             onPick: inspector ? (pick) => inspector.show(pick) : null,
             onTap: (id, at) => onMapTap(map, renderer, id, at, {
-                onFrom: (point) => { state.from = point.id; fromInput.setValue(point.displayName); rebuild(); },
-                onTo: (point) => { state.to = point.id; toInput.setValue(point.displayName); rebuild(); },
+                onFrom: (point) => { state.from = point.id; state.src = 'map'; fromInput.setValue(point.displayName); rebuild(); },
+                onTo: (point) => { state.to = point.id; state.src = 'map'; toInput.setValue(point.displayName); rebuild(); },
             }),
             pois,
             fit: { top: 56, right: 72, bottom: 36, left: 20 },
@@ -412,7 +415,7 @@ function renderRoute(params) {
         showLoading();
         // Обновляем hash чтобы пользователь мог поделиться этим маршрутом.
         replaceHash(`#/nav?from=${encodeURIComponent(state.from)}&to=${encodeURIComponent(state.to)}`);
-        analyticsEvent('nav_route_requested', null, { navFrom: state.from, navTo: state.to });
+        analyticsEvent('nav_route_requested', null, { navFrom: state.from, navTo: state.to, source: state.src });
 
         // Ответ устарел, если за это время запросили другой маршрут или ушли
         // с экрана: иначе он перетёр бы новый маршрут или адрес чужой вкладки.
@@ -528,8 +531,8 @@ function renderRoute(params) {
     /** Сеть коридоров слоя: тянем один раз и держим до ухода с экрана. */
     function loadFloorGraph(layer) {
         if (state.graphs.has(layer)) return Promise.resolve(state.graphs.get(layer));
-        const [building, floor] = layer.split(':');
-        if (!floor) return Promise.resolve(null); // слой двора — граф не поэтажный
+        // Двор – отдельный граф без этажей: сервер отдаёт его как building=campus.
+        const [building, floor] = layer === 'campus' ? ['campus', '0'] : layer.split(':');
         return api.navigation.graph(building, Number(floor))
             .then(graph => {
                 state.graphs.set(layer, graph);
@@ -614,8 +617,8 @@ async function renderBuilding(params) {
             polyline: [],
             pois,
             onTap: (id, at) => onMapTap(map, renderer, id, at, {
-                onFrom: (point) => navigate(`#/nav?from=${encodeURIComponent(point.id)}`),
-                onTo: (point) => navigate(`#/nav?from=${encodeURIComponent(DEFAULT_NAV_FROM)}&to=${encodeURIComponent(point.id)}`),
+                onFrom: (point) => navigate(`#/nav?from=${encodeURIComponent(point.id)}&src=map`),
+                onTo: (point) => navigate(`#/nav?from=${encodeURIComponent(DEFAULT_NAV_FROM)}&to=${encodeURIComponent(point.id)}&src=map`),
             }),
         })).catch(err => {
             map.canvas.replaceChildren(emptyState({ title: t('navFloorLoadFailed'), subtitle: err.message || '' }));
@@ -799,19 +802,33 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     const root = el('div.nav-search-row', { dataset: { kind } }, marker, input, extra, clearBtn, suggestions);
 
     let pickGuard = false;
+    // Текст, который ввели, но ещё не выбрали; брошенный уходит в nav_search_abandoned.
+    let typed = '';
+    let shown = [];
+    // Для какого запроса построен список: Enter берёт первую подсказку, только если она не от старого ввода.
+    let shownFor = '';
+    const slot = kind === 'from' ? 'navFrom' : 'navTo';
+    const searchEvent = (name, extra) => analyticsEvent(name, null, { navQuery: typed.slice(0, 64), ...extra });
     // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
     const nearest = (r) => r.id.startsWith('nearest:');
     // У преподавателя: «сейчас пара · 403л» или «кафедра · 389а».
     const personMeta = (r) => `${r.personReason === 'now' ? t('navPersonNow') : (r.personNote || t('navPersonOffice'))} · ${r.canonicalName}`;
     const metaOf = (r) => r.meta ?? (r.person ? personMeta(r) : nearest(r) || !r.building ? null : layerLabel(`${r.building}:${r.floor}`));
 
-    function showList(results) {
-        suggestions.replaceChildren(...results.filter(r => kind !== 'from' || !nearest(r)).map(r =>
+    function showList(results, query = '') {
+        shownFor = query;
+        shown = results.filter(r => kind !== 'from' || !nearest(r));
+        suggestions.replaceChildren(...shown.map((r, i) =>
             el('button.nav-suggestion', {
                 type: 'button',
                 onClick: (e) => {
                     e.preventDefault();
                     pickGuard = true;
+                    searchEvent('nav_search_picked', {
+                        [slot]: r.id, navRank: i + 1, count: shown.length,
+                        source: !typed ? 'preset' : r.person ? 'teacher' : 'search',
+                    });
+                    typed = '';
                     // В поле показываем человеческое имя, а в state
                     // через onPick улетает стабильный id.
                     input.value = r.displayName;
@@ -826,7 +843,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
 
     // Список «по умолчанию» — только пока поле пустое и в фокусе: ответ мог прийти, когда уже печатают.
     function showPresets() {
-        if (!presets) return suggestions.replaceChildren();
+        if (!presets) { shown = []; return suggestions.replaceChildren(); }
         presets().then(list => {
             if (!input.value.trim() && document.activeElement === input) showList(list);
         }).catch(() => {});
@@ -838,7 +855,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
             return;
         }
         try {
-            showList(await api.navigation.search(q, 10, from?.() || undefined));
+            showList(await api.navigation.search(q, 10, from?.() || undefined), q);
         } catch {
             suggestions.replaceChildren();
         }
@@ -853,14 +870,24 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
 
     input.addEventListener('input', () => {
         if (pickGuard) return;
-        debounced(input.value.trim());
+        typed = input.value.trim();
+        debounced(typed);
     });
     input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
-            suggestions.replaceChildren();
             const q = input.value.trim();
-            if (q) pick(q, null);
+            // «Туалет», «буфет» сами по себе не адрес: берём первую подсказку к этому тексту, но только
+            // «ближайший …» или точное имя. Остальное («тир» → 415) – догадка поиска, маршрут по ней не строим.
+            const top = q && shownFor === q ? shown[0] : null;
+            const sure = top && (nearest(top) || [top.displayName, top.canonicalName].some(n => n?.toLowerCase() === q.toLowerCase()));
+            if (sure) return suggestions.querySelector('.nav-suggestion')?.click();
+            suggestions.replaceChildren();
+            if (q) {
+                searchEvent('nav_search_picked', { [slot]: q, navRank: 0, count: shown.length, source: 'search' });
+                typed = '';
+                pick(q, null);
+            }
         }
         if (e.key === 'Escape') {
             suggestions.replaceChildren();
@@ -869,7 +896,11 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     });
     input.addEventListener('blur', () => {
         // Закрываем список с задержкой — иначе click по suggestion не успевает.
-        setTimeout(() => suggestions.replaceChildren(), 150);
+        setTimeout(() => {
+            suggestions.replaceChildren();
+            if (typed) searchEvent('nav_search_abandoned', { count: shown.length, source: kind });
+            typed = '';
+        }, 150);
     });
     if (autofocus) queueMicrotask(() => input.focus());
 

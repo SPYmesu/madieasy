@@ -27,6 +27,17 @@ private val telemetryLog = LoggerFactory.getLogger("AppEvents")
  * имён и поиск пути в одну операцию: «по строкам from/to отдай
  * `RouteResponse` или внятную ошибку».
  */
+/** Слой двора: так он называется в polylineByFloor и в /graph?building=. */
+const val CAMPUS_LAYER = "campus"
+
+/** Единиц карты двора в метре: по привязке _campus.svg к контурам корпусов в OSM. */
+private const val CAMPUS_PX_PER_METER = 1.874
+
+/**
+ * Точка входа для HTTP-роутов. Объединяет загруженный граф, резолвер
+ * имён и поиск пути в одну операцию: «по строкам from/to отдай
+ * `RouteResponse` или внятную ошибку».
+ */
 class NavigationService(
     val graph: NavGraph,
     private val departments: List<Department> = emptyList(),
@@ -112,6 +123,7 @@ class NavigationService(
      * то, мимо чего он прошёл, — иначе не видно, был ли у него выбор.
      */
     fun floorGraph(building: String, floor: Int): FloorGraph? {
+        if (building == CAMPUS_LAYER) return campusGraph()
         val meta = graph.buildings.find { it.id == building } ?: return null
         val nodes = graph.allNodes().filter { it.building == building && it.floor == floor }
         val ids = nodes.mapTo(mutableSetOf()) { it.id }
@@ -133,6 +145,28 @@ class NavigationService(
                     isMain = it.isMain,
                 )
             },
+            edges = edges.map { GraphEdge(it.a, it.b, it.kind.name.lowercase(), it.lengthMeters) },
+        )
+    }
+
+    /**
+     * Граф двора для инспектора: точки двора и входы корпусов в координатах
+     * карты двора (у входов это campusX/Y, свои x/y у них – план этажа).
+     */
+    private fun campusGraph(): FloorGraph {
+        val coords = graph.allNodes().mapNotNull { n ->
+            val at = if (layerOf(n) == CAMPUS_LAYER) n.x to n.y else projectOnto(n, CAMPUS_LAYER)
+            at?.let { n to it }
+        }.distinctBy { it.first.id }
+        val ids = coords.mapTo(mutableSetOf()) { it.first.id }
+        val edges = ids.flatMap { graph.edgesFrom(it) }
+            .filter { it.a in ids && it.b in ids }
+            .distinctBy { setOf(it.a, it.b) }
+        return FloorGraph(
+            building = CAMPUS_LAYER,
+            floor = 0,
+            pxPerMeter = CAMPUS_PX_PER_METER,
+            nodes = coords.map { (n, at) -> GraphNode(n.id, n.kind.name.lowercase(), at.first, at.second, n.displayName, n.isMain) },
             edges = edges.map { GraphEdge(it.a, it.b, it.kind.name.lowercase(), it.lengthMeters) },
         )
     }
@@ -171,7 +205,9 @@ class NavigationService(
             val haystacks = listOfNotNull(
                 room.canonicalName?.let(::normalize),
                 room.displayName?.let(::normalize),
-            ) + synonyms[room.id].orEmpty() + departmentKeys[room.id].orEmpty()
+            ) + synonyms[room.id].orEmpty() +
+                // Названия кафедр – только с начала слова: иначе «тир» находит «проектирование».
+                departmentKeys[room.id].orEmpty().filter { it.startsWith(needle) || it.contains(" $needle") }
             val match = haystacks.firstOrNull { it.contains(needle) } ?: continue
             val nav = room.toNavRoom(matched = needle)
             when {

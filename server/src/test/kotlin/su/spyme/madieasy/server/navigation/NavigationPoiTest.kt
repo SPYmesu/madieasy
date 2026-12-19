@@ -62,6 +62,8 @@ class NavigationPoiTest {
         assertEquals(setOf("room-103-glk", "room-201-glk"), ids("йотовые").toSet())
         assertEquals(setOf("room-103-glk", "room-201-glk"), ids("кафедра ЗЙС").toSet())
         assertTrue("room-103-glk" !in ids("кафедра апп"))
+        // Середина слова («товые» в «зеттовые») – не совпадение, как «тир» в «проектирование».
+        assertTrue("room-103-glk" !in ids("товые"))
     }
 
     @Test
@@ -92,5 +94,13 @@ class NavigationPoiTest {
             ),
             service.teacherFullNames,
         )
+    }
+
+    @Test
+    fun `граф двора для инспектора – точки двора и входы в координатах двора`() {
+        val g = service.floorGraph(CAMPUS_LAYER, 0)!!
+        val ids = g.nodes.map { it.id }.toSet()
+        assertTrue("yard-1" in ids && "main-entrance-glk" in ids)
+        assertTrue(g.edges.any { setOf(it.a, it.b) == setOf("main-entrance-glk", "yard-1") })
     }
 }

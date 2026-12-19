@@ -278,9 +278,13 @@ export function anonIdPrefix() {
     return isTelegram ? 'tg' : isVk ? 'vk' : 'web';
 }
 
-/** Строка платформы для телеметрии, напр. "TgWeb …" / "VkMini …". */
+/**
+ * Строка платформы для телеметрии, напр. "TgWeb …" / "VkMini …". В WebView
+ * приложения – "App …", с ярлыка на главном экране – "Pwa …": у старых версий
+ * приложения id страницы `web-…`, и без префикса дашборд считал их браузером.
+ */
 export function platformLabel(userAgentSlice) {
-    const prefix = isTelegram ? 'TgWeb' : isVk ? 'VkMini' : 'Web';
+    const prefix = isTelegram ? 'TgWeb' : isVk ? 'VkMini' : isAppWebView ? 'App' : isHomeScreenApp() ? 'Pwa' : 'Web';
     return `${prefix} ${userAgentSlice}`.trim();
 }
 

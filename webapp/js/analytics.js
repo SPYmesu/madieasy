@@ -204,6 +204,8 @@ const EXTRA_WHITELIST = new Set([
     'extramural', 'teacher',
     // indoor-навигация
     'navFrom', 'navTo', 'navBuildings', 'navAccessible', 'navVertical',
+    // поиск навигатора: введённый текст и позиция выбранной подсказки (0 – Enter без выбора)
+    'navQuery', 'navRank',
     // новости: slug + заголовок новости и время чтения в мс
     'newsSlug', 'newsTitle', 'readMs',
     // запуск webapp с главного экрана
