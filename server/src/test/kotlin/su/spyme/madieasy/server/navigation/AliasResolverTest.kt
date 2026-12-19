@@ -19,6 +19,18 @@ class AliasResolverTest {
         }
     }
 
+    @Test
+    fun `буква корпуса через пробел не срезается до номера ГК`() {
+        val nk = Node("room-510-nk", NodeKind.ROOM, "nk", 5, 0.0, 0.0)
+        val archive = Node("room-507-glk", NodeKind.ROOM, "glk", 5, 0.0, 0.0)
+        val graph = NavGraph(emptyList(), listOf(nk, archive).associateBy { it.id }, emptyMap(),
+            mapOf("510" to archive))
+        for (name in listOf("510 н", "510 Н", "510  н")) {
+            val outcome = assertIs<AliasResolver.Outcome.Found>(AliasResolver(graph).resolve(name))
+            assertEquals(nk.id, outcome.node.id, name)
+        }
+    }
+
     private val data = DataLoader.fromClasspath("nav-fixture")
     private val resolver = AliasResolver(data.graph)
 

@@ -542,8 +542,12 @@ private data class CampusNodeDto(
 internal fun normalize(s: String): String =
     s.lowercase()
         .replace('ё', 'е')
+        // Заочное расписание пишет «510 н»: без склейки хвост «н» срезался и находился «510» ГК.
+        .replace(corpusAfterSpace, "$1$2")
         .replace(Regex("\\s+"), " ")
         .trim()
+
+private val corpusAfterSpace = Regex("(\\d)\\s+([нл])(?![а-я])")
 
 /** Буква подкабинета: как её пишет МАДИ → как она хранится в id узла. */
 internal val ROOM_LETTERS = mapOf("а" to "a", "б" to "b", "в" to "v", "г" to "g", "к" to "k")
