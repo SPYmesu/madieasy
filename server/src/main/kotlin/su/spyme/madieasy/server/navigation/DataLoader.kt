@@ -361,7 +361,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             if (node.kind != NodeKind.ROOM) return@mapValues node
             // Нет в aliases — выводим имя из id по каноничной схеме МАДИ:
             //   room-302-glk → "302",   room-302a-glk → "302а"
-            //   room-302-nk  → "302н",  room-501a-nk → "501а"
+            //   room-302-nk  → "302н",  room-501a-nk → "501ан"
             //   room-403-lab → "403л"
             val base = node.id.removePrefix("room-").substringBeforeLast('-')
             // Подкабинеты в id хранятся латиницей — на выводе возвращаем
@@ -369,7 +369,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             val letter = ROOM_LETTERS.entries.find { it.value == base.takeLast(1) }
                 ?.takeIf { base.length > 1 && base[base.length - 2].isDigit() }
             val suffix = when (node.building) {
-                "nk" -> if (letter == null) "н" else ""
+                "nk" -> "н"
                 "lab" -> "л"
                 else -> ""
             }
