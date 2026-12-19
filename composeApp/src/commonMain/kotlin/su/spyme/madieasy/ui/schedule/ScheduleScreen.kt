@@ -86,7 +86,9 @@ import androidx.compose.ui.semantics.semantics
 import org.jetbrains.compose.resources.painterResource
 import su.spyme.madieasy.resources.Res
 import su.spyme.madieasy.resources.ms_sticky_note
+import su.spyme.madieasy.ui.navigation.PeBadge
 import su.spyme.madieasy.ui.navigation.RoomChip
+import su.spyme.madieasy.ui.navigation.isPeLesson
 
 private const val TOTAL_PAGES = 10001 // large enough for "infinite" scroll
 private const val CENTER_PAGE = 5000
@@ -1181,6 +1183,9 @@ private fun DayPage(
                     onOpenRoute = if (navTo != null) {
                         { onOpenRoute(pickNavFromForLesson(lesson, filteredLessons, index), navTo) }
                     } else null,
+                    onOpenRouteTo = if (navAvailable) {
+                        { to -> onOpenRoute(pickNavFromForLesson(lesson, filteredLessons, index), to) }
+                    } else null,
                 )
             }
         }
@@ -1234,6 +1239,7 @@ private fun LessonCard(
     note: String? = null,
     onOpenDetails: (() -> Unit)? = null,
     onOpenRoute: (() -> Unit)? = null,
+    onOpenRouteTo: ((to: String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val lessonState = if (showProgress) getLessonState(lesson.time, currentTime) else LessonState.UPCOMING
@@ -1279,6 +1285,7 @@ private fun LessonCard(
                     }
                 }
                 if (lesson.room.isNotEmpty()) RoomChip(lesson.room, onOpenRoute)
+                else if (isPeLesson(lesson.subject)) PeBadge(onOpenRouteTo)
             }
 
             Spacer(modifier = Modifier.height(4.dp))
