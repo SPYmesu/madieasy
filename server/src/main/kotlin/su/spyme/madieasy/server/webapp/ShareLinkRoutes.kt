@@ -73,7 +73,14 @@ suspend fun sharePreview(
             emptyList()
         }
         // Индекс недочитан (перезапись при выкладке) – ссылке по id он и не нужен.
-        val extramural = runCatching { extramuralTeacherKeys(zaochDir) }.getOrDefault(emptyList())
+        // Чтение и разбор синхронные: в фоне, чтобы PREVIEW_TIMEOUT обрывал и их ожидание.
+        val extramural = try {
+            previewLoads.async { extramuralTeacherKeys(zaochDir) }.await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
         val all = mergeTeachers(fullTime, extramural, navigation?.teacherFullNames.orEmpty())
         link.find(all)?.let { LinkPreview(it.displayName, "Расписание преподавателя: занятия и экзамены. MadiEasy – расписание МАДИ.") }
     }
