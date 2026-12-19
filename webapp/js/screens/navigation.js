@@ -68,6 +68,36 @@ export function shortPointName(name, where) {
     return name.replace(` (${where})`, '').replace(`(${where}, `, '(');
 }
 
+/**
+ * Подразделение и кто сидит в кабинете: «Кафедра АСУ · Остроух А. В. · Зав. кафедрой».
+ * Больше двух человек (отделы, бухгалтерия) – «ещё N», остальное в «Подробнее».
+ */
+function whoIsHere({ unit, occupants = [] }) {
+    const people = occupants.slice(0, 2).map(o => [initials(o.name), o.role].filter(Boolean).join(' · '));
+    const lines = unit ? [[shortUnit(unit), people.shift()].filter(Boolean).join(' · ')] : [];
+    lines.push(...people);
+    if (occupants.length > 2) lines.push(t('navMorePeople', { n: occupants.length - 2 }));
+    return lines;
+}
+
+/** «Остроух Андрей Владимирович» → «Остроух А. В.»; уже короткое имя не трогаем. */
+function initials(name) {
+    const [surname, ...rest] = name.trim().split(/\s+/);
+    return rest.length === 2 && !name.includes('.') ? `${surname} ${rest.map(w => `${w[0]}.`).join(' ')}` : name;
+}
+
+/**
+ * Длинное название кафедры – по первым буквам, как его и говорят:
+ * «Кафедра «Автоматизированные системы управления»» → «Кафедра АСУ».
+ * Из одного-двух слов оставляем целиком: «Автомобили» в «А» не узнать.
+ */
+function shortUnit(unit) {
+    return unit.replace(/«([^»]+)»/, (whole, name) => {
+        const words = name.split(/[\s,-]+/).filter(w => w.length > 1);
+        return words.length >= 3 ? words.map(w => w[0].toUpperCase()).join('') : whole;
+    });
+}
+
 /** Полезные точки слоя со значками. */
 function poisOf(layer) {
     const [building, floor] = layer.split(':');
@@ -206,7 +236,7 @@ function createMap({ onSelect, floorsOnly = false, railHead = null }) {
             // Тип и подразделение – из room-types.json; незнакомый код типа не показываем.
             // replaceChildren пишет null текстом «null» – пустые строки раскрываем в ничто.
             ...(kindLabel ? [el('small', null, kindLabel)] : []),
-            ...(point.unit ? [el('small', null, point.unit)] : []),
+            ...whoIsHere(point).map(line => el('small', null, line)),
             el('div.nav-point-acts', null,
                 btn(t('navFromHere'), onFrom, 'btn-tonal'),
                 btn(t('navToHere'), onTo, 'btn-primary'),

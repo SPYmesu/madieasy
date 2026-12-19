@@ -35,7 +35,13 @@ data class NavRoom(
     val personNote: String? = null,
     /** Почему кабинет предложен: `now` – у человека сейчас пара, `office` – его кабинет или кафедра. */
     val personReason: String? = null,
+    /** Кто сидит в кабинете (личный кабинет сотрудника по madi.ru), в порядке сайта. */
+    val occupants: List<Occupant> = emptyList(),
 )
+
+/** Сотрудник в своём кабинете: полное ФИО, короткая должность, кафедра или отдел. */
+@Serializable
+data class Occupant(val name: String, val role: String, val unit: String)
 
 /** Запись `room-types.json` по кабинету. */
 @Serializable

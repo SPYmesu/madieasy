@@ -10,6 +10,7 @@ import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.Teacher
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.server.navigation.model.Occupant
 import su.spyme.madieasy.server.service.ScheduleSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,5 +58,14 @@ class NavigationPeopleTest {
         // Перерыв: пары нет – остаётся только кабинет кафедры.
         val later = schedulePeople(teachers, snapshot, WeekType.NUMERATOR, LocalDateTime(2026, 10, 12, 12, 0))
         assertEquals(listOf("office"), service.search("тестов", schedule = later).mapNotNull { it.personReason })
+    }
+
+    @Test
+    fun `кабинет знает, кто в нём сидит, а без room-types берёт его кафедру`() {
+        val room = service.roomInfo("room-103-glk")!!.room
+        assertEquals(listOf(Occupant("Z9_TEST_NONEXISTENT Иван Иванович", "Зав. кафедрой", "Кафедра «__SMOKE__»")), room.occupants)
+        assertEquals("Кафедра «__SMOKE__»", room.unit)
+        // Запись room-types.json главнее.
+        assertEquals("Кафедра «Тест»", service.roomInfo("room-102-glk")!!.room.unit)
     }
 }

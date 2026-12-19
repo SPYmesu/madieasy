@@ -9,6 +9,7 @@ import su.spyme.madieasy.server.navigation.model.FloorGraph
 import su.spyme.madieasy.server.navigation.model.GraphEdge
 import su.spyme.madieasy.server.navigation.model.GraphNode
 import su.spyme.madieasy.server.navigation.model.NavRoom
+import su.spyme.madieasy.server.navigation.model.Occupant
 import su.spyme.madieasy.server.navigation.model.RoomType
 import su.spyme.madieasy.server.navigation.model.PoiPoint
 import su.spyme.madieasy.server.navigation.model.RoomInfo
@@ -47,6 +48,17 @@ class NavigationService(
 
     private val resolver = AliasResolver(graph)
     private val pathfinder = Pathfinder(graph)
+
+    /** Сотрудники с личным кабинетом по id кабинета – для подсказки над кабинетом на плане. */
+    private val occupantsByRoom: Map<NodeId, List<Occupant>> = departments
+        .flatMap { d -> d.people.filter { it.room.isNotBlank() }.map { it to d } }
+        .mapNotNull { (p, d) ->
+            val node = (resolver.resolve(p.room) as? AliasResolver.Outcome.Found)?.node
+            node?.let { it.id to Occupant(p.name.trim(), shortRole(p.role), d.title) }
+        }
+        .groupBy({ it.first }, { it.second })
+        // Один человек на сайте бывает в двух кафедрах – в кабинете он один.
+        .mapValues { (_, list) -> list.distinctBy { it.name } }
 
     /** Кафедры по id кабинета. Номер с madi.ru, которого нет на схемах, — в лог при старте. */
     private val departmentsByRoom: Map<NodeId, List<Department>> = run {
@@ -549,7 +561,9 @@ class NavigationService(
         closed = closed,
         category = category,
         kind = roomTypes[id]?.kind,
-        unit = roomTypes[id]?.unit,
+        // Нет записи в room-types.json – подразделение того, кто здесь сидит.
+        unit = roomTypes[id]?.unit ?: occupantsByRoom[id]?.firstOrNull()?.unit,
+        occupants = occupantsByRoom[id].orEmpty(),
     )
 }
 
@@ -564,3 +578,12 @@ sealed interface RouteOutcome {
     data object NoPath : RouteOutcome
     data object RoomClosed : RouteOutcome
 }
+
+/**
+ * Должность для подсказки: первая из перечня («заведующий кафедрой, профессор,
+ * доктор техн. наук»), «заведующий» – сокращённо, как пишут на табличках.
+ */
+internal fun shortRole(role: String): String =
+    role.split(',', ';').first().trim()
+        .replace(Regex("заведующ(ий|его)", RegexOption.IGNORE_CASE), "зав.")
+        .replaceFirstChar { it.uppercase() }
