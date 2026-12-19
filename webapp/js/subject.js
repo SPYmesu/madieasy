@@ -71,7 +71,10 @@ export function mergeTeachers(fullTime, extramuralKeys, fullNames = {}) {
 // пары оно короткое, у заочной — полное и с кафедрой. Зеркало findTeacher в shared.
 export function findTeacher(merged, name) {
     const key = normalizeTeacherKey(name);
-    return merged.find(t => normalizeTeacherKey(t.displayName) === key) || null;
+    // Однофамильцев по имени с карточки не различить (id там нет) – null, и вызывающий
+    // откроет поиск по имени, где видны оба, а не расписание первого попавшегося.
+    const matches = merged.filter(t => normalizeTeacherKey(t.displayName) === key);
+    return matches.length === 1 ? matches[0] : null;
 }
 
 /**

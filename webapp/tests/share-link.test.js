@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shareUrl, parseShareLink, teacherLink, findLinkedTeacher, teacherHash } from '../js/share-link.js';
-import { mergeTeachers } from '../js/subject.js';
+import { findTeacher, mergeTeachers } from '../js/subject.js';
 
 const ORIGIN = 'https://madieasy.ru';
 const EX_KEY = 'Аббасов Эльшан Магеррам оглы (Электротехники)';
@@ -45,6 +45,8 @@ test('преподаватель ищется по id, а без очного �
     const namesakes = mergeTeachers([{ id: 101, name: 'Иванов И.И.' }, { id: 205, name: 'Иванов И.И.' }], []);
     assert.equal(findLinkedTeacher(teacherLink({ fullTimeId: 101 }), namesakes)?.fullTimeId, 101);
     assert.equal(findLinkedTeacher(teacherLink({ fullTimeId: 205 }), namesakes)?.fullTimeId, 205);
+    // По имени с карточки пары (без id) однофамильцев не угадываем – там откроется поиск.
+    assert.equal(findTeacher(namesakes, 'Иванов И.И.'), null);
     // Ссылка по хешу – к тому, у кого заочный ключ, а не к однофамильцу с тем же коротким именем.
     const withEx = mergeTeachers([{ id: 101, name: 'Иванов И.И.' }, { id: 205, name: 'Иванов И.И.' }], ['Иванов Иван Иванович (Каф)']);
     assert.equal(findLinkedTeacher(teacherLink({ fullTimeId: null, extramuralKey: 'Иванов Иван Иванович (Каф)' }), withEx)?.fullTimeId, 101);

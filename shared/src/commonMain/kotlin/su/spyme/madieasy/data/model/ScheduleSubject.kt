@@ -132,5 +132,7 @@ fun mergeTeachers(
  */
 fun findTeacher(merged: List<ScheduleSubject.Teacher>, name: String): ScheduleSubject.Teacher? {
     val key = normalizeTeacherKey(name)
-    return merged.firstOrNull { normalizeTeacherKey(it.displayName) == key }
+    // Однофамильцев по имени с карточки не различить (id там нет) – null, и вызывающий
+    // откроет поиск по имени, где видны оба, а не расписание первого попавшегося.
+    return merged.filter { normalizeTeacherKey(it.displayName) == key }.singleOrNull()
 }
