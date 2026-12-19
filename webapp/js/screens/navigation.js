@@ -799,13 +799,16 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     // Текст, который ввели, но ещё не выбрали; брошенный уходит в nav_search_abandoned.
     let typed = '';
     let shown = [];
+    // Для какого запроса построен список: Enter берёт первую подсказку, только если она не от старого ввода.
+    let shownFor = '';
     const slot = kind === 'from' ? 'navFrom' : 'navTo';
     const searchEvent = (name, extra) => analyticsEvent(name, null, { navQuery: typed.slice(0, 64), ...extra });
     // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
     const nearest = (r) => r.id.startsWith('nearest:');
     const metaOf = (r) => r.meta ?? (nearest(r) || !r.building ? null : layerLabel(`${r.building}:${r.floor}`));
 
-    function showList(results) {
+    function showList(results, query = '') {
+        shownFor = query;
         shown = results.filter(r => kind !== 'from' || !nearest(r));
         suggestions.replaceChildren(...shown.map((r, i) =>
             el('button.nav-suggestion', {
@@ -844,7 +847,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
             return;
         }
         try {
-            showList(await api.navigation.search(q, 10, from?.() || undefined));
+            showList(await api.navigation.search(q, 10, from?.() || undefined), q);
         } catch {
             suggestions.replaceChildren();
         }
@@ -865,8 +868,13 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
-            suggestions.replaceChildren();
             const q = input.value.trim();
+            // «Туалет», «буфет» сами по себе не адрес: берём первую подсказку к этому тексту, но только
+            // «ближайший …» или точное имя. Остальное («тир» → 415) – догадка поиска, маршрут по ней не строим.
+            const top = q && shownFor === q ? shown[0] : null;
+            const sure = top && (nearest(top) || [top.displayName, top.canonicalName].some(n => n?.toLowerCase() === q.toLowerCase()));
+            if (sure) return suggestions.querySelector('.nav-suggestion')?.click();
+            suggestions.replaceChildren();
             if (q) {
                 searchEvent('nav_search_picked', { [slot]: q, navRank: 0, count: shown.length, source: 'search' });
                 typed = '';
