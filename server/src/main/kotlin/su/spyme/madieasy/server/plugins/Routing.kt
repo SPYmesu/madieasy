@@ -13,6 +13,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.client.HttpClient
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -143,10 +144,10 @@ fun Application.configureRouting(
             navigationRoutes(it, SITE_URL) {
                 val today = Clock.System.now().toLocalDateTime(TimeZone.of("Europe/Moscow"))
                 // Сбой МАДИ не должен гасить остальное: неделя по календарю, без преподавателей – пусто.
-                val current = runCatching { service.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
-                val calendar = runCatching { service.getWeekCalendar() }.getOrDefault(emptyList())
+                val current = orDefault(WeekType.UNKNOWN) { service.getWeekType() }
+                val calendar = orDefault(emptyList()) { service.getWeekCalendar() }
                 val week = weekTypeForDate(today.date, today.date, current, calendar)
-                schedulePeople(runCatching { service.getTeachers() }.getOrDefault(emptyList()), rooms.snapshot, week, today)
+                schedulePeople(orDefault(emptyList()) { service.getTeachers() }, rooms.snapshot, week, today)
             }
         }
         newsRoutes(news)
@@ -169,3 +170,13 @@ fun Application.configureRouting(
         webappRoutes(config.webappDir) { schedulePagePaths(snapshot, service::getTeachers, zaoch) }
     }
 }
+
+/** Как runCatching, но отмена (таймаут поиска людей) не глотается. */
+private suspend fun <T> orDefault(default: T, block: suspend () -> T): T =
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        default
+    }

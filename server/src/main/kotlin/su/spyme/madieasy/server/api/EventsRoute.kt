@@ -32,7 +32,7 @@ private const val MAX_IDS_PER_ADDRESS = 30
 // Разрешённые ключи в поле `extra`. Всё, чего нет в этом множестве,
 // тихо отбрасывается. Список держим коротким — произвольный
 // пользовательский ввод НЕ должен попадать в лейблы Prometheus или
-// поля лога Loki.
+// поля лога Loki. Единственное исключение – navQuery ниже.
 private val EXTRA_WHITELIST = setOf(
     "groupId", "groupName", "teacherId", "teacherName", "source", "ref", "count", "lang",
     "screen", "from", "to", "weekType",
@@ -47,7 +47,9 @@ private val EXTRA_WHITELIST = setOf(
     // вариант смены этажа (stairs / elevator).
     "navFrom", "navTo", "navBuildings", "navAccessible", "navVertical",
     // Поиск навигатора: введённый текст и позиция выбранной подсказки
-    // (0 – Enter без выбора).
+    // (0 – Enter без выбора). Текст нужен, чтобы видеть, что ищут и не
+    // находят: ищут кабинеты, места и фамилии преподавателей с сайта МАДИ.
+    // Клиент режет его до 64 символов, в лейблы Prometheus он не идёт.
     "navQuery", "navRank",
     // Новости: slug + заголовок новости и время чтения в миллисекундах.
     "newsSlug", "newsTitle", "readMs",
