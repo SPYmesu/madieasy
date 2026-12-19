@@ -227,6 +227,11 @@ function createMap({ onSelect, floorsOnly = false, railHead = null }) {
     return { root, canvas, setLayers, setActive, clear, showPopup, hidePopup };
 }
 
+/** Какой по счёту заход на свой слой у шага `idx` (с нуля). */
+function visitOf(legs, idx) {
+    return legs.slice(0, idx).filter(leg => leg.layer === legs[idx].layer).length;
+}
+
 /** Экран маршрута `#/nav?from=…&to=…`. */
 function renderRoute(params) {
     const debug = inspectEnabled(params);
@@ -344,13 +349,16 @@ function renderRoute(params) {
         // Второй вариант показываем только там, где он идёт иначе: на этажах,
         // где лифт и лестница ведут одним путём, серая линия лишь дублировала
         // бы основную. Берём его заход на этот слой с тем же номером.
-        const nth = state.legs.slice(0, idx).filter(l => l.layer === layer).length;
+        const nth = visitOf(state.legs, idx);
         const other = state.variants.find(v => v !== state.route);
         const otherLine = other && routeLegs(other).filter(l => l.layer === layer)[nth]?.points;
         const altParts = otherLine && JSON.stringify(otherLine) !== JSON.stringify(leg.points) ? [otherLine] : null;
         const highlight = {};
-        if (layerOf(state.route.from) === layer) highlight.from = state.route.from.id;
-        if (layerOf(state.route.to)   === layer) highlight.to   = state.route.to.id;
+        // Начало и цель – только на своих шагах: на другом заходе на тот же
+        // этаж линия к ним не ведёт.
+        const layers = state.legs.map(l => l.layer);
+        if (layers.indexOf(layerOf(state.route.from)) === idx) highlight.from = state.route.from.id;
+        if (layers.lastIndexOf(layerOf(state.route.to)) === idx) highlight.to = state.route.to.id;
         map.hidePopup();
         poisOf(layer).then(pois => renderer.show({
             svgUrl: layerSvgUrl(layer),
@@ -514,14 +522,17 @@ function renderRoute(params) {
 
     function selectVariant(variant) {
         const layer = state.legs[state.activeIdx]?.layer;
+        const nth = layer ? visitOf(state.legs, state.activeIdx) : 0;
         applyRoute(variant);
         analyticsEvent('nav_route_variant_selected', null, {
             navFrom: variant.from.id,
             navTo: variant.to.id,
             navVertical: variant.vertical,
         });
-        // Этаж, который сейчас открыт, остаётся, если новый маршрут через него идёт.
-        showLayer(Math.max(0, state.legs.findIndex(leg => leg.layer === layer)));
+        // Этаж, который сейчас открыт, остаётся, если новый маршрут через него идёт:
+        // тот же по счёту заход на него, иначе первый.
+        const same = state.legs.filter(leg => leg.layer === layer);
+        showLayer(Math.max(0, state.legs.indexOf(same[nth] ?? same[0])));
     }
 
     function showPointName(input, id) {

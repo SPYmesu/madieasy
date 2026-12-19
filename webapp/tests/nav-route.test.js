@@ -47,9 +47,9 @@ test('лестница по этажу на шаг склеивается в о�
 });
 
 test('спуск и маршрут без смены этажа', () => {
-    const down = layerHints({ from: { building: 'lab', floor: 5 }, to: { displayName: '101л' }, steps: [walk('lab', 5, 3), vertical('stairs', 'lab', 5, 1), walk('lab', 1, 2)] });
+    const down = layerHints({ from: { building: 'lab', floor: 5 }, to: { displayName: '101л', building: 'lab', floor: 1 }, steps: [walk('lab', 5, 3), vertical('stairs', 'lab', 5, 1), walk('lab', 1, 2)] });
     assert.equal(down['lab:5'].key, 'navStepStairsDown');
-    const flat = layerHints({ from: { building: 'glk', floor: 2 }, to: { displayName: '212' }, steps: [walk('glk', 2, 0.2)] });
+    const flat = layerHints({ from: { building: 'glk', floor: 2 }, to: { displayName: '212', building: 'glk', floor: 2 }, steps: [walk('glk', 2, 0.2)] });
     assert.deepEqual(flat, { 'glk:2': { kind: 'walk', key: 'navStepArrive', params: { m: 1, room: '212' } } });
 });
 
@@ -102,4 +102,30 @@ test('часть слоя, которой нет в шагах, не теряе�
     const b = [[50, 0], [60, 0]];
     const legs = routeLegs({ from: { building: 'glk', floor: 1 }, to: { displayName: '101' }, steps: [walk('glk', 1, 5)], polylineByFloor: { 'glk:1': a }, polylineSegmentsByFloor: { 'glk:1': [a, b] } });
     assert.deepEqual(legs.map(leg => leg.points), [a, b]);
+});
+
+test('двором ко входу и сразу на лестницу: заход на этаж входа – свой шаг, лишнего в конце нет', () => {
+    const out = [[0, 0], [10, 0]];
+    const back = [[50, 0], [60, 0]];
+    const top = [[60, 0], [60, 5]];
+    const legs = routeLegs({
+        from: { building: 'glk', floor: 1 },
+        to: { displayName: '403', building: 'glk', floor: 4 },
+        steps: [walk('glk', 1, 10), walk(null, null, 40, true), walk('glk', 1, 5, true), vertical('stairs', 'glk', 1, 4), walk('glk', 4, 5)],
+        polylineByFloor: { 'glk:1': out, campus: [[0, 0], [9, 9]], 'glk:4': top },
+        polylineSegmentsByFloor: { 'glk:1': [out, back] },
+    });
+    assert.deepEqual(legs.map(leg => leg.layer), ['glk:1', 'campus', 'glk:1', 'glk:4']);
+    assert.equal(legs[1].hint.key, 'navStepYard');
+    assert.equal(legs[2].hint.key, 'navStepStairsUp');
+});
+
+test('старт прямо у лестницы: подсказка подъёма достаётся первому показанному шагу', () => {
+    const legs = routeLegs({
+        from: { building: 'glk', floor: 1 },
+        to: { displayName: '403', building: 'glk', floor: 4 },
+        steps: [vertical('stairs', 'glk', 1, 2), vertical('stairs', 'glk', 2, 4), walk('glk', 4, 5)],
+        polylineByFloor: { 'glk:1': [[5, 5]], 'glk:2': [[5, 5], [5, 9]], 'glk:4': [[5, 5], [20, 5]] },
+    });
+    assert.deepEqual(legs.map(leg => [leg.layer, leg.hint.key]), [['glk:2', 'navStepStairsUp'], ['glk:4', 'navStepArrive']]);
 });

@@ -52,22 +52,27 @@ export function routeLegs(route) {
         visits.push({ layer, part: seen[layer], hint: null });
     };
     const put = (hint) => { visits.at(-1).hint ??= hint; };
+    // Пешком на другой слой: подсказка уходящему шагу и новый шаг.
+    const move = (next, building) => {
+        const layer = visits.at(-1).layer;
+        if (next === layer) return;
+        if (next === 'campus') put({ kind: 'walk', key: 'navStepToYard', params: { m: m() } });
+        else if (layer === 'campus') put({ kind: 'walk', key: 'navStepYard', params: { m: m(), building } });
+        else put({ kind: 'walk', key: 'navStepWalk', params: { m: m() } });
+        enter(next);
+        meters = 0;
+        lastVertical = null;
+    };
 
     enter(layerOf(route.from));
     for (const step of route.steps || []) {
-        const layer = visits.at(-1).layer;
         if (step.kind === 'walk') {
-            const next = step.outdoor || !step.building ? 'campus' : `${step.building}:${step.floor}`;
-            if (next !== layer) {
-                if (next === 'campus') put({ kind: 'walk', key: 'navStepToYard', params: { m: m() } });
-                else if (layer === 'campus') put({ kind: 'walk', key: 'navStepYard', params: { m: m(), building: step.building } });
-                else put({ kind: 'walk', key: 'navStepWalk', params: { m: m() } });
-                enter(next);
-                meters = 0;
-                lastVertical = null;
-            }
+            move(step.outdoor || !step.building ? 'campus' : `${step.building}:${step.floor}`, step.building);
             meters += step.lengthM || 0;
         } else if (step.kind === 'stairs' || step.kind === 'elevator') {
+            // Двором ко входу и сразу на лестницу: шаги последний метр числят
+            // за двором, а линия – за этажом входа.
+            move(`${step.building}:${step.fromFloor}`, step.building);
             const up = step.toFloor > step.fromFloor;
             if (lastVertical && lastVertical.kind === step.kind && lastVertical.up === up && meters < 3) {
                 lastVertical.params.floor = step.toFloor;
@@ -80,6 +85,7 @@ export function routeLegs(route) {
             meters = 0;
         }
     }
+    move(layerOf(route.to), route.to.building);
     put({ kind: 'walk', key: 'navStepArrive', params: { m: m(), room: route.to.displayName } });
     for (const v of visits) delete v.hint?.up;
 
@@ -90,9 +96,16 @@ export function routeLegs(route) {
             if (!visits.some(v => v.layer === layer && v.part === part)) visits.push({ layer, part, hint: null });
         });
     }
+    // Подсказка шага без линии (старт прямо у лестницы) переходит к следующему.
+    let carry = null;
     return visits
         .map(({ layer, part, hint }) => ({ layer, points: partsOf(route, layer)[part], hint }))
-        .filter(leg => hasMeaningfulPolyline(leg.points));
+        .filter(leg => {
+            if (!hasMeaningfulPolyline(leg.points)) { carry ??= leg.hint; return false; }
+            leg.hint ??= carry;
+            carry = null;
+            return true;
+        });
 }
 
 /**
