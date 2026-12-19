@@ -38,6 +38,8 @@ class ZaochRepository(
     private var index: ZaochIndex? = null
     private val tables = mutableMapOf<String, Map<String, ZaochTable>>()
     private var fullNames: Map<String, String>? = null
+    // Свой замок: запрос ФИО держит его до ответа, и висящий не должен задерживать индекс.
+    private val fullNamesMutex = Mutex()
 
     suspend fun getIndex(): ZaochIndex = mutex.withLock {
         index ?: repoJson.decodeFromString<ZaochIndex>(
@@ -49,7 +51,7 @@ class ZaochRepository(
      * Полные ФИО преподавателей с madi.ru: ключ `normalizeTeacherKey` → ФИО.
      * Неудачный запрос не запоминаем — спросим при следующем списке.
      */
-    suspend fun getTeacherFullNames(): Map<String, String> = mutex.withLock {
+    suspend fun getTeacherFullNames(): Map<String, String> = fullNamesMutex.withLock {
         fullNames ?: repoJson.decodeFromString<Map<String, String>>(
             client.get("$origin/api/teachers/full-names").bodyAsText()
         ).also { fullNames = it }
