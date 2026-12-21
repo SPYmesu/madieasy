@@ -43,10 +43,59 @@ function cloudUsable() {
     return hasCloud && cloud != null && !cloudIsDead;
 }
 
+// Ключи, записанные или удалённые только локально, пока облако было мертво.
+// Хранятся в localStorage: в следующей сессии облако живое, но его значение
+// старше – без флага оно бы затёрло более свежее локальное.
+const DIRTY_KEY = 'app.cloudDirty';
+
+function dirtyKeys() {
+    try { return new Set(JSON.parse(localStorage.getItem(DIRTY_KEY)) || []); } catch { return new Set(); }
+}
+
+function setDirty(key, on) {
+    // Без облака в принципе зеркалу не с чем расходиться.
+    if (!hasCloud || cloud == null) return;
+    const keys = dirtyKeys();
+    if (on === keys.has(key)) return;
+    if (on) keys.add(key); else keys.delete(key);
+    try { localStorage.setItem(DIRTY_KEY, JSON.stringify([...keys])); } catch {}
+}
+
+/**
+ * Ключ менялся без облака: локальное значение (или его отсутствие) новее.
+ * Досылаем его в облако; не вышло – всё равно отдаём локальное.
+ */
+async function syncDirty(key) {
+    let local = null;
+    try { local = localStorage.getItem(key); } catch {}
+    try {
+        if (local != null) await cloud.setItem(key, local); else await cloud.removeItem(key);
+        // Пока шёл запрос, ключ могли переписать без облака – тогда флаг ещё нужен.
+        let now = null;
+        try { now = localStorage.getItem(key); } catch {}
+        if (now === local) setDirty(key, false);
+    } catch (e) {
+        markCloudDead(e);
+    }
+    return local;
+}
+
 export const store = {
+    /**
+     * Досылает все отложенные ключи. Удалённые куски JSON никто больше не читает,
+     * через get они бы так и висели в облаке, занимая его лимит ключей.
+     */
+    async flushDirty() {
+        for (const key of dirtyKeys()) {
+            if (!cloudUsable()) return;
+            await syncDirty(key);
+        }
+    },
+
     async get(key) {
         if (cloudUsable()) {
             try {
+                if (dirtyKeys().has(key)) return await syncDirty(key);
                 const value = await cloud.getItem(key);
                 // Пусто в облаке — смотрим зеркало: в прошлой сессии облако могло
                 // отвалиться, и запись (выбор группы, заметки) ушла только сюда.
@@ -63,12 +112,14 @@ export const store = {
             try {
                 await cloud.setItem(key, value);
                 try { localStorage.setItem(key, value); } catch {}
+                setDirty(key, false);
                 return;
             } catch (e) {
                 markCloudDead(e);
             }
         }
         try { localStorage.setItem(key, value); } catch {}
+        setDirty(key, true);
     },
 
     /** Убирает и сам ключ, и все его куски. */
@@ -158,10 +209,13 @@ async function writeChunks(s, key, raw) {
 
 /** Удаление одного конкретного ключа, без разбора кусков. */
 async function removeRaw(key) {
+    let removedFromCloud = false;
     if (cloudUsable()) {
-        try { await cloud.removeItem(key); } catch (e) { markCloudDead(e); }
+        try { await cloud.removeItem(key); removedFromCloud = true; } catch (e) { markCloudDead(e); }
     }
     try { localStorage.removeItem(key); } catch {}
+    // Облако не тронуто – ключ там остался, и в следующей сессии воскреснет.
+    setDirty(key, !removedFromCloud);
 }
 
 /**

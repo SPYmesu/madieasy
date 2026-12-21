@@ -299,7 +299,9 @@ export function button({ label, onClick, kind = 'primary', disabled }) {
  */
 export function segmented(options, selected, onSelect) {
     return el('div.segmented', null, ...options.map(([value, label]) =>
-        el(`div.segment${value === selected ? '.active' : ''}`, { onClick: () => onSelect(value) }, label)));
+        el(`button.segment${value === selected ? '.active' : ''}`, {
+            type: 'button', 'aria-pressed': String(value === selected), onClick: () => onSelect(value),
+        }, label)));
 }
 
 /**

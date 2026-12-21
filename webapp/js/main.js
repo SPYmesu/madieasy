@@ -99,6 +99,7 @@ async function bootSettings() {
     }
     if (subject) appState.selectedSubject.set(subject);
     appState.selectedGroup.set(deriveGroup(subject));
+    store.flushDirty().catch(() => {});
 
     // Сохраняем в store на каждое изменение.
     appState.settings.subscribe(v => store.setJson(STORE_KEYS.settings, v));

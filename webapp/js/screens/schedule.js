@@ -40,6 +40,8 @@ let autoSetupTriedFor = null;
 const LONG_PRESS_MS = 450;
 const SWIPE_THRESHOLD_PX = 60;
 const PAGE_ANIM_MS = 280;
+// В RTL соседние дни меняются местами: следующий день слева (см. .day-pager-track).
+const isRtl = () => document.documentElement.dir === 'rtl';
 // Свайп по полосе недели длиннее этого — соседняя неделя.
 const WEEK_SWIPE_PX = 48;
 
@@ -519,11 +521,11 @@ export async function renderSchedule() {
         const s = currentStrings();
         if (state.loading && !subjectDataReady()) return el('div.center-pad', null, spinner());
         if (state.error && !subjectDataReady()) {
-            return emptyState({
+            return withDayEvents(emptyState({
                 title: t('loadingError'),
                 subtitle: state.error,
                 action: button({ label: t('retry'), onClick: () => loadAll(true) }),
-            });
+            }), date);
         }
         const status = resolveDayStatus(date, state.academicCalendar);
         const pageWeekType = weekTypeForDate(today, date, state.weekType, state.weekCalendar);
@@ -598,11 +600,11 @@ export async function renderSchedule() {
             return el('div.center-pad', null, spinner());
         }
         if (state.error && !state.schedule) {
-            return emptyState({
+            return withDayEvents(emptyState({
                 title: t('loadingError'),
                 subtitle: state.error,
                 action: button({ label: t('retry'), onClick: () => loadAll(true) }),
-            });
+            }), date);
         }
 
         const status = resolveDayStatus(date, state.academicCalendar);
@@ -704,7 +706,7 @@ export async function renderSchedule() {
         }
 
         pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
-        pagerTrack.style.transform = direction > 0
+        pagerTrack.style.transform = (direction > 0) !== isRtl()
             ? 'translateX(-66.6666%)'
             : 'translateX(0)';
 
@@ -807,7 +809,7 @@ export async function renderSchedule() {
             if (!tracking) return;
             tracking = false;
             if (Math.abs(dx) > SWIPE_THRESHOLD_PX) {
-                animateTo(addDays(pivot, dx < 0 ? 1 : -1));
+                animateTo(addDays(pivot, (dx < 0) !== isRtl() ? 1 : -1));
             } else {
                 pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
                 pagerTrack.style.transform = 'translateX(-33.3333%)';

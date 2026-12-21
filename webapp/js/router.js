@@ -89,7 +89,9 @@ export function switchTab(tab) {
 /** Новый корень вкладки (сменили действие кнопки в центре). */
 export function resetTab(tab, hash) {
     tabs.setRoot(tab, hash);
+    // Не текущая вкладка: show() не вызовется, а перезагрузка иначе вернёт старый корень.
     if (tabs.tab === tab) show(tabs.select(tab));
+    else try { sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs)); } catch {}
 }
 
 /** Экран сам уточнил свой адрес (маршрут навигатора) — без перерисовки. */

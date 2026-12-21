@@ -60,7 +60,8 @@ export async function renderGroupSelection() {
     }
 
     function groupCard(g) {
-        return el('div.card.clickable.group-card', {
+        return el('button.card.clickable.group-card', {
+            type: 'button',
             onClick: () => {
                 try { analyticsEvent('group_selected', 'GroupSelection', { groupName: g.name, extramural: g.isExtramural }); } catch {}
                 appState.selectedSubject.set(g.isExtramural
@@ -69,7 +70,7 @@ export async function renderGroupSelection() {
                 navigate('#/schedule', { replace: true });
             },
         },
-            el('div.group-card-col', null,
+            el('span.group-card-col', null,
                 el('span.group-name', null, g.name),
                 g.isExtramural ? el('span.group-sub', null, t('educationExtramural')) : null,
             ),
@@ -77,7 +78,8 @@ export async function renderGroupSelection() {
     }
 
     function teacherCard(teacher) {
-        return el('div.card.clickable.group-card', {
+        return el('button.card.clickable.group-card', {
+            type: 'button',
             onClick: () => {
                 try { analyticsEvent('teacher_selected', 'GroupSelection', { teacher: teacher.displayName }); } catch {}
                 appState.selectedSubject.set({
@@ -97,7 +99,9 @@ export async function renderGroupSelection() {
         if (state.loading) {
             loader.style.display = '';
             listEl.style.display = 'none';
-        } else if (state.error) {
+        } else if (state.error && !(isTeacher() ? state.teachersLoaded : state.groups.length)) {
+            // Ошибка относится к последней загрузке; у роли, чей список уже
+            // есть, она его не прячет (ошибка преподавателей – группы на месте).
             loader.style.display = 'none';
             listEl.style.display = 'none';
             errorBox.appendChild(emptyState({
@@ -151,7 +155,7 @@ export async function renderGroupSelection() {
         placeholder: t('searchGroupHint'),
         onInput: (v) => {
             state.query = v;
-            if (!state.loading && !state.error) rerenderList();
+            if (!state.loading) rerenderList();
         },
     });
 

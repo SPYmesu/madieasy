@@ -93,7 +93,8 @@ export async function renderTeacherSearch(params) {
     }
 
     function makeTeacherCard(teacher, isFav) {
-        return el('div.card.clickable.group-card', {
+        return el('button.card.clickable.group-card', {
+            type: 'button',
             onClick: () => navigate(teacherHref(teacher)),
         },
             isFav ? el('span.fav-star', null, icons.star()) : null,
