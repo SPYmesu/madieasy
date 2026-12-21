@@ -57,6 +57,9 @@ class ZaochRepository(
         ).also { fullNames = it }
     }
 
+    /** Забыть индекс и таблицы: «Обновить» должно сходить в сеть, а не отдать память. */
+    suspend fun invalidate() = mutex.withLock { index = null; tables.clear() }
+
     /** Все таблицы секции за период: ключ (группа/препод) → таблица. */
     suspend fun getTables(section: String, period: String): Map<String, ZaochTable> {
         val key = "${section}_$period"
@@ -67,18 +70,25 @@ class ZaochRepository(
         return loaded
     }
 
-    /** Уникальные ключи секции по обоим периодам (для списков выбора). */
-    private suspend fun keysOf(section: String): List<String> {
-        val periods = getIndex().sections[section]?.periods ?: return emptyList()
-        return periods.values.flatten().distinct()
+    /**
+     * Уникальные ключи секций по обоим периодам (для списков выбора). Ключ может
+     * быть только в сессионной секции, поэтому к основной добавляются неустаревшие остальные.
+     */
+    private suspend fun keysOf(sections: List<String>): List<String> {
+        val index = getIndex()
+        val today = su.spyme.madieasy.data.model.madiToday()
+        // Основная секция – всегда: пока новый год не выложен, список выбора не пустеет.
+        return sections.filterIndexed { i, s -> i == 0 || !index.isStale(s, today) }
+            .flatMap { index.sections[it]?.periods?.values?.flatten().orEmpty() }
+            .distinct()
             .sortedBy { su.spyme.madieasy.data.model.ruSortKey(it) }
     }
 
-    /** Заочные группы (секция 17). */
-    suspend fun getGroupKeys(): List<String> = keysOf(ZAOCH_GROUP_SECTIONS.first())
+    /** Заочные группы (секции 17 и 18). */
+    suspend fun getGroupKeys(): List<String> = keysOf(ZAOCH_GROUP_SECTIONS)
 
-    /** Заочные преподаватели (секция 15). */
-    suspend fun getTeacherKeys(): List<String> = keysOf(ZAOCH_TEACHER_SECTIONS.first())
+    /** Заочные преподаватели (секции 15 и 16). */
+    suspend fun getTeacherKeys(): List<String> = keysOf(ZAOCH_TEACHER_SECTIONS)
 
     /**
      * Все заочные пары ключа по указанным секциям и обоим периодам.
