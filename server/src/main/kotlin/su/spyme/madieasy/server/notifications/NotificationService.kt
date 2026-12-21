@@ -83,6 +83,9 @@ class NotificationService(
             ?: (now - 60.seconds)
         lastWindowEnd = now + 5.seconds
         if (users.isEmpty()) return
+        // Самое раннее не доставленное: следующее окно начинаем до него, иначе строгое
+        // «срабатывание > from» отбросит его, и повтор не случится.
+        var failedFrom: Instant? = null
         val weekType = runCatching { madi.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
         val weekCalendar = runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList())
         for ((userId, saved) in users) {
@@ -94,7 +97,7 @@ class NotificationService(
                 if (schedule.days.isEmpty()) {
                     madi.getGroups().firstOrNull { it.name == state.group.name && it.id != state.group.id }?.let { fresh ->
                         state = state.copy(group = fresh)
-                        io { store.put(userId, state) }
+                        io { store.updateGroup(userId, fresh) }
                         schedule = madi.getSchedule(fresh.id)
                     }
                 }
@@ -109,12 +112,17 @@ class NotificationService(
                         TelegramBot.SendResult.FORBIDDEN -> io { store.delete(userId) }
                         // Не дошло (лимит, сеть, 5xx): отметку снимаем, и следующий тик
                         // в пределах окна отправит уведомление снова.
-                        TelegramBot.SendResult.FAILED -> io { store.unmarkSent(userId, occurrenceId) }
+                        TelegramBot.SendResult.FAILED -> {
+                            io { store.unmarkSent(userId, occurrenceId) }
+                            val before = Instant.fromEpochMilliseconds(n.triggerAtMillis - 1)
+                            failedFrom = failedFrom?.let { minOf(it, before) } ?: before
+                        }
                         TelegramBot.SendResult.OK -> Unit
                     }
                 }
             }.onFailure { log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}") }
         }
+        failedFrom?.let { f -> lastWindowEnd = lastWindowEnd?.let { minOf(it, f) } ?: f }
         if (now.epochSeconds / 60 % 60 == 0L) io { store.cleanupSent() }
     }
 

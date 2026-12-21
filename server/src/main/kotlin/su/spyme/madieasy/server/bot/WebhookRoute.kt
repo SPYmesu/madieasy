@@ -651,6 +651,8 @@ internal fun formatScheduleMessage(
         DayStatus.Weekend, DayStatus.Regular -> Unit
     }
 
+    if (schedule == null) return "$header<p>Расписание сейчас не загрузилось, посмотри его в приложении.</p>"
+
     // Занятия на весь день из блока МАДИ «Полнодневные занятия»: «День самостоятельной работы» и т. п.
     val allDay = schedule?.allDayOn(date, weekType).orEmpty()
         .joinToString("") { "<p>🗓 Весь день: <b>${escape(it.title)}</b></p>" }
@@ -703,7 +705,7 @@ private fun examDay(date: LocalDate, exams: ExamScheduleState?): String = when (
     }
     is ExamScheduleState.NotYet -> "<p>${RU.examsAvailableFrom.replace("{date}", RU.dayMonth(exams.availableFrom))}</p>"
     ExamScheduleState.NoData -> "<p>${RU.dayStatusExamSessionStub}</p>"
-    null -> "<p>Расписание экзаменов сейчас не загрузилось — посмотри его в приложении.</p>"
+    null -> "<p>Расписание экзаменов сейчас не загрузилось, посмотри его в приложении.</p>"
 }
 
 /** Пары заочной группы на [date]; `null` — дат с парами впереди нет. */

@@ -19,6 +19,7 @@ import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.NotificationSettings
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.server.service.weekTypeCacheKey
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.offlineMadi
@@ -48,6 +49,7 @@ class NotificationServiceTest {
         override fun unmarkSent(userId: Long, occurrenceId: String) { sent.remove(userId to occurrenceId) }
         override fun delete(userId: Long): Int { deleted += userId; return 1 }
         override fun put(userId: Long, state: NotificationState) = 1
+        override fun updateGroup(userId: Long, group: Group) = 1
         override fun cleanupSent() = 0
     }
 
@@ -66,7 +68,7 @@ class NotificationServiceTest {
 
     private fun service(store: MemoryStore, telegram: FakeTelegram): NotificationService {
         val cache = CacheService(SimpleMeterRegistry())
-        cache.seed("weekType", WeekType.UNKNOWN)
+        cache.seed(weekTypeCacheKey(), WeekType.UNKNOWN)
         cache.seed("weekCalendar", emptyList<su.spyme.madieasy.data.model.WeekCalendarEntry>())
         cache.seed("schedule:${group.id}", schedule)
         val bot = TelegramBot(telegram.client, "123456:Z9_TEST_NONEXISTENT", "https://example.invalid", SimpleMeterRegistry())
@@ -86,7 +88,8 @@ class NotificationServiceTest {
         service.tick(moscow(9, 25))
         assertEquals(1, sendCalls(telegram))
 
-        service.tick(moscow(9, 25, 30))
+        // Прод-цикл тикает раз в минуту: срабатывание 09:25 к этому моменту уже в прошлом.
+        service.tick(moscow(9, 26))
         assertEquals(2, sendCalls(telegram))
     }
 
