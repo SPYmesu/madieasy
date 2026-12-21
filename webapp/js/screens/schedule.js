@@ -73,12 +73,15 @@ export async function renderSchedule() {
         teacherExams: [],
     };
 
-    const subject = appState.selectedSubject.get();
+    const subject = appState.viewSubject.get() ?? appState.selectedSubject.get();
     if (!subject) {
         navigate('#/groups');
         return el('div');
     }
     const isGroup = subject.kind === 'group';
+    // Чужая группа из ссылки бота рисуется как обычная очная, но без побочных эффектов
+    // выбора: кэша расписания и календаря, автонастройки, переезда на новый id, смены года.
+    const viewOnly = isGroup && !!subject.view;
     const nonGroup = !isGroup;
     // Очная группа рендерится прежней логикой из state.schedule; заочка и
     // преподаватель — через subjectLessonsForDate по датам.
@@ -193,7 +196,7 @@ export async function renderSchedule() {
         const freqFiltered = day?.lessons?.filter(l => shouldShowLesson(l, pageWeekType)) ?? [];
         const dayIso = isoDayNumber(date);
         const weekStart = epochDays(startOfWeek(date));
-        const pins = pinsFor(noteOwner(appState.selectedSubject.get()));
+        const pins = pinsFor(noteOwner(subject));
         const lessons = applyPinRotation(freqFiltered, pins, weekStart, dayIso);
         const allDay = (day?.allDay || []).filter(a => shouldShowLesson(a, pageWeekType));
         return { freqFiltered, lessons, allDay, pins, weekStart, dayIso };
@@ -249,7 +252,7 @@ export async function renderSchedule() {
                 ),
             );
         }
-        if (isGroup && !state.academicCalendar) {
+        if (isGroup && !viewOnly && !state.academicCalendar) {
             bannerHostEl.appendChild(
                 el('div.banner.banner-info.clickable', {
                     onClick: () => navigate('#/settings/calendar/setup'),
@@ -307,6 +310,7 @@ export async function renderSchedule() {
     }
 
     function recomputeYearTransition() {
+        if (viewOnly) return;
         state.yearTransitionPrompt = detectYearTransition({
             today,
             currentGroup: selectedGroup,
@@ -349,7 +353,7 @@ export async function renderSchedule() {
 
     /** Страница без списка пар: свои события и «+» под ней. */
     function withDayEvents(page, date) {
-        const events = eventsFor(noteOwner(appState.selectedSubject.get()), date);
+        const events = eventsFor(noteOwner(subject), date);
         page.appendChild(el('div.day-events', null,
             ...events.map(e => dayEventCard(e, date, DEFAULT_NAV_FROM)),
             addEventButton(date),
@@ -362,7 +366,7 @@ export async function renderSchedule() {
      * перед парой, которая начинается позже них, `finish()` — оставшиеся и «+».
      */
     function dayEventsInList(list, date, lessons) {
-        const events = eventsFor(noteOwner(appState.selectedSubject.get()), date);
+        const events = eventsFor(noteOwner(subject), date);
         let shown = 0;
         const put = e => list.appendChild(
             dayEventCard(e, date, pickNavFromForEvent(eventStartMinutes(e), e.room, lessons)));
@@ -502,7 +506,7 @@ export async function renderSchedule() {
         );
 
         const openSheet = () => openLessonSheet({
-            lesson, date, conflicts, pins: pinsFor(noteOwner(appState.selectedSubject.get())),
+            lesson, date, conflicts, pins: pinsFor(noteOwner(subject)),
         });
         let longPressedAt = 0;
         attachLongPress(card, () => { longPressedAt = Date.now(); openSheet(); });
@@ -564,7 +568,7 @@ export async function renderSchedule() {
 
     function subjectLessonList(date, lessons) {
         const s = currentStrings();
-        const owner = noteOwner(appState.selectedSubject.get());
+        const owner = noteOwner(subject);
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
         const dayIso = isoDayNumber(date);
@@ -635,7 +639,7 @@ export async function renderSchedule() {
             return withDayEvents(page, date);
         }
 
-        const owner = noteOwner(appState.selectedSubject.get());
+        const owner = noteOwner(subject);
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
         // Как в мобилке: подсказку "Через N" получает только первая ещё не начавшаяся пара.
@@ -939,7 +943,7 @@ export async function renderSchedule() {
     // Складываем то, что показываем, чтобы следующий заход начался
     // мгновенно и пережил отсутствие сети. Запись не ждём.
     function cacheSchedule() {
-        if (!isGroup || !(state.schedule?.days || []).length) return;
+        if (!isGroup || viewOnly || !(state.schedule?.days || []).length) return;
         store.setJson(CACHE_KEYS.schedule, {
             groupId: selectedGroup.id,
             schedule: state.schedule,
@@ -961,6 +965,12 @@ export async function renderSchedule() {
         });
     }
 
+    // Показать вместо чужой группы из ссылки свою: выбор не менялся, экран просто строится заново.
+    function leaveView() {
+        appState.viewSubject.set(null);
+        navigate('#/schedule', { replace: true });
+    }
+
     async function loadAll(force = false) {
         if (nonGroup) return loadSubjectData();
         state.loading = true;
@@ -978,7 +988,8 @@ export async function renderSchedule() {
         // обновляем в фоне — как loadFromCacheOrFetch в мобилке. Пустое
         // расписание за кэш не считаем: обычно оно осталось от мёртвого
         // id группы, и чинит его только поход в сеть.
-        const cachedSchedule = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
+        // Кэш хранит расписание своей группы – у чужой его нет.
+        const cachedSchedule = viewOnly ? null : await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
         const hasUsableCache = !!cachedSchedule
             && cachedSchedule.groupId === selectedGroup.id
             && (cachedSchedule.schedule?.days || []).length > 0;
@@ -1020,7 +1031,20 @@ export async function renderSchedule() {
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
             state.stale = picked.stale;
             cacheSchedule();
+            if (viewOnly) {
+                // Ссылка принесла только id: имя берём из справочника, а id, которого в нём нет
+                // и расписание пустое, не показываем – возвращаем свою группу.
+                const found = state.allGroups.find(g => g.id === subject.id);
+                if (found?.name) {
+                    subject.name = found.name;
+                    titleEl.textContent = found.name;
+                } else if (!(state.schedule?.days || []).length) {
+                    leaveView();
+                    return;
+                }
+            }
         } catch (e) {
+            if (viewOnly) { if (!disposed) leaveView(); return; }
             // Сеть отвалилась, но кэш уже нарисован — вместо экрана ошибки
             // оставляем его и подписываем плашкой, от какого он числа.
             // ApiError — сервер ответил, но МАДИ нет; иначе не дошёл запрос.
@@ -1042,7 +1066,7 @@ export async function renderSchedule() {
         // Сохранённый id мог протухнуть — ищем свою группу по имени в
         // свежем списке, иначе человек видит «нет занятий».
         // Кэш при пустом ответе остаётся на экране, но это тоже повод проверить id.
-        if (isGroup && (!(state.schedule?.days || []).length || state.stale)) {
+        if (!viewOnly && (!(state.schedule?.days || []).length || state.stale)) {
             const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
             if (fresh && fresh.id !== selectedGroup.id) {
                 appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
@@ -1074,7 +1098,7 @@ export async function renderSchedule() {
         // Один заход на группу за сессию: если МАДИ данных не отдаёт,
         // иначе три запроса уходили бы на каждое открытие расписания
         // (мобилка помнит попытку в autoSetupAttemptedForGroup).
-        if (force || autoSetupTriedFor === selectedGroup.name) return;
+        if (force || viewOnly || autoSetupTriedFor === selectedGroup.name) return;
         autoSetupTriedFor = selectedGroup.name;
 
         const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
@@ -1120,10 +1144,11 @@ export async function renderSchedule() {
 
     weekTypeTextEl = el('span');
     // Числитель/знаменатель — только у очной группы.
+    const titleEl = el('div', null, subjectTitle);
     const titleNode = nonGroup
-        ? el('div', null, el('div', null, subjectTitle))
+        ? el('div', null, titleEl)
         : el('div', null,
-            el('div', null, subjectTitle),
+            titleEl,
             el('div.topbar-title-sub', null, weekTypeTextEl),
         );
     const homeBtn = iconButton({

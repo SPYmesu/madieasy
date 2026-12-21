@@ -96,7 +96,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
             sheet.appendChild(el('button.lesson-sheet-action.action-danger', {
                 onClick: async () => {
                     await unpinLesson(existingPin.weekStartEpochDays, dayIso, lesson.time,
-                        noteOwner(appState.selectedSubject.get()));
+                        noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get()));
                     close();
                 },
             }, t('unpinLesson')));
@@ -108,7 +108,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
                         dayOfWeekIso: dayIso,
                         timeSlot: lesson.time,
                         pinnedSubject: lesson.subject,
-                        owner: noteOwner(appState.selectedSubject.get()),
+                        owner: noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get()),
                     });
                     close();
                 },
@@ -118,7 +118,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
 }
 
 function openNoteDialog({ lesson, date }) {
-    const owner = noteOwner(appState.selectedSubject.get());
+    const owner = noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get());
     const existing = findNote(owner, lesson.subject, date);
     // Новая заметка — на эту дату: чаще пишут «сдать реферат», чем то, что
     // повторяется каждую неделю.
@@ -205,7 +205,7 @@ export function openDayEventDialog({ date, event = null }) {
             if (!text) { textarea.focus(); return; }
             await saveEvent({
                 id: event?.id ?? Date.now(),
-                owner: event?.owner ?? noteOwner(appState.selectedSubject.get()),
+                owner: event?.owner ?? noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get()),
                 date: isoDate(date),
                 time: `${hours.value}:${minutes.value}`,
                 text,

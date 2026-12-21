@@ -61,6 +61,10 @@ export const appState = {
     // первом показе открывается на ней, а не на сегодня. Одноразовая —
     // экран расписания её забирает и сбрасывает. Не сохраняется.
     openDate:        atom(null),
+    // Чужая группа из ссылки бота, открытая на время: `{ kind: 'group', id, name, view: true }`.
+    // Расписание показывает её вместо выбранного субъекта, но свой выбор, кэш и заметки
+    // не трогает. Сбрасывается при уходе с расписания. Не сохраняется.
+    viewSubject:     atom(null),
 };
 
 const STORE_KEYS = {
@@ -371,15 +375,20 @@ async function main() {
     let deepLink = shared ? null : startParam();
     const dated = /^d(\d{4})(\d{2})(\d{2})-/.exec(deepLink || '');
     if (dated) deepLink = deepLink.slice(dated[0].length);
-    // Группа из ссылки: выставляем, если своей ещё нет. Дату применяем,
-    // только если в итоге выбрана именно эта группа — иначе человек из
-    // другой группы увидел бы своё расписание на чужую дату.
+    // Группа из ссылки: выставляем, если своей ещё нет; если своя другая – показываем
+    // ссылочную на время, не меняя домашнюю. Дату применяем, только если на экране
+    // именно эта группа – иначе человек из другой группы увидел бы своё расписание
+    // на чужую дату.
     let linked = null;
     if (deepLink && deepLink.startsWith('group-')) {
         const id = parseInt(deepLink.slice('group-'.length), 10);
         if (Number.isFinite(id)) {
             linked = s => s?.kind === 'group' && s.id === id;
-            if (!appState.selectedSubject.get()) appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
+            const own = appState.selectedSubject.get();
+            if (!own) appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
+            // Имя-заглушка: справочник групп экран расписания грузит сам, подставит имя
+            // и вернёт свою группу, если такого id нет. Старт его не ждёт.
+            else if (!linked(own)) appState.viewSubject.set({ kind: 'group', id, name: '#' + id, view: true });
         }
     }
     // Заочная группа со страницы /raspisanie: имя кириллическое, а Telegram
@@ -394,7 +403,7 @@ async function main() {
             }
         } catch { /* битая ссылка — открываем как обычно */ }
     }
-    if (dated && linked?.(appState.selectedSubject.get())) {
+    if (dated && linked?.(appState.viewSubject.get() ?? appState.selectedSubject.get())) {
         const date = new Date(+dated[1], +dated[2] - 1, +dated[3]);
         if (date.getDate() === +dated[3]) appState.openDate.set(date);
     }
@@ -415,6 +424,8 @@ async function main() {
     startNotificationSync();
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
+    // Чужая группа из ссылки живёт, пока открыто расписание; ушёл – вернётся своя.
+    onBeforeRoute(route => { if (!['/', '/schedule'].includes(route.path)) appState.viewSubject.set(null); });
     initTabBar();
     initRouter();
     // Гость, попавший на /nav по QR, группы не выбирал — лезть за
