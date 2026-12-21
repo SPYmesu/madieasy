@@ -44,11 +44,11 @@ export async function renderExamSchedule() {
                 render();
             }
         }
-        // Пересдачи — с нашего сервера, не с МАДИ; не ответил — блока просто нет.
-        api.retakes({ group: selectedGroup.name }).then(list => {
-            retakes = list || [];
+        // Пересдачи с нашего сервера, не с МАДИ. Не ответил (503): «недоступны», а не «пересдач нет».
+        api.retakes({ group: selectedGroup.name }).then(list => list || [], () => null).then(list => {
+            retakes = list;
             if (!loading) render();
-        }).catch(() => {});
+        });
         try {
             state = await api.exams(selectedGroup.id);
         } catch (e) {

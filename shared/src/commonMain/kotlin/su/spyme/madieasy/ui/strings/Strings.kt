@@ -633,6 +633,7 @@ fun stringsRu() = Strings(
         "kbNotFound" to "Вопрос не найден",
         "kbSimilar" to "Похожие вопросы",
         "retakesTitle" to "Пересдачи",
+        "retakesUnavailable" to "Пересдачи сейчас недоступны",
     ),
     colorRoleNames = mapOf(
         "primary" to "Акцент",
@@ -1083,6 +1084,7 @@ fun stringsEn() = Strings(
         "kbNotFound" to "Question not found",
         "kbSimilar" to "Similar questions",
         "retakesTitle" to "Retakes",
+        "retakesUnavailable" to "Retakes are unavailable right now",
     ),
     colorRoleNames = mapOf(
         "primary" to "Accent",
@@ -1533,6 +1535,7 @@ fun stringsAr() = Strings(
         "kbNotFound" to "السؤال غير موجود",
         "kbSimilar" to "أسئلة مشابهة",
         "retakesTitle" to "إعادة الامتحانات",
+        "retakesUnavailable" to "إعادة الامتحانات غير متاحة حاليًا",
     ),
     colorRoleNames = mapOf(
         "primary" to "اللون المميز",
@@ -1983,6 +1986,7 @@ fun stringsFr() = Strings(
         "kbNotFound" to "Question introuvable",
         "kbSimilar" to "Questions similaires",
         "retakesTitle" to "Rattrapages",
+        "retakesUnavailable" to "Les rattrapages sont indisponibles pour le moment",
     ),
     colorRoleNames = mapOf(
         "primary" to "Accent",
@@ -2438,6 +2442,7 @@ fun stringsPt() = Strings(
         "kbNotFound" to "Pergunta não encontrada",
         "kbSimilar" to "Perguntas semelhantes",
         "retakesTitle" to "Recuperações",
+        "retakesUnavailable" to "As recuperações estão indisponíveis no momento",
         "languagePt" to "Português",
     ),
     colorRoleNames = mapOf(

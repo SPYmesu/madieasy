@@ -59,8 +59,8 @@ class ExamScheduleViewModel(
     val loadFailed: StateFlow<Boolean> = _loadFailed
 
     /** Будущие пересдачи группы из графиков МАДИ — с нашего сервера, без кэша. */
-    private val _retakes = MutableStateFlow<List<Retake>>(emptyList())
-    val retakes: StateFlow<List<Retake>> = _retakes
+    private val _retakes = MutableStateFlow<List<Retake>?>(emptyList())
+    val retakes: StateFlow<List<Retake>?> = _retakes
 
     init {
         viewModelScope.launch {

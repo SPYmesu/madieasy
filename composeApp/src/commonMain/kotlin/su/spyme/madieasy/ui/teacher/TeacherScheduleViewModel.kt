@@ -73,8 +73,8 @@ class TeacherScheduleViewModel(
     }
 
     /** Будущие пересдачи преподавателя из графиков МАДИ — с нашего сервера. */
-    private val _retakes = MutableStateFlow<List<Retake>>(emptyList())
-    val retakes: StateFlow<List<Retake>> = _retakes
+    private val _retakes = MutableStateFlow<List<Retake>?>(emptyList())
+    val retakes: StateFlow<List<Retake>?> = _retakes
 
     private fun loadExams() {
         viewModelScope.launch { _retakes.value = AppDependencies.retakes(teacher = fullTimeName) }

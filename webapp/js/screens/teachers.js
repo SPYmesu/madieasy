@@ -154,6 +154,7 @@ export async function renderTeacherSchedule(params) {
     const state = {
         mode: 'schedule', // 'schedule' | 'exams'
         schedule: null,
+        retakes: [],   // null – график пересдач недоступен
         zaoch: [],
         exams: null,
         loaded: false,
@@ -242,8 +243,8 @@ export async function renderTeacherSchedule(params) {
     async function ensureExams() {
         if (state.mode !== 'exams' || state.exams || !hasFullTime) return;
         state.loading = true; render();
-        // Пересдачи — с нашего сервера; не ответил — блока просто нет.
-        api.retakes({ teacher: fullTimeName }).then(list => { state.retakes = list || []; render(); }).catch(() => {});
+        // Пересдачи с нашего сервера. Не ответил (503): «недоступны», а не «пересдач нет».
+        api.retakes({ teacher: fullTimeName }).then(list => list || [], () => null).then(list => { state.retakes = list; render(); });
         try {
             state.exams = await api.teacherExams(fullTimeId, fullTimeName);
         } catch (e) {

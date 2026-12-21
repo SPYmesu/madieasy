@@ -176,8 +176,8 @@ fun ExamScheduleScreen(
  * Зеркало retakesBlock из webapp/js/exam-card.js.
  */
 @Composable
-fun RetakesBlock(retakes: List<Retake>, showTeacher: Boolean, modifier: Modifier = Modifier) {
-    if (retakes.isEmpty()) return
+fun RetakesBlock(retakes: List<Retake>?, showTeacher: Boolean, modifier: Modifier = Modifier) {
+    if (retakes?.isEmpty() == true) return
     val s = LocalStrings.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
@@ -187,7 +187,9 @@ fun RetakesBlock(retakes: List<Retake>, showTeacher: Boolean, modifier: Modifier
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp, top = 8.dp),
         )
-        for (r in retakes) {
+        // null – график пересдач не загрузился: не путаем с «пересдач нет».
+        if (retakes == null) SessionSummary(s.text("retakesUnavailable"), null)
+        for (r in retakes.orEmpty()) {
             val details = listOf(
                 r.dates.mapNotNull { runCatching { s.dayMonth(LocalDate.parse(it)) }.getOrNull() }.joinToString(", "),
                 r.time,
