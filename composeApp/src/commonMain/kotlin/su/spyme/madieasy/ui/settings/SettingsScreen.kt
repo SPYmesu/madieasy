@@ -18,6 +18,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import kotlinx.datetime.todayIn
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -164,11 +166,30 @@ fun SettingsScreen(
             )
 
             MenuSectionTitle(s.notificationsSection)
+            // Включённое напоминание без системного разрешения не придёт: предупреждаем. Перепроверяем
+            // при каждом возврате на экран: пользователь мог выдать его в настройках телефона.
+            var notifAllowed by remember { mutableStateOf(true) }
+            val notifScope = rememberCoroutineScope()
+            androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                val job = notifScope.launch { notifAllowed = su.spyme.madieasy.notificationsAllowed() }
+                onPauseOrDispose { job.cancel() }
+            }
+            if (!notifAllowed && (notifSettings.firstLessonEnabled || notifSettings.afterGapEnabled)) {
+                Text(
+                    text = s.text("notifPermissionDenied"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                TextButton(onClick = { su.spyme.madieasy.openNotificationSettings() }) {
+                    Text(s.text("notifOpenSettings"))
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Уведомление перед первой парой дня — лимит 4 часа (240 мин).
                 NotifCard(
                     label = s.notifFirstLesson,
                     enabled = notifSettings.firstLessonEnabled,
+                    allowed = notifAllowed,
                     minutes = notifSettings.firstLessonMinutes,
                     minutesLabel = s.notifMinutesBefore,
                     maxMinutes = 240,
@@ -180,6 +201,7 @@ fun SettingsScreen(
                 NotifCard(
                     label = s.notifAfterGap,
                     enabled = notifSettings.afterGapEnabled,
+                    allowed = notifAllowed,
                     minutes = notifSettings.afterGapMinutes,
                     minutesLabel = s.notifMinutesBefore,
                     maxMinutes = 90,
@@ -503,6 +525,7 @@ private const val BUG_REPORT_MAX_TEXT = 1000
 private fun NotifCard(
     label: String,
     enabled: Boolean,
+    allowed: Boolean,
     minutes: Int,
     minutesLabel: String,
     maxMinutes: Int,
@@ -532,7 +555,7 @@ private fun NotifCard(
                 Switch(
                     checked = enabled,
                     onCheckedChange = { on ->
-                        if (on) su.spyme.madieasy.requestNotificationPermission()
+                        if (on && !allowed) su.spyme.madieasy.requestNotificationPermission()
                         onToggle(on)
                     }
                 )

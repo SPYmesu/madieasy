@@ -385,7 +385,7 @@ fun App() {
                         )
                     }
 
-                    composable<ScheduleRoute> {
+                    composable<ScheduleRoute> { entry ->
                         ScheduleScreen(
                             viewModel = scheduleViewModel,
                             winterDecor = settings.winterDecor,
@@ -399,6 +399,8 @@ fun App() {
                                     val fullTime = runCatching { AppDependencies.teacherRepository.getTeachers() }.getOrDefault(emptyList())
                                     val extramural = runCatching { AppDependencies.zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
                                     val teacher = findTeacher(mergeTeachers(fullTime, extramural), teacherName)
+                                    // Пока список грузился, пользователь мог уйти с экрана расписания.
+                                    if (navController.currentBackStackEntry?.id != entry.id) return@launch
                                     if (teacher != null) {
                                         navController.navigate(
                                             TeacherScheduleRoute(

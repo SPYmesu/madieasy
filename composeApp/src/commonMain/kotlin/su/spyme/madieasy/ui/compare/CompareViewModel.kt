@@ -69,7 +69,8 @@ class CompareViewModel(
             _leftGroup.value = my
             _allGroups.value = runCatching { repository.getGroups() }.getOrDefault(emptyList())
             if (my != null) {
-                val cached = repository.getCachedSchedule()?.schedule
+                // Кэш может принадлежать другой группе (выбор сменили) – берём только свой.
+                val cached = repository.getCachedSchedule()?.takeIf { it.group.id == my.id }?.schedule
                 // Кэша может не быть (или он пустой) — тогда без похода в сеть
                 // экран навсегда останется пустым: показать нечего, а ошибки нет.
                 _leftSchedule.value = if (cached != null && cached.days.isNotEmpty()) cached

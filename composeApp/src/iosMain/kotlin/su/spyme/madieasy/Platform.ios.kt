@@ -41,6 +41,7 @@ import platform.Foundation.create
 import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
+import platform.UIKit.popoverPresentationController
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionBadge
 import platform.UserNotifications.UNAuthorizationOptionSound
@@ -137,6 +138,20 @@ actual fun requestNotificationPermission() {
         ) { _, _ -> }
 }
 
+actual suspend fun notificationsAllowed(): Boolean = kotlin.coroutines.suspendCoroutine { cont ->
+    UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->
+        val status = settings?.authorizationStatus
+        cont.resumeWith(Result.success(
+            status == platform.UserNotifications.UNAuthorizationStatusAuthorized ||
+                status == platform.UserNotifications.UNAuthorizationStatusProvisional
+        ))
+    }
+}
+
+actual fun openNotificationSettings() {
+    openUrl(platform.UIKit.UIApplicationOpenSettingsURLString)
+}
+
 @OptIn(ExperimentalForeignApi::class)
 actual fun shareText(text: String, fileName: String) {
     val path = NSTemporaryDirectory() + fileName
@@ -152,7 +167,28 @@ actual fun shareText(text: String, fileName: String) {
         activityItems = listOf(fileUrl),
         applicationActivities = null
     )
-    rootVc.presentViewController(activityVc, animated = true, completion = null)
+    presentActivity(activityVc, rootVc)
+}
+
+/**
+ * Показывает системное «Поделиться» поверх уже открытого (шторки, модалки). На iPad
+ * такой контроллер обязан иметь якорь поповера, иначе UIKit бросает исключение.
+ */
+@OptIn(ExperimentalForeignApi::class)
+private fun presentActivity(activityVc: UIActivityViewController, rootVc: platform.UIKit.UIViewController) {
+    var top = rootVc
+    while (true) top = top.presentedViewController ?: break
+    activityVc.popoverPresentationController?.let { popover ->
+        popover.sourceView = top.view
+        // Якорь – центр экрана без стрелки: подходит и для iPhone, где поповера нет.
+        top.view.bounds.useContents {
+            popover.sourceRect = platform.CoreGraphics.CGRectMake(
+                size.width / 2, size.height / 2, 0.0, 0.0
+            )
+        }
+        popover.permittedArrowDirections = 0uL
+    }
+    top.presentViewController(activityVc, animated = true, completion = null)
 }
 
 actual fun shareLink(text: String, url: String) {
@@ -161,11 +197,8 @@ actual fun shareLink(text: String, url: String) {
         ?.let { (it as platform.UIKit.UIWindow).rootViewController }
         ?: UIApplication.sharedApplication.keyWindow?.rootViewController
         ?: return
-    // Поверх уже открытого (шторки, модалки) – иначе present молча не сработает.
-    var top: platform.UIKit.UIViewController = rootVc
-    while (true) top = top.presentedViewController ?: break
     val items = listOfNotNull(text.takeIf { it.isNotBlank() }, NSURL.URLWithString(url) ?: url)
-    top.presentViewController(UIActivityViewController(items, null), animated = true, completion = null)
+    presentActivity(UIActivityViewController(items, null), rootVc)
 }
 
 actual fun copyText(text: String) {

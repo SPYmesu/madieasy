@@ -15,7 +15,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,6 +53,11 @@ actual fun MadiWebView(
     val holder = viewModel { WebViewHolder() }
     holder.onError = onError
     holder.bridge = bridge
+    // WebView живёт во ViewModel дольше экрана: без этого она держит Activity через baseContext.
+    val appContext = LocalContext.current.applicationContext
+    DisposableEffect(holder) {
+        onDispose { (holder.webView?.context as? MutableContextWrapper)?.baseContext = appContext }
+    }
     AndroidView(
         modifier = modifier,
         factory = { context ->

@@ -37,6 +37,17 @@ actual fun requestNotificationPermission() {
     }
 }
 
+actual suspend fun notificationsAllowed(): Boolean =
+    androidx.core.app.NotificationManagerCompat.from(appContext).areNotificationsEnabled()
+
+actual fun openNotificationSettings() {
+    val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)
+        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { appContext.startActivity(intent) }
+}
+
 private var currentActivity: android.app.Activity? = null
 
 fun setCurrentActivity(activity: android.app.Activity?) {

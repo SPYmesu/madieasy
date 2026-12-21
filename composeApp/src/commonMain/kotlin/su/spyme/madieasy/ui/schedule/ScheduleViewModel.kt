@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.withContext
@@ -259,6 +260,11 @@ class ScheduleViewModel(
                     noteRepository.claimLegacyNotes(subject.noteOwner)
                     pinRepository.claimLegacyPins(subject.noteOwner)
                 }
+                // Обновление прежнего субъекта не должно записать его пары поверх нового.
+                if (refreshJob?.isActive == true) {
+                    refreshJob?.cancel()
+                    _isLoading.value = false
+                }
                 loadSubject(subject)
                 _isReady.value = true
             }
@@ -484,11 +490,22 @@ class ScheduleViewModel(
         } catch (_: Exception) { }
     }
 
+    private var refreshJob: Job? = null
+
     /** Принудительный поход в сеть — за этим скрывается кнопка «Обновить» на тулбаре. */
     fun refresh() {
-        val group = _selectedGroup.value ?: return
-        viewModelScope.launch {
-            refreshFromNetwork(group.id, autoSetupCalendar = false)
+        // Заочная группа и преподаватель живут без _selectedGroup – их перезагружаем по типу субъекта.
+        val subject = _selectedSubject.value
+        val group = _selectedGroup.value
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            if (group == null) zaochRepository.invalidate()
+            when {
+                group != null -> refreshFromNetwork(group.id, autoSetupCalendar = false)
+                subject is ScheduleSubject.ExtramuralGroup ->
+                    loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name)
+                subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject)
+            }
         }
     }
 
