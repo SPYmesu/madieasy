@@ -153,7 +153,19 @@ async function pruneOldPins(pins) {
  * месяц»), возвращает ту пару, которую надо показать на этой неделе.
  * Алгоритм — точная копия `applyPins()` / `isLessonPinned()` из
  * мобильного ScheduleScreen.kt.
+ *
+ * Пин слота – последний из поставленных на неделю того же типа (чётная
+ * разница недель) не позже этой, иначе любой того же типа. Пины разных недель
+ * живут рядом (samePin): у числителя и знаменателя своя ротация, а более
+ * свежий пин перебивает старый.
  */
+export function findPin(pins, weekStartEpochDays, dayOfWeekIso, timeSlot) {
+    const same = pins.filter(p => p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === timeSlot
+        && ((weekStartEpochDays - p.weekStartEpochDays) / 7) % 2 === 0);
+    const past = same.filter(p => p.weekStartEpochDays <= weekStartEpochDays);
+    return past.reduce((a, p) => (!a || p.weekStartEpochDays > a.weekStartEpochDays ? p : a), null) || same[0];
+}
+
 export function applyPinRotation(lessons, pins, weekStartEpochDays, dayOfWeekIso) {
     const byTime = new Map();
     for (const l of lessons) {
@@ -163,7 +175,7 @@ export function applyPinRotation(lessons, pins, weekStartEpochDays, dayOfWeekIso
     const out = [];
     for (const [timeSlot, group] of byTime) {
         if (group.length <= 1) { out.push(...group); continue; }
-        const pin = pins.find(p => p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === timeSlot);
+        const pin = findPin(pins, weekStartEpochDays, dayOfWeekIso, timeSlot);
         if (!pin) { out.push(...group); continue; }
         const weeksDiff = Math.floor((weekStartEpochDays - pin.weekStartEpochDays) / 7);
         if (weeksDiff % 2 !== 0) { out.push(...group); continue; }
@@ -179,7 +191,7 @@ export function applyPinRotation(lessons, pins, weekStartEpochDays, dayOfWeekIso
 
 export function isLessonPinned(lesson, allAtTime, pins, weekStartEpochDays, dayOfWeekIso) {
     if (allAtTime.length <= 1) return false;
-    const pin = pins.find(p => p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === lesson.time);
+    const pin = findPin(pins, weekStartEpochDays, dayOfWeekIso, lesson.time);
     if (!pin) return false;
     const weeksDiff = Math.floor((weekStartEpochDays - pin.weekStartEpochDays) / 7);
     if (weeksDiff % 2 !== 0) return false;

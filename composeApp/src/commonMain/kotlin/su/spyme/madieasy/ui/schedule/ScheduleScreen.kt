@@ -1621,6 +1621,20 @@ private fun dateForPage(today: LocalDate, page: Int): LocalDate {
 }
 
 /**
+ * Пин слота – последний из поставленных на неделю того же типа (чётная разница недель)
+ * не позже этой, иначе любой того же типа. У числителя и знаменателя своя ротация,
+ * а более свежий пин перебивает старый.
+ */
+private fun findPin(pins: List<LessonPin>, weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String): LessonPin? {
+    val same = pins.filter {
+        it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot &&
+            ((weekStartEpochDays - it.weekStartEpochDays) / 7) % 2 == 0
+    }
+    return same.filter { it.weekStartEpochDays <= weekStartEpochDays }.maxByOrNull { it.weekStartEpochDays }
+        ?: same.firstOrNull()
+}
+
+/**
  * Если на один и тот же временной слот в МАДИ висит несколько пар
  * (так бывает с парами «1 раз в месяц»), пользователь может закрепить
  * одну из них «пином» — и тогда мы показываем ровно её.
@@ -1642,10 +1656,7 @@ private fun applyPins(
     val byTime = lessons.groupBy { it.time }
     return byTime.flatMap { (timeSlot, group) ->
         if (group.size <= 1) return@flatMap group
-        // Берём любой пин для этого дня + слота, неважно с какой недели.
-        val pin = pins.find {
-            it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot
-        } ?: return@flatMap group
+        val pin = findPin(pins, weekStartEpochDays, dayOfWeekIso, timeSlot) ?: return@flatMap group
 
         val weeksDiff = (weekStartEpochDays - pin.weekStartEpochDays) / 7
         // Применяем только в неделях того же типа, что и неделя пина
@@ -1672,9 +1683,7 @@ private fun isLessonPinned(
     dayOfWeekIso: Int
 ): Boolean {
     if (allAtTime.size <= 1) return false
-    val pin = pins.find {
-        it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == lesson.time
-    } ?: return false
+    val pin = findPin(pins, weekStartEpochDays, dayOfWeekIso, lesson.time) ?: return false
 
     val weeksDiff = (weekStartEpochDays - pin.weekStartEpochDays) / 7
     if (weeksDiff % 2 != 0) return false
@@ -1710,9 +1719,7 @@ private fun LessonBottomSheet(
     }
     val weekStart = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
     val dayIso = date.dayOfWeek.isoDayNumber
-    val existingPin = pins.find {
-        it.dayOfWeekIso == dayIso && it.timeSlot == lesson.time
-    }
+    val existingPin = findPin(pins, weekStart, dayIso, lesson.time)
     // Проверяем: именно эта пара показывается на этой неделе по ротации?
     val isPinnedHere = if (existingPin != null) {
         isLessonPinned(lesson, conflicts, pins, weekStart, dayIso)

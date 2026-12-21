@@ -6,7 +6,7 @@ import { el, openSheet } from './components.js';
 import { t } from './i18n.js';
 import {
     saveNote, deleteNote, findNote, noteOwner, saveEvent, deleteEvent,
-    pinLesson, unpinLesson, isLessonPinned,
+    pinLesson, unpinLesson, isLessonPinned, findPin,
 } from './notes-pins.js';
 import { epochDays, startOfWeek, isoDayNumber, isoDate, dayMonth } from './dateutil.js';
 import { appState } from './main.js';
@@ -28,7 +28,7 @@ import { findTeacher, loadZaochTeacherKeys, mergeTeachers, stripKafedra, teacher
 export function openLessonSheet({ lesson, date, conflicts, pins }) {
     const dayIso = isoDayNumber(date);
     const weekStart = epochDays(startOfWeek(date));
-    const existingPin = pins.find(p => p.dayOfWeekIso === dayIso && p.timeSlot === lesson.time);
+    const existingPin = findPin(pins, weekStart, dayIso, lesson.time);
     const isPinnedHere = existingPin
         ? isLessonPinned(lesson, conflicts, pins, weekStart, dayIso)
         : false;

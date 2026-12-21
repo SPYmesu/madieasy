@@ -1,0 +1,35 @@
+// node --experimental-detect-module --test webapp/tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.location = { search: '' };
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.window = {};
+const { applyPinRotation, isLessonPinned, findPin } = await import('../js/notes-pins.js');
+
+const A = { time: '10:00', subject: 'A' };
+const B = { time: '10:00', subject: 'B' };
+const pin = (week, subject) => ({ dayOfWeekIso: 1, timeSlot: '10:00', weekStartEpochDays: week, pinnedSubject: subject });
+
+test('пин этой недели важнее более раннего пина того же слота', () => {
+    const pins = [pin(100, 'A'), pin(114, 'B')];
+    assert.equal(findPin(pins, 114, 1, '10:00').pinnedSubject, 'B');
+    assert.deepEqual(applyPinRotation([A, B], pins, 114, 1), [B]);
+    assert.equal(isLessonPinned(B, [A, B], pins, 114, 1), true);
+    assert.equal(isLessonPinned(A, [A, B], pins, 114, 1), false);
+});
+
+test('пин на неделю другого типа ведёт свою ротацию и не сбрасывается старым', () => {
+    const pins = [pin(100, 'A'), pin(107, 'B')];
+    assert.deepEqual(applyPinRotation([A, B], pins, 107, 1), [B]);
+    // 121 – через две недели после 107: ротация пина B, а не «обе пары» от пина 100
+    assert.deepEqual(applyPinRotation([A, B], pins, 121, 1), [A]);
+    assert.deepEqual(applyPinRotation([A, B], pins, 100, 1), [A]);
+});
+
+test('без пина этой недели берётся якорь – первый пин слота', () => {
+    const pins = [pin(100, 'A')];
+    assert.equal(findPin(pins, 114, 1, '10:00'), pins[0]);
+    // 14 дней = 2 недели = одна ротация: A -> B
+    assert.deepEqual(applyPinRotation([A, B], pins, 114, 1), [B]);
+});
