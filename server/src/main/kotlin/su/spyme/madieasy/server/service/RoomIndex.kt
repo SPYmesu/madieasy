@@ -78,16 +78,21 @@ class RoomIndex(
     internal suspend fun crawl() {
         val groups = service.getGroups()
         val schedules = LinkedHashMap<Group, WeekSchedule>()
+        val previous = snapshot?.groups?.entries?.associate { it.key.id to it.value }.orEmpty()
+        var answered = 0
         for (group in groups) {
-            runCatching { service.getSchedule(group.id) }.onSuccess { schedules[group] = it }
+            runCatching { service.getSchedule(group.id) }
+                .onSuccess { schedules[group] = it; answered++ }
+                // Не ответившая группа остаётся с прежним расписанием, а не пропадает из индекса.
+                .onFailure { previous[group.id]?.let { old -> schedules[group] = old } }
             // МАДИ один на всех: идём по группам по одной и с паузой.
             delay(pause)
         }
         // Если МАДИ лежал половину обхода, лучше оставить вчерашний индекс. Обход без единого
         // расписания (пустой список групп, МАДИ не отвечал) не публикуется никогда: он стёр бы
         // и снимок в памяти, и файл на диске.
-        if (schedules.isEmpty() || (schedules.size * 2 < groups.size && rooms != null)) {
-            log.warn("Занятость аудиторий: ответили ${schedules.size} из ${groups.size} групп, оставляю прежнюю")
+        if (answered == 0 || (answered * 2 < groups.size && rooms != null)) {
+            log.warn("Занятость аудиторий: ответили $answered из ${groups.size} групп, оставляю прежнюю")
             return
         }
         val s = ScheduleSnapshot(schedules, Clock.System.now())

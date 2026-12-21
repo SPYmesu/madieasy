@@ -4,6 +4,9 @@ import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
 import su.spyme.madieasy.data.model.*
@@ -88,7 +91,11 @@ class MadiService(
 
     suspend fun getGroups(): List<Group> =
         cache.getOrLoad("groups", 12.hours, serializer()) {
-            timedUpstream("groups") { ScheduleParser.parseGroups(api.getGroupsHtml()) }
+            // Пустой справочник после 200 – сбой МАДИ, а не «групп нет»: иначе он осел бы в кэше
+            // на 12 ч и knownGroup отвечал бы false для всех. Ошибка включает прежний кэш и снимок.
+            timedUpstream("groups") {
+                ScheduleParser.parseGroups(api.getGroupsHtml()).ifEmpty { throw MadiApiException("Пустой список групп") }
+            }
         }
 
     private suspend fun knownGroup(groupId: Int) = known { getGroups().any { it.id == groupId } }
@@ -108,7 +115,9 @@ class MadiService(
     }
 
     suspend fun getWeekType(): WeekType =
-        cache.getOrLoad("weekType", 30.minutes, serializer()) {
+        // Понедельник в ключе: тип недели меняется на границе недели, а кэш на 30 минут пережил бы её.
+        // Внутри недели при сбое МАДИ остаётся прежнее значение этой же недели.
+        cache.getOrLoad(weekTypeCacheKey(), 30.minutes, serializer()) {
             timedUpstream("weekType") { ScheduleParser.parseWeekType(api.getWeekType()) }
         }
 
@@ -266,7 +275,7 @@ class MadiService(
         val term = directory.term
         val name = directory.teachers.firstOrNull { it.id == prId }?.name
             ?: return TeacherSchedule(days = emptyList())
-        return cache.getOrLoad("teacherSchedule:$prId", 30.minutes, serializer()) {
+        return cache.getOrLoad("teacherSchedule:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer()) {
             timedUpstream("teacherSchedule") {
                 TeacherScheduleParser.parseSchedule(
                     api.getTeacherScheduleHtml(prId, name, term.yearId, term.semNo),
@@ -280,7 +289,7 @@ class MadiService(
         val term = directory.term
         val name = directory.teachers.firstOrNull { it.id == prId }?.name
             ?: return ExamScheduleState.NoData
-        return cache.getOrLoad("teacherExams:$prId", 30.minutes, serializer()) {
+        return cache.getOrLoad("teacherExams:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer()) {
             timedUpstream("teacherExams") {
                 // У преподавательской таблицы своя раскладка колонок:
                 // без флага в «дисциплину» попадает группа.
@@ -318,4 +327,10 @@ class MadiService(
             throw e
         }
     }
+}
+
+/** Ключ кэша типа недели – понедельник текущей московской недели. */
+internal fun weekTypeCacheKey(): String {
+    val today = madiToday()
+    return "weekType:${today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)}"
 }
