@@ -42,6 +42,8 @@ class ScheduleRepository(
         // Столько же, сколько сервер держит список групп в своём кэше.
         private const val GROUPS_TTL_MILLIS = 12L * 60 * 60 * 1000
         private val CACHED_WEEK_TYPE = stringPreferencesKey("cached_week_type")
+        // Московский день записи типа недели: тип относится к той неделе, а не к сегодняшней.
+        private val CACHED_WEEK_TYPE_DAY = longPreferencesKey("cached_week_type_day")
         private val CACHED_EXAMS = stringPreferencesKey("cached_exams")
         private val CACHED_WEEK_CALENDAR = stringPreferencesKey("cached_week_calendar")
     }
@@ -56,9 +58,16 @@ class ScheduleRepository(
 
     suspend fun refreshWeekType(): WeekType {
         val type = reserve.madiOrReserve({ weekType() }) { ScheduleParser.parseWeekType(api.getWeekType()) }
-        dataStore.edit { it[CACHED_WEEK_TYPE] = type.name }
+        dataStore.edit {
+            it[CACHED_WEEK_TYPE] = type.name
+            it[CACHED_WEEK_TYPE_DAY] = madiToday().toEpochDays().toLong()
+        }
         return type
     }
+
+    /** День, на который записан [getCachedWeekType]; `null` – записан версией без этой метки. */
+    suspend fun getCachedWeekTypeDate(): LocalDate? =
+        dataStore.data.first()[CACHED_WEEK_TYPE_DAY]?.let { LocalDate.fromEpochDays(it.toInt()) }
 
     // ----- Группы -----
 

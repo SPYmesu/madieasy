@@ -73,6 +73,9 @@ data class WidgetSnapshot(
     val light: CustomThemeColors,
     val dark: CustomThemeColors,
     val entries: List<WidgetEntry>,
+    /** Epoch ms конца последнего посчитанного дня; после него iOS показывает [expiredLabel]. 0 – без срока. */
+    val validUntil: Long = 0,
+    val expiredLabel: String = "",
 )
 
 /** Исходные данные виджета; без чтения хранилища, чтобы считать в тестах. */
@@ -259,14 +262,16 @@ suspend fun loadWidgetInput(): WidgetInput {
     val cachedExams = repo.getCachedExamSchedule()?.takeIf { selected != null && it.groupId == selected.id }
     val weekCalendar = repo.getCachedWeekCalendar()
     val cachedType = repo.getCachedWeekType()
+    // Тип недели в кэше относится к неделе, когда его записали.
+    val typeDate = repo.getCachedWeekTypeDate() ?: su.spyme.madieasy.data.model.madiToday()
     return WidgetInput(
         schedule = cached?.schedule,
         calendar = AppDependencies.calendarRepository.getCachedCalendar()?.calendar,
         exams = (cachedExams?.state as? ExamScheduleState.Ready)?.exams.orEmpty(),
         weekType = { date ->
             if (!weekCalendar.isNullOrEmpty()) repo.getWeekTypeFromCalendar(date, weekCalendar)
-            // Без календаря недель тип кеша относится к текущей неделе, другие даты сдвигаем по чётности.
-            else su.spyme.madieasy.data.model.weekTypeForDate(su.spyme.madieasy.data.model.madiToday(), date, cachedType)
+            // Без календаря недель тип кеша относится к неделе записи, другие даты сдвигаем по чётности.
+            else su.spyme.madieasy.data.model.weekTypeForDate(typeDate, date, cachedType)
         },
         strings = strings,
         tz = su.spyme.madieasy.data.model.MadiTimeZone,
@@ -294,5 +299,8 @@ suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7)
         light = light,
         dark = dark,
         entries = input.timeline(now, days),
+        validUntil = now.toLocalDateTime(input.tz).date.plus(days + 1, DateTimeUnit.DAY)
+            .atStartOfDayIn(input.tz).toEpochMilliseconds(),
+        expiredLabel = strings.text("widgetExpired"),
     )
 }
