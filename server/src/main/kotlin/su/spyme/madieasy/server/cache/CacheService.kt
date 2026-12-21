@@ -55,6 +55,8 @@ import kotlin.time.Duration.Companion.seconds
  */
 class CacheService(
     private val registry: MeterRegistry,
+    /** Текущее время в миллисекундах; подменяется в тестах. */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
     /** [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. */
@@ -283,7 +285,7 @@ class CacheService(
         }
     }
 
-    private fun now(): Long = System.currentTimeMillis()
+    private fun now(): Long = clock()
 
     internal companion object {
         val STALE_RETRY = 1.minutes

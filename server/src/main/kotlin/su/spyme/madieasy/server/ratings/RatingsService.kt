@@ -4,6 +4,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -92,7 +94,7 @@ class RatingsService(
 
     suspend fun ratings(days: Int): Ratings {
         val stats = stats(days)
-        return Ratings(days, stats?.groups, stats?.devices, stats?.sources, readDonors(donorsFile))
+        return Ratings(days, stats?.groups, stats?.devices, stats?.sources, withContext(Dispatchers.IO) { readDonors(donorsFile) })
     }
 
     private suspend fun stats(days: Int): Stats? {
