@@ -44,7 +44,8 @@ function cloudUsable() {
 }
 
 // Документы (ключ setJson/remove или сырой ключ set), записанные без облака:
-// ключ → { base: отпечаток версии облака, поверх которой шла запись; json: нарезан ли }.
+// ключ → { bases: отпечатки версий, которые в облаке могли остаться от нас, – та, поверх
+// которой шла запись, и те, что мы пытались отправить; json: нарезан ли }.
 // Хранятся в localStorage: досылка идёт в следующей сессии с живым облаком.
 const DIRTY_KEY = 'app.cloudDirty';
 
@@ -55,14 +56,24 @@ function dirtyDocs() {
     } catch { return {}; }
 }
 
-/** Без `mark` снимает отметку; повторная отметка хранит первую базу – с неё правки и начались. */
-function setDirty(key, mark) {
+function saveDirty(docs) {
+    try { localStorage.setItem(DIRTY_KEY, JSON.stringify(docs)); } catch {}
+}
+
+function markDirty(key, bases, json) {
     // Без облака в принципе зеркалу не с чем расходиться.
     if (!hasCloud || cloud == null) return;
     const docs = dirtyDocs();
-    if (mark ? key in docs : !(key in docs)) return;
-    if (mark) docs[key] = mark; else delete docs[key];
-    try { localStorage.setItem(DIRTY_KEY, JSON.stringify(docs)); } catch {}
+    const known = docs[key]?.bases || [];
+    docs[key] = { bases: [...new Set([...known, ...bases])], json };
+    saveDirty(docs);
+}
+
+function clearDirty(key) {
+    const docs = dirtyDocs();
+    if (!(key in docs)) return;
+    delete docs[key];
+    saveDirty(docs);
 }
 
 /** Отпечаток документа для сравнения версий; '' – документа нет. */
@@ -80,86 +91,117 @@ const cloudSide = {
 };
 const localSide = {
     get: async (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-    set: async (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+    // Ошибка (переполнение) нужна writeDoc: заголовок не переключится на недописанные куски.
+    set: async (k, v) => { localStorage.setItem(k, v); },
     remove: async (k) => { try { localStorage.removeItem(k); } catch {} },
 };
 
 /**
- * Документ целиком: `key.n` – «число кусков/отпечаток», `key.0…key.N-1` – сами куски;
- * записи до нарезки и сырые ключи лежат одним значением под `key`.
- * null – документа нет, undefined – он порван: кусок потерялся или куски от
- * разных записей (оборванная перезапись), отпечаток тогда не сходится.
+ * Заголовок нарезанного документа `key.n` – «число кусков/отпечаток/место».
+ * Мест два: куски `key.0…` и `key.b0…`. У записи старой версии есть только число.
  */
-async function readDoc(side, key) {
-    const head = await side.get(`${key}.n`);
-    const count = parseInt(head, 10);
-    if (!Number.isFinite(count) || count <= 0) return (await side.get(key)) || null;
-    const parts = [];
-    for (let i = 0; i < count; i++) {
-        const part = await side.get(`${key}.${i}`);
-        if (!part) return undefined;
-        parts.push(part);
-    }
-    const doc = parts.join('');
-    // Заголовок без отпечатка – запись старой версии, сверять не с чем.
-    const expected = String(head).split('/')[1];
-    return expected && fingerprint(doc) !== expected ? undefined : doc;
+function parseHead(raw) {
+    const [n, print = '', slot = ''] = String(raw ?? '').split('/');
+    const count = parseInt(n, 10);
+    return count > 0 ? { count, print, slot } : null;
 }
 
-/** Пишет (doc == null – удаляет) документ на одну сторону; `json` – нарезая на куски. */
+const partKey = (key, slot, i) => `${key}.${slot}${i}`;
+
+/**
+ * Документ целиком; записи до нарезки и сырые ключи лежат одним значением под `key`.
+ * null – документа нет, undefined – он порван: кусок потерялся или не сходится отпечаток.
+ */
+async function readDoc(side, key) {
+    // Вторая попытка: между чтением заголовка и кусков другое устройство могло
+    // опубликовать новую версию и убрать старые куски.
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const head = parseHead(await side.get(`${key}.n`));
+        if (!head) return (await side.get(key)) || null;
+        const parts = [];
+        for (let i = 0; i < head.count; i++) {
+            const part = await side.get(partKey(key, head.slot, i));
+            if (!part) break;
+            parts.push(part);
+        }
+        const doc = parts.join('');
+        if (parts.length === head.count && (!head.print || fingerprint(doc) === head.print)) return doc;
+    }
+    return undefined;
+}
+
+/**
+ * Пишет (doc == null – удаляет) документ на одну сторону; `json` – нарезая на куски.
+ * Новые куски ложатся на свободное место, потом одним вызовом переключается заголовок:
+ * при обрыве в любой точке читатель видит целую версию, прежнюю или новую.
+ */
 async function writeDoc(side, key, doc, json) {
     if (!json) {
         if (doc == null) await side.remove(key); else await side.set(key, doc);
         return;
     }
-    const previous = parseInt(await side.get(`${key}.n`), 10) || 0;
-    const parts = [];
-    if (doc != null) {
-        for (let i = 0; i < doc.length; i += CHUNK_SIZE) parts.push(doc.slice(i, i + CHUNK_SIZE));
-        // parseInt старых версий читает из «N/отпечаток» только число кусков.
-        await side.set(`${key}.n`, `${parts.length}/${fingerprint(doc)}`);
-        for (let i = 0; i < parts.length; i++) await side.set(`${key}.${i}`, parts[i]);
+    const old = parseHead(await side.get(`${key}.n`));
+    if (doc == null) {
+        // Цельная запись до нарезки – первой: без заголовка она бы всплыла.
+        await side.remove(key);
+        if (old) await side.remove(`${key}.n`);
+    } else {
+        const slot = old?.slot === '' ? 'b' : '';
+        const count = Math.ceil(doc.length / CHUNK_SIZE);
+        for (let i = 0; i < count; i++) {
+            await side.set(partKey(key, slot, i), doc.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE));
+        }
+        await side.set(`${key}.n`, `${count}/${fingerprint(doc)}/${slot}`);
     }
-    // Хвост от прошлой, более длинной записи убираем – иначе он висит
-    // в облаке и занимает ключи (у Telegram их не больше 1024).
-    for (let i = parts.length; i < previous; i++) await side.remove(`${key}.${i}`);
-    if (doc == null && previous) await side.remove(`${key}.n`);
-    // Цельная запись до нарезки: при нарезанной она лишняя и всплыла бы,
-    // если куски потеряются.
-    if (doc == null || !previous) await side.remove(key);
+    // Документ уже опубликован: сбой уборки – не сбой записи.
+    // ponytail: после него лишние куски висят в облаке, пока место не займёт следующая запись.
+    try {
+        for (let i = 0; i < (old?.count || 0); i++) await side.remove(partKey(key, old.slot, i));
+        if (doc != null && !old) await side.remove(key);
+    } catch (e) {
+        markCloudDead(e);
+    }
+}
+
+/** Пишет документ в зеркало. Не поместился – там остаётся прежняя целая версия. */
+async function mirror(key, doc, json) {
+    if (doc === await readDoc(localSide, key)) return;
+    try { await writeDoc(localSide, key, doc, json); } catch (e) {
+        console.warn('Не записали в localStorage:', key, e?.message || e);
+    }
 }
 
 /** Запись документа: в облако и зеркало, без облака – в зеркало с отметкой. */
 async function putDoc(key, doc, json) {
-    // Идущая досылка этого документа закончится раньше: её поздний ответ
-    // со старым значением иначе лёг бы в облако поверх новой записи.
-    await syncing.get(key);
+    // Зеркало до записи – последняя версия облака, которую видело это устройство.
+    const bases = [fingerprint(await readDoc(localSide, key))];
     if (cloudUsable()) {
         try {
             await writeDoc(cloudSide, key, doc, json);
-            await writeDoc(localSide, key, doc, json);
-            setDirty(key);
+            await mirror(key, doc, json);
+            clearDirty(key);
             return;
         } catch (e) {
             markCloudDead(e);
+            // Таймаут не значит, что запись не дошла: эту версию в облаке тоже считаем своей.
+            bases.push(fingerprint(doc));
         }
     }
-    // База – зеркало до записи: последняя версия облака, которую видело это устройство.
-    setDirty(key, { base: fingerprint(await readDoc(localSide, key)), json });
-    await writeDoc(localSide, key, doc, json);
+    markDirty(key, bases, json);
+    await mirror(key, doc, json);
 }
 
 /** Чтение документа: облако (с обновлением зеркала), без него – зеркало. */
 async function getDoc(key, json) {
     if (cloudUsable()) {
         try {
-            if (key in dirtyDocs()) await syncDoc(key);
+            await sendDirty(key);
             if (!(key in dirtyDocs())) {
                 const doc = await readDoc(cloudSide, key);
                 // Пусто или порвано в облаке – смотрим зеркало: там последняя
                 // целая версия или запись, сделанная до учёта офлайн-правок.
                 if (doc != null) {
-                    await writeDoc(localSide, key, doc, json);
+                    await mirror(key, doc, json);
                     return doc;
                 }
             }
@@ -167,62 +209,54 @@ async function getDoc(key, json) {
             markCloudDead(e);
         }
     }
-    const local = await readDoc(localSide, key);
-    return local === undefined ? null : local;
-}
-
-// Идущие досылки по ключу документа.
-const syncing = new Map();
-
-function syncDoc(key) {
-    let p = syncing.get(key);
-    if (!p) {
-        p = sendDirty(key).finally(() => syncing.delete(key));
-        syncing.set(key, p);
-    }
-    return p;
+    return (await readDoc(localSide, key)) ?? null;
 }
 
 /**
  * Досылает документ, записанный без облака, – целиком. Облако с тех пор
  * менялось (правка с другого устройства) – побеждает оно, офлайн-правка
- * уходит: версий для слияния нет. Порванный документ в облаке – наша же
- * оборванная запись, его заменяем.
+ * уходит: версий для слияния нет.
  */
 async function sendDirty(key) {
     const mark = dirtyDocs()[key];
     if (!mark) return;
     try {
-        const remote = await readDoc(cloudSide, key);
         const local = await readDoc(localSide, key);
-        if (local === undefined) {
-            // Зеркало порвано (например, переполнен localStorage): досылать нечего,
-            // а удалять облачную копию нельзя – берём её.
-            if (remote !== undefined) await writeDoc(localSide, key, remote, mark.json);
-        } else if (remote === undefined || fingerprint(remote) === mark.base) {
+        const remote = await readDoc(cloudSide, key);
+        // Порванный документ узнаём по заголовку. Чужой не трогаем: его допишет
+        // то устройство, а до тех пор здесь видна своя версия.
+        const print = remote === undefined
+            ? parseHead(await cloudSide.get(`${key}.n`))?.print
+            : fingerprint(remote);
+        // Пустое облако своё не затирает: getDoc в этом случае тоже верит зеркалу.
+        const ours = !print || mark.bases.includes(print);
+        if (local !== undefined && ours) {
+            markDirty(key, [fingerprint(local)], mark.json);
             await writeDoc(cloudSide, key, local, mark.json);
+        } else if (remote !== undefined) {
+            await mirror(key, remote, mark.json);
         } else {
-            await writeDoc(localSide, key, remote, mark.json);
+            return;
         }
-        setDirty(key);
+        clearDirty(key);
     } catch (e) {
         markCloudDead(e);
     }
 }
 
-/** Очередь записей документа по ключу. */
-const writeQueues = new Map();
+/** Очередь операций с документом по ключу. */
+const queues = new Map();
 
 /**
- * Записи одного ключа идут строго по очереди: запись – это несколько
- * вызовов, и две параллельные (кэш расписания пишется без await) перемешали
- * бы куски – getJson вернул бы fallback, а для заметок это потеря данных.
+ * Чтение, запись и досылка одного ключа идут строго по очереди: каждая – это
+ * несколько вызовов, и параллельные перемешали бы версии или записали старую
+ * поверх новой, а для заметок это потеря данных.
  */
 async function queued(key, fn) {
-    const previous = writeQueues.get(key) || Promise.resolve();
+    const previous = queues.get(key) || Promise.resolve();
     const next = previous.catch(() => {}).then(fn);
-    writeQueues.set(key, next);
-    try { await next; } finally { if (writeQueues.get(key) === next) writeQueues.delete(key); }
+    queues.set(key, next);
+    try { return await next; } finally { if (queues.get(key) === next) queues.delete(key); }
 }
 
 export const store = {
@@ -230,13 +264,13 @@ export const store = {
     async flushDirty() {
         for (const key of Object.keys(dirtyDocs())) {
             if (!cloudUsable()) return;
-            await syncDoc(key);
+            await queued(key, () => sendDirty(key));
         }
     },
 
     /** Сырое значение одного ключа. */
     get(key) {
-        return getDoc(key, false);
+        return queued(key, () => getDoc(key, false));
     },
 
     set(key, value) {
@@ -249,7 +283,7 @@ export const store = {
     },
 
     async getJson(key, fallback = null) {
-        const raw = await getDoc(key, true);
+        const raw = await queued(key, () => getDoc(key, true));
         if (!raw) return fallback;
         try { return JSON.parse(raw); } catch { return fallback; }
     },

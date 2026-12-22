@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 
 const cloudData = new Map();
 let cloudFails = false;
-const local = new Map();
+let local = new Map();
+// Сколько записей облако ещё примет до обрыва связи.
+let writesLeft = Infinity;
+const refuse = () => cloudFails || writesLeft-- <= 0;
 globalThis.location = { search: '' };
 globalThis.localStorage = {
     getItem: (k) => local.get(k) ?? null,
@@ -17,8 +20,8 @@ globalThis.window = {
             initData: 'query_id=Z9_TEST_NONEXISTENT',
             CloudStorage: {
                 getItem: (k, cb) => cb(cloudFails ? 'fail' : null, cloudData.get(k) ?? ''),
-                setItem: (k, v, cb) => { if (cloudFails) return cb('fail'); cloudData.set(k, v); cb(null, true); },
-                removeItem: (k, cb) => { if (cloudFails) return cb('fail'); cloudData.delete(k); cb(null, true); },
+                setItem: (k, v, cb) => { if (refuse()) return cb('fail'); cloudData.set(k, v); cb(null, true); },
+                removeItem: (k, cb) => { if (refuse()) return cb('fail'); cloudData.delete(k); cb(null, true); },
             },
         },
     },
@@ -82,9 +85,9 @@ test('нарезанный документ досылается целиком,
     cloudData.set('doc.n', '3');
     const s2 = await session(8);
     await s2.store.flushDirty();
-    assert.match(cloudData.get('doc.n'), /^3\//);
-    assert.deepEqual(JSON.parse([0, 1, 2].map(i => cloudData.get(`doc.${i}`)).join('')), big);
     assert.deepEqual(await s2.store.getJson('doc'), big);
+    local = new Map();
+    assert.deepEqual(await (await session('8-other')).store.getJson('doc'), big);
 });
 
 test('куски от разных записей – порванный документ, а не правка с другого устройства', async () => {
@@ -102,5 +105,87 @@ test('куски от разных записей – порванный док�
 
     const s3 = await session(11);
     assert.deepEqual(await s3.store.getJson('mix'), b);
-    assert.deepEqual(JSON.parse([0, 1].map(i => cloudData.get(`mix.${i}`)).join('')), b);
+    local = new Map();
+    assert.deepEqual(await (await session('11-other')).store.getJson('mix'), b);
+});
+
+test('обрыв записи в любой точке: другое устройство видит целую версию, своя правка доходит', async () => {
+    const before = { text: 'а'.repeat(9000) };
+    const after = { text: 'б'.repeat(8000) };
+    const later = { text: 'в'.repeat(8000) };
+    for (let n = 0; n < 9; n++) {
+        const key = `cut${n}`;
+        const phone = new Map();
+        const desktop = new Map();
+        cloudFails = false;
+        writesLeft = Infinity;
+        local = desktop;
+        await (await session(`cut-a${n}`)).store.setJson(key, before);
+
+        writesLeft = n;
+        const broken = await session(`cut-b${n}`);
+        await broken.store.setJson(key, after);
+        await broken.store.setJson(key, later);
+
+        // У телефона нет локальной копии: порванный документ он принял бы за пустой.
+        writesLeft = Infinity;
+        local = phone;
+        const seen = await (await session(`cut-c${n}`)).store.getJson(key);
+        assert.ok([before, after, later].some(v => v.text === seen?.text), `обрыв после ${n} записей`);
+
+        local = desktop;
+        assert.deepEqual(await (await session(`cut-d${n}`)).store.getJson(key), later);
+        local = phone;
+        assert.deepEqual(await (await session(`cut-e${n}`)).store.getJson(key), later);
+    }
+});
+
+test('досылка, чтение и запись одного ключа не обгоняют друг друга', async () => {
+    local = new Map();
+    writesLeft = Infinity;
+    cloudFails = true;
+    await (await session('q1')).store.setJson('race', { v: 'offline' });
+    cloudFails = false;
+    const { store } = await session('q2');
+    await Promise.all([
+        store.flushDirty(), store.getJson('race'), store.getJson('race'), store.setJson('race', { v: 'new' }),
+    ]);
+    assert.deepEqual(await store.getJson('race'), { v: 'new' });
+    assert.deepEqual(await (await session('q3')).store.getJson('race'), { v: 'new' });
+});
+
+test('чужую незаконченную запись досылка не затирает', async () => {
+    local = new Map();
+    cloudFails = true;
+    await (await session('f1')).store.setJson('foreign', { v: 'mine' });
+    cloudFails = false;
+    cloudData.set('foreign.n', '2/9999:zzz/');
+    cloudData.set('foreign.0', 'x');
+    const s = await session('f2');
+    assert.deepEqual(await s.store.getJson('foreign'), { v: 'mine' });
+    assert.equal(cloudData.get('foreign.n'), '2/9999:zzz/');
+});
+
+test('переполненный localStorage оставляет прежнюю целую версию и не удаляет облачную', async () => {
+    local = new Map();
+    const old = { text: 'г'.repeat(5000) };
+    await (await session('l1')).store.setJson('full', old);
+    cloudFails = true;
+    const setItem = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = (k, v) => { if (k === 'full.b1') throw new Error('quota'); setItem(k, v); };
+    await (await session('l2')).store.setJson('full', { text: 'д'.repeat(5000) });
+    globalThis.localStorage.setItem = setItem;
+    cloudFails = false;
+    assert.deepEqual(await (await session('l3')).store.getJson('full'), old);
+});
+
+test('пустое облако не стирает локальные данные при досылке', async () => {
+    // Запись прошлых версий webapp: есть только в зеркале, отметки нет.
+    local = new Map([['legacy', JSON.stringify({ v: 1 })]]);
+    cloudFails = true;
+    await (await session('e1')).store.setJson('legacy', { v: 2 });
+    cloudFails = false;
+    assert.deepEqual(await (await session('e2')).store.getJson('legacy'), { v: 2 });
+    local = new Map();
+    assert.deepEqual(await (await session('e3')).store.getJson('legacy'), { v: 2 });
 });
