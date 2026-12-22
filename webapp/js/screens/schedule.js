@@ -15,7 +15,7 @@ import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, claimLegacyNotes, claimLegacyPins,
-    applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
+    followGroup, applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
 } from '../notes-pins.js';
 import { openLessonSheet, openDayEventDialog } from '../lesson-sheet.js';
 import {
@@ -1045,12 +1045,15 @@ export async function renderSchedule() {
         }
 
         let groupsError = null;
+        // Сбой экзаменов не прячет и не стирает из кэша уже известные – как в мобилке.
+        const keptExams = state.examState
+            || (cachedSchedule?.groupId === selectedGroup.id && cachedSchedule.examState) || null;
         try {
             const [schedule, weekType, weekCalendar, examState, allGroups] = await Promise.all([
                 api.schedule(selectedGroup.id),
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
-                api.exams(selectedGroup.id).catch(() => null),
+                api.exams(selectedGroup.id).catch(() => keptExams),
                 api.groups().catch(e => { groupsError = e; return []; }),
             ]);
             // Пока шёл запрос, экран сняли (сменили группу) — не пишем его кэш
@@ -1114,9 +1117,13 @@ export async function renderSchedule() {
         // Сохранённый id мог протухнуть — ищем свою группу по имени в
         // свежем списке, иначе человек видит «нет занятий».
         // Кэш при пустом ответе остаётся на экране, но это тоже повод проверить id.
-        if (!viewOnly && (!(state.schedule?.days || []).length || state.stale)) {
+        // Выбор мог смениться без перерисовки (опоздавшее облако) – чужой не перебиваем.
+        const own = appState.selectedSubject.get();
+        const stillOwn = own?.kind === 'group' && own.id === selectedGroup.id;
+        if (!viewOnly && stillOwn && (!(state.schedule?.days || []).length || state.stale)) {
             const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
             if (fresh && fresh.id !== selectedGroup.id) {
+                followGroup(own, fresh);
                 selectedGroup.id = fresh.id;
                 appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
                 const renewed = await api.schedule(fresh.id).catch(() => null);

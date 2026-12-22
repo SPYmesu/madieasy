@@ -81,6 +81,15 @@ export async function moveOwner(from, to) {
     await Promise.all(saves);
 }
 
+/**
+ * Та же группа под новым id (МАДИ заводит их заново каждый год) – записи идут за ней.
+ * `group` – только из списка групп: id из ссылки может быть прошлогодним.
+ */
+export function followGroup(before, group) {
+    if (before?.kind !== 'group' || before.name !== group.name || before.id === group.id) return;
+    moveOwner(`g:${before.id}`, `g:${group.id}`).catch(() => {});
+}
+
 /** Заметка к паре в день `date` — зеркало `noteFor`: разовая важнее еженедельной. */
 export function findNote(owner, subject, date) {
     const iso = isoDate(date);

@@ -62,3 +62,18 @@ test('новый id группы забирает её заметки, собы�
     assert.deepEqual(m.notesAtom.get().map(n => n.owner), ['g:9', 'g:2']);
     assert.deepEqual([...m.eventsAtom.get(), ...m.pinsAtom.get()].map(x => x.owner), ['g:9', 'g:9']);
 });
+
+test('записи идут за группой только при том же имени и новом id', async () => {
+    const m = await import('../js/notes-pins.js');
+    await m.bootNotesPins();
+    const owners = async (before, group) => {
+        m.notesAtom.set([{ owner: 'g:1', subject: 'A' }]);
+        m.followGroup(before, group);
+        await new Promise(done => setTimeout(done));
+        return m.notesAtom.get().map(n => n.owner);
+    };
+    const own = { kind: 'group', id: 1, name: '1бИТС1' };
+    assert.deepEqual(await owners(own, { id: 9, name: '1бИТС1' }), ['g:9']);
+    assert.deepEqual(await owners(own, { id: 9, name: '2бИТС1' }), ['g:1']);
+    assert.deepEqual(await owners(null, { id: 9, name: '1бИТС1' }), ['g:1']);
+});

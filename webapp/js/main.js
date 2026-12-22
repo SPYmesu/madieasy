@@ -7,7 +7,7 @@ import { applyTheme, loadTheme, paletteFromParam } from './theme.js';
 import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { store } from './cache.js';
 import { atom } from './state.js';
-import { moveOwner, noteOwner } from './notes-pins.js';
+import { followGroup } from './notes-pins.js';
 import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
@@ -128,9 +128,8 @@ async function bootSettings() {
         let last = atom.get();
         atom.subscribe(v => {
             if (v === last) return;
-            const previous = last;
             last = v;
-            save(v, previous);
+            save(v);
         });
     };
     onChange(appState.settings, v => store.setJson(STORE_KEYS.settings, v));
@@ -138,11 +137,7 @@ async function bootSettings() {
         if (v) store.setJson(STORE_KEYS.customColors, v);
         else   store.remove(STORE_KEYS.customColors);
     });
-    onChange(appState.selectedSubject, (v, previous) => {
-        // Та же группа под новым id (МАДИ заводит их заново каждый год) – свои записи идут за ней.
-        if (v?.kind === 'group' && previous?.kind === 'group' && v.name === previous.name && v.id !== previous.id) {
-            moveOwner(noteOwner(previous), noteOwner(v)).catch(() => {});
-        }
+    onChange(appState.selectedSubject, v => {
         if (v) store.setJson(STORE_KEYS.selectedSubject, v);
         else   store.remove(STORE_KEYS.selectedSubject);
         // Держим производный атom в синхроне.
@@ -352,6 +347,7 @@ async function main() {
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
+    const beforeUrl = appState.selectedSubject.get();
     if (groupFromUrl) {
         // URLSearchParams уже раскодировал: второй decodeURIComponent падал на `%` в имени.
         appState.selectedSubject.set({ kind: 'group', id: groupId, name: groupName });
@@ -488,12 +484,12 @@ async function main() {
         // ссылкой с выдуманным именем подменяли группу. Берём имя из
         // /api/groups; если id не существует, сбрасываем выбор и кидаем
         // пользователя на GroupSelection.
-        healPlaceholderGroup(groupFromUrl);
+        healPlaceholderGroup(groupFromUrl, beforeUrl);
     }
     dbg.clear();
 }
 
-function healPlaceholderGroup(fromUrl) {
+function healPlaceholderGroup(fromUrl, before) {
     const subj = appState.selectedSubject.get();
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
     if (!fromUrl && !subj.name.startsWith('#')) return;
@@ -502,6 +498,8 @@ function healPlaceholderGroup(fromUrl) {
         if (appState.selectedSubject.get() !== subj) return;
         const found = groups.find(g => g.id === subj.id);
         if (found?.name) {
+            // Свой прежний id ещё живой – значит, это не он сменился, записи остаются при нём.
+            if (fromUrl && !groups.some(g => g.id === before?.id)) followGroup(before, found);
             if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);
