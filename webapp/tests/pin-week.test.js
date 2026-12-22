@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.location = { search: '' };
-globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+const local = new Map();
+globalThis.localStorage = {
+    getItem: k => local.get(k) ?? null, setItem: (k, v) => { local.set(k, String(v)); }, removeItem: k => { local.delete(k); },
+};
 globalThis.window = {};
 const { applyPinRotation, isLessonPinned, findPin } = await import('../js/notes-pins.js');
 
@@ -46,7 +49,8 @@ test('пин живёт до конца семестра и не переход�
 });
 
 test('открепить снимает и прежние пины слота на недели того же типа', async () => {
-    const { unpinLesson, pinsAtom, pinsFor } = await import('../js/notes-pins.js');
+    const { bootNotesPins, unpinLesson, pinsAtom, pinsFor } = await import('../js/notes-pins.js');
+    await bootNotesPins();
     pinsAtom.set([pin(100, 'A'), pin(107, 'B'), pin(114, 'B')].map(p => ({ ...p, owner: 'g:1' })));
     await unpinLesson(114, 1, '10:00', 'g:1');
     assert.deepEqual(pinsFor('g:1').map(p => p.weekStartEpochDays), [107]);
@@ -61,6 +65,18 @@ test('новый id группы забирает её заметки, собы�
     await m.moveOwner('g:1', 'g:9');
     assert.deepEqual(m.notesAtom.get().map(n => n.owner), ['g:9', 'g:2']);
     assert.deepEqual([...m.eventsAtom.get(), ...m.pinsAtom.get()].map(x => x.owner), ['g:9', 'g:9']);
+});
+
+test('перенос, прерванный закрытием страницы, заканчивает следующий запуск', async () => {
+    local.clear();
+    local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
+    // Заметки уже переехали, события и пины – нет.
+    local.set('app.lessonNotes', JSON.stringify([{ owner: 'g:9', subject: 'A' }]));
+    local.set('app.ownerMoves', JSON.stringify([{ from: 'g:1', to: 'g:9' }]));
+    const m = await import('../js/notes-pins.js?resumed');
+    await m.bootNotesPins();
+    assert.deepEqual([...m.notesAtom.get(), ...m.eventsAtom.get()].map(x => x.owner), ['g:9', 'g:9']);
+    assert.equal(local.has('app.ownerMoves'), false);
 });
 
 test('правка события из открытого диалога не возвращает его прежнему id группы', async () => {

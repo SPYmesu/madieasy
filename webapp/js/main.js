@@ -63,8 +63,9 @@ export const appState = {
     // экран расписания её забирает и сбрасывает. Не сохраняется.
     openDate:        atom(null),
     // Чужая группа из ссылки бота, открытая на время: `{ kind: 'group', id, name, view: true }`.
-    // Расписание показывает её вместо выбранного субъекта, но свой выбор, кэш и заметки
-    // не трогает. Сбрасывается при уходе с расписания. Не сохраняется.
+    // Расписание показывает её вместо выбранного субъекта, но свой выбор, кэш и записи своей
+    // группы не трогает: заметки, события и пины к чужой паре ложатся под id чужой группы и
+    // видны снова, когда её откроют. Сбрасывается при уходе с расписания. Не сохраняется.
     viewSubject:     atom(null),
 };
 
@@ -93,7 +94,7 @@ async function bootSettings() {
             fromCloud,
             new Promise(done => setTimeout(async () => {
                 const local = await store.localJson(key);
-                if (local == null) return;
+                if (local === undefined) return;
                 late.push({ key, local, fromCloud });
                 done(local);
             }, 4000)),
@@ -107,10 +108,11 @@ async function bootSettings() {
     // Субъект. Если его ещё нет — миграция со старой модели
     // (selectedGroup + educationForm/zaochSelection).
     let subject = saved;
-    if (!subject) {
-        const ef = await store.getJson('app.educationForm', null);
-        const zs = await store.getJson('app.zaochSelection', null);
-        const oldGroup = await store.getJson(STORE_KEYS.selectedGroup, null);
+    // Выбор удалён на этом устройстве – мигрировать нечего, и ждать облако незачем.
+    if (!subject && !late.some(l => l.key === STORE_KEYS.selectedSubject)) {
+        // Параллельно: по очереди медленное облако не уложилось бы в срок старта.
+        const [ef, zs, oldGroup] = await Promise.all(
+            ['app.educationForm', 'app.zaochSelection', STORE_KEYS.selectedGroup].map(k => store.getJson(k, null)));
         if (ef === 'extramural' && zs?.group) {
             subject = { kind: 'extramural', name: zs.group };
         } else if (oldGroup && Number.isFinite(oldGroup.id)) {

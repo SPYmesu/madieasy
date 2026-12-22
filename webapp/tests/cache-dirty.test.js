@@ -296,20 +296,81 @@ test('уборка одного устройства не удаляет зап�
     assert.deepEqual(await (await session('g3')).store.getJson('pair'), doc('2'));
 });
 
-test('брошенные куски старше суток убираются, свежие и нужные остаются', async () => {
+/** Выполняет `fn`, будто прошло `ms`. */
+async function later(ms, fn) {
+    const now = Date.now;
+    Date.now = () => now() + ms;
+    try { return await fn(); } finally { Date.now = now; }
+}
+const DAY = 86_400_000;
+
+test('брошенные куски убираются через сутки по своим часам, свежие и нужные остаются', async () => {
     local = new Map();
     const { store } = await session('s1');
     await store.setJson('sweep', { t: 'и'.repeat(5000) });
-    const old = (Date.now() - 2 * 86_400_000).toString(36) + 'aaaa';
-    const fresh = Date.now().toString(36) + 'bbbb';
-    cloudData.set(`sweep.${old}-0`, 'x');
-    cloudData.set(`sweep.${fresh}-0`, 'x');
-    cloudData.set(`nohead.${old}-0`, 'x');
+    // Имя «двухлетней давности»: часы записавшего устройства отстают, запись может ещё идти.
+    const slow = (Date.now() - 700 * DAY).toString(36) + 'aaaa';
+    cloudData.set(`sweep.${slow}-0`, 'x');
+    cloudData.set(`nohead.${slow}-0`, 'x');
     await store.flushDirty();
-    assert.equal(cloudData.has(`sweep.${old}-0`), false);
-    assert.equal(cloudData.has(`sweep.${fresh}-0`), true);
-    assert.equal(cloudData.has(`nohead.${old}-0`), false);
-    assert.deepEqual(await store.getJson('sweep'), { t: 'и'.repeat(5000) });
+    assert.equal(cloudData.has(`sweep.${slow}-0`), true);
+
+    await later(2 * DAY, async () => {
+        const fresh = Date.now().toString(36) + 'bbbb';
+        cloudData.set(`sweep.${fresh}-0`, 'x');
+        const s2 = (await session('s2')).store;
+        await s2.flushDirty();
+        assert.equal(cloudData.has(`sweep.${slow}-0`), false);
+        assert.equal(cloudData.has(`nohead.${slow}-0`), false);
+        assert.equal(cloudData.has(`sweep.${fresh}-0`), true);
+        assert.deepEqual(await s2.getJson('sweep'), { t: 'и'.repeat(5000) });
+    });
+});
+
+test('брошенные куски заняли все ключи облака – досылка их убирает и проходит', async () => {
+    local = new Map();
+    cloudData.clear();
+    const gen = Date.now().toString(36) + 'aaaa';
+    for (let i = 0; i < 5; i++) cloudData.set(`lost.${gen}-${i}`, 'x');
+    await (await session('full1')).store.flushDirty();
+    cloudFails = true;
+    await (await session('full2')).store.setJson('quota', { v: 1 });
+    cloudFails = false;
+
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const setItem = cs.setItem;
+    cs.setItem = (k, v, cb) => (!cloudData.has(k) && cloudData.size >= 5 ? cb('quota') : setItem(k, v, cb));
+    try {
+        await later(2 * DAY, async () => {
+            assert.deepEqual(await (await session('full3')).store.getJson('quota'), { v: 1 });
+        });
+    } finally { cs.setItem = setItem; }
+    assert.equal(cloudData.get('quota.0'), '{"v":1}');
+});
+
+test('запуск без данных аккаунта не меняет копию другого аккаунта', async () => {
+    local = new Map();
+    const app = globalThis.window.Telegram.WebApp;
+    const { user } = app.initDataUnsafe;
+    await (await session('owner1')).store.setJson('own', { v: 'first' });
+    delete app.initDataUnsafe.user;
+    const guest = (await session('owner2')).store;
+    await guest.setJson('own', { v: 'guest' });
+    app.initDataUnsafe.user = user;
+    assert.equal(local.get('own.0'), '{"v":"first"}');
+    assert.equal(local.get('anon.own.0'), '{"v":"guest"}');
+});
+
+test('удаление без облака отличается от отсутствия копии: старт его не ждёт', async () => {
+    local = new Map();
+    cloudFails = false;
+    await (await session('del1')).store.setJson('colors', { v: 1 });
+    cloudFails = true;
+    const { store } = await session('del2');
+    await store.remove('colors');
+    assert.equal(await store.localJson('colors'), null);
+    assert.equal(await store.localJson('unknown'), undefined);
+    cloudFails = false;
 });
 
 test('офлайн-правка одного аккаунта не уходит в облако другого', async () => {

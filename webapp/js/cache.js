@@ -49,12 +49,15 @@ function cloudUsable() {
 // ponytail: копию из прежних версий забирает первый вошедший после обновления: чья она, не записано.
 const OWNER_KEY = 'app.mirrorOwner';
 const scope = (() => {
-    const id = hasCloud ? userId() : null;
-    if (id == null) return '';
+    const id = userId();
     try {
         const owner = localStorage.getItem(OWNER_KEY);
-        if (owner == null) localStorage.setItem(OWNER_KEY, String(id));
-        return owner == null || owner === String(id) ? '' : `u${id}.`;
+        if (owner == null) {
+            if (id != null) localStorage.setItem(OWNER_KEY, String(id));
+            return '';
+        }
+        // Запуск без облака или без аккаунта в чужую копию тоже не пишет: её потом дослали бы.
+        return owner === String(id) ? '' : id == null ? 'anon.' : `u${id}.`;
     } catch { return ''; }
 })();
 
@@ -125,7 +128,7 @@ function parseHead(raw) {
 
 const partKey = (key, gen, i) => (gen ? `${key}.${gen}-${i}` : `${key}.${i}`);
 
-/** Поколение начинается со времени: по нему sweepCloud узнаёт давно брошенные куски. */
+/** Имя поколения не повторяется: время записи и случайный хвост. */
 const newGen = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6).padEnd(4, '0');
 
 /** Режет документ на куски, не разрывая суррогатную пару: половинку эмодзи мессенджер заменил бы. */
@@ -210,21 +213,31 @@ async function writeDoc(side, key, doc, json) {
     }
 }
 
+// Когда это устройство впервые увидело каждое поколение: { 'ключ.поколение': мс }.
+const SEEN_KEY = `${scope}app.cloudSeen`;
+
 /**
- * Убирает из облака куски поколений старше суток, на которые заголовок не ссылается: их
- * оставили оборванные записи, а ключей у Telegram не больше 1024. Свежие не трогаем –
- * их может дописывать другое устройство.
+ * Убирает из облака куски поколений, которые это устройство видит дольше суток, а заголовок
+ * на них не ссылается: их оставили оборванные записи, а ключей у Telegram не больше 1024.
+ * Срок – только по своим часам: у другого устройства они могут отставать, и его ещё
+ * идущая запись показалась бы старой.
  */
 async function sweepCloud() {
     if (!cloudUsable()) return;
+    const now = Date.now();
+    let seen = {};
+    try { seen = JSON.parse(localStorage.getItem(SEEN_KEY)) || {}; } catch {}
+    const known = {};
     const stale = [];
     for (const k of await cloud.getKeys()) {
         // В VK точки в ключах заменены подчёркиванием.
         const m = /^(.+)([._])([0-9a-z]{12})-\d+$/.exec(k);
-        if (m && Date.now() - parseInt(m[3].slice(0, 8), 36) > 24 * 3600 * 1000) {
-            stale.push({ k, head: `${m[1]}${m[2]}n`, gen: m[3] });
-        }
+        if (!m) continue;
+        const id = `${m[1]}.${m[3]}`;
+        known[id] = Math.min(seen[id] ?? now, now);
+        if (now - known[id] > 24 * 3600 * 1000) stale.push({ k, head: `${m[1]}${m[2]}n`, gen: m[3] });
     }
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(known)); } catch {}
     if (!stale.length) return;
     const heads = await cloud.getItems([...new Set(stale.map(x => x.head))]);
     for (const { k, head, gen } of stale) {
@@ -233,6 +246,10 @@ async function sweepCloud() {
         if (parseHead(heads[head])?.gen !== gen) await cloud.removeItem(k);
     }
 }
+
+let swept = null;
+/** Уборка раз за сессию и по возможности: её сбой ничего не портит. */
+const sweepOnce = () => swept ??= sweepCloud().catch(() => {});
 
 /** Пишет документ в зеркало. false – не поместился, там осталась прежняя целая версия. */
 async function mirror(key, doc, json) {
@@ -307,6 +324,8 @@ async function sendDirty(key) {
         const ours = !print || mark.bases.includes(print);
         if (local !== undefined && ours) {
             markDirty(key, [fingerprint(local)], mark.json);
+            // До записи: брошенные куски могли занять все ключи, и досылка не прошла бы никогда.
+            await sweepOnce();
             await writeDoc(cloudSide, key, local, mark.json);
             clearDirty(key);
         } else if (remote !== undefined) {
@@ -342,13 +361,29 @@ export const store = {
             if (!cloudUsable()) return;
             await queued(key, () => sendDirty(key));
         }
-        // Уборка по возможности: её сбой ничего не портит.
-        await sweepCloud().catch(() => {});
+        await sweepOnce();
     },
 
-    /** Значение setJson из зеркала, без облака; null – его здесь нет. */
+    /** Пометка только на этом устройстве, без облака и сразу: переживает закрытие страницы. */
+    getMark(key) {
+        try { return JSON.parse(localStorage.getItem(scope + key)); } catch { return null; }
+    },
+
+    setMark(key, value) {
+        try {
+            if (value == null) localStorage.removeItem(scope + key);
+            else localStorage.setItem(scope + key, JSON.stringify(value));
+        } catch {}
+    },
+
+    /**
+     * Значение setJson из зеркала, без облака; null – удалено здесь и ждёт досылки,
+     * undefined – копии нет, что в облаке, неизвестно.
+     */
     async localJson(key) {
-        try { return JSON.parse(await readDoc(localSide, key)) ?? null; } catch { return null; }
+        const doc = await readDoc(localSide, key);
+        if (doc == null) return doc === null && key in dirtyDocs() ? null : undefined;
+        try { return JSON.parse(doc) ?? undefined; } catch { return undefined; }
     },
 
     /** Сырое значение одного ключа. */

@@ -10,6 +10,8 @@ import { epochDays, startOfWeek, isoDayNumber, isoDate, madiNow } from './dateut
 const NOTES_KEY = 'app.lessonNotes';
 const PINS_KEY  = 'app.lessonPins';
 const EVENTS_KEY = 'app.dayEvents';
+// Незавершённые переносы на новый id группы: [{ from, to }].
+const MOVES_KEY = 'app.ownerMoves';
 
 // Реактивные атомы — на них подписан экран расписания, чтобы при
 // добавлении/удалении заметки или пина перерисовка случалась сама.
@@ -25,6 +27,8 @@ export function bootNotesPins() {
         notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
         pinsAtom.set(await pruneOldPins(await store.getJson(PINS_KEY, []) || []));
         eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
+        // Перенос прошлой сессии, который не успел закончиться.
+        await runMoves();
     })();
 }
 
@@ -51,11 +55,13 @@ async function setNotes(list) {
 
 /** Кладёт `note` вместо `replacing` (её могли перевести из «каждую неделю» в разовую). */
 export async function saveNote(note, replacing) {
+    await bootNotesPins();
     const list = (notesAtom.get() || []).filter(n => !sameSlot(n, note) && !(replacing && sameSlot(n, replacing)));
     await setNotes([...list, note]);
 }
 
 export async function deleteNote(note) {
+    await bootNotesPins();
     await setNotes((notesAtom.get() || []).filter(n => !sameSlot(n, note)));
 }
 
@@ -68,17 +74,27 @@ export async function claimLegacyNotes(owner) {
 
 /** Группа получила новый id: её заметки, события и пины переходят к нему. */
 export async function moveOwner(from, to) {
+    // Пометка – до смены выбора: закроют страницу посередине, перенос закончит следующий запуск.
+    store.setMark(MOVES_KEY, [...(store.getMark(MOVES_KEY) || []), { from, to }]);
     await bootNotesPins();
-    const move = list => list.map(x => x.owner === from ? { ...x, owner: to } : x);
+    await runMoves([{ from, to }]);
+}
+
+async function runMoves(moves = store.getMark(MOVES_KEY) || []) {
+    if (!moves.length) return;
     // Сначала все атомы, потом запись: экран не ждёт облака.
     const saves = [];
     for (const [key, atom] of [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]]) {
-        if (!(atom.get() || []).some(x => x.owner === from)) continue;
-        const moved = move(atom.get());
+        const list = atom.get() || [];
+        const ownerOf = x => moves.reduce((owner, m) => owner === m.from ? m.to : owner, x.owner);
+        if (!list.some(x => ownerOf(x) !== x.owner)) continue;
+        const moved = list.map(x => ({ ...x, owner: ownerOf(x) }));
         atom.set(moved);
         saves.push(store.setJson(key, moved));
     }
     await Promise.all(saves);
+    const left = (store.getMark(MOVES_KEY) || []).filter(m => !moves.some(d => d.from === m.from && d.to === m.to));
+    store.setMark(MOVES_KEY, left.length ? left : null);
 }
 
 /**
@@ -122,6 +138,7 @@ async function setEvents(list) {
 
 /** Новое событие или правка прежнего с тем же `id`. */
 export async function saveEvent(event) {
+    await bootNotesPins();
     const list = eventsAtom.get() || [];
     // Пока диалог открыт, группа могла получить новый id: владелец – тот, что записан сейчас.
     const owner = list.find(e => e.id === event.id)?.owner ?? event.owner;
@@ -129,6 +146,7 @@ export async function saveEvent(event) {
 }
 
 export async function deleteEvent(event) {
+    await bootNotesPins();
     await setEvents((eventsAtom.get() || []).filter(e => e.id !== event.id));
 }
 
@@ -146,6 +164,7 @@ export function pinsFor(owner) {
 
 /** Закрепляет пару на конкретной (неделя, день, временной слот) в расписании `owner`. */
 export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner }) {
+    await bootNotesPins();
     const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, owner));
     list.push({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner });
     const pruned = await pruneOldPins(list);
@@ -154,6 +173,7 @@ export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pi
 }
 
 export async function unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, owner) {
+    await bootNotesPins();
     // Вместе с прежними пинами слота на недели того же типа: иначе следующий из них сразу его займёт.
     const list = (pinsAtom.get() || []).filter(p => !(p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === timeSlot
         && (p.owner || '') === owner && ((p.weekStartEpochDays - weekStartEpochDays) / 7) % 2 === 0));
