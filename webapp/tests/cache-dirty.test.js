@@ -232,3 +232,17 @@ test('победившая облачная версия читается, да�
     globalThis.localStorage.setItem = setItem;
     assert.deepEqual(seen, { v: 'phone' });
 });
+
+test('запись дошла до облака без ответа и не влезла в зеркало – старая копия её не затирает', async () => {
+    local = new Map();
+    await (await session('t1')).store.setJson('late', { v: 1 });
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem: cloudSet } = cs;
+    cs.setItem = (k, v, cb) => { cloudData.set(k, v); cb(k === 'late.n' ? 'timeout' : null, true); };
+    const { setItem } = globalThis.localStorage;
+    globalThis.localStorage.setItem = (k, v) => { if (k.startsWith('late.')) throw new Error('quota'); setItem(k, v); };
+    await (await session('t2')).store.setJson('late', { v: 2 });
+    cs.setItem = cloudSet;
+    globalThis.localStorage.setItem = setItem;
+    assert.deepEqual(await (await session('t3')).store.getJson('late'), { v: 2 });
+});

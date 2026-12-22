@@ -173,11 +173,12 @@ async function writeDoc(side, key, doc, json) {
     }
 }
 
-/** Пишет документ в зеркало. Не поместился – там остаётся прежняя целая версия. */
+/** Пишет документ в зеркало. false – не поместился, там осталась прежняя целая версия. */
 async function mirror(key, doc, json) {
-    if (doc === await readDoc(localSide, key)) return;
-    try { await writeDoc(localSide, key, doc, json); } catch (e) {
+    if (doc === await readDoc(localSide, key)) return true;
+    try { await writeDoc(localSide, key, doc, json); return true; } catch (e) {
         console.warn('Не записали в localStorage:', key, e?.message || e);
+        return false;
     }
 }
 
@@ -197,8 +198,12 @@ async function putDoc(key, doc, json) {
             bases.push(fingerprint(doc));
         }
     }
+    const before = dirtyDocs()[key];
     markDirty(key, bases, json);
-    await mirror(key, doc, json);
+    if (await mirror(key, doc, json)) return;
+    // В зеркале прежняя версия, а новая могла дойти до облака: досылка затёрла бы её старой.
+    clearDirty(key);
+    if (before) markDirty(key, before.bases, before.json);
 }
 
 /** Чтение документа: облако (с обновлением зеркала), без него – зеркало. */
@@ -276,6 +281,11 @@ export const store = {
             if (!cloudUsable()) return;
             await queued(key, () => sendDirty(key));
         }
+    },
+
+    /** Значение setJson из зеркала, без облака; null – его здесь нет. */
+    async localJson(key) {
+        try { return JSON.parse(await readDoc(localSide, key)) ?? null; } catch { return null; }
     },
 
     /** Сырое значение одного ключа. */

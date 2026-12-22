@@ -81,13 +81,18 @@ function deriveGroup(subject) {
 }
 
 async function bootSettings() {
-    // Параллельно: после офлайн-сессии каждый ключ сначала досылается в облако, и на
-    // медленном облаке подряд они не уложились бы в отведённое старту время.
-    const [s, cc, saved] = await Promise.all([
-        store.getJson(STORE_KEYS.settings, null),
-        store.getJson(STORE_KEYS.customColors, null),
-        store.getJson(STORE_KEYS.selectedSubject, null),
+    // Параллельно и не дольше 4 с, если есть копия на устройстве: после офлайн-сессии
+    // ключ сначала досылается в облако, и медленное не уложилось бы в отведённое старту
+    // время. Копии нет – ждём облако: без него выбранная группа выглядела бы пропавшей.
+    const read = key => Promise.race([
+        store.getJson(key, null),
+        new Promise(done => setTimeout(async () => {
+            const local = await store.localJson(key);
+            if (local != null) done(local);
+        }, 4000)),
     ]);
+    const [s, cc, saved] = await Promise.all(
+        [STORE_KEYS.settings, STORE_KEYS.customColors, STORE_KEYS.selectedSubject].map(read));
     if (s) appState.settings.set(s);
     if (cc) appState.customColors.set(cc);
 
