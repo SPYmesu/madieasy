@@ -41,7 +41,7 @@ class NotificationServiceTest {
         LocalDateTime(2026, 10, 12, h, m, s).toInstant(TimeZone.of("Europe/Moscow"))
 
     /** Хранилище в памяти: настоящий [NotificationStore] ходит в Postgres. */
-    private class MemoryStore(private val users: List<Pair<Long, NotificationState>>) : NotificationStore("", "", "") {
+    private class MemoryStore(var users: List<Pair<Long, NotificationState>>) : NotificationStore("", "", "") {
         val sent = mutableSetOf<Pair<Long, String>>()
         var deleted = mutableListOf<Long>()
         override fun all() = users
@@ -130,6 +130,21 @@ class NotificationServiceTest {
         assertEquals(0, sendCalls(telegram))
 
         cache.seed("schedule:${group.id}", schedule)
+        service.tick(moscow(9, 27))
+        assertEquals(1, sendCalls(telegram))
+    }
+
+    @Test
+    fun `после смены настроек прежнее недоставленное не догоняется`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        val telegram = FakeTelegram(HttpStatusCode.TooManyRequests)
+        val service = service(store, telegram)
+
+        service.tick(moscow(9, 25))
+        assertEquals(1, sendCalls(telegram))
+
+        // Выключил и включил с другими настройками: срабатывание 09:25 было до них.
+        store.users = listOf(userId to state.copy(settings = state.settings.copy(firstLessonMinutes = 31)))
         service.tick(moscow(9, 27))
         assertEquals(1, sendCalls(telegram))
     }

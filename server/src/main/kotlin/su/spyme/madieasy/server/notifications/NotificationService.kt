@@ -73,7 +73,9 @@ class NotificationService(
     private var lastWindowEnd: Instant? = null
 
     // С какого момента окно надо пройти заново: сообщение не ушло или план не посчитался.
-    private var owedFrom = emptyMap<Long, Instant>()
+    // Настройки – те, при которых это случилось: сменил их пользователь – долг не его.
+    private class Owed(val from: Instant, val state: NotificationState)
+    private var owed = emptyMap<Long, Owed>()
 
     // Уведомления с потерянным ответом Telegram: повторяем один раз. Пропуск хуже дубля,
     // но без предела при долгих таймаутах копия уходила бы каждую минуту.
@@ -93,12 +95,12 @@ class NotificationService(
             ?: (now - 60.seconds)
         lastWindowEnd = now + 5.seconds
         if (users.isEmpty()) return
-        val failedFrom = mutableMapOf<Long, Instant>()
+        val failed = mutableMapOf<Long, Owed>()
         val weekType = runCatching { madi.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
         val weekCalendar = runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList())
         for ((userId, saved) in users) {
             var state = saved
-            val userFrom = owedFrom[userId]?.let { minOf(it, from) }?.coerceAtLeast(now - MAX_CATCH_UP) ?: from
+            val userFrom = owed[userId]?.takeIf { it.state == saved }?.let { minOf(it.from, from) }?.coerceAtLeast(now - MAX_CATCH_UP) ?: from
             runCatching {
                 var schedule = madi.getSchedule(state.group.id)
                 // МАДИ к новому учебному году переназначает id групп: старый
@@ -126,7 +128,7 @@ class NotificationService(
                             io { store.unmarkSent(userId, occurrenceId) }
                             // На миллисекунду раньше: иначе строгое «срабатывание > from» отбросит его.
                             val before = Instant.fromEpochMilliseconds(n.triggerAtMillis - 1)
-                            failedFrom[userId] = minOf(failedFrom[userId] ?: before, before)
+                            failed[userId] = Owed(minOf(failed[userId]?.from ?: before, before), state)
                         }
                         // Отказ навсегда не повторяем: отметка остаётся.
                         TelegramBot.SendResult.OK, TelegramBot.SendResult.REJECTED -> Unit
@@ -136,12 +138,12 @@ class NotificationService(
                 currentCoroutineContext().ensureActive()
                 log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}")
                 // Следующий тик пройдёт это окно заново; отправленное отсечёт markSent.
-                failedFrom[userId] = userFrom
+                failed[userId] = Owed(userFrom, state)
             }
         }
-        owedFrom = failedFrom
+        owed = failed
         if (now.epochSeconds / 60 % 60 == 0L) io { store.cleanupSent() }
-        unclearOnce.removeAll { it.substringBefore(':').toLong() !in failedFrom }
+        unclearOnce.removeAll { it.substringBefore(':').toLong() !in failed }
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
