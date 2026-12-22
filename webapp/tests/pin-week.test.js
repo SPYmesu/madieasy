@@ -55,3 +55,14 @@ test('открепить снимает и прежние пины слота н
     await unpinLesson(114, 1, '10:00', 'g:1');
     assert.deepEqual(pinsFor('g:1').map(p => p.weekStartEpochDays), [107]);
 });
+
+test('новый id группы забирает её заметки, события и пины', async () => {
+    const m = await import('../js/notes-pins.js');
+    await m.bootNotesPins();
+    m.notesAtom.set([{ owner: 'g:1', subject: 'A' }, { owner: 'g:2', subject: 'B' }]);
+    m.eventsAtom.set([{ owner: 'g:1', id: 1 }]);
+    m.pinsAtom.set([{ ...pin(100, 'A'), owner: 'g:1' }]);
+    await m.moveOwner('g:1', 'g:9');
+    assert.deepEqual(m.notesAtom.get().map(n => n.owner), ['g:9', 'g:2']);
+    assert.deepEqual([...m.eventsAtom.get(), ...m.pinsAtom.get()].map(x => x.owner), ['g:9', 'g:9']);
+});

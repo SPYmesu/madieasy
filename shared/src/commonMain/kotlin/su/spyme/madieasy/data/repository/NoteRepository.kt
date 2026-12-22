@@ -43,6 +43,12 @@ class NoteRepository(private val dataStore: DataStore<Preferences>) {
         else notes.map { if (it.owner.isEmpty()) it.copy(owner = owner) else it }
     }
 
+    /** Группа получила новый id: её заметки и события переходят к нему. */
+    suspend fun moveOwner(from: String, to: String) {
+        update(LESSON_NOTES) { notes: List<LessonNote> -> notes.map { if (it.owner == from) it.copy(owner = to) else it } }
+        update(DAY_EVENTS) { events: List<DayEvent> -> events.map { if (it.owner == from) it.copy(owner = to) else it } }
+    }
+
     private suspend inline fun <reified T> update(key: Preferences.Key<String>, crossinline block: (List<T>) -> List<T>) {
         dataStore.edit { prefs ->
             val stored = prefs.decodeList<T>(key)

@@ -17,14 +17,15 @@ export const notesAtom = atom([]);
 export const pinsAtom  = atom([]);
 export const eventsAtom = atom([]);
 
-let booted = false;
+let booting = null;
 
-export async function bootNotesPins() {
-    if (booted) return;
-    booted = true;
-    notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
-    pinsAtom.set(await pruneOldPins(await store.getJson(PINS_KEY, []) || []));
-    eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
+/** Загружает один раз; повторный вызов ждёт ту же загрузку. */
+export function bootNotesPins() {
+    return booting ??= (async () => {
+        notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
+        pinsAtom.set(await pruneOldPins(await store.getJson(PINS_KEY, []) || []));
+        eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
+    })();
 }
 
 /**
@@ -63,6 +64,20 @@ export async function claimLegacyNotes(owner) {
     const list = notesAtom.get() || [];
     if (!owner || !list.some(n => !n.owner)) return;
     await setNotes(list.map(n => n.owner ? n : { ...n, owner }));
+}
+
+/** Группа получила новый id: её заметки, события и пины переходят к нему. */
+export async function moveOwner(from, to) {
+    await bootNotesPins();
+    const move = list => list.map(x => x.owner === from ? { ...x, owner: to } : x);
+    const has = list => (list || []).some(x => x.owner === from);
+    if (has(notesAtom.get())) await setNotes(move(notesAtom.get()));
+    if (has(eventsAtom.get())) await setEvents(move(eventsAtom.get()));
+    if (has(pinsAtom.get())) {
+        const pins = move(pinsAtom.get());
+        pinsAtom.set(pins);
+        await store.setJson(PINS_KEY, pins);
+    }
 }
 
 /** Заметка к паре в день `date` — зеркало `noteFor`: разовая важнее еженедельной. */

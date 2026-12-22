@@ -46,6 +46,11 @@ class PinRepository(
         }
     }
 
+    /** Группа получила новый id: её пины переходят к нему. */
+    suspend fun moveOwner(from: String, to: String) = update { pins ->
+        pins.map { if (it.owner == from) it.copy(owner = to) else it }
+    }
+
     private fun LessonPin.sameSlot(weekStart: Int, day: Int, slot: String, owner: String) =
         weekStartEpochDays == weekStart && dayOfWeekIso == day && timeSlot == slot && this.owner == owner
 
