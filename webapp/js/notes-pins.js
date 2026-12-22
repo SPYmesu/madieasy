@@ -70,14 +70,15 @@ export async function claimLegacyNotes(owner) {
 export async function moveOwner(from, to) {
     await bootNotesPins();
     const move = list => list.map(x => x.owner === from ? { ...x, owner: to } : x);
-    const has = list => (list || []).some(x => x.owner === from);
-    if (has(notesAtom.get())) await setNotes(move(notesAtom.get()));
-    if (has(eventsAtom.get())) await setEvents(move(eventsAtom.get()));
-    if (has(pinsAtom.get())) {
-        const pins = move(pinsAtom.get());
-        pinsAtom.set(pins);
-        await store.setJson(PINS_KEY, pins);
+    // Сначала все атомы, потом запись: экран не ждёт облака.
+    const saves = [];
+    for (const [key, atom] of [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]]) {
+        if (!(atom.get() || []).some(x => x.owner === from)) continue;
+        const moved = move(atom.get());
+        atom.set(moved);
+        saves.push(store.setJson(key, moved));
     }
+    await Promise.all(saves);
 }
 
 /** Заметка к паре в день `date` — зеркало `noteFor`: разовая важнее еженедельной. */

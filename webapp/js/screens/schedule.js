@@ -15,7 +15,7 @@ import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, claimLegacyNotes, claimLegacyPins,
-    moveOwner, applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
+    applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
 } from '../notes-pins.js';
 import { openLessonSheet, openDayEventDialog } from '../lesson-sheet.js';
 import {
@@ -1117,8 +1117,6 @@ export async function renderSchedule() {
         if (!viewOnly && (!(state.schedule?.days || []).length || state.stale)) {
             const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
             if (fresh && fresh.id !== selectedGroup.id) {
-                await moveOwner(`g:${selectedGroup.id}`, `g:${fresh.id}`).catch(() => {});
-                if (disposed) return;
                 selectedGroup.id = fresh.id;
                 appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
                 const renewed = await api.schedule(fresh.id).catch(() => null);
