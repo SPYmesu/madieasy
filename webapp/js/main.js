@@ -5,8 +5,8 @@
  */
 import { applyTheme, loadTheme, paletteFromParam } from './theme.js';
 import { initI18n, loadBundle, setLanguage } from './i18n.js';
-import { store } from './cache.js';
 import { atom } from './state.js';
+import { bootSettings } from './boot-settings.js';
 import { followGroup } from './notes-pins.js';
 import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
@@ -68,103 +68,6 @@ export const appState = {
     // видны снова, когда её откроют. Сбрасывается при уходе с расписания. Не сохраняется.
     viewSubject:     atom(null),
 };
-
-const STORE_KEYS = {
-    settings: 'app.settings',
-    customColors: 'app.customColors',
-    selectedSubject: 'app.selectedSubject',
-    selectedGroup: 'app.selectedGroup',
-};
-
-/** Субъект → очная группа {id,name} либо null (для производного атома). */
-function deriveGroup(subject) {
-    return subject && subject.kind === 'group' && Number.isFinite(subject.id)
-        ? { id: subject.id, name: subject.name } : null;
-}
-
-async function bootSettings() {
-    // Параллельно и не дольше 4 с, если есть копия на устройстве: после офлайн-сессии
-    // ключ сначала досылается в облако, и медленное не уложилось бы в отведённое старту
-    // время. Копии нет – ждём облако: без него выбранная группа выглядела бы пропавшей.
-    // Опоздавший ответ облака применяем ниже, если за это время ничего не меняли.
-    const late = [];
-    const read = key => {
-        const fromCloud = store.getJson(key, null);
-        return Promise.race([
-            fromCloud,
-            new Promise(done => setTimeout(async () => {
-                const local = await store.localJson(key);
-                if (local === undefined) return;
-                late.push({ key, local, fromCloud });
-                done(local);
-            }, 4000)),
-        ]);
-    };
-    const [s, cc, saved] = await Promise.all(
-        [STORE_KEYS.settings, STORE_KEYS.customColors, STORE_KEYS.selectedSubject].map(read));
-    if (s) appState.settings.set(s);
-    if (cc) appState.customColors.set(cc);
-
-    // Субъект. Если его ещё нет — миграция со старой модели
-    // (selectedGroup + educationForm/zaochSelection).
-    let subject = saved;
-    // Выбор удалён на этом устройстве – мигрировать нечего, и ждать облако незачем.
-    if (!subject && !late.some(l => l.key === STORE_KEYS.selectedSubject)) {
-        // Параллельно: по очереди медленное облако не уложилось бы в срок старта.
-        const [ef, zs, oldGroup] = await Promise.all(
-            ['app.educationForm', 'app.zaochSelection', STORE_KEYS.selectedGroup].map(k => store.getJson(k, null)));
-        if (ef === 'extramural' && zs?.group) {
-            subject = { kind: 'extramural', name: zs.group };
-        } else if (oldGroup && Number.isFinite(oldGroup.id)) {
-            subject = { kind: 'group', id: oldGroup.id, name: oldGroup.name };
-        }
-        if (subject) await store.setJson(STORE_KEYS.selectedSubject, subject);
-    }
-    if (subject) appState.selectedSubject.set(subject);
-    appState.selectedGroup.set(deriveGroup(subject));
-    store.flushDirty().catch(() => {});
-
-    // Сохраняем в store на каждое изменение. Подписка отдаёт и текущее, только что
-    // прочитанное значение: записать его значило бы затереть облако копией с устройства.
-    const onChange = (atom, save) => {
-        let last = atom.get();
-        atom.subscribe(v => {
-            if (v === last) return;
-            last = v;
-            save(v);
-        });
-    };
-    onChange(appState.settings, v => store.setJson(STORE_KEYS.settings, v));
-    onChange(appState.customColors, v => {
-        if (v) store.setJson(STORE_KEYS.customColors, v);
-        else   store.remove(STORE_KEYS.customColors);
-    });
-    onChange(appState.selectedSubject, v => {
-        if (v) store.setJson(STORE_KEYS.selectedSubject, v);
-        else   store.remove(STORE_KEYS.selectedSubject);
-        // Держим производный атom в синхроне.
-        appState.selectedGroup.set(deriveGroup(v));
-    });
-    // Производную группу тоже персистим — на неё смотрит analytics
-    // (app_started читает app.selectedGroup для панели «Топ групп»).
-    onChange(appState.selectedGroup, v => {
-        if (v) store.setJson(STORE_KEYS.selectedGroup, v);
-        else   store.remove(STORE_KEYS.selectedGroup);
-    });
-
-    // Иначе первая же правка настроек ушла бы в облако поверх изменений с другого устройства.
-    // Открытый экран не перерисовываем – новый субъект покажет следующий переход.
-    const atoms = {
-        [STORE_KEYS.settings]: appState.settings,
-        [STORE_KEYS.customColors]: appState.customColors,
-        [STORE_KEYS.selectedSubject]: appState.selectedSubject,
-    };
-    for (const { key, local, fromCloud } of late) {
-        fromCloud.then(v => {
-            if (v != null && atoms[key].get() === local && JSON.stringify(v) !== JSON.stringify(local)) atoms[key].set(v);
-        }).catch(() => {});
-    }
-}
 
 // Палитра приложения, когда webapp открыт в его WebView (`palette=`): экран
 // навигатора красится так же, как остальные экраны приложения.
@@ -285,7 +188,7 @@ async function main() {
     if (isVkMobile) document.body.classList.add('vk-mobile');
 
     dbg.step(`${envInfo} — bootSettings…`);
-    await withTimeout('bootSettings', 8000, bootSettings());
+    await withTimeout('bootSettings', 8000, bootSettings(appState));
     // Язык приложения, открывшего нас в своём WebView.
     const appLanguage = isAppWebView && launchParams.get('lang');
     if (appLanguage) appState.settings.update(s => ({ ...s, language: appLanguage }));
