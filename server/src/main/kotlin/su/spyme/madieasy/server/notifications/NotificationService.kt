@@ -96,8 +96,8 @@ class NotificationService(
                 // отдаёт пустое расписание, а группа с тем же именем — под новым.
                 if (schedule.days.isEmpty()) {
                     madi.getGroups().firstOrNull { it.name == state.group.name && it.id != state.group.id }?.let { fresh ->
+                        io { store.updateGroup(userId, state.group.id, fresh) }
                         state = state.copy(group = fresh)
-                        io { store.updateGroup(userId, fresh) }
                         schedule = madi.getSchedule(fresh.id)
                     }
                 }

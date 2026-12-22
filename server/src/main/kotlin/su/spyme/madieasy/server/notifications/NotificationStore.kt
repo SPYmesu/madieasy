@@ -83,13 +83,18 @@ open class NotificationStore(private val url: String, user: String, password: St
         }
     }
 
-    /** Меняет только группу и только у существующей строки: не затирает настройки, которые пользователь поменял за время тика. */
-    open fun updateGroup(userId: Long, group: Group) = db { c ->
+    /**
+     * Меняет только группу и только если она всё ещё [oldId]: не затирает настройки
+     * и группу, которые пользователь поменял за время тика.
+     */
+    open fun updateGroup(userId: Long, oldId: Int, group: Group) = db { c ->
         c.prepareStatement(
-            "UPDATE notification_users SET state = jsonb_set(state, '{group}', ?::jsonb), updated_at = now() WHERE tg_user_id = ?"
+            "UPDATE notification_users SET state = jsonb_set(state, '{group}', ?::jsonb), updated_at = now() " +
+                "WHERE tg_user_id = ? AND (state->'group'->>'id')::int = ?"
         ).use { st ->
             st.setString(1, json.encodeToString(Group.serializer(), group))
             st.setLong(2, userId)
+            st.setInt(3, oldId)
             st.executeUpdate()
         }
     }
