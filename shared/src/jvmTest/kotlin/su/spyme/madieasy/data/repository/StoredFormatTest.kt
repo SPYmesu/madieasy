@@ -8,6 +8,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.LessonNote
 import su.spyme.madieasy.data.model.LessonPin
@@ -91,21 +92,32 @@ class StoredFormatTest {
     @Test
     fun pinSurvivesSemesterForRotation() = runBlocking {
         TestStore().use { store ->
-            val today = (System.currentTimeMillis() / 86_400_000L).toInt()
-            val repo = PinRepository(store.dataStore)
-            repo.pinLesson(LessonPin(today - 21, 1, "10:00", "Две-три недели назад", "g:1"))
-            repo.pinLesson(LessonPin(today - 200, 1, "08:15", "Прошлый семестр", "g:1"))
-            repo.pinLesson(LessonPin(today, 1, "12:00", "Сейчас", "g:1"))
+            // Понедельник 5 апреля 2027: весенний семестр идёт с недели 1 февраля.
+            val week = LocalDate(2027, 4, 5).toEpochDays()
+            val repo = PinRepository(store.dataStore) { LocalDate(2027, 4, 7) }
+            repo.pinLesson(LessonPin(week - 21, 1, "10:00", "Три недели назад", "g:1"))
+            repo.pinLesson(LessonPin(week - 70, 1, "08:15", "Прошлый семестр", "g:1"))
+            repo.pinLesson(LessonPin(week, 1, "12:00", "Сейчас", "g:1"))
 
             assertEquals(listOf("10:00", "12:00"), repo.pinsFlow.first().map { it.timeSlot })
         }
     }
 
     @Test
+    fun pinCutoffFollowsSemesters() {
+        fun cutoff(y: Int, m: Int, d: Int) = LocalDate.fromEpochDays(PinRepository.pinCutoff(LocalDate(y, m, d)))
+        assertEquals(LocalDate(2026, 8, 31), cutoff(2026, 12, 23))
+        assertEquals(LocalDate(2026, 8, 31), cutoff(2027, 1, 20))
+        assertEquals(LocalDate(2027, 2, 1), cutoff(2027, 6, 1))
+        // Первая неделя семестра: прошлая неделя ещё нужна.
+        assertEquals(LocalDate(2026, 8, 24), cutoff(2026, 9, 1))
+    }
+
+    @Test
     fun unpinRemovesOlderPinsOfSameWeekType() = runBlocking {
         TestStore().use { store ->
-            val week = (System.currentTimeMillis() / 86_400_000L).toInt()
-            val repo = PinRepository(store.dataStore)
+            val week = LocalDate(2026, 10, 19).toEpochDays()
+            val repo = PinRepository(store.dataStore) { LocalDate(2026, 10, 19) }
             for (w in listOf(week - 14, week - 7, week)) repo.pinLesson(LessonPin(w, 1, "10:00", "Химия", "g:1"))
 
             repo.unpinLesson(week, 1, "10:00", "g:1")

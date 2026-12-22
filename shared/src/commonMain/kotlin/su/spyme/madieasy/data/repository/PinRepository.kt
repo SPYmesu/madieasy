@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
@@ -16,10 +16,30 @@ import su.spyme.madieasy.data.model.LessonPin
 import su.spyme.madieasy.data.model.claimedBy
 
 class PinRepository(
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
+    private val today: () -> LocalDate = {
+        Clock.System.now().toLocalDateTime(su.spyme.madieasy.data.model.MadiTimeZone).date
+    },
 ) {
     companion object {
         private val LESSON_PINS = stringPreferencesKey("lesson_pins")
+
+        /**
+         * Первая неделя, пины с которой ещё нужны. От пина весь семестр идёт чередование пар
+         * «1 раз в месяц», а в новом семестре слот занимают другие пары. Прошлая неделя
+         * остаётся всегда, даже на стыке семестров.
+         */
+        internal fun pinCutoff(today: LocalDate): Int {
+            val start = when (today.monthNumber) {
+                1 -> LocalDate(today.year - 1, 9, 1)
+                in 2..8 -> LocalDate(today.year, 2, 1)
+                else -> LocalDate(today.year, 9, 1)
+            }
+            return minOf(monday(start), monday(today) - 7)
+        }
+
+        private fun monday(date: LocalDate): Int =
+            date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
     }
 
     val pinsFlow: Flow<List<LessonPin>> = dataStore.data.map { cleanup(readPins(it)) }
@@ -65,15 +85,8 @@ class PinRepository(
     private fun readPins(prefs: Preferences): List<LessonPin> =
         prefs.decodeList<LessonPin>(LESSON_PINS).items
 
-    // Полгода: от пина весь семестр идёт чередование пар «1 раз в месяц», раньше его удалять нельзя.
     private fun cleanup(pins: List<LessonPin>): List<LessonPin> {
-        val cutoff = currentWeekStartEpochDays() - 26 * 7
+        val cutoff = pinCutoff(today())
         return pins.filter { it.weekStartEpochDays >= cutoff }
-    }
-
-    private fun currentWeekStartEpochDays(): Int {
-        val today = Clock.System.now().toLocalDateTime(su.spyme.madieasy.data.model.MadiTimeZone).date
-        val monday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-        return monday.toEpochDays()
     }
 }

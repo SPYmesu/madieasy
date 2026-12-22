@@ -158,11 +158,21 @@ export async function claimLegacyPins(owner) {
 }
 
 async function pruneOldPins(pins) {
-    // Полгода: от пина весь семестр идёт чередование (findPin), раньше его
-    // удалять нельзя. Старше – чужой семестр, только место в CloudStorage.
-    const todayMonday = startOfWeek(madiNow());
-    const cutoff = epochDays(todayMonday) - 26 * 7;
+    const cutoff = pinCutoff(madiNow());
     return pins.filter(p => p.weekStartEpochDays >= cutoff);
+}
+
+/**
+ * Зеркало pinCutoff из PinRepository.kt: первая неделя, пины с которой ещё нужны. От пина
+ * весь семестр идёт чередование (findPin), а в новом семестре слот занимают другие пары.
+ * Прошлая неделя остаётся всегда, даже на стыке семестров.
+ */
+export function pinCutoff(today) {
+    const month = today.getMonth() + 1;
+    const start = month >= 2 && month <= 8
+        ? new Date(today.getFullYear(), 1, 1)
+        : new Date(today.getFullYear() - (month === 1 ? 1 : 0), 8, 1);
+    return Math.min(epochDays(startOfWeek(start)), epochDays(startOfWeek(today)) - 7);
 }
 
 /**

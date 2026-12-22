@@ -34,19 +34,15 @@ test('без пина этой недели берётся якорь – пер
     assert.deepEqual(applyPinRotation([A, B], pins, 114, 1), [B]);
 });
 
-test('пин живёт весь семестр: через две недели чередование ещё работает', async () => {
-    const { pinLesson, pinsAtom, pinsFor } = await import('../js/notes-pins.js');
-    const { epochDays, startOfWeek, madiNow } = await import('../js/dateutil.js');
-    const week = epochDays(startOfWeek(madiNow()));
-    const put = (w, slot) => pinLesson({
-        weekStartEpochDays: w, dayOfWeekIso: 1, timeSlot: slot, pinnedSubject: 'A', owner: 'g:1',
-    });
-    pinsAtom.set([]);
-    await put(week - 14, '10:00');
-    await put(week - 27 * 7, '08:15');
-    await put(week, '12:00');
-    assert.deepEqual(pinsFor('g:1').map(p => p.timeSlot), ['10:00', '12:00']);
-    assert.deepEqual(applyPinRotation([A, B], pinsFor('g:1'), week, 1), [B]);
+test('пин живёт до конца семестра и не переходит в следующий', async () => {
+    const { pinCutoff } = await import('../js/notes-pins.js');
+    const { epochDays } = await import('../js/dateutil.js');
+    const day = (y, m, d) => new Date(y, m - 1, d);
+    assert.equal(pinCutoff(day(2026, 12, 23)), epochDays(day(2026, 8, 31)));
+    assert.equal(pinCutoff(day(2027, 1, 20)), epochDays(day(2026, 8, 31)));
+    assert.equal(pinCutoff(day(2027, 6, 1)), epochDays(day(2027, 2, 1)));
+    // Первая неделя семестра: прошлая неделя ещё нужна.
+    assert.equal(pinCutoff(day(2026, 9, 1)), epochDays(day(2026, 8, 24)));
 });
 
 test('открепить снимает и прежние пины слота на недели того же типа', async () => {
