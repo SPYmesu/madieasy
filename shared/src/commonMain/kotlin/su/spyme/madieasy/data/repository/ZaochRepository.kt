@@ -57,16 +57,19 @@ class ZaochRepository(
         ).also { fullNames = it }
     }
 
+    // Номер очистки: ответ, полученный до invalidate(), в память не кладётся.
+    private var generation = 0
+
     /** Забыть индекс и таблицы: «Обновить» должно сходить в сеть, а не отдать память. */
-    suspend fun invalidate() = mutex.withLock { index = null; tables.clear() }
+    suspend fun invalidate() = mutex.withLock { index = null; tables.clear(); generation++ }
 
     /** Все таблицы секции за период: ключ (группа/препод) → таблица. */
     suspend fun getTables(section: String, period: String): Map<String, ZaochTable> {
         val key = "${section}_$period"
-        mutex.withLock { tables[key] }?.let { return it }
+        val gen = mutex.withLock { tables[key]?.let { return it }; generation }
         val loaded: Map<String, ZaochTable> =
             repoJson.decodeFromString(client.get("$base/$key.json").bodyAsText())
-        mutex.withLock { tables[key] = loaded }
+        mutex.withLock { if (generation == gen) tables[key] = loaded }
         return loaded
     }
 
