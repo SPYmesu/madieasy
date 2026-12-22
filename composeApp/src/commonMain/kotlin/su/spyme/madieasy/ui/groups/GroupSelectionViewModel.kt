@@ -58,6 +58,9 @@ class GroupSelectionViewModel(
         _role.value = role
         _searchQuery.value = ""
         applyFilter()
+        // Ошибка относится к последней загрузке; у роли, чей список уже есть,
+        // она его не прячет (ошибка преподавателей – группы на месте), как в webapp.
+        if (if (role == SubjectRole.TEACHER) teachersLoaded else allGroups.isNotEmpty()) _error.value = null
         // Флаг, а не пустота списка: если преподавателей у МАДИ вернулось
         // ноль, по пустому списку мы бы ходили в сеть на каждое
         // переключение тумблера.

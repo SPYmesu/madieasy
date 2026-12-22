@@ -430,26 +430,9 @@ fun ScheduleScreen(
 
             when {
                 isLoading && schedule == null && !subjectDataReady -> LoadingIndicator()
-                error != null && schedule == null && !subjectDataReady -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = s.resolveErrorText(error),
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyLarge,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(onClick = viewModel::refresh) {
-                                Text(s.retry)
-                            }
-                        }
-                    }
-                }
-                schedule != null || nonGroupSubject -> {
+                // Ошибка без расписания тоже листается по дням: свои события живут
+                // локально и видны без сети.
+                schedule != null || nonGroupSubject || error != null -> {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize()
@@ -470,7 +453,25 @@ fun ScheduleScreen(
                             onOpenRoute = if (navAvailable) onOpenRoute else null,
                         )
 
-                        if (nonGroupSubject) {
+                        if (error != null && schedule == null && !subjectDataReady) WithDayEvents(events, s) {
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = s.resolveErrorText(error),
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Button(onClick = viewModel::refresh) {
+                                        Text(s.retry)
+                                    }
+                                }
+                            }
+                        } else if (nonGroupSubject) {
                             // Заочные сессии и экзамены препода кладём на их даты
                             // мимо календарных статусов (сессии бывают по выходным),
                             // а очные занятия препода — только в учебные дни.
