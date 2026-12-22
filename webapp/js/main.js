@@ -425,7 +425,12 @@ async function main() {
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
     // Чужая группа из ссылки живёт, пока открыто расписание; ушёл – вернётся своя.
-    onBeforeRoute(route => { if (!['/', '/schedule'].includes(route.path)) appState.viewSubject.set(null); });
+    onBeforeRoute(route => {
+        if (['/', '/schedule'].includes(route.path) || !appState.viewSubject.get()) return;
+        appState.viewSubject.set(null);
+        // Дата из ссылки относилась к чужой группе – своей её не подставлять.
+        appState.openDate.set(null);
+    });
     initTabBar();
     initRouter();
     // Гость, попавший на /nav по QR, группы не выбирал — лезть за

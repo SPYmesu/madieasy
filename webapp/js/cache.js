@@ -61,11 +61,21 @@ function setDirty(key, on) {
     try { localStorage.setItem(DIRTY_KEY, JSON.stringify([...keys])); } catch {}
 }
 
+// Идущие досылки по ключу: запись того же ключа ждёт их, иначе поздний ответ
+// досылки со старым значением лёг бы в облако поверх новой записи.
+const syncing = new Map();
+
 /**
  * Ключ менялся без облака: локальное значение (или его отсутствие) новее.
  * Досылаем его в облако; не вышло – всё равно отдаём локальное.
  */
-async function syncDirty(key) {
+function syncDirty(key) {
+    const p = sendDirty(key).finally(() => { if (syncing.get(key) === p) syncing.delete(key); });
+    syncing.set(key, p);
+    return p;
+}
+
+async function sendDirty(key) {
     let local = null;
     try { local = localStorage.getItem(key); } catch {}
     try {
@@ -108,6 +118,7 @@ export const store = {
     },
 
     async set(key, value) {
+        await syncing.get(key);
         if (cloudUsable()) {
             try {
                 await cloud.setItem(key, value);
@@ -209,6 +220,7 @@ async function writeChunks(s, key, raw) {
 
 /** Удаление одного конкретного ключа, без разбора кусков. */
 async function removeRaw(key) {
+    await syncing.get(key);
     let removedFromCloud = false;
     if (cloudUsable()) {
         try { await cloud.removeItem(key); removedFromCloud = true; } catch (e) { markCloudDead(e); }

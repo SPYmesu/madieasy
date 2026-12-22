@@ -261,9 +261,9 @@ suspend fun loadWidgetInput(): WidgetInput {
     val cached = repo.getCachedSchedule()?.takeIf { selected != null && it.group.id == selected.id }
     val cachedExams = repo.getCachedExamSchedule()?.takeIf { selected != null && it.groupId == selected.id }
     val weekCalendar = repo.getCachedWeekCalendar()
-    val cachedType = repo.getCachedWeekType()
     // Тип недели в кэше относится к неделе, когда его записали.
-    val typeDate = repo.getCachedWeekTypeDate() ?: su.spyme.madieasy.data.model.madiToday()
+    val (cachedType, cachedTypeDate) = repo.getCachedWeekTypeWithDate()
+    val typeDate = cachedTypeDate ?: su.spyme.madieasy.data.model.madiToday()
     return WidgetInput(
         schedule = cached?.schedule,
         calendar = AppDependencies.calendarRepository.getCachedCalendar()?.calendar,

@@ -50,8 +50,9 @@ class ScheduleRepository(
 
     // ----- Числитель/знаменатель -----
 
-    suspend fun getCachedWeekType(): WeekType {
-        val prefs = dataStore.data.first()
+    suspend fun getCachedWeekType(): WeekType = weekTypeOf(dataStore.data.first())
+
+    private fun weekTypeOf(prefs: Preferences): WeekType {
         val raw = prefs[CACHED_WEEK_TYPE] ?: return WeekType.UNKNOWN
         return runCatching { WeekType.valueOf(raw) }.getOrDefault(WeekType.UNKNOWN)
     }
@@ -65,9 +66,14 @@ class ScheduleRepository(
         return type
     }
 
-    /** День, на который записан [getCachedWeekType]; `null` – записан версией без этой метки. */
-    suspend fun getCachedWeekTypeDate(): LocalDate? =
-        dataStore.data.first()[CACHED_WEEK_TYPE_DAY]?.let { LocalDate.fromEpochDays(it.toInt()) }
+    /**
+     * Тип недели и день, на который он записан, из одного снимка: между двумя чтениями
+     * [refreshWeekType] мог бы сменить пару. День `null` – записан версией без этой метки.
+     */
+    suspend fun getCachedWeekTypeWithDate(): Pair<WeekType, LocalDate?> {
+        val prefs = dataStore.data.first()
+        return weekTypeOf(prefs) to prefs[CACHED_WEEK_TYPE_DAY]?.let { LocalDate.fromEpochDays(it.toInt()) }
+    }
 
     // ----- Группы -----
 

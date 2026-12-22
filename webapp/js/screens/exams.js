@@ -18,6 +18,7 @@ export async function renderExamSchedule() {
     let error = null;
     let state = null;
     let retakes = [];
+    let retakesSeq = 0;   // ответ прежнего обновления не затирает свежий
     // Сроки сессии по графику учебного процесса — пока МАДИ не выложил
     // экзамены, их видно хотя бы так.
     const cachedCalendar = await store.getJson(CACHE_KEYS.calendar, null).catch(() => null);
@@ -45,7 +46,9 @@ export async function renderExamSchedule() {
             }
         }
         // Пересдачи с нашего сервера, не с МАДИ. Не ответил (503): «недоступны», а не «пересдач нет».
+        const seq = ++retakesSeq;
         api.retakes({ group: selectedGroup.name }).then(list => list || [], () => null).then(list => {
+            if (seq !== retakesSeq) return;
             retakes = list;
             if (!loading) render();
         });

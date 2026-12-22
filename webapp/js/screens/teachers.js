@@ -155,6 +155,7 @@ export async function renderTeacherSchedule(params) {
         mode: 'schedule', // 'schedule' | 'exams'
         schedule: null,
         retakes: [],   // null – график пересдач недоступен
+        retakesSeq: 0, // ответ прежнего обновления не затирает свежий
         zaoch: [],
         exams: null,
         loaded: false,
@@ -244,7 +245,12 @@ export async function renderTeacherSchedule(params) {
         if (state.mode !== 'exams' || state.exams || !hasFullTime) return;
         state.loading = true; render();
         // Пересдачи с нашего сервера. Не ответил (503): «недоступны», а не «пересдач нет».
-        api.retakes({ teacher: fullTimeName }).then(list => list || [], () => null).then(list => { state.retakes = list; render(); });
+        const seq = ++state.retakesSeq;
+        api.retakes({ teacher: fullTimeName }).then(list => list || [], () => null).then(list => {
+            if (seq !== state.retakesSeq) return;
+            state.retakes = list;
+            render();
+        });
         try {
             state.exams = await api.teacherExams(fullTimeId, fullTimeName);
         } catch (e) {

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.debounce
@@ -311,6 +312,8 @@ class ScheduleViewModel(
         try {
             _zaochLessons.value = zaochRepository.getLessons(sections, key)
         } catch (e: Exception) {
+            // Отменённое обновление прежнего субъекта не пишет свою ошибку новому.
+            if (e is CancellationException) throw e
             _error.value = e.message
         }
         _isLoading.value = false
@@ -335,6 +338,8 @@ class ScheduleViewModel(
                 _teacherExams.value = emptyList()
             }
         } catch (e: Exception) {
+            // Отменённое обновление прежнего субъекта не пишет свою ошибку новому.
+            if (e is CancellationException) throw e
             _error.value = e.message
         }
         _isLoading.value = false
@@ -534,12 +539,14 @@ class ScheduleViewModel(
             _schedule.value = repository.refreshSchedule(groupId)
             _staleSince.value = null
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             scheduleError = e
         }
 
         try {
             _examState.value = repository.refreshExamSchedule(groupId)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
             // Сразу после смены группы в _examState ещё сессия прежней.
             _examState.value = repository.getCachedExamSchedule()?.takeIf { it.groupId == groupId }?.state
         }

@@ -82,6 +82,8 @@ export async function renderSchedule() {
     // Чужая группа из ссылки бота рисуется как обычная очная, но без побочных эффектов
     // выбора: кэша расписания и календаря, автонастройки, переезда на новый id, смены года.
     const viewOnly = isGroup && !!subject.view;
+    // Владелец заметок, пинов и событий читается живьём: экран сам меняет id группы на новый.
+    const owner = () => noteOwner(viewOnly ? subject : appState.selectedSubject.get() ?? subject);
     const nonGroup = !isGroup;
     // Очная группа рендерится прежней логикой из state.schedule; заочка и
     // преподаватель — через subjectLessonsForDate по датам.
@@ -196,7 +198,7 @@ export async function renderSchedule() {
         const freqFiltered = day?.lessons?.filter(l => shouldShowLesson(l, pageWeekType)) ?? [];
         const dayIso = isoDayNumber(date);
         const weekStart = epochDays(startOfWeek(date));
-        const pins = pinsFor(noteOwner(subject));
+        const pins = pinsFor(owner());
         const lessons = applyPinRotation(freqFiltered, pins, weekStart, dayIso);
         const allDay = (day?.allDay || []).filter(a => shouldShowLesson(a, pageWeekType));
         return { freqFiltered, lessons, allDay, pins, weekStart, dayIso };
@@ -353,7 +355,7 @@ export async function renderSchedule() {
 
     /** Страница без списка пар: свои события и «+» под ней. */
     function withDayEvents(page, date) {
-        const events = eventsFor(noteOwner(subject), date);
+        const events = eventsFor(owner(), date);
         page.appendChild(el('div.day-events', null,
             ...events.map(e => dayEventCard(e, date, DEFAULT_NAV_FROM)),
             addEventButton(date),
@@ -366,7 +368,7 @@ export async function renderSchedule() {
      * перед парой, которая начинается позже них, `finish()` — оставшиеся и «+».
      */
     function dayEventsInList(list, date, lessons) {
-        const events = eventsFor(noteOwner(subject), date);
+        const events = eventsFor(owner(), date);
         let shown = 0;
         const put = e => list.appendChild(
             dayEventCard(e, date, pickNavFromForEvent(eventStartMinutes(e), e.room, lessons)));
@@ -506,7 +508,7 @@ export async function renderSchedule() {
         );
 
         const openSheet = () => openLessonSheet({
-            lesson, date, conflicts, pins: pinsFor(noteOwner(subject)),
+            lesson, date, conflicts, pins: pinsFor(owner()),
         });
         let longPressedAt = 0;
         attachLongPress(card, () => { longPressedAt = Date.now(); openSheet(); });
@@ -568,7 +570,7 @@ export async function renderSchedule() {
 
     function subjectLessonList(date, lessons) {
         const s = currentStrings();
-        const owner = noteOwner(subject);
+        const ownerKey = owner();
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
         const dayIso = isoDayNumber(date);
@@ -585,7 +587,7 @@ export async function renderSchedule() {
                     el('span', null, `${s.lessonGap} ${formatDuration(range.start - prevEnd)}`)));
             }
             events.before(range?.start);
-            const note = findNote(owner, lesson.subject, date)?.text || null;
+            const note = findNote(ownerKey, lesson.subject, date)?.text || null;
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow, isLessonToday: isToday, isFirstUpcoming: index === firstUpcomingIdx,
                 conflicts: [lesson], isPinned: false, note, previousLesson: lessons[index - 1] || null,
@@ -639,7 +641,7 @@ export async function renderSchedule() {
             return withDayEvents(page, date);
         }
 
-        const owner = noteOwner(subject);
+        const ownerKey = owner();
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
         // Как в мобилке: подсказку "Через N" получает только первая ещё не начавшаяся пара.
@@ -665,7 +667,7 @@ export async function renderSchedule() {
             events.before(range?.start);
             const conflicts = freqFiltered.filter(l => l.time === lesson.time);
             const isPinned = isLessonPinned(lesson, conflicts, pins, weekStart, dayIso);
-            const note = findNote(owner, lesson.subject, date)?.text || null;
+            const note = findNote(ownerKey, lesson.subject, date)?.text || null;
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow,
                 isLessonToday: isToday,
