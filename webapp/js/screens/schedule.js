@@ -906,6 +906,11 @@ export async function renderSchedule() {
 
     // Когда показанное загружено в этот заход – для плашки «сохранённое от…».
     let loadedAt = 0;
+    // Когда получены экзамены группы на экране: они могут быть старше самих пар.
+    let examsAt = 0;
+    // Плашка, если экзамены обновить не вышло, а прежние остались на экране.
+    const examsStale = e => e && state.examState?.exams?.length
+        ? { since: examsAt || Date.now(), offline: !(e instanceof ApiError) } : null;
 
     // Загрузка данных субъекта (заочка/препод): пары по датам + при
     // наличии очного источника — недельная сетка и экзамены преподавателя.
@@ -933,7 +938,7 @@ export async function renderSchedule() {
                 // Источники независимы: сбой одного не прячет остальные. Без экзаменов расписание
                 // не устаревшее, а вот прежние экзамены на экране – да.
                 let failure = null;
-                const part = p => p.catch(e => { failure = e; return null; });
+                const part = p => p.catch(e => { failure = e; return undefined; });
                 const fullTime = Number.isFinite(subject.fullTimeId) && subject.fullTimeName;
                 const [zaoch, week, exams] = await Promise.all([
                     subject.extramuralKey ? part(loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, subject.extramuralKey)) : [],
@@ -944,7 +949,8 @@ export async function renderSchedule() {
                     }) : null,
                 ]);
                 if (zaoch) state.zaochLessons = zaoch;
-                if (week) state.teacherWeek = week;
+                // Удачный пустой ответ очищает сетку, сбой – оставляет прежнюю.
+                if (week !== undefined) state.teacherWeek = week;
                 if (exams) state.teacherExams = exams.exams || [];
                 if (failure) throw failure;
             }
@@ -971,6 +977,7 @@ export async function renderSchedule() {
             weekCalendar: state.weekCalendar,
             examState: state.examState,
             cachedAt: Date.now(),
+            examsAt,
         }).catch(() => {});
     }
 
@@ -1046,14 +1053,16 @@ export async function renderSchedule() {
 
         let groupsError = null;
         // Сбой экзаменов не прячет и не стирает из кэша уже известные – как в мобилке.
-        const keptExams = state.examState
-            || (cachedSchedule?.groupId === selectedGroup.id && cachedSchedule.examState) || null;
+        const ownCache = cachedSchedule?.groupId === selectedGroup.id ? cachedSchedule : null;
+        const keptExams = state.examState || ownCache?.examState || null;
+        examsAt ||= ownCache?.examsAt || ownCache?.cachedAt || 0;
+        let examsError = null;
         try {
             const [schedule, weekType, weekCalendar, examState, allGroups] = await Promise.all([
                 api.schedule(selectedGroup.id),
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
-                api.exams(selectedGroup.id).catch(() => keptExams),
+                api.exams(selectedGroup.id).catch(e => { examsError = e; return keptExams; }),
                 api.groups().catch(e => { groupsError = e; return []; }),
             ]);
             // Пока шёл запрос, экран сняли (сменили группу) — не пишем его кэш
@@ -1078,7 +1087,8 @@ export async function renderSchedule() {
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
             state.examState = examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
-            state.stale = picked.stale;
+            if (!examsError) examsAt = Date.now();
+            state.stale = picked.stale || examsStale(examsError);
             loadedAt = Date.now();
             // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
             if (!picked.stale) cacheSchedule();
@@ -1101,7 +1111,11 @@ export async function renderSchedule() {
             // ApiError — сервер ответил, но МАДИ нет; иначе не дошёл запрос.
             // У чужой группы кэша нет, но на экране может быть загруженное в этот заход.
             if (hasUsableCache || (viewOnly && state.schedule)) {
-                state.stale = { since: cachedSchedule?.cachedAt || loadedAt || Date.now(), offline: !(e instanceof ApiError) };
+                const since = cachedSchedule?.cachedAt || loadedAt || Date.now();
+                state.stale = {
+                    since: state.examState?.exams?.length ? Math.min(since, examsAt || since) : since,
+                    offline: !(e instanceof ApiError),
+                };
             } else {
                 state.error = errorText(e);
             }
@@ -1132,7 +1146,10 @@ export async function renderSchedule() {
                     state.schedule = renewed;
                     if (renewed.days?.length) state.stale = null;
                 }
-                state.examState = await api.exams(fresh.id).catch(() => state.examState);
+                examsError = null;
+                state.examState = await api.exams(fresh.id).catch(e => { examsError = e; return state.examState; });
+                if (!examsError) examsAt = Date.now();
+                state.stale ||= examsStale(examsError);
                 // Кэш перезаписываем под новый id — иначе следующий холодный
                 // старт снова начнётся с сети, а старая запись останется мусором.
                 // Без новых пар не трогаем: прежний кэш выглядел бы сегодняшним.
