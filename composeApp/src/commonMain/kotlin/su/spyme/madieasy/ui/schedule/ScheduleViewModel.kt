@@ -126,13 +126,13 @@ class ScheduleViewModel(
             owner = noteOwner,
             date = if (everyWeek) "" else date.toString(),
         )
-        // Пока диалог открыт, группа могла получить новый id, и заметка перешла к нему.
-        viewModelScope.launch { noteRepository.saveNote(note, replacing?.copy(owner = note.owner)) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch { noteRepository.saveNote(note, replacing, screen) }
     }
 
     fun deleteNote(note: LessonNote) {
-        val owned = note.copy(owner = noteOwner)
-        viewModelScope.launch { noteRepository.deleteNote(owned) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch { noteRepository.deleteNote(note, screen) }
     }
 
     /** Свои события всех расписаний; страница берёт события своего владельца через [eventsFor]. */
@@ -152,7 +152,8 @@ class ScheduleViewModel(
             text = text.trim(),
             room = room.trim(),
         )
-        viewModelScope.launch { noteRepository.saveEvent(event) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch { noteRepository.saveEvent(event, screen) }
     }
 
     fun deleteEvent(event: DayEvent) {
@@ -168,11 +169,15 @@ class ScheduleViewModel(
     )
 
     fun pinLesson(pin: LessonPin) {
-        viewModelScope.launch { pinRepository.pinLesson(pin.copy(owner = noteOwner)) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch { pinRepository.pinLesson(pin.copy(owner = screen?.noteOwner.orEmpty()), screen) }
     }
 
     fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) {
-        viewModelScope.launch { pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, noteOwner) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch {
+            pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, screen?.noteOwner.orEmpty(), screen)
+        }
     }
 
     val academicCalendar: StateFlow<AcademicCalendar?> =

@@ -46,6 +46,15 @@ class ScheduleRepository(
         private val CACHED_WEEK_TYPE_DAY = longPreferencesKey("cached_week_type_day")
         private val CACHED_EXAMS = stringPreferencesKey("cached_exams")
         private val CACHED_WEEK_CALENDAR = stringPreferencesKey("cached_week_calendar")
+
+        /**
+         * Владелец записи, которую сохраняют с экрана субъекта [screen]: если его группа уже получила
+         * новый id, а экран этого ещё не увидел, – новый. Иначе [owner]. Зовут внутри `dataStore.edit`.
+         */
+        internal fun ownerNow(prefs: Preferences, screen: ScheduleSubject?, owner: String): String {
+            val selected = prefs.decode<ScheduleSubject>(SELECTED_SUBJECT) as? ScheduleSubject.FullTimeGroup
+            return if (screen is ScheduleSubject.FullTimeGroup && selected?.name == screen.name) selected.noteOwner else owner
+        }
     }
 
     // ----- Числитель/знаменатель -----

@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import su.spyme.madieasy.data.model.DayEvent
 import su.spyme.madieasy.data.model.LessonNote
+import su.spyme.madieasy.data.model.ScheduleSubject
+import su.spyme.madieasy.data.repository.ScheduleRepository.Companion.ownerNow
 
 class NoteRepository(private val dataStore: DataStore<Preferences>) {
     companion object {
@@ -33,19 +35,25 @@ class NoteRepository(private val dataStore: DataStore<Preferences>) {
 
     val eventsFlow: Flow<List<DayEvent>> = dataStore.data.map { it.decodeList<DayEvent>(DAY_EVENTS).items }
 
-    /** Кладёт [note] вместо [replacing] (её могли перевести из «каждую неделю» в разовую). */
-    suspend fun saveNote(note: LessonNote, replacing: LessonNote?) = update(LESSON_NOTES) { notes: List<LessonNote> ->
-        notes.filterNot { it.sameSlot(note) || (replacing != null && it.sameSlot(replacing)) } + note
-    }
+    // Владельца уточняем внутри записи по [screen] – субъекту экрана: пока открыт диалог, его
+    // группа могла получить новый id, и записи уже перешли к нему (см. ownerNow).
 
-    suspend fun deleteNote(note: LessonNote) = update(LESSON_NOTES) { notes: List<LessonNote> ->
-        notes.filterNot { it.sameSlot(note) }
+    /** Кладёт [note] вместо [replacing] (её могли перевести из «каждую неделю» в разовую). */
+    suspend fun saveNote(note: LessonNote, replacing: LessonNote?, screen: ScheduleSubject? = null) =
+        update(LESSON_NOTES) { notes: List<LessonNote> ->
+            val owned = note.copy(owner = ownerNow(this, screen, note.owner))
+            val replaced = replacing?.copy(owner = owned.owner)
+            notes.filterNot { it.sameSlot(owned) || (replaced != null && it.sameSlot(replaced)) } + owned
+        }
+
+    suspend fun deleteNote(note: LessonNote, screen: ScheduleSubject? = null) = update(LESSON_NOTES) { notes: List<LessonNote> ->
+        val owned = note.copy(owner = ownerNow(this, screen, note.owner))
+        notes.filterNot { it.sameSlot(owned) }
     }
 
     /** Новое событие или правка прежнего с тем же [DayEvent.id]. */
-    suspend fun saveEvent(event: DayEvent) = update(DAY_EVENTS) { events: List<DayEvent> ->
-        // Пока диалог открыт, группа могла получить новый id: владелец – тот, что записан сейчас.
-        val owner = events.find { it.id == event.id }?.owner ?: event.owner
+    suspend fun saveEvent(event: DayEvent, screen: ScheduleSubject? = null) = update(DAY_EVENTS) { events: List<DayEvent> ->
+        val owner = events.find { it.id == event.id }?.owner ?: ownerNow(this, screen, event.owner)
         events.filterNot { it.id == event.id } + event.copy(owner = owner)
     }
 
@@ -59,8 +67,8 @@ class NoteRepository(private val dataStore: DataStore<Preferences>) {
         else notes.map { if (it.owner.isEmpty()) it.copy(owner = owner) else it }
     }
 
-    private suspend inline fun <reified T> update(key: Preferences.Key<String>, crossinline block: (List<T>) -> List<T>) {
-        dataStore.edit { prefs -> prefs.update<T>(key) { block(it) } }
+    private suspend inline fun <reified T> update(key: Preferences.Key<String>, crossinline block: Preferences.(List<T>) -> List<T>) {
+        dataStore.edit { prefs -> prefs.update<T>(key) { prefs.block(it) } }
     }
 
     private fun readNotes(prefs: Preferences): List<LessonNote> =

@@ -124,6 +124,16 @@ class StoredFormatTest {
             assertEquals(listOf("g:9"), notes.notesFlow.first().map { it.owner })
             assertEquals(listOf("g:9"), pins.pinsFlow.first().map { it.owner })
 
+            // Экран ещё показывает прежний id, а записи уже у нового: правка заменяет их, а не ложится рядом.
+            val screen = ScheduleSubject.FullTimeGroup(1, "1бИТС1")
+            val note = LessonNote("Химия", 1, "сдано", 0L, "g:1")
+            notes.saveNote(note, note, screen)
+            notes.saveEvent(event.copy(id = 6), screen)
+            assertEquals(listOf("g:9" to "сдано"), notes.notesFlow.first().map { it.owner to it.text })
+            assertEquals(listOf("g:9", "g:9"), notes.eventsFlow.first().map { it.owner })
+            pins.unpinLesson(LocalDate(2026, 10, 19).toEpochDays(), 1, "10:00", "g:1", screen)
+            assertEquals(emptyList(), pins.pinsFlow.first())
+
             // Другая группа своих записей не получает.
             repo.saveSelectedSubject(ScheduleSubject.FullTimeGroup(2, "2бИТС1"))
             assertEquals(listOf("g:9"), notes.notesFlow.first().map { it.owner })

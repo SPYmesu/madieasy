@@ -14,7 +14,9 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.data.model.LessonPin
+import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.claimedBy
+import su.spyme.madieasy.data.repository.ScheduleRepository.Companion.ownerNow
 
 class PinRepository(
     private val dataStore: DataStore<Preferences>,
@@ -52,14 +54,19 @@ class PinRepository(
 
     val pinsFlow: Flow<List<LessonPin>> = dataStore.data.map { cleanup(readPins(it)) }
 
-    suspend fun pinLesson(pin: LessonPin) = update { pins ->
-        pins.filterNot { it.sameSlot(pin.weekStartEpochDays, pin.dayOfWeekIso, pin.timeSlot, pin.owner) } + pin
+    /** [screen] – субъект экрана, см. [ScheduleRepository.ownerNow]. */
+    suspend fun pinLesson(pin: LessonPin, screen: ScheduleSubject? = null) = update { pins ->
+        val owned = pin.copy(owner = ownerNow(this, screen, pin.owner))
+        pins.filterNot { it.sameSlot(owned.weekStartEpochDays, owned.dayOfWeekIso, owned.timeSlot, owned.owner) } + owned
     }
 
-    suspend fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String, owner: String) = update { pins ->
+    suspend fun unpinLesson(
+        weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String, owner: String, screen: ScheduleSubject? = null,
+    ) = update { pins ->
+        val current = ownerNow(this, screen, owner)
         // Вместе с прежними пинами слота на недели того же типа: иначе следующий из них сразу его займёт.
         pins.filterNot {
-            it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot && it.owner == owner &&
+            it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot && it.owner == current &&
                 (it.weekStartEpochDays - weekStartEpochDays) / 7 % 2 == 0
         }
     }
@@ -77,11 +84,11 @@ class PinRepository(
     private fun LessonPin.sameSlot(weekStart: Int, day: Int, slot: String, owner: String) =
         weekStartEpochDays == weekStart && dayOfWeekIso == day && timeSlot == slot && this.owner == owner
 
-    private suspend fun update(block: (List<LessonPin>) -> List<LessonPin>) {
+    private suspend fun update(block: Preferences.(List<LessonPin>) -> List<LessonPin>) {
         dataStore.edit { prefs ->
             val stored = prefs.decodeList<LessonPin>(LESSON_PINS)
             if (!stored.intact) return@edit
-            prefs[LESSON_PINS] = stored.encode(cleanup(block(stored.items)))
+            prefs[LESSON_PINS] = stored.encode(cleanup(prefs.block(stored.items)))
         }
     }
 
