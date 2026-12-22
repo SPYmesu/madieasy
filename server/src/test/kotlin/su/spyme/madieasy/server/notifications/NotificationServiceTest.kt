@@ -95,6 +95,17 @@ class NotificationServiceTest {
     }
 
     @Test
+    fun `отказ навсегда не повторяется`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        val telegram = FakeTelegram(HttpStatusCode.BadRequest)
+        val service = service(store, telegram)
+
+        for (m in 25..28) service.tick(moscow(9, m))
+
+        assertEquals(1, sendCalls(telegram))
+    }
+
+    @Test
     fun `потерянный ответ Telegram даёт один повтор, а не копию каждую минуту`() = runBlocking {
         val store = MemoryStore(listOf(userId to state))
         val telegram = FakeTelegram(lostAnswers = true)

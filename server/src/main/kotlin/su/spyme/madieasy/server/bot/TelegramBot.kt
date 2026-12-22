@@ -108,13 +108,20 @@ class TelegramBot(
         // Ответа с кодом не было: сообщение могло и дойти.
         var result = SendResult.UNCLEAR
         val ok = postJson("sendMessage", body) { code ->
-            result = if (code == 403) SendResult.FORBIDDEN else SendResult.FAILED
+            result = when {
+                code == 403 -> SendResult.FORBIDDEN
+                code != null && code in 400..499 && code != 429 -> SendResult.REJECTED
+                else -> SendResult.FAILED
+            }
         }
         return if (ok != null) SendResult.OK else result
     }
 
-    /** [FAILED] – точно не доставлено, [UNCLEAR] – ответ потерялся (таймаут, обрыв). */
-    enum class SendResult { OK, FORBIDDEN, FAILED, UNCLEAR }
+    /**
+     * [SendResult.FAILED] – не доставлено, но повтор может помочь; [SendResult.REJECTED] – отказ
+     * навсегда (нет чата, плохой запрос); [SendResult.UNCLEAR] – ответ потерялся (таймаут, обрыв).
+     */
+    enum class SendResult { OK, FORBIDDEN, FAILED, REJECTED, UNCLEAR }
 
     suspend fun answerInlineQuery(queryId: String, results: JsonElement, cacheTimeSec: Int = 60): Boolean {
         val body = buildJsonObject {

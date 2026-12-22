@@ -122,7 +122,8 @@ class NotificationService(
                             val before = Instant.fromEpochMilliseconds(n.triggerAtMillis - 1)
                             failedFrom = failedFrom?.let { minOf(it, before) } ?: before
                         }
-                        TelegramBot.SendResult.OK -> Unit
+                        // Отказ навсегда не повторяем: отметка остаётся.
+                        TelegramBot.SendResult.OK, TelegramBot.SendResult.REJECTED -> Unit
                     }
                 }
             }.onFailure { log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}") }
