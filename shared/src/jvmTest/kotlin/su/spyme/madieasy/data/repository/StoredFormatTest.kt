@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
+import su.spyme.madieasy.data.model.DayEvent
 import su.spyme.madieasy.data.model.LessonNote
 import su.spyme.madieasy.data.model.LessonPin
 import su.spyme.madieasy.data.model.ScheduleSubject
@@ -100,6 +101,32 @@ class StoredFormatTest {
             repo.pinLesson(LessonPin(week, 1, "12:00", "Сейчас", "g:1"))
 
             assertEquals(listOf("10:00", "12:00"), repo.pinsFlow.first().map { it.timeSlot })
+        }
+    }
+
+    @Test
+    fun recordsFollowGroupToNewId() = runBlocking {
+        TestStore().use { store ->
+            val notes = NoteRepository(store.dataStore)
+            val pins = PinRepository(store.dataStore) { LocalDate(2026, 10, 19) }
+            val repo = subjectRepo(store)
+            val event = DayEvent(id = 5, owner = "g:1", date = "2026-10-20", time = "12:00", text = "Было")
+            repo.saveSelectedSubject(ScheduleSubject.FullTimeGroup(1, "1бИТС1"))
+            notes.saveEvent(event)
+            notes.saveNote(LessonNote("Химия", 1, "сдать", 0L, "g:1"), null)
+            pins.pinLesson(LessonPin(LocalDate(2026, 10, 19).toEpochDays(), 1, "10:00", "Химия", "g:1"))
+
+            repo.saveSelectedSubject(ScheduleSubject.FullTimeGroup(9, "1бИТС1"))
+            // Правка из диалога, открытого до смены id.
+            notes.saveEvent(event.copy(text = "Стало"))
+
+            assertEquals(listOf("g:9" to "Стало"), notes.eventsFlow.first().map { it.owner to it.text })
+            assertEquals(listOf("g:9"), notes.notesFlow.first().map { it.owner })
+            assertEquals(listOf("g:9"), pins.pinsFlow.first().map { it.owner })
+
+            // Другая группа своих записей не получает.
+            repo.saveSelectedSubject(ScheduleSubject.FullTimeGroup(2, "2бИТС1"))
+            assertEquals(listOf("g:9"), notes.notesFlow.first().map { it.owner })
         }
     }
 

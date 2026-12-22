@@ -1,6 +1,7 @@
 package su.spyme.madieasy.data.repository
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -23,6 +24,13 @@ class PinRepository(
 ) {
     companion object {
         private val LESSON_PINS = stringPreferencesKey("lesson_pins")
+
+        /** Группа получила новый id: её пины переходят к нему – в той же записи, что и выбор. */
+        internal fun moveOwner(prefs: MutablePreferences, from: String, to: String) {
+            val stored = prefs.decodeList<LessonPin>(LESSON_PINS)
+            if (!stored.intact || stored.items.none { it.owner == from }) return
+            prefs[LESSON_PINS] = stored.encode(stored.items.map { if (it.owner == from) it.copy(owner = to) else it })
+        }
 
         /**
          * Первая неделя, пины с которой ещё нужны. От пина весь семестр идёт чередование пар
@@ -64,11 +72,6 @@ class PinRepository(
             if (!stored.intact) return@edit
             if (stored.items.any { it.owner.isEmpty() }) prefs[LESSON_PINS] = stored.encode(stored.items.claimedBy(owner))
         }
-    }
-
-    /** Группа получила новый id: её пины переходят к нему. */
-    suspend fun moveOwner(from: String, to: String) = update { pins ->
-        pins.map { if (it.owner == from) it.copy(owner = to) else it }
     }
 
     private fun LessonPin.sameSlot(weekStart: Int, day: Int, slot: String, owner: String) =

@@ -57,7 +57,8 @@ class ScheduleRepository(
 
     suspend fun refreshWeekType(): WeekType {
         val type = reserve.madiOrReserve({ weekType() }) { ScheduleParser.parseWeekType(api.getWeekType()) }
-        dataStore.edit {
+        // Нераспознанный ответ (страница техработ с кодом 200) не затирает известный тип.
+        if (type != WeekType.UNKNOWN) dataStore.edit {
             it[CACHED_WEEK_TYPE] = type.name
             it[CACHED_WEEK_TYPE_DAY] = madiToday().toEpochDays().toLong()
         }
@@ -222,6 +223,14 @@ class ScheduleRepository(
 
     suspend fun saveSelectedSubject(subject: ScheduleSubject) {
         dataStore.edit { prefs ->
+            // Та же группа под новым id (МАДИ заводит их заново каждый год): заметки, события и
+            // пины переходят к нему одной записью с выбором – прерваться посередине нечему.
+            val previous = (prefs.decode<ScheduleSubject>(SELECTED_SUBJECT) ?: migrateLegacySubject(prefs))
+                as? ScheduleSubject.FullTimeGroup
+            if (subject is ScheduleSubject.FullTimeGroup && previous?.name == subject.name && previous.id != subject.id) {
+                NoteRepository.moveOwner(prefs, previous.noteOwner, subject.noteOwner)
+                PinRepository.moveOwner(prefs, previous.noteOwner, subject.noteOwner)
+            }
             prefs[SELECTED_SUBJECT] = repoJson.encodeToString(subject)
             // Легаси-ключи группы держим актуальными — их читают виджет,
             // сравнение расписаний, экзамены и календарь (очные фичи).

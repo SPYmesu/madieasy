@@ -19,13 +19,16 @@ class ZaochRepositoryTest {
             requests++
             if (!online) error("нет сети")
             respond(
-                if (!request.url.encodedPath.endsWith("index.json")) "{}"
+                if (!request.url.encodedPath.endsWith("index.json")) TABLE
                 else """{"generatedAt":"","sections":{"17":{"kind":"","what":"","year":"$year-${year + 1}","periods":{}}}}""",
             )
         })
         val repo = ZaochRepository(client, "https://example.test")
-        val load: suspend (Boolean) -> Unit = { fresh -> repo.getLessons(listOf("17"), "Z9_TEST_NONEXISTENT", fresh) }
-        load(false)
+        val load: suspend (Boolean) -> List<String> = { fresh ->
+            repo.getLessons(listOf("17"), "Z9_TEST_NONEXISTENT", fresh).map { it.subject }
+        }
+        val loaded = load(false)
+        assertEquals(listOf("Химия", "Химия"), loaded)
         assertEquals(3, requests) // индекс и таблицы двух периодов
         load(false)
         assertEquals(3, requests)
@@ -34,11 +37,15 @@ class ZaochRepositoryTest {
         assertFails { load(true) }
         // Обновить не вышло, но загруженное раньше читается без сети.
         requests = 0
-        load(false)
+        assertEquals(loaded, load(false))
         assertEquals(0, requests)
 
         online = true
         load(true)
         assertEquals(3, requests)
+    }
+
+    private companion object {
+        const val TABLE = """{"Z9_TEST_NONEXISTENT":[["Дата","Время","Предмет","Преподаватель","Аудитория"],["12.10.2026","10:00","Химия","","101"]]}"""
     }
 }

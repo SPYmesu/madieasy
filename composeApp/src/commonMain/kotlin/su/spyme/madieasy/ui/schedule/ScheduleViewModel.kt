@@ -126,11 +126,13 @@ class ScheduleViewModel(
             owner = noteOwner,
             date = if (everyWeek) "" else date.toString(),
         )
-        viewModelScope.launch { noteRepository.saveNote(note, replacing) }
+        // Пока диалог открыт, группа могла получить новый id, и заметка перешла к нему.
+        viewModelScope.launch { noteRepository.saveNote(note, replacing?.copy(owner = note.owner)) }
     }
 
     fun deleteNote(note: LessonNote) {
-        viewModelScope.launch { noteRepository.deleteNote(note) }
+        val owned = note.copy(owner = noteOwner)
+        viewModelScope.launch { noteRepository.deleteNote(owned) }
     }
 
     /** Свои события всех расписаний; страница берёт события своего владельца через [eventsFor]. */
@@ -253,6 +255,17 @@ class ScheduleViewModel(
             // следующий курс (year transition).
             _allGroups.value = repository.getCachedGroups().orEmpty()
 
+            // Новый id той же группы находится посреди её загрузки, а коллектор ниже до конца
+            // загрузки занят. Записи уже у нового id – без этого они пропали бы с экрана.
+            launch {
+                repository.selectedSubjectFlow().collect { subject ->
+                    val shown = _selectedSubject.value
+                    if (subject is ScheduleSubject.FullTimeGroup && shown is ScheduleSubject.FullTimeGroup &&
+                        shown.name == subject.name
+                    ) _selectedSubject.value = subject
+                }
+            }
+
             repository.selectedSubjectFlow().collect { subject ->
                 // Обновление прежнего субъекта не должно записать его пары поверх нового.
                 if (refreshJob?.isActive == true) {
@@ -261,11 +274,6 @@ class ScheduleViewModel(
                 }
                 // Весь переход под замком: «Обновить» посреди него взяло бы прежнюю группу.
                 loadMutex.withLock {
-                    val previous = _selectedSubject.value as? ScheduleSubject.FullTimeGroup
-                    if (subject is ScheduleSubject.FullTimeGroup && previous?.name == subject.name && previous.id != subject.id) {
-                        noteRepository.moveOwner(previous.noteOwner, subject.noteOwner)
-                        pinRepository.moveOwner(previous.noteOwner, subject.noteOwner)
-                    }
                     _selectedSubject.value = subject
                     // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
                     if (subject != null) {
@@ -361,7 +369,8 @@ class ScheduleViewModel(
         val ftId = subject.fullTimeId
         val ftName = subject.fullTimeName
         if (ftId != null && ftName != null) {
-            part { teacherRepository.getSchedule(ftId, ftName) }?.let { _teacherWeek.value = it }
+            // Удачный пустой ответ очищает сетку, сбой – оставляет прежнюю.
+            part { _teacherWeek.value = teacherRepository.getSchedule(ftId, ftName) }
             val failed = failure
             part { teacherRepository.getExamSchedule(ftId, ftName) }?.let {
                 _teacherExams.value = (it as? ExamScheduleState.Ready)?.exams.orEmpty()
@@ -598,7 +607,10 @@ class ScheduleViewModel(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             // Сразу после смены группы в _examState ещё сессия прежней.
-            _examState.value = repository.getCachedExamSchedule()?.takeIf { it.groupId == groupId }?.state
+            val cached = repository.getCachedExamSchedule()?.takeIf { it.groupId == groupId }
+            _examState.value = cached?.state
+            // Прежние экзамены на экране – предупреждаем, даже если сами пары свежие.
+            if ((cached?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) _staleSince.value = cached.cachedAt
         }
 
         if (scheduleError != null) {

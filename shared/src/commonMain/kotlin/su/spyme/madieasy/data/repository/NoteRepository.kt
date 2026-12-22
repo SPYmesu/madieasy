@@ -1,6 +1,7 @@
 package su.spyme.madieasy.data.repository
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,6 +14,19 @@ class NoteRepository(private val dataStore: DataStore<Preferences>) {
     companion object {
         private val LESSON_NOTES = stringPreferencesKey("lesson_notes")
         private val DAY_EVENTS = stringPreferencesKey("day_events")
+
+        /** Группа получила новый id: её заметки и события переходят к нему – в той же записи, что и выбор. */
+        internal fun moveOwner(prefs: MutablePreferences, from: String, to: String) {
+            prefs.update(LESSON_NOTES) { notes: List<LessonNote> -> notes.map { if (it.owner == from) it.copy(owner = to) else it } }
+            prefs.update(DAY_EVENTS) { events: List<DayEvent> -> events.map { if (it.owner == from) it.copy(owner = to) else it } }
+        }
+
+        private inline fun <reified T> MutablePreferences.update(key: Preferences.Key<String>, block: (List<T>) -> List<T>) {
+            val stored = decodeList<T>(key)
+            if (!stored.intact) return
+            val next = block(stored.items)
+            if (next != stored.items) this[key] = stored.encode(next)
+        }
     }
 
     val notesFlow: Flow<List<LessonNote>> = dataStore.data.map { readNotes(it) }
@@ -30,7 +44,9 @@ class NoteRepository(private val dataStore: DataStore<Preferences>) {
 
     /** Новое событие или правка прежнего с тем же [DayEvent.id]. */
     suspend fun saveEvent(event: DayEvent) = update(DAY_EVENTS) { events: List<DayEvent> ->
-        events.filterNot { it.id == event.id } + event
+        // Пока диалог открыт, группа могла получить новый id: владелец – тот, что записан сейчас.
+        val owner = events.find { it.id == event.id }?.owner ?: event.owner
+        events.filterNot { it.id == event.id } + event.copy(owner = owner)
     }
 
     suspend fun deleteEvent(event: DayEvent) = update(DAY_EVENTS) { events: List<DayEvent> ->
@@ -43,19 +59,8 @@ class NoteRepository(private val dataStore: DataStore<Preferences>) {
         else notes.map { if (it.owner.isEmpty()) it.copy(owner = owner) else it }
     }
 
-    /** Группа получила новый id: её заметки и события переходят к нему. */
-    suspend fun moveOwner(from: String, to: String) {
-        update(LESSON_NOTES) { notes: List<LessonNote> -> notes.map { if (it.owner == from) it.copy(owner = to) else it } }
-        update(DAY_EVENTS) { events: List<DayEvent> -> events.map { if (it.owner == from) it.copy(owner = to) else it } }
-    }
-
     private suspend inline fun <reified T> update(key: Preferences.Key<String>, crossinline block: (List<T>) -> List<T>) {
-        dataStore.edit { prefs ->
-            val stored = prefs.decodeList<T>(key)
-            if (!stored.intact) return@edit
-            val next = block(stored.items)
-            if (next != stored.items) prefs[key] = stored.encode(next)
-        }
+        dataStore.edit { prefs -> prefs.update<T>(key) { block(it) } }
     }
 
     private fun readNotes(prefs: Preferences): List<LessonNote> =
