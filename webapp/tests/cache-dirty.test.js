@@ -55,3 +55,34 @@ test('удаление при мёртвом облаке не воскреса�
     assert.equal(await s2.store.get('note'), null);
     assert.equal(cloudData.has('note'), false);
 });
+
+test('облако поменяли с другого устройства – побеждает облако, а не офлайн-правка', async () => {
+    cloudData.set('notes', 'base');
+    local.set('notes', 'base');
+    cloudFails = true;
+    const s1 = await session(5);
+    await s1.store.set('notes', 'offline');
+
+    cloudFails = false;
+    cloudData.set('notes', 'other-device');
+    const s2 = await session(6);
+    assert.equal(await s2.store.get('notes'), 'other-device');
+    assert.equal(cloudData.get('notes'), 'other-device');
+    assert.equal(local.get('notes'), 'other-device');
+});
+
+test('нарезанный документ досылается целиком, порванный в облаке заменяется', async () => {
+    const big = { text: 'я'.repeat(8000) };
+    cloudFails = true;
+    const s1 = await session(7);
+    await s1.store.setJson('doc', big);
+
+    // Прошлая оборванная запись: число кусков есть, кусков нет.
+    cloudFails = false;
+    cloudData.set('doc.n', '3');
+    const s2 = await session(8);
+    await s2.store.flushDirty();
+    assert.equal(cloudData.get('doc.n'), '3');
+    assert.deepEqual(JSON.parse([0, 1, 2].map(i => cloudData.get(`doc.${i}`)).join('')), big);
+    assert.deepEqual(await s2.store.getJson('doc'), big);
+});
