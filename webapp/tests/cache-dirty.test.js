@@ -189,3 +189,19 @@ test('пустое облако не стирает локальные данн�
     local = new Map();
     assert.deepEqual(await (await session('e3')).store.getJson('legacy'), { v: 2 });
 });
+
+test('не записался заголовок поверх цельного документа – облачная копия цела', async () => {
+    const old = JSON.stringify({ v: 'old' });
+    local = new Map([['whole', old]]);
+    cloudData.set('whole', old);
+    cloudFails = true;
+    const setItem = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = (k, v) => { if (k === 'whole.n') throw new Error('quota'); setItem(k, v); };
+    await (await session('w1')).store.setJson('whole', { v: 'new' });
+    globalThis.localStorage.setItem = setItem;
+    assert.equal(local.get('whole'), old);
+    cloudFails = false;
+    assert.deepEqual(await (await session('w2')).store.getJson('whole'), { v: 'old' });
+    local = new Map();
+    assert.deepEqual(await (await session('w3')).store.getJson('whole'), { v: 'old' });
+});

@@ -82,13 +82,10 @@ export async function renderSchedule() {
     // Чужая группа из ссылки бота рисуется как обычная очная, но без побочных эффектов
     // выбора: кэша расписания и календаря, автонастройки, переезда на новый id, смены года.
     const viewOnly = isGroup && !!subject.view;
-    // Владелец заметок, пинов и событий – субъект экрана. Живьём читается только новый id
-    // той же группы: выбор другой группы при открытой шторке владельца не меняет.
-    const owner = () => {
-        const now = appState.selectedSubject.get();
-        const sameGroup = isGroup && !viewOnly && now?.kind === 'group' && now.name === subject.name;
-        return noteOwner(sameGroup ? now : subject);
-    };
+    // Владелец заметок, пинов и событий – субъект экрана: выбор другой группы при открытой
+    // шторке его не меняет. Id группы берётся из selectedGroup – там он обновляется при
+    // автозамене и остаётся новым, что бы ни выбрали потом.
+    const owner = () => noteOwner(isGroup ? { ...subject, id: selectedGroup.id } : subject);
     const nonGroup = !isGroup;
     // Очная группа рендерится прежней логикой из state.schedule; заочка и
     // преподаватель — через subjectLessonsForDate по датам.
@@ -283,15 +280,9 @@ export async function renderSchedule() {
             if (isNext) {
                 appState.selectedSubject.set({ kind: 'group', id: prompt.nextGroup.id, name: prompt.nextGroup.name });
                 await markSeenYear(prompt.year);
-                // Кэши календаря и плана пересобирает loadAll: он видит смену
-                // группы по метке AUTO_SETUP_GROUP_KEY и чистит оба одинаково,
-                // откуда бы группу ни поменяли. Здесь снимаем только показанный
-                // календарь, чтобы баннер не остался с прошлым курсом на экране.
-                state.academicCalendar = null;
-                state.yearTransitionPrompt = null;
-                state.yearTransitionSeen = prompt.year;
-                refresh();
-                loadAll(true);
+                // Экран построен под прежнюю группу – строим заново. Кэши календаря и плана
+                // пересоберёт его loadAll: смену группы он видит по метке AUTO_SETUP_GROUP_KEY.
+                navigate('#/schedule', { replace: true });
             } else {
                 await markSeenYear(prompt.year);
                 state.yearTransitionSeen = prompt.year;
@@ -1078,8 +1069,8 @@ export async function renderSchedule() {
         if (!viewOnly && (!(state.schedule?.days || []).length || state.stale)) {
             const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
             if (fresh && fresh.id !== selectedGroup.id) {
-                appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
                 selectedGroup.id = fresh.id;
+                appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
                 const renewed = await api.schedule(fresh.id).catch(() => null);
                 if (renewed) {
                     state.schedule = renewed;
