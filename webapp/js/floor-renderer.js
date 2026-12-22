@@ -185,7 +185,7 @@ export function createFloorRenderer(container) {
         // Короткий участок не раздуваем: хотя бы 15 м плана по каждой стороне.
         const w = Math.max(maxX - minX, 150);
         const h = Math.max(maxY - minY, 150);
-        scale = clamp(Math.min((b.x - a.x) / w, (b.y - a.y) / h), 1, ZOOM_MAX / 2);
+        scale = clamp(Math.min((b.x - a.x) / w, (b.y - a.y) / h), 1, ZOOM_MAX);
         tx = (a.x + b.x) / 2 - ((minX + maxX) / 2) * scale;
         ty = (a.y + b.y) / 2 - ((minY + maxY) / 2) * scale;
         applyTransform();
