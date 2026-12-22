@@ -36,10 +36,13 @@ class GroupSelectionViewModel(
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
 
-    private val _isLoading = MutableStateFlow(false)
-    val isLoading: StateFlow<Boolean> = _isLoading
+    // Загрузка и ошибка у каждой роли свои: сбой преподавателей не прячет группы, и наоборот.
+    private val groupsLoading = MutableStateFlow(false)
+    private val teachersLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = combine(_role, groupsLoading, teachersLoading) { role, groups, teachers ->
+        if (role == SubjectRole.TEACHER) teachers else groups
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    // Ошибка у каждой роли своя: сбой загрузки преподавателей не прячет группы, и наоборот.
     private val groupsError = MutableStateFlow<String?>(null)
     private val teachersError = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = combine(_role, groupsError, teachersError) { role, groups, teachers ->
@@ -68,7 +71,7 @@ class GroupSelectionViewModel(
         // Флаг, а не пустота списка: если преподавателей у МАДИ вернулось
         // ноль, по пустому списку мы бы ходили в сеть на каждое
         // переключение тумблера.
-        if (role == SubjectRole.TEACHER && !teachersLoaded) loadTeachers()
+        if (role == SubjectRole.TEACHER && !teachersLoaded && !teachersLoading.value) loadTeachers()
     }
 
     fun onSearchQueryChanged(query: String) {
@@ -99,7 +102,7 @@ class GroupSelectionViewModel(
 
     fun loadGroups() {
         viewModelScope.launch {
-            _isLoading.value = true
+            groupsLoading.value = true
             groupsError.value = null
             try {
                 val fullTime = repository.getGroups()
@@ -109,14 +112,14 @@ class GroupSelectionViewModel(
             } catch (e: Exception) {
                 groupsError.value = e.message
             } finally {
-                _isLoading.value = false
+                groupsLoading.value = false
             }
         }
     }
 
     private fun loadTeachers() {
         viewModelScope.launch {
-            _isLoading.value = true
+            teachersLoading.value = true
             teachersError.value = null
             try {
                 allTeachers = loadAllTeachers(teacherRepository, zaochRepository)
@@ -125,7 +128,7 @@ class GroupSelectionViewModel(
             } catch (e: Exception) {
                 teachersError.value = e.message
             } finally {
-                _isLoading.value = false
+                teachersLoading.value = false
             }
         }
     }

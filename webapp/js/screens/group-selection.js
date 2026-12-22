@@ -25,7 +25,7 @@ export async function renderGroupSelection() {
         groups: [],       // GroupChoice[] { name, fullTimeId, isExtramural }
         teachers: [],     // { displayName, fullTimeId, fullTimeName, extramuralKey }
         teachersLoaded: false,
-        loading: true,
+        loading: { student: false, teacher: false },
         // Ошибка у каждой роли своя: сбой одной не прячет и не стирает другую.
         errors: { student: null, teacher: null },
     };
@@ -43,7 +43,7 @@ export async function renderGroupSelection() {
             const items = q
                 ? state.teachers.filter(x => searchMatches(x.displayName, q))
                 : state.teachers;
-            if (items.length === 0 && !state.loading) {
+            if (items.length === 0 && !state.loading[state.role]) {
                 listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
                 return;
             }
@@ -52,7 +52,7 @@ export async function renderGroupSelection() {
             const items = q
                 ? state.groups.filter(g => searchMatches(g.name, q))
                 : state.groups;
-            if (items.length === 0 && !state.loading) {
+            if (items.length === 0 && !state.loading[state.role]) {
                 listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
                 return;
             }
@@ -97,7 +97,7 @@ export async function renderGroupSelection() {
 
     function rerenderShell() {
         errorBox.replaceChildren();
-        if (state.loading) {
+        if (state.loading[state.role]) {
             loader.style.display = '';
             listEl.style.display = 'none';
         } else if (state.errors[state.role]) {
@@ -116,7 +116,7 @@ export async function renderGroupSelection() {
     }
 
     async function loadGroups() {
-        state.loading = true;
+        state.loading.student = true;
         state.errors.student = null;
         rerenderShell();
         try {
@@ -128,13 +128,13 @@ export async function renderGroupSelection() {
         } catch (e) {
             state.errors.student = errorText(e);
         } finally {
-            state.loading = false;
+            state.loading.student = false;
             rerenderShell();
         }
     }
 
     async function loadTeachers() {
-        state.loading = true;
+        state.loading.teacher = true;
         state.errors.teacher = null;
         rerenderShell();
         try {
@@ -143,7 +143,7 @@ export async function renderGroupSelection() {
         } catch (e) {
             state.errors.teacher = errorText(e);
         } finally {
-            state.loading = false;
+            state.loading.teacher = false;
             rerenderShell();
         }
     }
@@ -154,7 +154,7 @@ export async function renderGroupSelection() {
         placeholder: t('searchGroupHint'),
         onInput: (v) => {
             state.query = v;
-            if (!state.loading) rerenderList();
+            if (!state.loading[state.role]) rerenderList();
         },
     });
 
@@ -178,7 +178,7 @@ export async function renderGroupSelection() {
         if (title) title.textContent = selectionTitle();
         renderRoleTabs();
         // Преподавателей грузим лениво при первом переключении.
-        if (isTeacher() && !state.teachersLoaded) load();
+        if (isTeacher() && !state.teachersLoaded && !state.loading.teacher) load();
         else rerenderShell();
     }
 
