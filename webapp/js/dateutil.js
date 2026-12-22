@@ -243,21 +243,22 @@ export function isoDate(date) {
  */
 export function exportEnd(today, calendar) {
     const iso = isoDate(today);
+    const halfYear = today.getMonth() + 1 >= 7 ? new Date(today.getFullYear(), 11, 31) : new Date(today.getFullYear(), 5, 30);
     const theory = (calendar?.semesters || []).flatMap(s => s.activities || [])
         .filter(a => a.type === 'THEORY' && a.end && a.end >= iso)
         .sort((a, b) => a.start.localeCompare(b.start))[0];
     // Сегодня идёт семестр без интервалов: теория следующего семестра не продлевает
-    // выгрузку, она кончается за день до его начала.
+    // выгрузку, она кончается за день до его начала, но не позже полугодия: в январе сессия.
     if (calendar && inSemesterWithoutRanges(iso, calendar)) {
         const nextStart = semesterStarts(calendar).find(s => s > iso);
         if (nextStart && (!theory || theory.start >= nextStart)) {
             const d = dateFromIso(nextStart);
             d.setDate(d.getDate() - 1);
-            return d;
+            return d < halfYear ? d : halfYear;
         }
     }
     if (theory) return dateFromIso(theory.end);
-    return today.getMonth() + 1 >= 7 ? new Date(today.getFullYear(), 11, 31) : new Date(today.getFullYear(), 5, 30);
+    return halfYear;
 }
 
 export function shouldShowLesson(lesson, weekType) {

@@ -24,7 +24,7 @@ test('по графику — конец ближайшей незакончив
     assert.equal(isoDate(exportEnd(new Date(2027, 0, 10), calendar)), '2027-05-30');
 });
 
-test('семестр без интервалов кончается за день до начала следующего', () => {
+test('семестр без интервалов кончается с полугодием и до начала следующего', () => {
     const calendar = {
         meta: { semester1Start: '2026-09-01', semester2Start: '2027-02-01' },
         semesters: [{ activities: [
@@ -32,6 +32,7 @@ test('семестр без интервалов кончается за ден�
             { type: 'THEORY', start: '2027-02-01', end: '2027-06-03' },
         ] }],
     };
-    assert.equal(isoDate(exportEnd(new Date(2026, 9, 7), calendar)), '2027-01-31');
+    assert.equal(isoDate(exportEnd(new Date(2026, 9, 7), calendar)), '2026-12-31');
+    assert.equal(isoDate(exportEnd(new Date(2027, 0, 10), calendar)), '2027-01-31');
     assert.equal(isoDate(exportEnd(new Date(2027, 2, 1), calendar)), '2027-06-03');
 });

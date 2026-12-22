@@ -32,7 +32,8 @@ object IcsExporter {
      * До какого дня выгружаем: конец теории, а без учебного графика — конец
      * календарного полугодия (30 июня или 31 декабря), не раньше [today].
      * Если сегодня идёт семестр без интервалов, теория следующего семестра
-     * не продлевает выгрузку: она кончается за день до его начала.
+     * не продлевает выгрузку: она кончается за день до его начала, но не позже
+     * полугодия – в январе сессия, а не пары.
      */
     fun exportEnd(today: LocalDate, calendar: AcademicCalendar?): LocalDate {
         if (calendar != null && DayStatusResolver.inSemesterWithoutRanges(today, calendar)) {
@@ -41,12 +42,14 @@ object IcsExporter {
                 .filter { it.type == ActivityType.THEORY && (it.end ?: return@filter false) >= today }
                 .minByOrNull { it.start }
             if (nextStart != null && (theory == null || theory.start >= nextStart)) {
-                return nextStart.minus(1, DateTimeUnit.DAY)
+                return minOf(nextStart.minus(1, DateTimeUnit.DAY), halfYearEnd(today))
             }
         }
-        return theoryEnd(today, calendar)
-            ?: if (today.monthNumber >= 7) LocalDate(today.year, 12, 31) else LocalDate(today.year, 6, 30)
+        return theoryEnd(today, calendar) ?: halfYearEnd(today)
     }
+
+    private fun halfYearEnd(today: LocalDate): LocalDate =
+        if (today.monthNumber >= 7) LocalDate(today.year, 12, 31) else LocalDate(today.year, 6, 30)
 
     fun export(
         schedule: WeekSchedule,
