@@ -30,6 +30,7 @@ export function openRoomSheet({ id, name, meta, onFrom, onTo }) {
     const status = el('div.room-sheet-status');
     status.hidden = true;
     const departments = el('div');
+    const occupants = el('div');
     const lessons = el('div.room-sheet-lessons', null, el('div.center-pad', null, spinner()));
     sheet.append(
         el('div.bottom-sheet-handle'),
@@ -40,12 +41,20 @@ export function openRoomSheet({ id, name, meta, onFrom, onTo }) {
             el('button.btn.btn-primary', { type: 'button', onClick: act(onTo) }, t('navToHere')),
         ),
         status,
+        occupants,
         departments,
         el('h3.room-sheet-section', null, t('navRoomLessons')),
         lessons,
     );
 
     api.navigation.room(id).then(info => {
+        // Все, кто сидит в кабинете: подсказка на плане показывает двоих и «ещё N».
+        const here = info.room?.occupants || [];
+        if (here.length) {
+            const people = el('div.room-sheet-people');
+            linkTeachers(here.map(o => ({ name: o.name, role: [o.role, o.unit].filter(Boolean).join(' · ') })), people, close);
+            occupants.replaceChildren(el('h3.room-sheet-section', null, t('navDepartmentStaff')), people);
+        }
         departments.replaceChildren(...(info.departments || []).map(d => departmentBlock(d, close)));
         return occupancy(info.names?.length ? info.names : [info.room.canonicalName]);
     }).then(async slots => {

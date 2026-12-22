@@ -74,7 +74,8 @@ export function shortPointName(name, where) {
  */
 function whoIsHere({ unit, occupants = [] }) {
     const people = occupants.slice(0, 2).map(o => [initials(o.name), o.role].filter(Boolean).join(' · '));
-    const lines = unit ? [[shortUnit(unit), people.shift()].filter(Boolean).join(' · ')] : [];
+    // Человек на строке подразделения, только если он из него: иначе читается как его сотрудник.
+    const lines = unit ? [[shortUnit(unit), unit === occupants[0]?.unit ? people.shift() : null].filter(Boolean).join(' · ')] : [];
     lines.push(...people);
     if (occupants.length > 2) lines.push(t('navMorePeople', { n: occupants.length - 2 }));
     return lines;
@@ -233,7 +234,7 @@ function createMap({ onSelect, floorsOnly = false, railHead = null }) {
         popup.replaceChildren(
             el('b', null, shortPointName(point.displayName, where)),
             el('small', null, where),
-            // Тип и подразделение – из room-types.json; незнакомый код типа не показываем.
+            // Тип – из room-types.json, незнакомый код не показываем; подразделение и кто здесь сидит – whoIsHere.
             // replaceChildren пишет null текстом «null» – пустые строки раскрываем в ничто.
             ...(kindLabel ? [el('small', null, kindLabel)] : []),
             ...whoIsHere(point).map(line => el('small', null, line)),

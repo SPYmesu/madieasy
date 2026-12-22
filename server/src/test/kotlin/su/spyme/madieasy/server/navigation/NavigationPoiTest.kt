@@ -91,6 +91,7 @@ class NavigationPoiTest {
                 "z9_test_nonexistent|ии" to "Z9_TEST_NONEXISTENT Иван Иванович",
                 // Один человек в двух написаниях — одно имя; «ё» в ключе — как «е».
                 "тестов|пи" to "Тестов Пётр Иванович",
+                "елкина|ап" to "Ёлкина Алёна Петровна",
             ),
             service.teacherFullNames,
         )

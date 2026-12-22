@@ -58,7 +58,7 @@ class NavigationService(
         }
         .groupBy({ it.first }, { it.second })
         // Один человек на сайте бывает в двух кафедрах – в кабинете он один.
-        .mapValues { (_, list) -> list.distinctBy { it.name } }
+        .mapValues { (_, list) -> list.distinctBy { it.name.lowercase().replace('ё', 'е') } }
 
     /** Кафедры по id кабинета. Номер с madi.ru, которого нет на схемах, — в лог при старте. */
     private val departmentsByRoom: Map<NodeId, List<Department>> = run {
@@ -585,5 +585,5 @@ sealed interface RouteOutcome {
  */
 internal fun shortRole(role: String): String =
     role.split(',', ';').first().trim()
-        .replace(Regex("заведующ(ий|его)", RegexOption.IGNORE_CASE), "зав.")
+        .replace(Regex("заведующ(ий|его|ая|ей)", RegexOption.IGNORE_CASE), "зав.")
         .replaceFirstChar { it.uppercase() }

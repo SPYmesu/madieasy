@@ -68,4 +68,10 @@ class NavigationPeopleTest {
         // Запись room-types.json главнее.
         assertEquals("Кафедра «Тест»", service.roomInfo("room-102-glk")!!.room.unit)
     }
+
+    @Test
+    fun `человек из двух кафедр с ё и е в имени сидит в кабинете один раз`() {
+        val here = service.roomInfo("room-102-glk")!!.room.occupants
+        assertEquals(listOf(Occupant("Ёлкина Алёна Петровна", "Зав. лабораторией", "Кафедра «__SMOKE__»")), here)
+    }
 }
