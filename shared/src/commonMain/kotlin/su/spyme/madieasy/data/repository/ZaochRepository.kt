@@ -41,12 +41,9 @@ class ZaochRepository(
     // Свой замок: запрос ФИО держит его до ответа, и висящий не должен задерживать индекс.
     private val fullNamesMutex = Mutex()
 
-    // Что «Обновить» велело перечитать. Прежнее остаётся в памяти, пока не придёт новое:
-    // без сети иначе пропали бы и пары, и заочные группы в списке выбора.
-    private val reload = mutableSetOf<String>()
-
-    suspend fun getIndex(): ZaochIndex = mutex.withLock {
-        index?.takeUnless { reload.remove(INDEX) } ?: repoJson.decodeFromString<ZaochIndex>(
+    /** [fresh] – сходить в сеть. Не вышло – прежний индекс остаётся в памяти для обычных чтений. */
+    suspend fun getIndex(fresh: Boolean = false): ZaochIndex = mutex.withLock {
+        index?.takeUnless { fresh } ?: repoJson.decodeFromString<ZaochIndex>(
             client.get("$base/index.json").bodyAsText()
         ).also { index = it }
     }
@@ -61,21 +58,14 @@ class ZaochRepository(
         ).also { fullNames = it }
     }
 
-    // Номер обновления: ответ, запрошенный до invalidate(), в память не кладётся.
+    // Номер обновления: ответ, запрошенный до него, в память не кладётся.
     private var generation = 0
 
-    /** Следующее чтение индекса и таблиц сходит в сеть, а не отдаст память. */
-    suspend fun invalidate(): Unit = mutex.withLock {
-        reload += tables.keys
-        reload += INDEX
-        generation++
-    }
-
-    /** Все таблицы секции за период: ключ (группа/препод) → таблица. */
-    suspend fun getTables(section: String, period: String): Map<String, ZaochTable> {
+    /** Все таблицы секции за период: ключ (группа/препод) → таблица. [fresh] – как в [getIndex]. */
+    suspend fun getTables(section: String, period: String, fresh: Boolean = false): Map<String, ZaochTable> {
         val key = "${section}_$period"
         val gen = mutex.withLock {
-            if (!reload.remove(key)) tables[key]?.let { return it }
+            if (fresh) generation++ else tables[key]?.let { return it }
             generation
         }
         val loaded: Map<String, ZaochTable> =
@@ -107,21 +97,21 @@ class ZaochRepository(
     /**
      * Все заочные пары ключа по указанным секциям и обоим периодам.
      * Секции за прошлый учебный год пропускаются целиком.
+     * [fresh] – для кнопки «Обновить»: мимо памяти.
      */
-    suspend fun getLessons(sections: List<String>, key: String): List<ZaochLesson> {
-        val index = getIndex()
+    suspend fun getLessons(sections: List<String>, key: String, fresh: Boolean = false): List<ZaochLesson> {
+        val index = getIndex(fresh)
         val today = su.spyme.madieasy.data.model.madiToday()
         val out = mutableListOf<ZaochLesson>()
         for (section in sections) for (period in listOf("1", "2")) {
             if (index.isStale(section, today)) continue
-            val table = getTables(section, period)[key] ?: continue
+            val table = getTables(section, period, fresh)[key] ?: continue
             out += parseZaochLessons(table, isExam = section in EXAM_SECTIONS)
         }
         return out
     }
 
     companion object {
-        private const val INDEX = "index"
         // 17 — занятия групп, 18 — сессии групп; 15/16 — то же для преподавателей.
         val ZAOCH_GROUP_SECTIONS = listOf("17", "18")
         val ZAOCH_TEACHER_SECTIONS = listOf("15", "16")

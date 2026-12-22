@@ -319,11 +319,11 @@ class ScheduleViewModel(
         _staleSince.value = subjectLoadedAt ?: Clock.System.now().toEpochMilliseconds()
     }
 
-    private suspend fun loadZaoch(sections: List<String>, key: String) {
+    private suspend fun loadZaoch(sections: List<String>, key: String, fresh: Boolean = false) {
         _isLoading.value = true
         _error.value = null
         try {
-            _zaochLessons.value = zaochRepository.getLessons(sections, key)
+            _zaochLessons.value = zaochRepository.getLessons(sections, key, fresh)
             subjectLoaded()
         } catch (e: Exception) {
             // Отменённое обновление прежнего субъекта не пишет свою ошибку новому.
@@ -334,12 +334,12 @@ class ScheduleViewModel(
         _isLoading.value = false
     }
 
-    private suspend fun loadTeacherSubject(subject: ScheduleSubject.Teacher) {
+    private suspend fun loadTeacherSubject(subject: ScheduleSubject.Teacher, fresh: Boolean = false) {
         _isLoading.value = true
         _error.value = null
         try {
             _zaochLessons.value = subject.extramuralKey
-                ?.let { zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, it) }
+                ?.let { zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, it, fresh) }
                 .orEmpty()
             val ftId = subject.fullTimeId
             val ftName = subject.fullTimeName
@@ -543,12 +543,11 @@ class ScheduleViewModel(
                 // Заочная группа и преподаватель живут без _selectedGroup – их перезагружаем по типу субъекта.
                 val subject = _selectedSubject.value
                 val group = _selectedGroup.value
-                if (group == null) zaochRepository.invalidate()
                 when {
                     group != null -> refreshFromNetwork(group.id, autoSetupCalendar = false)
                     subject is ScheduleSubject.ExtramuralGroup ->
-                        loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name)
-                    subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject)
+                        loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name, fresh = true)
+                    subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject, fresh = true)
                     else -> _isLoading.value = false
                 }
             }
