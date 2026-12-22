@@ -26,7 +26,8 @@ export async function renderGroupSelection() {
         teachers: [],     // { displayName, fullTimeId, fullTimeName, extramuralKey }
         teachersLoaded: false,
         loading: true,
-        error: null,
+        // Ошибка у каждой роли своя: сбой одной не прячет и не стирает другую.
+        errors: { student: null, teacher: null },
     };
 
     const listEl = el('div.group-list');
@@ -99,14 +100,12 @@ export async function renderGroupSelection() {
         if (state.loading) {
             loader.style.display = '';
             listEl.style.display = 'none';
-        } else if (state.error && !(isTeacher() ? state.teachersLoaded : state.groups.length)) {
-            // Ошибка относится к последней загрузке; у роли, чей список уже
-            // есть, она его не прячет (ошибка преподавателей – группы на месте).
+        } else if (state.errors[state.role]) {
             loader.style.display = 'none';
             listEl.style.display = 'none';
             errorBox.appendChild(emptyState({
                 title: t('loadingError'),
-                subtitle: state.error,
+                subtitle: state.errors[state.role],
                 action: button({ label: t('retry'), onClick: load }),
             }));
         } else {
@@ -118,7 +117,7 @@ export async function renderGroupSelection() {
 
     async function loadGroups() {
         state.loading = true;
-        state.error = null;
+        state.errors.student = null;
         rerenderShell();
         try {
             const [fullTime, extramural] = await Promise.all([
@@ -127,7 +126,7 @@ export async function renderGroupSelection() {
             ]);
             state.groups = mergeGroupChoices(fullTime, extramural);
         } catch (e) {
-            state.error = errorText(e);
+            state.errors.student = errorText(e);
         } finally {
             state.loading = false;
             rerenderShell();
@@ -136,13 +135,13 @@ export async function renderGroupSelection() {
 
     async function loadTeachers() {
         state.loading = true;
-        state.error = null;
+        state.errors.teacher = null;
         rerenderShell();
         try {
             state.teachers = await loadAllTeachers(api);
             state.teachersLoaded = true;
         } catch (e) {
-            state.error = errorText(e);
+            state.errors.teacher = errorText(e);
         } finally {
             state.loading = false;
             rerenderShell();
