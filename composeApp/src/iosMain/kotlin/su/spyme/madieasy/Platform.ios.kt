@@ -67,7 +67,9 @@ actual fun createDataStore(): DataStore<Preferences> {
 
 actual fun openUrl(url: String) {
     val nsUrl = platform.Foundation.NSURL.URLWithString(url) ?: return
-    platform.UIKit.UIApplication.sharedApplication.openURL(nsUrl)
+    // Старый openURL(_:) в сборке с SDK iOS 18 ничего не открывает.
+    platform.UIKit.UIApplication.sharedApplication
+        .openURL(nsUrl, options = emptyMap<Any?, Any>(), completionHandler = null)
 }
 
 private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
