@@ -205,11 +205,7 @@ async function putDoc(key, doc, json) {
 async function getDoc(key, json) {
     if (cloudUsable()) {
         try {
-            // После досылки верная версия уже в зеркале, второй раз облако не читаем.
-            if (key in dirtyDocs()) {
-                await sendDirty(key);
-                return (await readDoc(localSide, key)) ?? null;
-            }
+            if (key in dirtyDocs()) return (await sendDirty(key)) ?? null;
             const doc = await readDoc(cloudSide, key);
             // Пусто или порвано в облаке – смотрим зеркало: там последняя
             // целая версия или запись, сделанная до учёта офлайн-правок.
@@ -227,13 +223,14 @@ async function getDoc(key, json) {
 /**
  * Досылает документ, записанный без облака, – целиком. Облако с тех пор
  * менялось (правка с другого устройства) – побеждает оно, офлайн-правка
- * уходит: версий для слияния нет.
+ * уходит: версий для слияния нет. Возвращает победившую версию – не из зеркала:
+ * в переполненный localStorage она могла не записаться.
  */
 async function sendDirty(key) {
     const mark = dirtyDocs()[key];
-    if (!mark) return;
+    if (!mark) return undefined;
+    const local = await readDoc(localSide, key);
     try {
-        const local = await readDoc(localSide, key);
         const remote = await readDoc(cloudSide, key);
         // Порванный документ узнаём по заголовку. Чужой не трогаем: его допишет
         // то устройство, а до тех пор здесь видна своя версия.
@@ -245,15 +242,16 @@ async function sendDirty(key) {
         if (local !== undefined && ours) {
             markDirty(key, [fingerprint(local)], mark.json);
             await writeDoc(cloudSide, key, local, mark.json);
+            clearDirty(key);
         } else if (remote !== undefined) {
             await mirror(key, remote, mark.json);
-        } else {
-            return;
+            clearDirty(key);
+            return remote;
         }
-        clearDirty(key);
     } catch (e) {
         markCloudDead(e);
     }
+    return local;
 }
 
 /** Очередь операций с документом по ключу. */

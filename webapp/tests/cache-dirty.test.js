@@ -215,3 +215,20 @@ test('эмодзи на границе куска не рвётся', async () =
     local = new Map();
     assert.deepEqual(await (await session('u2')).store.getJson('emoji'), doc);
 });
+
+test('победившая облачная версия читается, даже если не влезла в localStorage', async () => {
+    local = new Map();
+    await (await session('v1')).store.setJson('won', { v: 'base' });
+    cloudFails = true;
+    await (await session('v2')).store.setJson('won', { v: 'offline' });
+    cloudFails = false;
+    const desktop = local;
+    local = new Map();
+    await (await session('v3')).store.setJson('won', { v: 'phone' });
+    local = desktop;
+    const setItem = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = (k, v) => { if (k.startsWith('won.')) throw new Error('quota'); setItem(k, v); };
+    const seen = await (await session('v4')).store.getJson('won');
+    globalThis.localStorage.setItem = setItem;
+    assert.deepEqual(seen, { v: 'phone' });
+});
