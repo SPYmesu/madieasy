@@ -279,8 +279,11 @@ class ScheduleViewModel(
         _zaochLessons.value = emptyList()
         _teacherWeek.value = null
         _teacherExams.value = emptyList()
+        _staleSince.value = null
         when (subject) {
             is ScheduleSubject.FullTimeGroup -> {
+                // То же имя – та же группа под новым id, её пары на экране верные.
+                if (_selectedGroup.value?.name != subject.name) _schedule.value = null
                 _selectedGroup.value = Group(subject.id, subject.name)
                 loadFromCacheOrFetch(subject.id)
             }
