@@ -112,7 +112,9 @@ class MaterialsService(private val dir: File?) {
         if (words.isEmpty()) {
             return if (kafedra.isNullOrBlank()) emptyList()
             // Сначала свежие: вопросы и графики прошлых лет студенту нужны реже.
-            else pool.sortedWith(compareByDescending<Entry> { it.doc.date.orEmpty() }.thenBy { it.doc.title }).map { it.hit() }
+            // ponytail: потолок с запасом на самую большую кафедру; станет мал – постраничная выдача.
+            else pool.sortedWith(compareByDescending<Entry> { it.doc.date.orEmpty() }.thenBy { it.doc.title })
+                .take(KAFEDRA_LIMIT).map { it.hit() }
         }
         return pool.mapNotNull { e ->
             var score = 0
@@ -165,6 +167,9 @@ class MaterialsService(private val dir: File?) {
     private fun Entry.hit() = MaterialHit(doc.id, doc.title, doc.kafedra, doc.section, doc.ext, doc.size, doc.date, doc.source)
 
     internal companion object {
+        /** Документов кафедры без поискового запроса: прежние 240 резали большие кафедры. */
+        const val KAFEDRA_LIMIT = 2000
+
         /** Нижний регистр, «ё» как «е», всё кроме букв и цифр — пробел. */
         fun norm(s: String): String =
             s.lowercase().replace('ё', 'е').replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
