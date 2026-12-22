@@ -46,6 +46,7 @@ function cloudUsable() {
 // localStorage может быть общим у нескольких аккаунтов мессенджера в одном приложении, а
 // облако у каждого своё. Копия первого аккаунта лежит без приставки, как раньше, остальных –
 // со своей: иначе досылка унесла бы заметки одного в облако другого.
+// ponytail: копию из прежних версий забирает первый вошедший после обновления: чья она, не записано.
 const OWNER_KEY = 'app.mirrorOwner';
 const scope = (() => {
     const id = hasCloud ? userId() : null;
@@ -227,9 +228,9 @@ async function sweepCloud() {
     if (!stale.length) return;
     const heads = await cloud.getItems([...new Set(stale.map(x => x.head))]);
     for (const { k, head, gen } of stale) {
-        const now = parseHead(heads[head]);
-        // Заголовок не прочитался – не знаем, чьи это куски.
-        if (now && now.gen !== gen) await cloud.removeItem(k);
+        // Пустой заголовок – документа нет, куски ничьи; не вернулся – не знаем, чьи они.
+        if (heads[head] == null) continue;
+        if (parseHead(heads[head])?.gen !== gen) await cloud.removeItem(k);
     }
 }
 

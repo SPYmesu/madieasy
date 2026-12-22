@@ -308,7 +308,7 @@ test('брошенные куски старше суток убираются, 
     await store.flushDirty();
     assert.equal(cloudData.has(`sweep.${old}-0`), false);
     assert.equal(cloudData.has(`sweep.${fresh}-0`), true);
-    assert.equal(cloudData.has(`nohead.${old}-0`), true);
+    assert.equal(cloudData.has(`nohead.${old}-0`), false);
     assert.deepEqual(await store.getJson('sweep'), { t: 'и'.repeat(5000) });
 });
 
