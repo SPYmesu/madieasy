@@ -93,6 +93,26 @@ test('список некуда записать – пометка о пере�
     local.clear();
 });
 
+test('перенос до конца загрузки: после сбоя записи пометка остаётся, следующий запуск его повторяет', async () => {
+    local.clear();
+    local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
+    const { setItem } = localStorage;
+    // Не помещаются только сами списки.
+    localStorage.setItem = (k, v) => { if (k.startsWith('app.dayEvents')) throw new Error('quota'); setItem(k, v); };
+    const m = await import('../js/notes-pins.js?early');
+    await m.moveOwner('g:1', 'g:9');
+    localStorage.setItem = setItem;
+    assert.equal(local.has('app.ownerMoves'), true);
+
+    const next = await import('../js/notes-pins.js?early2');
+    await next.bootNotesPins();
+    assert.equal(local.has('app.ownerMoves'), false);
+    const again = await import('../js/notes-pins.js?early3');
+    await again.bootNotesPins();
+    assert.deepEqual(again.eventsAtom.get().map(x => x.owner), ['g:9']);
+    local.clear();
+});
+
 test('правка события из открытого диалога не возвращает его прежнему id группы', async () => {
     const m = await import('../js/notes-pins.js');
     await m.bootNotesPins();

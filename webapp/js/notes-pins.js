@@ -80,20 +80,25 @@ export async function moveOwner(from, to) {
     await runMoves([{ from, to }]);
 }
 
+// Перенесённые списки, которые ещё не легли ни в облако, ни на устройство.
+const unsaved = new Map();
+
 async function runMoves(moves = store.getMark(MOVES_KEY) || []) {
     if (!moves.length) return;
     // Сначала все атомы, потом запись: экран не ждёт облака.
-    const saves = [];
     for (const [key, atom] of [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]]) {
         const list = atom.get() || [];
         const ownerOf = x => moves.reduce((owner, m) => owner === m.from ? m.to : owner, x.owner);
         if (!list.some(x => ownerOf(x) !== x.owner)) continue;
         const moved = list.map(x => ({ ...x, owner: ownerOf(x) }));
         atom.set(moved);
-        saves.push(store.setJson(key, moved));
+        unsaved.set(key, atom);
     }
-    // Список не поместился ни в облако, ни на устройство – следующий запуск перенесёт ещё раз.
-    if ((await Promise.all(saves)).includes(false)) return;
+    await Promise.all([...unsaved].map(async ([key, atom]) => {
+        if (await store.setJson(key, atom.get()) !== false) unsaved.delete(key);
+    }));
+    // Не поместились и сейчас – пометка остаётся, следующий запуск перенесёт ещё раз.
+    if (unsaved.size) return;
     const left = (store.getMark(MOVES_KEY) || []).filter(m => !moves.some(d => d.from === m.from && d.to === m.to));
     store.setMark(MOVES_KEY, left.length ? left : null);
 }
