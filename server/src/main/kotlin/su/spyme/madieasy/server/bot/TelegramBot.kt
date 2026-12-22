@@ -9,7 +9,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import kotlinx.serialization.json.Json
@@ -177,7 +179,14 @@ class TelegramBot(
                 setBody(json.encodeToString(JsonObject.serializer(), body))
             }
             val text = response.bodyAsText()
-            val parsed = json.parseToJsonElement(text).jsonObject
+            val parsed = runCatching { json.parseToJsonElement(text).jsonObject }.getOrElse {
+                // Ответил не Telegram, а шлюз перед ним: его код – не отказ получателя, повтор
+                // поможет. После 200 и 504 сообщение могло и дойти.
+                log.warn("Telegram API $method: не JSON, HTTP ${response.status.value}")
+                outcome = "bad_response"
+                if (!response.status.isSuccess() && response.status != HttpStatusCode.GatewayTimeout) onErrorCode(null)
+                return null
+            }
             return if ((parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
                 parsed
             } else {
