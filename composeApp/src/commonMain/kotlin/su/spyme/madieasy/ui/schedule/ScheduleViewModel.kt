@@ -480,7 +480,9 @@ class ScheduleViewModel(
         viewModelScope.launch {
             try {
                 _weekType.value = repository.refreshWeekType()
-            } catch (_: Exception) { }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            }
             refreshWeekCalendar()
             runCatching { refreshWidget() }
         }
@@ -494,7 +496,9 @@ class ScheduleViewModel(
             val today = madiToday()
             val calType = repository.getWeekTypeFromCalendar(today, cal)
             if (calType != WeekType.UNKNOWN) _weekType.value = calType
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+        }
     }
 
     private var refreshJob: Job? = null
@@ -531,7 +535,9 @@ class ScheduleViewModel(
             // значение), не затираем — лучше показать чуть устаревшее,
             // чем «не знаю».
             if (newType != WeekType.UNKNOWN) _weekType.value = newType
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+        }
 
         refreshWeekCalendar()
 
