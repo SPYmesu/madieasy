@@ -23,7 +23,7 @@ import {
 import { attachPullRefresh } from '../pull-refresh.js';
 import { haptic } from '../platform.js';
 import { icons } from '../icons.js';
-import { tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
+import { findCalendar, tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { winterEnabled, attachSnow, garlandEl } from '../winter.js';
 import {
@@ -971,6 +971,8 @@ export async function renderSchedule() {
         navigate('#/schedule', { replace: true });
     }
 
+    let loadedAt = 0;
+
     async function loadAll(force = false) {
         if (nonGroup) return loadSubjectData();
         state.loading = true;
@@ -981,7 +983,8 @@ export async function renderSchedule() {
             store.getJson(CACHE_KEYS.calendar, null),
             getSeenYear(),
         ]);
-        state.academicCalendar = cached?.calendar || null;
+        // В кэше календарь своей группы; чужой ищется ниже, когда известно её имя.
+        if (!viewOnly) state.academicCalendar = cached?.calendar || null;
         state.yearTransitionSeen = seen || null;
 
         // Расписание из кэша показываем сразу, не дожидаясь сети, и
@@ -1030,6 +1033,7 @@ export async function renderSchedule() {
             state.examState = examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
             state.stale = picked.stale;
+            loadedAt = Date.now();
             cacheSchedule();
             if (viewOnly) {
                 // Ссылка принесла только id: имя берём из справочника, а id, которого в нём нет
@@ -1038,18 +1042,25 @@ export async function renderSchedule() {
                 if (found?.name) {
                     subject.name = found.name;
                     titleEl.textContent = found.name;
+                    if (!state.academicCalendar) {
+                        findCalendar(found.name).then(c => {
+                            if (!c || disposed) return;
+                            state.academicCalendar = c.calendar;
+                            refresh();
+                        }).catch(() => {});
+                    }
                 } else if (!(state.schedule?.days || []).length) {
                     leaveView();
                     return;
                 }
             }
         } catch (e) {
-            if (viewOnly) { if (!disposed) leaveView(); return; }
             // Сеть отвалилась, но кэш уже нарисован — вместо экрана ошибки
             // оставляем его и подписываем плашкой, от какого он числа.
             // ApiError — сервер ответил, но МАДИ нет; иначе не дошёл запрос.
-            if (hasUsableCache) {
-                state.stale = { since: cachedSchedule.cachedAt || Date.now(), offline: !(e instanceof ApiError) };
+            // У чужой группы кэша нет, но на экране может быть загруженное в этот заход.
+            if (hasUsableCache || (viewOnly && state.schedule)) {
+                state.stale = { since: cachedSchedule?.cachedAt || loadedAt || Date.now(), offline: !(e instanceof ApiError) };
             } else {
                 state.error = errorText(e);
             }

@@ -81,15 +81,19 @@ function deriveGroup(subject) {
 }
 
 async function bootSettings() {
-    const s = await store.getJson(STORE_KEYS.settings, null);
+    // Параллельно: после офлайн-сессии каждый ключ сначала досылается в облако, и на
+    // медленном облаке подряд они не уложились бы в отведённое старту время.
+    const [s, cc, saved] = await Promise.all([
+        store.getJson(STORE_KEYS.settings, null),
+        store.getJson(STORE_KEYS.customColors, null),
+        store.getJson(STORE_KEYS.selectedSubject, null),
+    ]);
     if (s) appState.settings.set(s);
-
-    const cc = await store.getJson(STORE_KEYS.customColors, null);
     if (cc) appState.customColors.set(cc);
 
     // Субъект. Если его ещё нет — миграция со старой модели
     // (selectedGroup + educationForm/zaochSelection).
-    let subject = await store.getJson(STORE_KEYS.selectedSubject, null);
+    let subject = saved;
     if (!subject) {
         const ef = await store.getJson('app.educationForm', null);
         const zs = await store.getJson('app.zaochSelection', null);
@@ -399,7 +403,9 @@ async function main() {
             const name = new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
             if (name) {
                 linked = s => s?.kind === 'extramural' && s.name === name;
-                if (!appState.selectedSubject.get()) appState.selectedSubject.set({ kind: 'extramural', name });
+                const own = appState.selectedSubject.get();
+                if (!own) appState.selectedSubject.set({ kind: 'extramural', name });
+                else if (!linked(own)) appState.viewSubject.set({ kind: 'extramural', name, view: true });
             }
         } catch { /* битая ссылка — открываем как обычно */ }
     }

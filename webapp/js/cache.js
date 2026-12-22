@@ -195,15 +195,17 @@ async function putDoc(key, doc, json) {
 async function getDoc(key, json) {
     if (cloudUsable()) {
         try {
-            await sendDirty(key);
-            if (!(key in dirtyDocs())) {
-                const doc = await readDoc(cloudSide, key);
-                // Пусто или порвано в облаке – смотрим зеркало: там последняя
-                // целая версия или запись, сделанная до учёта офлайн-правок.
-                if (doc != null) {
-                    await mirror(key, doc, json);
-                    return doc;
-                }
+            // После досылки верная версия уже в зеркале, второй раз облако не читаем.
+            if (key in dirtyDocs()) {
+                await sendDirty(key);
+                return (await readDoc(localSide, key)) ?? null;
+            }
+            const doc = await readDoc(cloudSide, key);
+            // Пусто или порвано в облаке – смотрим зеркало: там последняя
+            // целая версия или запись, сделанная до учёта офлайн-правок.
+            if (doc != null) {
+                await mirror(key, doc, json);
+                return doc;
             }
         } catch (e) {
             markCloudDead(e);
