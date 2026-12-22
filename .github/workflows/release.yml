@@ -22,7 +22,8 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       new: ${{ steps.v.outputs.new }}
-      build: ${{ steps.v.outputs.build }}
+      android: ${{ steps.v.outputs.android }}
+      ios: ${{ steps.v.outputs.ios }}
     steps:
       - uses: actions/checkout@v7
       - id: v
@@ -34,26 +35,28 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           if assets=$(gh release view "v$ver" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null); then
               echo "new=false" >> "$GITHUB_OUTPUT"
-              if [ "$(grep -cxE "madieasy-$ver\.(apk|ipa)" <<<"$assets")" = 2 ]; then
-                  echo "Релиз v$ver уже есть, пропускаю"
-                  echo "build=false" >> "$GITHUB_OUTPUT"
-              else
-                  echo "В релизе v$ver нет APK или ipa – собираю их из $GITHUB_SHA"
-                  echo "build=true" >> "$GITHUB_OUTPUT"
-              fi
           else
+              assets=
               echo "new=true" >> "$GITHUB_OUTPUT"
-              echo "build=true" >> "$GITHUB_OUTPUT"
           fi
+          # Уже опубликованный файл не пересобираем: его могли скачать.
+          for pair in android:apk ios:ipa; do
+              if grep -qxF "madieasy-$ver.${pair#*:}" <<<"$assets"; then
+                  echo "${pair%:*}=false" >> "$GITHUB_OUTPUT"
+              else
+                  echo "В релизе v$ver нет ${pair#*:} – собираю из $GITHUB_SHA"
+                  echo "${pair%:*}=true" >> "$GITHUB_OUTPUT"
+              fi
+          done
 
   test:
     needs: check
-    if: needs.check.outputs.build == 'true'
+    if: needs.check.outputs.android == 'true' || needs.check.outputs.ios == 'true'
     uses: ./.github/workflows/build.yml
 
   android:
     needs: [check, test]
-    if: needs.check.outputs.build == 'true'
+    if: needs.check.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -84,7 +87,7 @@ jobs:
 
   ios:
     needs: [check, test]
-    if: needs.check.outputs.build == 'true'
+    if: needs.check.outputs.ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
