@@ -47,7 +47,7 @@ class NotificationServiceTest {
         override fun all() = users
         override fun markSent(userId: Long, occurrenceId: String) = sent.add(userId to occurrenceId)
         override fun unmarkSent(userId: Long, occurrenceId: String) { sent.remove(userId to occurrenceId) }
-        override fun delete(userId: Long): Int { deleted += userId; return 1 }
+        override fun deleteUnchanged(userId: Long, since: kotlinx.datetime.Instant): Int { deleted += userId; return 1 }
         override fun put(userId: Long, state: NotificationState) = 1
         override fun updateGroup(userId: Long, oldId: Int, group: Group) = 1
         override fun cleanupSent() = 0

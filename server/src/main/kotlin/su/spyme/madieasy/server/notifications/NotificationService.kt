@@ -113,7 +113,7 @@ class NotificationService(
                     registry.counter("notifications_sent_total", "outcome", result.name.lowercase()).increment()
                     when (result) {
                         // Заблокировал бота — слать больше некому.
-                        TelegramBot.SendResult.FORBIDDEN -> io { store.delete(userId) }
+                        TelegramBot.SendResult.FORBIDDEN -> io { store.deleteUnchanged(userId, since = now) }
                         // Не дошло (лимит, сеть, 5xx): отметку снимаем, и следующий тик
                         // в пределах окна отправит уведомление снова.
                         TelegramBot.SendResult.FAILED, TelegramBot.SendResult.UNCLEAR -> {

@@ -74,19 +74,9 @@ class ZaochRepository(
         return loaded
     }
 
-    /**
-     * Уникальные ключи секций по обоим периодам (для списков выбора). Ключ может
-     * быть только в сессионной секции, поэтому к основной добавляются неустаревшие остальные.
-     */
-    private suspend fun keysOf(sections: List<String>): List<String> {
-        val index = getIndex()
-        val today = su.spyme.madieasy.data.model.madiToday()
-        // Основная секция – всегда: пока новый год не выложен, список выбора не пустеет.
-        return sections.filterIndexed { i, s -> i == 0 || !index.isStale(s, today) }
-            .flatMap { index.sections[it]?.periods?.values?.flatten().orEmpty() }
-            .distinct()
-            .sortedBy { su.spyme.madieasy.data.model.ruSortKey(it) }
-    }
+    /** Ключи секций для списков выбора. */
+    private suspend fun keysOf(sections: List<String>): List<String> =
+        getIndex().keysOf(sections, su.spyme.madieasy.data.model.madiToday())
 
     /** Заочные группы (секции 17 и 18). */
     suspend fun getGroupKeys(): List<String> = keysOf(ZAOCH_GROUP_SECTIONS)

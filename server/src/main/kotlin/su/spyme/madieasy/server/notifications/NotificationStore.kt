@@ -1,5 +1,6 @@
 package su.spyme.madieasy.server.notifications
 
+import kotlinx.datetime.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.CalendarSelection
@@ -102,6 +103,15 @@ open class NotificationStore(private val url: String, user: String, password: St
     open fun delete(userId: Long) = db { c ->
         c.prepareStatement("DELETE FROM notification_users WHERE tg_user_id = ?").use { st ->
             st.setLong(1, userId)
+            st.executeUpdate()
+        }
+    }
+
+    /** Удаляет, только если запись не меняли с [since]: подписку могли включить заново. */
+    open fun deleteUnchanged(userId: Long, since: Instant) = db { c ->
+        c.prepareStatement("DELETE FROM notification_users WHERE tg_user_id = ? AND updated_at < ?").use { st ->
+            st.setLong(1, userId)
+            st.setTimestamp(2, java.sql.Timestamp(since.toEpochMilliseconds()))
             st.executeUpdate()
         }
     }

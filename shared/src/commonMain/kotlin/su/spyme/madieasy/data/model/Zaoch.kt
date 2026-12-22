@@ -29,6 +29,17 @@ data class ZaochIndex(
         val start = Regex("""\d{4}""").find(raw)?.value?.toInt() ?: return false
         return start < academicYearStart(today)
     }
+
+    /**
+     * Уникальные ключи секций по обоим периодам, по алфавиту. Ключ может быть только в
+     * сессионной секции, поэтому к основной добавляются неустаревшие остальные. Основная –
+     * всегда: пока новый год не выложен, список выбора не пустеет.
+     */
+    fun keysOf(sectionIds: List<String>, today: LocalDate): List<String> =
+        sectionIds.filterIndexed { i, s -> i == 0 || !isStale(s, today) }
+            .flatMap { sections[it]?.periods?.values?.flatten().orEmpty() }
+            .distinct()
+            .sortedBy { ruSortKey(it) }
 }
 
 @Serializable
