@@ -18,6 +18,7 @@ export async function renderExamSchedule() {
     let error = null;
     let state = null;
     let retakes = [];
+    let loadedRetakes = null;   // последний удачный ответ: сбой обновления его не прячет
     let retakesSeq = 0;   // ответ прежнего обновления не затирает свежий
     // Сроки сессии по графику учебного процесса — пока МАДИ не выложил
     // экзамены, их видно хотя бы так.
@@ -49,7 +50,7 @@ export async function renderExamSchedule() {
         const seq = ++retakesSeq;
         api.retakes({ group: selectedGroup.name }).then(list => list || [], () => null).then(list => {
             if (seq !== retakesSeq) return;
-            retakes = list;
+            retakes = loadedRetakes = list ?? loadedRetakes;
             if (!loading) render();
         });
         try {

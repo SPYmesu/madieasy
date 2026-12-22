@@ -76,8 +76,14 @@ class TeacherScheduleViewModel(
     private val _retakes = MutableStateFlow<List<Retake>?>(emptyList())
     val retakes: StateFlow<List<Retake>?> = _retakes
 
+    // Последний удачный ответ: сбой обновления не прячет показанное.
+    private var loadedRetakes: List<Retake>? = null
+
     private fun loadExams() {
-        viewModelScope.launch { _retakes.value = AppDependencies.retakes(teacher = fullTimeName) }
+        viewModelScope.launch {
+            AppDependencies.retakes(teacher = fullTimeName)?.let { loadedRetakes = it }
+            _retakes.value = loadedRetakes
+        }
         viewModelScope.launch {
             try {
                 _examState.value = repository.getExamSchedule(fullTimeId, fullTimeName)

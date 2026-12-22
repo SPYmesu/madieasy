@@ -155,6 +155,7 @@ export async function renderTeacherSchedule(params) {
         mode: 'schedule', // 'schedule' | 'exams'
         schedule: null,
         retakes: [],   // null – график пересдач недоступен
+        loadedRetakes: null, // последний удачный ответ: сбой обновления его не прячет
         retakesSeq: 0, // ответ прежнего обновления не затирает свежий
         zaoch: [],
         exams: null,
@@ -248,7 +249,7 @@ export async function renderTeacherSchedule(params) {
         const seq = ++state.retakesSeq;
         api.retakes({ teacher: fullTimeName }).then(list => list || [], () => null).then(list => {
             if (seq !== state.retakesSeq) return;
-            state.retakes = list;
+            state.retakes = state.loadedRetakes = list ?? state.loadedRetakes;
             render();
         });
         try {

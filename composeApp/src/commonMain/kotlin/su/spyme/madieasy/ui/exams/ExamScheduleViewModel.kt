@@ -69,10 +69,14 @@ class ExamScheduleViewModel(
         }
     }
 
+    // Последний удачный ответ и его группа: сбой обновления не прячет показанное.
+    private var loadedRetakes: Pair<String, List<Retake>>? = null
+
     private fun loadRetakes() {
         viewModelScope.launch {
             val group = repository.getSelectedGroup() ?: return@launch
-            _retakes.value = AppDependencies.retakes(group = group.name)
+            AppDependencies.retakes(group = group.name)?.let { loadedRetakes = group.name to it }
+            _retakes.value = loadedRetakes?.takeIf { it.first == group.name }?.second
         }
     }
 
