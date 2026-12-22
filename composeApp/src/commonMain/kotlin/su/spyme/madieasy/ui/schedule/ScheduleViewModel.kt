@@ -280,6 +280,7 @@ class ScheduleViewModel(
         _teacherWeek.value = null
         _teacherExams.value = emptyList()
         _staleSince.value = null
+        subjectLoadedAt = null
         when (subject) {
             is ScheduleSubject.FullTimeGroup -> {
                 // То же имя – та же группа под новым id, её пары на экране верные.
@@ -304,15 +305,31 @@ class ScheduleViewModel(
         }
     }
 
+    // Когда загружены пары заочной группы или преподавателя на экране.
+    private var subjectLoadedAt: Long? = null
+
+    private fun subjectLoaded() {
+        subjectLoadedAt = Clock.System.now().toEpochMilliseconds()
+        _staleSince.value = null
+    }
+
+    /** Загруженное раньше остаётся на экране с плашкой, как у очной группы. */
+    private fun subjectFailed() {
+        if (_zaochLessons.value.isEmpty() && _teacherWeek.value == null) return
+        _staleSince.value = subjectLoadedAt ?: Clock.System.now().toEpochMilliseconds()
+    }
+
     private suspend fun loadZaoch(sections: List<String>, key: String) {
         _isLoading.value = true
         _error.value = null
         try {
             _zaochLessons.value = zaochRepository.getLessons(sections, key)
+            subjectLoaded()
         } catch (e: Exception) {
             // Отменённое обновление прежнего субъекта не пишет свою ошибку новому.
             if (e is CancellationException) throw e
             _error.value = e.message
+            subjectFailed()
         }
         _isLoading.value = false
     }
@@ -335,10 +352,12 @@ class ScheduleViewModel(
                 _teacherWeek.value = null
                 _teacherExams.value = emptyList()
             }
+            subjectLoaded()
         } catch (e: Exception) {
             // Отменённое обновление прежнего субъекта не пишет свою ошибку новому.
             if (e is CancellationException) throw e
             _error.value = e.message
+            subjectFailed()
         }
         _isLoading.value = false
     }

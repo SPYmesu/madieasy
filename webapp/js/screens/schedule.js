@@ -902,6 +902,9 @@ export async function renderSchedule() {
         updateHomeBtnVisibility();
     }
 
+    // Когда показанное загружено в этот заход – для плашки «сохранённое от…».
+    let loadedAt = 0;
+
     // Загрузка данных субъекта (заочка/препод): пары по датам + при
     // наличии очного источника — недельная сетка и экзамены преподавателя.
     async function loadSubjectData() {
@@ -925,15 +928,19 @@ export async function renderSchedule() {
                     : [];
                 if (Number.isFinite(subject.fullTimeId) && subject.fullTimeName) {
                     const [week, exams] = await Promise.all([
-                        api.teacherSchedule(subject.fullTimeId, subject.fullTimeName).catch(() => null),
+                        api.teacherSchedule(subject.fullTimeId, subject.fullTimeName),
                         api.teacherExams(subject.fullTimeId, subject.fullTimeName).catch(() => null),
                     ]);
                     state.teacherWeek = week;
-                    state.teacherExams = exams?.exams || [];
+                    if (exams) state.teacherExams = exams.exams || [];
                 }
             }
+            state.stale = null;
+            loadedAt = Date.now();
         } catch (e) {
+            // Как у очной группы: загруженное остаётся с плашкой, пусто – ошибка с «Повторить».
             state.error = errorText(e);
+            if (subjectDataReady()) state.stale = { since: loadedAt || Date.now(), offline: !(e instanceof ApiError) };
         } finally {
             state.loading = false;
             refresh();
@@ -972,8 +979,6 @@ export async function renderSchedule() {
         appState.viewSubject.set(null);
         navigate('#/schedule', { replace: true });
     }
-
-    let loadedAt = 0;
 
     async function loadAll(force = false) {
         if (nonGroup) return loadSubjectData();
