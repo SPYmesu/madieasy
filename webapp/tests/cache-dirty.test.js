@@ -82,7 +82,25 @@ test('нарезанный документ досылается целиком,
     cloudData.set('doc.n', '3');
     const s2 = await session(8);
     await s2.store.flushDirty();
-    assert.equal(cloudData.get('doc.n'), '3');
+    assert.match(cloudData.get('doc.n'), /^3\//);
     assert.deepEqual(JSON.parse([0, 1, 2].map(i => cloudData.get(`doc.${i}`)).join('')), big);
     assert.deepEqual(await s2.store.getJson('doc'), big);
+});
+
+test('куски от разных записей – порванный документ, а не правка с другого устройства', async () => {
+    const a = { text: 'а'.repeat(5000) };
+    const b = { text: 'б'.repeat(5000) };
+    cloudFails = false;
+    const s1 = await session(9);
+    await s1.store.setJson('mix', a);
+    // Оборванная перезапись: дошёл только первый кусок новой версии.
+    cloudFails = true;
+    const s2 = await session(10);
+    await s2.store.setJson('mix', b);
+    cloudFails = false;
+    cloudData.set('mix.0', JSON.stringify(b).slice(0, 3500));
+
+    const s3 = await session(11);
+    assert.deepEqual(await s3.store.getJson('mix'), b);
+    assert.deepEqual(JSON.parse([0, 1].map(i => cloudData.get(`mix.${i}`)).join('')), b);
 });

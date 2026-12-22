@@ -85,12 +85,14 @@ const localSide = {
 };
 
 /**
- * Документ целиком: `key.n` – число кусков, `key.0…key.N-1` – сами куски;
+ * Документ целиком: `key.n` – «число кусков/отпечаток», `key.0…key.N-1` – сами куски;
  * записи до нарезки и сырые ключи лежат одним значением под `key`.
- * null – документа нет, undefined – он порван (кусок потерялся при обрыве записи).
+ * null – документа нет, undefined – он порван: кусок потерялся или куски от
+ * разных записей (оборванная перезапись), отпечаток тогда не сходится.
  */
 async function readDoc(side, key) {
-    const count = parseInt(await side.get(`${key}.n`), 10);
+    const head = await side.get(`${key}.n`);
+    const count = parseInt(head, 10);
     if (!Number.isFinite(count) || count <= 0) return (await side.get(key)) || null;
     const parts = [];
     for (let i = 0; i < count; i++) {
@@ -98,7 +100,10 @@ async function readDoc(side, key) {
         if (!part) return undefined;
         parts.push(part);
     }
-    return parts.join('');
+    const doc = parts.join('');
+    // Заголовок без отпечатка – запись старой версии, сверять не с чем.
+    const expected = String(head).split('/')[1];
+    return expected && fingerprint(doc) !== expected ? undefined : doc;
 }
 
 /** Пишет (doc == null – удаляет) документ на одну сторону; `json` – нарезая на куски. */
@@ -111,7 +116,8 @@ async function writeDoc(side, key, doc, json) {
     const parts = [];
     if (doc != null) {
         for (let i = 0; i < doc.length; i += CHUNK_SIZE) parts.push(doc.slice(i, i + CHUNK_SIZE));
-        await side.set(`${key}.n`, String(parts.length));
+        // parseInt старых версий читает из «N/отпечаток» только число кусков.
+        await side.set(`${key}.n`, `${parts.length}/${fingerprint(doc)}`);
         for (let i = 0; i < parts.length; i++) await side.set(`${key}.${i}`, parts[i]);
     }
     // Хвост от прошлой, более длинной записи убираем – иначе он висит
@@ -188,9 +194,13 @@ async function sendDirty(key) {
     if (!mark) return;
     try {
         const remote = await readDoc(cloudSide, key);
-        if (remote === undefined || fingerprint(remote) === mark.base) {
-            const local = await readDoc(localSide, key);
-            await writeDoc(cloudSide, key, local ?? null, mark.json);
+        const local = await readDoc(localSide, key);
+        if (local === undefined) {
+            // Зеркало порвано (например, переполнен localStorage): досылать нечего,
+            // а удалять облачную копию нельзя – берём её.
+            if (remote !== undefined) await writeDoc(localSide, key, remote, mark.json);
+        } else if (remote === undefined || fingerprint(remote) === mark.base) {
+            await writeDoc(cloudSide, key, local, mark.json);
         } else {
             await writeDoc(localSide, key, remote, mark.json);
         }
