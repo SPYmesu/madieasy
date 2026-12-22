@@ -15,7 +15,7 @@ import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, claimLegacyNotes, claimLegacyPins,
-    applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
+    moveOwner, applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
 } from '../notes-pins.js';
 import { openLessonSheet, openDayEventDialog } from '../lesson-sheet.js';
 import {
@@ -920,25 +920,33 @@ export async function renderSchedule() {
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
             ]);
-            state.weekType = weekType.type || 'UNKNOWN';
-            state.weekCalendar = Array.isArray(weekCalendar) ? weekCalendar : [];
+            // Как у очной группы: сбой не стирает известное, а без типа недели считаем сами –
+            // иначе показались бы пары обоих типов сразу.
+            if (weekCalendar?.length) state.weekCalendar = weekCalendar;
+            const calendarType = weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar);
+            if (calendarType !== 'UNKNOWN') state.weekType = calendarType;
+            else if (weekType.type && weekType.type !== 'UNKNOWN') state.weekType = weekType.type;
+            if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
             if (subject.kind === 'extramural') {
                 state.zaochLessons = await loadZaochLessons(api, ZAOCH_GROUP_SECTIONS, subject.name);
             } else {
-                state.zaochLessons = subject.extramuralKey
-                    ? await loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, subject.extramuralKey)
-                    : [];
-                if (Number.isFinite(subject.fullTimeId) && subject.fullTimeName) {
-                    // Сбой недельной сетки не отменяет экзамены: в сессию нужны именно они.
-                    let weekError = null;
-                    const [week, exams] = await Promise.all([
-                        api.teacherSchedule(subject.fullTimeId, subject.fullTimeName).catch(e => { weekError = e; return null; }),
-                        api.teacherExams(subject.fullTimeId, subject.fullTimeName).catch(() => null),
-                    ]);
-                    if (exams) state.teacherExams = exams.exams || [];
-                    if (weekError) throw weekError;
-                    state.teacherWeek = week;
-                }
+                // Источники независимы: сбой одного не прячет остальные. Без экзаменов расписание
+                // не устаревшее, а вот прежние экзамены на экране – да.
+                let failure = null;
+                const part = p => p.catch(e => { failure = e; return null; });
+                const fullTime = Number.isFinite(subject.fullTimeId) && subject.fullTimeName;
+                const [zaoch, week, exams] = await Promise.all([
+                    subject.extramuralKey ? part(loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, subject.extramuralKey)) : [],
+                    fullTime ? part(api.teacherSchedule(subject.fullTimeId, subject.fullTimeName)) : null,
+                    fullTime ? api.teacherExams(subject.fullTimeId, subject.fullTimeName).catch(e => {
+                        if (state.teacherExams.length) failure = e;
+                        return null;
+                    }) : null,
+                ]);
+                if (zaoch) state.zaochLessons = zaoch;
+                if (week) state.teacherWeek = week;
+                if (exams) state.teacherExams = exams.exams || [];
+                if (failure) throw failure;
             }
             state.stale = null;
             loadedAt = Date.now();
@@ -983,6 +991,23 @@ export async function renderSchedule() {
         if (appState.viewSubject.get() !== subject) return;
         appState.viewSubject.set(null);
         navigate('#/schedule', { replace: true });
+    }
+
+    /** Имя и календарь чужой группы по справочнику; false – такого id в нём нет. */
+    function applyViewName(groups) {
+        const found = (groups || []).find(g => g.id === subject.id);
+        if (!found?.name) return false;
+        if (disposed) return true;
+        subject.name = found.name;
+        titleEl.textContent = found.name;
+        if (!state.academicCalendar) {
+            findCalendar(found.name).then(c => {
+                if (!c || disposed) return;
+                state.academicCalendar = c.calendar;
+                refresh();
+            }).catch(() => {});
+        }
+        return true;
     }
 
     async function loadAll(force = false) {
@@ -1051,21 +1076,16 @@ export async function renderSchedule() {
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
             state.stale = picked.stale;
             loadedAt = Date.now();
-            cacheSchedule();
+            // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
+            if (!picked.stale) cacheSchedule();
             if (viewOnly) {
                 // Ссылка принесла только id: имя берём из справочника, а id, которого в нём нет
                 // и расписание пустое, не показываем – возвращаем свою группу.
-                const found = state.allGroups.find(g => g.id === subject.id);
-                if (found?.name) {
-                    subject.name = found.name;
-                    titleEl.textContent = found.name;
-                    if (!state.academicCalendar) {
-                        findCalendar(found.name).then(c => {
-                            if (!c || disposed) return;
-                            state.academicCalendar = c.calendar;
-                            refresh();
-                        }).catch(() => {});
-                    }
+                if (applyViewName(state.allGroups)) {
+                    // Имя и календарь подставлены.
+                } else if (groupsError) {
+                    // Справочник не ответил – спросим ещё раз, расписание уже на экране.
+                    setTimeout(() => api.groups().then(applyViewName).catch(() => {}), 5000);
                 } else if (!(state.schedule?.days || []).length) {
                     leaveView();
                     return;
@@ -1097,6 +1117,8 @@ export async function renderSchedule() {
         if (!viewOnly && (!(state.schedule?.days || []).length || state.stale)) {
             const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
             if (fresh && fresh.id !== selectedGroup.id) {
+                await moveOwner(`g:${selectedGroup.id}`, `g:${fresh.id}`).catch(() => {});
+                if (disposed) return;
                 selectedGroup.id = fresh.id;
                 appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
                 const renewed = await api.schedule(fresh.id).catch(() => null);

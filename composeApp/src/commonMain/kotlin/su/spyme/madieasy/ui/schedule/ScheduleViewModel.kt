@@ -259,13 +259,21 @@ class ScheduleViewModel(
                     refreshJob?.cancel()
                     _isLoading.value = false
                 }
-                _selectedSubject.value = subject
-                // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
-                if (subject != null) {
-                    noteRepository.claimLegacyNotes(subject.noteOwner)
-                    pinRepository.claimLegacyPins(subject.noteOwner)
+                // Весь переход под замком: «Обновить» посреди него взяло бы прежнюю группу.
+                loadMutex.withLock {
+                    val previous = _selectedSubject.value as? ScheduleSubject.FullTimeGroup
+                    if (subject is ScheduleSubject.FullTimeGroup && previous?.name == subject.name && previous.id != subject.id) {
+                        noteRepository.moveOwner(previous.noteOwner, subject.noteOwner)
+                        pinRepository.moveOwner(previous.noteOwner, subject.noteOwner)
+                    }
+                    _selectedSubject.value = subject
+                    // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
+                    if (subject != null) {
+                        noteRepository.claimLegacyNotes(subject.noteOwner)
+                        pinRepository.claimLegacyPins(subject.noteOwner)
+                    }
+                    loadSubject(subject)
                 }
-                loadMutex.withLock { loadSubject(subject) }
                 _isReady.value = true
             }
         }
@@ -337,34 +345,33 @@ class ScheduleViewModel(
     private suspend fun loadTeacherSubject(subject: ScheduleSubject.Teacher, fresh: Boolean = false) {
         _isLoading.value = true
         _error.value = null
-        try {
-            _zaochLessons.value = subject.extramuralKey
-                ?.let { zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, it, fresh) }
-                .orEmpty()
-            val ftId = subject.fullTimeId
-            val ftName = subject.fullTimeName
-            if (ftId != null && ftName != null) {
-                // Сбой недельной сетки не отменяет экзамены: в сессию нужны именно они.
-                var weekError: Exception? = null
-                try {
-                    _teacherWeek.value = teacherRepository.getSchedule(ftId, ftName)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    weekError = e
-                }
-                _teacherExams.value =
-                    (teacherRepository.getExamSchedule(ftId, ftName) as? ExamScheduleState.Ready)
-                        ?.exams.orEmpty()
-                weekError?.let { throw it }
-            } else {
-                _teacherWeek.value = null
-                _teacherExams.value = emptyList()
-            }
-            subjectLoaded()
+        // Источники независимы: сбой одного не прячет остальные и не стирает загруженное.
+        var failure: Exception? = null
+        suspend fun <T> part(load: suspend () -> T): T? = try {
+            load()
         } catch (e: Exception) {
-            // Отменённое обновление прежнего субъекта не пишет свою ошибку новому.
             if (e is CancellationException) throw e
-            _error.value = e.message
+            failure = e
+            null
+        }
+        subject.extramuralKey?.let { key ->
+            part { zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, key, fresh) }
+                ?.let { _zaochLessons.value = it }
+        }
+        val ftId = subject.fullTimeId
+        val ftName = subject.fullTimeName
+        if (ftId != null && ftName != null) {
+            part { teacherRepository.getSchedule(ftId, ftName) }?.let { _teacherWeek.value = it }
+            val failed = failure
+            part { teacherRepository.getExamSchedule(ftId, ftName) }?.let {
+                _teacherExams.value = (it as? ExamScheduleState.Ready)?.exams.orEmpty()
+            }
+            // Без экзаменов расписание не устаревшее, а вот прежние экзамены на экране – да.
+            if (_teacherExams.value.isEmpty()) failure = failed
+        }
+        val error = failure
+        if (error == null) subjectLoaded() else {
+            _error.value = error.message
             subjectFailed()
         }
         _isLoading.value = false
