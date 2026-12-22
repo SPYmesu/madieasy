@@ -82,8 +82,13 @@ export async function renderSchedule() {
     // Чужая группа из ссылки бота рисуется как обычная очная, но без побочных эффектов
     // выбора: кэша расписания и календаря, автонастройки, переезда на новый id, смены года.
     const viewOnly = isGroup && !!subject.view;
-    // Владелец заметок, пинов и событий читается живьём: экран сам меняет id группы на новый.
-    const owner = () => noteOwner(viewOnly ? subject : appState.selectedSubject.get() ?? subject);
+    // Владелец заметок, пинов и событий – субъект экрана. Живьём читается только новый id
+    // той же группы: выбор другой группы при открытой шторке владельца не меняет.
+    const owner = () => {
+        const now = appState.selectedSubject.get();
+        const sameGroup = isGroup && !viewOnly && now?.kind === 'group' && now.name === subject.name;
+        return noteOwner(sameGroup ? now : subject);
+    };
     const nonGroup = !isGroup;
     // Очная группа рендерится прежней логикой из state.schedule; заочка и
     // преподаватель — через subjectLessonsForDate по датам.
