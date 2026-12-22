@@ -252,9 +252,6 @@ class ScheduleViewModel(
             // Кэш списка групп — нужен для подсказки о переходе на
             // следующий курс (year transition).
             _allGroups.value = repository.getCachedGroups().orEmpty()
-            // Кэш расписания экзаменов.
-            val cachedExams = repository.getCachedExamSchedule()
-            if (cachedExams != null) _examState.value = cachedExams.state
 
             repository.selectedSubjectFlow().collect { subject ->
                 // Обновление прежнего субъекта не должно записать его пары поверх нового.
@@ -387,6 +384,8 @@ class ScheduleViewModel(
 
     /** Показывает расписание из кэша, а если кэша нет — идёт в сеть. */
     private suspend fun loadFromCacheOrFetch(groupId: Int) {
+        // Экзамены только этой группы: кэш один на всех, а в _examState могла остаться прежняя.
+        _examState.value = repository.getCachedExamSchedule()?.takeIf { it.groupId == groupId }?.state
         val cached = repository.getCachedSchedule()
         // Пустое расписание за кэш не считаем: обычно оно осталось от
         // мёртвого id группы (МАДИ на такой отдаёт пустую таблицу), и без
@@ -394,12 +393,13 @@ class ScheduleViewModel(
         if (cached != null && cached.group.id == groupId && cached.schedule.days.isNotEmpty()) {
             _schedule.value = cached.schedule
             _error.value = null
-            // Расписание экзаменов — то же самое: кэш или сеть.
-            val cachedExams = repository.getCachedExamSchedule()
-            if (cachedExams != null && cachedExams.groupId == groupId) {
-                _examState.value = cachedExams.state
-            } else {
-                runCatching { _examState.value = repository.refreshExamSchedule(groupId) }
+            // Экзаменов в кэше нет – из сети.
+            if (_examState.value == null) {
+                try {
+                    _examState.value = repository.refreshExamSchedule(groupId)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                }
             }
             // Тип недели обновляем в фоне — чтобы при переходе с одной
             // недели на другую UI не висел на старом.
