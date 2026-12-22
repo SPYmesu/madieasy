@@ -203,8 +203,9 @@ async function writeDoc(side, key, doc, json) {
     // Документ уже опубликован: сбой уборки – не сбой записи, остаток подберёт sweepCloud.
     try {
         for (let i = 0; i < (old?.count || 0); i++) {
-            // `key.0` общий для коротких записей: его мог только что занять другой.
-            if (doc != null && !old.gen && i === 0) continue;
+            // `key.0` общий для коротких записей: его мог только что занять другой. После
+            // удаления он тоже остаётся – без заголовка его никто не читает.
+            if (!old.gen && i === 0) continue;
             await side.remove(partKey(key, old.gen, i));
         }
         if (doc != null && !old) await side.remove(key);

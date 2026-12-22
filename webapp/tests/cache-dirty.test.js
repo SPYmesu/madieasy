@@ -361,6 +361,31 @@ test('запуск без данных аккаунта не меняет коп
     assert.equal(local.get('anon.own.0'), '{"v":"guest"}');
 });
 
+test('удаление не стирает документ, который другое устройство записало следом', async () => {
+    cloudData.clear();
+    const phone = local = new Map();
+    const a = await session('rm1');
+    await a.store.setJson('short', { v: 1 });
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { removeItem } = cs;
+    let raced = false;
+    // Сразу после того, как телефон снял заголовок, пишет другое устройство.
+    cs.removeItem = (k, cb) => removeItem(k, async (err, ok) => {
+        if (k === 'short.n' && !raced) {
+            raced = true;
+            local = new Map();
+            await (await session('rm2')).store.setJson('short', { v: 2 });
+            local = phone;
+        }
+        cb(err, ok);
+    });
+    await a.store.remove('short');
+    cs.removeItem = removeItem;
+    assert.equal(raced, true);
+    local = new Map();
+    assert.deepEqual(await (await session('rm3')).store.getJson('short'), { v: 2 });
+});
+
 test('удаление без облака отличается от отсутствия копии: старт его не ждёт', async () => {
     local = new Map();
     cloudFails = false;
