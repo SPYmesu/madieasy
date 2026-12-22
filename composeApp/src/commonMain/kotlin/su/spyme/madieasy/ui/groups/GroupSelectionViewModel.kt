@@ -3,7 +3,10 @@ package su.spyme.madieasy.ui.groups
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.GroupChoice
@@ -36,8 +39,12 @@ class GroupSelectionViewModel(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error
+    // Ошибка у каждой роли своя: сбой загрузки преподавателей не прячет группы, и наоборот.
+    private val groupsError = MutableStateFlow<String?>(null)
+    private val teachersError = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = combine(_role, groupsError, teachersError) { role, groups, teachers ->
+        if (role == SubjectRole.TEACHER) teachers else groups
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private var allGroups = listOf<GroupChoice>()
     private var allTeachers = listOf<ScheduleSubject.Teacher>()
@@ -58,9 +65,6 @@ class GroupSelectionViewModel(
         _role.value = role
         _searchQuery.value = ""
         applyFilter()
-        // Ошибка относится к последней загрузке; у роли, чей список уже есть,
-        // она его не прячет (ошибка преподавателей – группы на месте), как в webapp.
-        if (if (role == SubjectRole.TEACHER) teachersLoaded else allGroups.isNotEmpty()) _error.value = null
         // Флаг, а не пустота списка: если преподавателей у МАДИ вернулось
         // ноль, по пустому списку мы бы ходили в сеть на каждое
         // переключение тумблера.
@@ -96,14 +100,14 @@ class GroupSelectionViewModel(
     fun loadGroups() {
         viewModelScope.launch {
             _isLoading.value = true
-            _error.value = null
+            groupsError.value = null
             try {
                 val fullTime = repository.getGroups()
                 val extramural = runCatching { zaochRepository.getGroupKeys() }.getOrDefault(emptyList())
                 allGroups = mergeGroupChoices(fullTime, extramural)
                 applyFilter()
             } catch (e: Exception) {
-                _error.value = e.message
+                groupsError.value = e.message
             } finally {
                 _isLoading.value = false
             }
@@ -113,13 +117,13 @@ class GroupSelectionViewModel(
     private fun loadTeachers() {
         viewModelScope.launch {
             _isLoading.value = true
-            _error.value = null
+            teachersError.value = null
             try {
                 allTeachers = loadAllTeachers(teacherRepository, zaochRepository)
                 teachersLoaded = true
                 applyFilter()
             } catch (e: Exception) {
-                _error.value = e.message
+                teachersError.value = e.message
             } finally {
                 _isLoading.value = false
             }

@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -255,18 +257,18 @@ class ScheduleViewModel(
             if (cachedExams != null) _examState.value = cachedExams.state
 
             repository.selectedSubjectFlow().collect { subject ->
+                // Обновление прежнего субъекта не должно записать его пары поверх нового.
+                if (refreshJob?.isActive == true) {
+                    refreshJob?.cancel()
+                    _isLoading.value = false
+                }
                 _selectedSubject.value = subject
                 // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
                 if (subject != null) {
                     noteRepository.claimLegacyNotes(subject.noteOwner)
                     pinRepository.claimLegacyPins(subject.noteOwner)
                 }
-                // Обновление прежнего субъекта не должно записать его пары поверх нового.
-                if (refreshJob?.isActive == true) {
-                    refreshJob?.cancel()
-                    _isLoading.value = false
-                }
-                loadSubject(subject)
+                loadMutex.withLock { loadSubject(subject) }
                 _isReady.value = true
             }
         }
@@ -496,20 +498,26 @@ class ScheduleViewModel(
     }
 
     private var refreshJob: Job? = null
+    private val loadMutex = Mutex()
 
     /** Принудительный поход в сеть — за этим скрывается кнопка «Обновить» на тулбаре. */
     fun refresh() {
-        // Заочная группа и преподаватель живут без _selectedGroup – их перезагружаем по типу субъекта.
-        val subject = _selectedSubject.value
-        val group = _selectedGroup.value
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            if (group == null) zaochRepository.invalidate()
-            when {
-                group != null -> refreshFromNetwork(group.id, autoSetupCalendar = false)
-                subject is ScheduleSubject.ExtramuralGroup ->
-                    loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name)
-                subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject)
+            // После первой загрузки субъекта, а не параллельно: её поздний ответ иначе
+            // лёг бы поверх обновлённых данных. Субъект читаем уже под замком – загрузка
+            // только что выбранного могла ещё не выставить _selectedGroup.
+            loadMutex.withLock {
+                // Заочная группа и преподаватель живут без _selectedGroup – их перезагружаем по типу субъекта.
+                val subject = _selectedSubject.value
+                val group = _selectedGroup.value
+                if (group == null) zaochRepository.invalidate()
+                when {
+                    group != null -> refreshFromNetwork(group.id, autoSetupCalendar = false)
+                    subject is ScheduleSubject.ExtramuralGroup ->
+                        loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name)
+                    subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject)
+                }
             }
         }
     }
