@@ -246,3 +246,12 @@ test('запись дошла до облака без ответа и не вл
     globalThis.localStorage.setItem = setItem;
     assert.deepEqual(await (await session('t3')).store.getJson('late'), { v: 2 });
 });
+
+test('недописанные в localStorage куски убираются', async () => {
+    local = new Map();
+    const { setItem } = globalThis.localStorage;
+    globalThis.localStorage.setItem = (k, v) => { if (k === 'part.2') throw new Error('quota'); setItem(k, v); };
+    await (await session('p1')).store.setJson('part', { t: 'ж'.repeat(9000) });
+    globalThis.localStorage.setItem = setItem;
+    assert.deepEqual([...local.keys()].filter(k => k.startsWith('part')), []);
+});

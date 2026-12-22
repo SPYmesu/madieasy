@@ -114,13 +114,19 @@ async function bootSettings() {
     appState.selectedGroup.set(deriveGroup(subject));
     store.flushDirty().catch(() => {});
 
-    // Сохраняем в store на каждое изменение.
-    appState.settings.subscribe(v => store.setJson(STORE_KEYS.settings, v));
-    appState.customColors.subscribe(v => {
+    // Сохраняем в store на каждое изменение. Первый вызов – сама подписка с прочитанным
+    // значением: записать его значило бы затереть облако копией с устройства.
+    const onChange = (atom, save) => {
+        let subscribed = false;
+        atom.subscribe(v => { if (subscribed) save(v); });
+        subscribed = true;
+    };
+    onChange(appState.settings, v => store.setJson(STORE_KEYS.settings, v));
+    onChange(appState.customColors, v => {
         if (v) store.setJson(STORE_KEYS.customColors, v);
         else   store.remove(STORE_KEYS.customColors);
     });
-    appState.selectedSubject.subscribe(v => {
+    onChange(appState.selectedSubject, v => {
         if (v) store.setJson(STORE_KEYS.selectedSubject, v);
         else   store.remove(STORE_KEYS.selectedSubject);
         // Держим производный атom в синхроне.

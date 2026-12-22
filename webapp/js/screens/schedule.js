@@ -8,6 +8,7 @@ import {
     currentMinutes, weekTypeForDate, findDaySchedule, shouldShowLesson,
     resolveDayStatus, epochDays, startOfWeek, isoDayNumber, fallbackWeekType,
     formatDateDot, dateFromIso, isoDate, dayMonth, hhmm, plusYear,
+    madiNow,
 } from '../dateutil.js';
 import { store, CACHE_KEYS } from '../cache.js';
 import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
@@ -1009,8 +1010,10 @@ export async function renderSchedule() {
             && (cachedSchedule.schedule?.days || []).length > 0;
         if (hasUsableCache) {
             state.schedule = cachedSchedule.schedule;
-            state.weekType = cachedSchedule.weekType || 'UNKNOWN';
             state.weekCalendar = cachedSchedule.weekCalendar || [];
+            // Тип в кэше относится к неделе записи, а не к сегодняшней.
+            state.weekType = weekTypeForDate(madiNow(new Date(cachedSchedule.cachedAt || Date.now())), today,
+                cachedSchedule.weekType || 'UNKNOWN', state.weekCalendar);
             state.examState = cachedSchedule.examState || null;
             state.loading = false;
             refresh();

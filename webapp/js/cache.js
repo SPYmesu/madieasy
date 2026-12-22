@@ -160,8 +160,14 @@ async function writeDoc(side, key, doc, json) {
     } else {
         const slot = old?.slot === '' ? 'b' : '';
         const parts = splitDoc(doc);
-        for (let i = 0; i < parts.length; i++) await side.set(partKey(key, slot, i), parts[i]);
-        await side.set(`${key}.n`, `${parts.length}/${fingerprint(doc)}/${slot}`);
+        try {
+            for (let i = 0; i < parts.length; i++) await side.set(partKey(key, slot, i), parts[i]);
+            await side.set(`${key}.n`, `${parts.length}/${fingerprint(doc)}/${slot}`);
+        } catch (e) {
+            // Переполненный localStorage: недописанные куски заняли бы последнее место.
+            if (side === localSide) for (let i = 0; i < parts.length; i++) await side.remove(partKey(key, slot, i));
+            throw e;
+        }
     }
     // Документ уже опубликован: сбой уборки – не сбой записи.
     // ponytail: после него лишние куски висят в облаке, пока место не займёт следующая запись.
