@@ -116,7 +116,9 @@ private fun extramuralTeacherKeys(zaochDir: File): List<String> {
     val mtime = file.lastModified()
     zaochKeys?.takeIf { it.first == mtime }?.let { return it.second }
     val index = zaochJson.decodeFromString<ZaochIndex>(file.readText())
-    val keys = index.sections[ZaochRepository.ZAOCH_TEACHER_SECTIONS.first()]?.periods?.values?.flatten()?.distinct().orEmpty()
+    // Все секции: преподаватель может быть только в сессионной, а ссылка на него уже отправлена.
+    val keys = ZaochRepository.ZAOCH_TEACHER_SECTIONS
+        .flatMap { index.sections[it]?.periods?.values?.flatten().orEmpty() }.distinct()
     zaochKeys = mtime to keys
     return keys
 }
