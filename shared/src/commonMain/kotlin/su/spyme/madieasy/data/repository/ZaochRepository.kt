@@ -41,8 +41,12 @@ class ZaochRepository(
     // Свой замок: запрос ФИО держит его до ответа, и висящий не должен задерживать индекс.
     private val fullNamesMutex = Mutex()
 
+    // Что «Обновить» велело перечитать. Прежнее остаётся в памяти, пока не придёт новое:
+    // без сети иначе пропали бы и пары, и заочные группы в списке выбора.
+    private val reload = mutableSetOf<String>()
+
     suspend fun getIndex(): ZaochIndex = mutex.withLock {
-        index ?: repoJson.decodeFromString<ZaochIndex>(
+        index?.takeUnless { reload.remove(INDEX) } ?: repoJson.decodeFromString<ZaochIndex>(
             client.get("$base/index.json").bodyAsText()
         ).also { index = it }
     }
@@ -57,16 +61,23 @@ class ZaochRepository(
         ).also { fullNames = it }
     }
 
-    // Номер очистки: ответ, полученный до invalidate(), в память не кладётся.
+    // Номер обновления: ответ, запрошенный до invalidate(), в память не кладётся.
     private var generation = 0
 
-    /** Забыть индекс и таблицы: «Обновить» должно сходить в сеть, а не отдать память. */
-    suspend fun invalidate() = mutex.withLock { index = null; tables.clear(); generation++ }
+    /** Следующее чтение индекса и таблиц сходит в сеть, а не отдаст память. */
+    suspend fun invalidate(): Unit = mutex.withLock {
+        reload += tables.keys
+        reload += INDEX
+        generation++
+    }
 
     /** Все таблицы секции за период: ключ (группа/препод) → таблица. */
     suspend fun getTables(section: String, period: String): Map<String, ZaochTable> {
         val key = "${section}_$period"
-        val gen = mutex.withLock { tables[key]?.let { return it }; generation }
+        val gen = mutex.withLock {
+            if (!reload.remove(key)) tables[key]?.let { return it }
+            generation
+        }
         val loaded: Map<String, ZaochTable> =
             repoJson.decodeFromString(client.get("$base/$key.json").bodyAsText())
         mutex.withLock { if (generation == gen) tables[key] = loaded }
@@ -110,6 +121,7 @@ class ZaochRepository(
     }
 
     companion object {
+        private const val INDEX = "index"
         // 17 — занятия групп, 18 — сессии групп; 15/16 — то же для преподавателей.
         val ZAOCH_GROUP_SECTIONS = listOf("17", "18")
         val ZAOCH_TEACHER_SECTIONS = listOf("15", "16")
