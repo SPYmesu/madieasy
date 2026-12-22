@@ -1,9 +1,12 @@
 package su.spyme.madieasy.server.notifications
 
 import io.micrometer.core.instrument.MeterRegistry
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +72,9 @@ class NotificationService(
     // минуты, пока он шёл, не попадали ни в одно окно. Дубли отсекает markSent.
     private var lastWindowEnd: Instant? = null
 
+    // С какого момента окно надо пройти заново: сообщение не ушло или план не посчитался.
+    private var owedFrom = emptyMap<Long, Instant>()
+
     // Уведомления с потерянным ответом Telegram: повторяем один раз. Пропуск хуже дубля,
     // но без предела при долгих таймаутах копия уходила бы каждую минуту.
     private val unclearOnce = mutableSetOf<String>()
@@ -87,13 +93,12 @@ class NotificationService(
             ?: (now - 60.seconds)
         lastWindowEnd = now + 5.seconds
         if (users.isEmpty()) return
-        // Самое раннее не доставленное: следующее окно начинаем до него, иначе строгое
-        // «срабатывание > from» отбросит его, и повтор не случится.
-        var failedFrom: Instant? = null
+        val failedFrom = mutableMapOf<Long, Instant>()
         val weekType = runCatching { madi.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
         val weekCalendar = runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList())
         for ((userId, saved) in users) {
             var state = saved
+            val userFrom = owedFrom[userId]?.let { minOf(it, from) }?.coerceAtLeast(now - MAX_CATCH_UP) ?: from
             runCatching {
                 var schedule = madi.getSchedule(state.group.id)
                 // МАДИ к новому учебному году переназначает id групп: старый
@@ -106,7 +111,7 @@ class NotificationService(
                     }
                 }
                 val calendar = state.calendar?.let { runCatching { madi.getCalendar(it) }.getOrNull() }
-                for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now, from)) {
+                for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now, userFrom)) {
                     val occurrenceId = "${n.triggerAtMillis}:${n.title}"
                     if (!io { store.markSent(userId, occurrenceId) }) continue
                     val result = bot.send(userId, notificationText(n))
@@ -119,18 +124,24 @@ class NotificationService(
                         TelegramBot.SendResult.FAILED, TelegramBot.SendResult.UNCLEAR -> {
                             if (result == TelegramBot.SendResult.UNCLEAR && !unclearOnce.add("$userId:$occurrenceId")) continue
                             io { store.unmarkSent(userId, occurrenceId) }
+                            // На миллисекунду раньше: иначе строгое «срабатывание > from» отбросит его.
                             val before = Instant.fromEpochMilliseconds(n.triggerAtMillis - 1)
-                            failedFrom = failedFrom?.let { minOf(it, before) } ?: before
+                            failedFrom[userId] = minOf(failedFrom[userId] ?: before, before)
                         }
                         // Отказ навсегда не повторяем: отметка остаётся.
                         TelegramBot.SendResult.OK, TelegramBot.SendResult.REJECTED -> Unit
                     }
                 }
-            }.onFailure { log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}") }
+            }.onFailure {
+                currentCoroutineContext().ensureActive()
+                log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}")
+                // Следующий тик пройдёт это окно заново; отправленное отсечёт markSent.
+                failedFrom[userId] = userFrom
+            }
         }
-        failedFrom?.let { f -> lastWindowEnd = lastWindowEnd?.let { minOf(it, f) } ?: f }
+        owedFrom = failedFrom
         if (now.epochSeconds / 60 % 60 == 0L) io { store.cleanupSent() }
-        if (failedFrom == null) unclearOnce.clear()
+        unclearOnce.removeAll { it.substringBefore(':').toLong() !in failedFrom }
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }

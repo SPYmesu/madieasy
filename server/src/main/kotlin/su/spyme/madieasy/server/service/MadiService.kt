@@ -114,12 +114,21 @@ class MadiService(
         }
     }
 
-    suspend fun getWeekType(): WeekType =
+    // Последний распознанный тип и ключ его недели: страница техработ с кодом 200 читается как
+    // UNKNOWN и затёрла бы его в кэше.
+    @Volatile
+    private var knownWeekType: Pair<String, WeekType>? = null
+
+    suspend fun getWeekType(): WeekType {
+        val key = weekTypeCacheKey()
         // Понедельник в ключе: тип недели меняется на границе недели, а кэш на 30 минут пережил бы её.
         // Внутри недели при сбое МАДИ остаётся прежнее значение этой же недели.
-        cache.getOrLoad(weekTypeCacheKey(), 30.minutes, serializer()) {
-            timedUpstream("weekType") { ScheduleParser.parseWeekType(api.getWeekType()) }
+        return cache.getOrLoad(key, 30.minutes, serializer()) {
+            val type = timedUpstream("weekType") { ScheduleParser.parseWeekType(api.getWeekType()) }
+            if (type != WeekType.UNKNOWN) knownWeekType = key to type
+            knownWeekType?.takeIf { it.first == key }?.second ?: type
         }
+    }
 
     suspend fun getWeekCalendar(): List<WeekCalendarEntry> =
         cache.getOrLoad("weekCalendar", 12.hours, serializer()) {

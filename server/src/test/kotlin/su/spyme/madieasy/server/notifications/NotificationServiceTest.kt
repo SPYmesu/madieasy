@@ -67,11 +67,15 @@ class NotificationServiceTest {
         })
     }
 
-    private fun service(store: MemoryStore, telegram: FakeTelegram): NotificationService {
-        val cache = CacheService(SimpleMeterRegistry())
+    private fun service(
+        store: MemoryStore,
+        telegram: FakeTelegram,
+        cache: CacheService = CacheService(SimpleMeterRegistry()),
+        scheduleKnown: Boolean = true,
+    ): NotificationService {
         cache.seed(weekTypeCacheKey(), WeekType.UNKNOWN)
         cache.seed("weekCalendar", emptyList<su.spyme.madieasy.data.model.WeekCalendarEntry>())
-        cache.seed("schedule:${group.id}", schedule)
+        if (scheduleKnown) cache.seed("schedule:${group.id}", schedule)
         val bot = TelegramBot(telegram.client, "123456:Z9_TEST_NONEXISTENT", "https://example.invalid", SimpleMeterRegistry())
         return NotificationService(store, offlineMadi(cache), bot, SimpleMeterRegistry())
     }
@@ -114,6 +118,20 @@ class NotificationServiceTest {
         for (m in 25..31) service.tick(moscow(9, m))
 
         assertEquals(2, sendCalls(telegram))
+    }
+
+    @Test
+    fun `расписание, которое не загрузилось вовремя, не теряет напоминание`() = runBlocking {
+        val telegram = FakeTelegram()
+        val cache = CacheService(SimpleMeterRegistry())
+        val service = service(MemoryStore(listOf(userId to state)), telegram, cache, scheduleKnown = false)
+
+        service.tick(moscow(9, 25))
+        assertEquals(0, sendCalls(telegram))
+
+        cache.seed("schedule:${group.id}", schedule)
+        service.tick(moscow(9, 27))
+        assertEquals(1, sendCalls(telegram))
     }
 
     @Test

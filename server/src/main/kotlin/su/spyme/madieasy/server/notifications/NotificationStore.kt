@@ -88,9 +88,10 @@ open class NotificationStore(private val url: String, user: String, password: St
      * Меняет только группу и только если она всё ещё [oldId]: не затирает настройки
      * и группу, которые пользователь поменял за время тика.
      */
+    // updated_at не трогаем: по нему [deleteUnchanged] узнаёт правку самого пользователя.
     open fun updateGroup(userId: Long, oldId: Int, group: Group) = db { c ->
         c.prepareStatement(
-            "UPDATE notification_users SET state = jsonb_set(state, '{group}', ?::jsonb), updated_at = now() " +
+            "UPDATE notification_users SET state = jsonb_set(state, '{group}', ?::jsonb) " +
                 "WHERE tg_user_id = ? AND (state->'group'->>'id')::int = ?"
         ).use { st ->
             st.setString(1, json.encodeToString(Group.serializer(), group))
