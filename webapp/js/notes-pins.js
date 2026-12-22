@@ -122,7 +122,10 @@ async function setEvents(list) {
 
 /** Новое событие или правка прежнего с тем же `id`. */
 export async function saveEvent(event) {
-    await setEvents([...(eventsAtom.get() || []).filter(e => e.id !== event.id), event]);
+    const list = eventsAtom.get() || [];
+    // Пока диалог открыт, группа могла получить новый id: владелец – тот, что записан сейчас.
+    const owner = list.find(e => e.id === event.id)?.owner ?? event.owner;
+    await setEvents([...list.filter(e => e.id !== event.id), { ...event, owner }]);
 }
 
 export async function deleteEvent(event) {

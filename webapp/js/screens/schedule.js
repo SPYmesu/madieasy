@@ -1071,7 +1071,8 @@ export async function renderSchedule() {
             // показывает вдвое больше пар, чем есть.
             const fetchedWeekType = weekType.type || 'UNKNOWN';
             if (fetchedWeekType !== 'UNKNOWN') state.weekType = fetchedWeekType;
-            state.weekCalendar = Array.isArray(weekCalendar) ? weekCalendar : [];
+            // Сбой календаря не стирает известный – ни с экрана, ни из кэша.
+            if (weekCalendar?.length) state.weekCalendar = weekCalendar;
             const calendarWeekType = weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar);
             if (calendarWeekType !== 'UNKNOWN') state.weekType = calendarWeekType;
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
@@ -1131,10 +1132,11 @@ export async function renderSchedule() {
                     state.schedule = renewed;
                     if (renewed.days?.length) state.stale = null;
                 }
-                state.examState = await api.exams(fresh.id).catch(() => null);
+                state.examState = await api.exams(fresh.id).catch(() => state.examState);
                 // Кэш перезаписываем под новый id — иначе следующий холодный
                 // старт снова начнётся с сети, а старая запись останется мусором.
-                cacheSchedule();
+                // Без новых пар не трогаем: прежний кэш выглядел бы сегодняшним.
+                if (renewed?.days?.length) cacheSchedule();
                 noteLoad();
                 refresh();
             }

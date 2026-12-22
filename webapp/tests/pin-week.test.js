@@ -63,6 +63,16 @@ test('новый id группы забирает её заметки, собы�
     assert.deepEqual([...m.eventsAtom.get(), ...m.pinsAtom.get()].map(x => x.owner), ['g:9', 'g:9']);
 });
 
+test('правка события из открытого диалога не возвращает его прежнему id группы', async () => {
+    const m = await import('../js/notes-pins.js');
+    await m.bootNotesPins();
+    const event = { owner: 'g:1', id: 5, text: 'было' };
+    m.eventsAtom.set([event]);
+    await m.moveOwner('g:1', 'g:9');
+    await m.saveEvent({ ...event, text: 'стало' });
+    assert.deepEqual(m.eventsAtom.get(), [{ owner: 'g:9', id: 5, text: 'стало' }]);
+});
+
 test('записи идут за группой только при том же имени и новом id', async () => {
     const m = await import('../js/notes-pins.js');
     await m.bootNotesPins();

@@ -131,6 +131,8 @@ function openNoteDialog({ lesson, date, owner = fixedOwner() }) {
     // Новая заметка — на эту дату: чаще пишут «сдать реферат», чем то, что
     // повторяется каждую неделю.
     let everyWeek = !!existing && !existing.date;
+    // Пока диалог открыт, группа могла получить новый id, и заметка перешла к нему.
+    const stored = () => existing && { ...existing, owner: owner() };
     const dialog = el('div.note-dialog');
     const close = openSheet(dialog);
 
@@ -152,7 +154,7 @@ function openNoteDialog({ lesson, date, owner = fixedOwner() }) {
                 updatedAt: Date.now(),
                 owner: owner(),
                 date: everyWeek ? '' : isoDate(date),
-            }, existing);
+            }, stored());
             close();
         },
     }, t('noteSave'));
@@ -160,7 +162,7 @@ function openNoteDialog({ lesson, date, owner = fixedOwner() }) {
     const deleteBtn = existing
         ? el('button.btn.btn-text.action-danger', {
             onClick: async () => {
-                await deleteNote(existing);
+                await deleteNote(stored());
                 close();
             },
         }, t('noteDelete'))
