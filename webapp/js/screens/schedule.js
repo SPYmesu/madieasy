@@ -189,7 +189,7 @@ export async function renderSchedule() {
         if (dir) {
             tabsTrackEl.classList.remove('week-in-next', 'week-in-prev');
             void tabsTrackEl.offsetWidth;
-            tabsTrackEl.classList.add(dir > 0 ? 'week-in-next' : 'week-in-prev');
+            tabsTrackEl.classList.add((dir > 0) !== isRtl() ? 'week-in-next' : 'week-in-prev');
         }
     }
 
@@ -278,8 +278,10 @@ export async function renderSchedule() {
 
         const onAccept = async () => {
             if (isNext) {
+                // Отметку не ждём: облако медленное, а человек мог уйти на другую вкладку.
+                // Новый экран прочитает её уже записанной – ключ идёт через очередь.
+                markSeenYear(prompt.year).catch(() => {});
                 appState.selectedSubject.set({ kind: 'group', id: prompt.nextGroup.id, name: prompt.nextGroup.name });
-                await markSeenYear(prompt.year);
                 // Экран построен под прежнюю группу – строим заново. Кэши календаря и плана
                 // пересоберёт его loadAll: смену группы он видит по метке AUTO_SETUP_GROUP_KEY.
                 navigate('#/schedule', { replace: true });
@@ -850,7 +852,7 @@ export async function renderSchedule() {
             startX = null;
             if (!tracking) return;
             tracking = false;
-            if (Math.abs(dx) > WEEK_SWIPE_PX) animateTo(addDays(pivot, dx < 0 ? 7 : -7), 'strip');
+            if (Math.abs(dx) > WEEK_SWIPE_PX) animateTo(addDays(pivot, (dx < 0) !== isRtl() ? 7 : -7), 'strip');
         };
         tabsRowEl.addEventListener('pointerup', end);
         tabsRowEl.addEventListener('pointercancel', () => { startX = null; tracking = false; });
@@ -1005,17 +1007,20 @@ export async function renderSchedule() {
             refresh();
         }
 
+        let groupsError = null;
         try {
             const [schedule, weekType, weekCalendar, examState, allGroups] = await Promise.all([
                 api.schedule(selectedGroup.id),
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
                 api.exams(selectedGroup.id).catch(() => null),
-                api.groups().catch(() => []),
+                api.groups().catch(e => { groupsError = e; return []; }),
             ]);
             // Пока шёл запрос, экран сняли (сменили группу) — не пишем его кэш
             // поверх кэша новой группы и не трогаем её выбор ниже.
             if (disposed) return;
+            // Пусто и без справочника не отличить «нет такой группы» от сбоя МАДИ – это сбой.
+            if (viewOnly && groupsError && !(schedule?.days || []).length) throw groupsError;
             const picked = freshOrCachedSchedule(schedule, cachedSchedule, selectedGroup.id);
             state.schedule = picked.schedule;
             // Порядок важен и повторяет ScheduleViewModel.refreshFromNetwork:

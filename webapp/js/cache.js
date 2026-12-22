@@ -108,6 +108,18 @@ function parseHead(raw) {
 
 const partKey = (key, slot, i) => `${key}.${slot}${i}`;
 
+/** Режет документ на куски, не разрывая суррогатную пару: половинку эмодзи мессенджер заменил бы. */
+function splitDoc(doc) {
+    const parts = [];
+    for (let from = 0; from < doc.length;) {
+        let to = Math.min(from + CHUNK_SIZE, doc.length);
+        if (to < doc.length && /[\uD800-\uDBFF]/.test(doc[to - 1])) to--;
+        parts.push(doc.slice(from, to));
+        from = to;
+    }
+    return parts;
+}
+
 /**
  * Документ целиком; записи до нарезки и сырые ключи лежат одним значением под `key`.
  * null – документа нет, undefined – он порван: кусок потерялся или не сходится отпечаток.
@@ -147,11 +159,9 @@ async function writeDoc(side, key, doc, json) {
         if (old) await side.remove(`${key}.n`);
     } else {
         const slot = old?.slot === '' ? 'b' : '';
-        const count = Math.ceil(doc.length / CHUNK_SIZE);
-        for (let i = 0; i < count; i++) {
-            await side.set(partKey(key, slot, i), doc.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE));
-        }
-        await side.set(`${key}.n`, `${count}/${fingerprint(doc)}/${slot}`);
+        const parts = splitDoc(doc);
+        for (let i = 0; i < parts.length; i++) await side.set(partKey(key, slot, i), parts[i]);
+        await side.set(`${key}.n`, `${parts.length}/${fingerprint(doc)}/${slot}`);
     }
     // Документ уже опубликован: сбой уборки – не сбой записи.
     // ponytail: после него лишние куски висят в облаке, пока место не займёт следующая запись.

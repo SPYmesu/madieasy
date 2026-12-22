@@ -205,3 +205,13 @@ test('не записался заголовок поверх цельного �
     local = new Map();
     assert.deepEqual(await (await session('w3')).store.getJson('whole'), { v: 'old' });
 });
+
+test('эмодзи на границе куска не рвётся', async () => {
+    local = new Map();
+    // JSON начинается с {"t":" – 6 знаков, эмодзи встаёт на 3499/3500.
+    const doc = { t: 'а'.repeat(3493) + '\u{1F600}' + 'б'.repeat(4000) };
+    await (await session('u1')).store.setJson('emoji', doc);
+    for (const [k, v] of cloudData) if (k.startsWith('emoji.')) assert.ok(v.isWellFormed(), k);
+    local = new Map();
+    assert.deepEqual(await (await session('u2')).store.getJson('emoji'), doc);
+});

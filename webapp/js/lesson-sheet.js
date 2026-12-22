@@ -15,6 +15,15 @@ import { api } from './api.js';
 import { findTeacher, loadZaochTeacherKeys, mergeTeachers, stripKafedra, teacherHref } from './subject.js';
 
 /**
+ * Владелец записей – функция: экран расписания передаёт свою, она помнит чужую группу
+ * после ухода с маршрута и видит новый id своей. Без неё владелец фиксируется при открытии.
+ */
+function fixedOwner() {
+    const owner = noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get());
+    return () => owner;
+}
+
+/**
  * Открывает нижний шит для пары `lesson` на дате `date`. В `conflicts`
  * приходит список пар, делящих тот же временной слот (нужно для
  * ротации пинов).
@@ -24,16 +33,8 @@ import { findTeacher, loadZaochTeacherKeys, mergeTeachers, stripKafedra, teacher
  * @param {Date}   opts.date          День календаря, к которому относится пара
  * @param {Array}  opts.conflicts     Все пары на том же временном слоте, включая `lesson`
  * @param {Array}  opts.pins          Текущий список пинов
+ * @param {Function} [opts.owner]     Владелец заметок и пинов, см. fixedOwner
  */
-/**
- * Владелец записей – функция: экран расписания передаёт свою, она помнит чужую группу
- * после ухода с маршрута и видит новый id своей. Без неё владелец фиксируется при открытии.
- */
-function fixedOwner() {
-    const owner = noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get());
-    return () => owner;
-}
-
 export function openLessonSheet({ lesson, date, conflicts, pins, owner = fixedOwner() }) {
     const dayIso = isoDayNumber(date);
     const weekStart = epochDays(startOfWeek(date));
