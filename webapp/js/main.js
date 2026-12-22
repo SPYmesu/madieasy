@@ -114,12 +114,11 @@ async function bootSettings() {
     appState.selectedGroup.set(deriveGroup(subject));
     store.flushDirty().catch(() => {});
 
-    // Сохраняем в store на каждое изменение. Первый вызов – сама подписка с прочитанным
-    // значением: записать его значило бы затереть облако копией с устройства.
+    // Сохраняем в store на каждое изменение. Подписка отдаёт и текущее, только что
+    // прочитанное значение: записать его значило бы затереть облако копией с устройства.
     const onChange = (atom, save) => {
-        let subscribed = false;
-        atom.subscribe(v => { if (subscribed) save(v); });
-        subscribed = true;
+        let last = atom.get();
+        atom.subscribe(v => { if (v !== last) { last = v; save(v); } });
     };
     onChange(appState.settings, v => store.setJson(STORE_KEYS.settings, v));
     onChange(appState.customColors, v => {
@@ -134,7 +133,7 @@ async function bootSettings() {
     });
     // Производную группу тоже персистим — на неё смотрит analytics
     // (app_started читает app.selectedGroup для панели «Топ групп»).
-    appState.selectedGroup.subscribe(v => {
+    onChange(appState.selectedGroup, v => {
         if (v) store.setJson(STORE_KEYS.selectedGroup, v);
         else   store.remove(STORE_KEYS.selectedGroup);
     });

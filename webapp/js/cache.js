@@ -23,7 +23,7 @@
  * через JSON, а не отдельные «заведомо большие» ключи.
  */
 
-import { hasCloud, cloud } from './platform.js';
+import { hasCloud, cloud, userId } from './platform.js';
 
 /** Кэши, которые читают несколько экранов. */
 export const CACHE_KEYS = {
@@ -43,11 +43,25 @@ function cloudUsable() {
     return hasCloud && cloud != null && !cloudIsDead;
 }
 
+// localStorage может быть общим у нескольких аккаунтов мессенджера в одном приложении, а
+// облако у каждого своё. Копия первого аккаунта лежит без приставки, как раньше, остальных –
+// со своей: иначе досылка унесла бы заметки одного в облако другого.
+const OWNER_KEY = 'app.mirrorOwner';
+const scope = (() => {
+    const id = hasCloud ? userId() : null;
+    if (id == null) return '';
+    try {
+        const owner = localStorage.getItem(OWNER_KEY);
+        if (owner == null) localStorage.setItem(OWNER_KEY, String(id));
+        return owner == null || owner === String(id) ? '' : `u${id}.`;
+    } catch { return ''; }
+})();
+
 // Документы (ключ setJson/remove или сырой ключ set), записанные без облака:
 // ключ → { bases: отпечатки версий, которые в облаке могли остаться от нас, – та, поверх
 // которой шла запись, и те, что мы пытались отправить; json: нарезан ли }.
 // Хранятся в localStorage: досылка идёт в следующей сессии с живым облаком.
-const DIRTY_KEY = 'app.cloudDirty';
+const DIRTY_KEY = `${scope}app.cloudDirty`;
 
 function dirtyDocs() {
     try {
@@ -90,23 +104,28 @@ const cloudSide = {
     remove: (k) => cloud.removeItem(k),
 };
 const localSide = {
-    get: async (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+    get: async (k) => { try { return localStorage.getItem(scope + k); } catch { return null; } },
     // Ошибка (переполнение) нужна writeDoc: заголовок не переключится на недописанные куски.
-    set: async (k, v) => { localStorage.setItem(k, v); },
-    remove: async (k) => { try { localStorage.removeItem(k); } catch {} },
+    set: async (k, v) => { localStorage.setItem(scope + k, v); },
+    remove: async (k) => { try { localStorage.removeItem(scope + k); } catch {} },
 };
 
 /**
- * Заголовок нарезанного документа `key.n` – «число кусков/отпечаток/место».
- * Мест два: куски `key.0…` и `key.b0…`. У записи старой версии есть только число.
+ * Заголовок нарезанного документа `key.n` – «число кусков/отпечаток/поколение».
+ * У каждой записи своё поколение: куски `key.<поколение>-0…` больше никто не займёт, и уборка
+ * одного устройства не удалит только что записанное другим. Короткий документ и запись
+ * старой версии лежат без поколения в `key.0…`, отпечатка у них нет.
  */
 function parseHead(raw) {
-    const [n, print = '', slot = ''] = String(raw ?? '').split('/');
+    const [n, print = '', gen = ''] = String(raw ?? '').split('/');
     const count = parseInt(n, 10);
-    return count > 0 ? { count, print, slot } : null;
+    return count > 0 ? { count, print, gen } : null;
 }
 
-const partKey = (key, slot, i) => `${key}.${slot}${i}`;
+const partKey = (key, gen, i) => (gen ? `${key}.${gen}-${i}` : `${key}.${i}`);
+
+/** Поколение начинается со времени: по нему sweepCloud узнаёт давно брошенные куски. */
+const newGen = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6).padEnd(4, '0');
 
 /** Режет документ на куски, не разрывая суррогатную пару: половинку эмодзи мессенджер заменил бы. */
 function splitDoc(doc) {
@@ -132,7 +151,7 @@ async function readDoc(side, key) {
         if (!head) return (await side.get(key)) || null;
         const parts = [];
         for (let i = 0; i < head.count; i++) {
-            const part = await side.get(partKey(key, head.slot, i));
+            const part = await side.get(partKey(key, head.gen, i));
             if (!part) break;
             parts.push(part);
         }
@@ -144,7 +163,7 @@ async function readDoc(side, key) {
 
 /**
  * Пишет (doc == null – удаляет) документ на одну сторону; `json` – нарезая на куски.
- * Новые куски ложатся на свободное место, потом одним вызовом переключается заголовок:
+ * Сначала ложатся куски нового поколения, потом одним вызовом переключается заголовок:
  * при обрыве в любой точке читатель видит целую версию, прежнюю или новую.
  */
 async function writeDoc(side, key, doc, json) {
@@ -158,24 +177,59 @@ async function writeDoc(side, key, doc, json) {
         await side.remove(key);
         if (old) await side.remove(`${key}.n`);
     } else {
-        const slot = old?.slot === '' ? 'b' : '';
         const parts = splitDoc(doc);
+        // Короткий документ живёт в `key.0`, его читает и прежняя версия webapp. Поверх
+        // её же длинной записи туда нельзя: там первый кусок.
+        const short = parts.length === 1 && !(old && !old.gen && old.count > 1);
+        if (short && old?.count === 1 && !old.gen) {
+            // Переписывается одним вызовом – он и так атомарен.
+            await side.set(partKey(key, '', 0), doc);
+            return;
+        }
+        const gen = short ? '' : newGen();
         try {
-            for (let i = 0; i < parts.length; i++) await side.set(partKey(key, slot, i), parts[i]);
-            await side.set(`${key}.n`, `${parts.length}/${fingerprint(doc)}/${slot}`);
+            for (let i = 0; i < parts.length; i++) await side.set(partKey(key, gen, i), parts[i]);
+            await side.set(`${key}.n`, `${parts.length}/${gen ? fingerprint(doc) : ''}/${gen}`);
         } catch (e) {
             // Переполненный localStorage: недописанные куски заняли бы последнее место.
-            if (side === localSide) for (let i = 0; i < parts.length; i++) await side.remove(partKey(key, slot, i));
+            if (side === localSide) for (let i = 0; i < parts.length; i++) await side.remove(partKey(key, gen, i));
             throw e;
         }
     }
-    // Документ уже опубликован: сбой уборки – не сбой записи.
-    // ponytail: после него лишние куски висят в облаке, пока место не займёт следующая запись.
+    // Документ уже опубликован: сбой уборки – не сбой записи, остаток подберёт sweepCloud.
     try {
-        for (let i = 0; i < (old?.count || 0); i++) await side.remove(partKey(key, old.slot, i));
+        for (let i = 0; i < (old?.count || 0); i++) {
+            // `key.0` общий для коротких записей: его мог только что занять другой.
+            if (doc != null && !old.gen && i === 0) continue;
+            await side.remove(partKey(key, old.gen, i));
+        }
         if (doc != null && !old) await side.remove(key);
     } catch (e) {
         markCloudDead(e);
+    }
+}
+
+/**
+ * Убирает из облака куски поколений старше суток, на которые заголовок не ссылается: их
+ * оставили оборванные записи, а ключей у Telegram не больше 1024. Свежие не трогаем –
+ * их может дописывать другое устройство.
+ */
+async function sweepCloud() {
+    if (!cloudUsable()) return;
+    const stale = [];
+    for (const k of await cloud.getKeys()) {
+        // В VK точки в ключах заменены подчёркиванием.
+        const m = /^(.+)([._])([0-9a-z]{12})-\d+$/.exec(k);
+        if (m && Date.now() - parseInt(m[3].slice(0, 8), 36) > 24 * 3600 * 1000) {
+            stale.push({ k, head: `${m[1]}${m[2]}n`, gen: m[3] });
+        }
+    }
+    if (!stale.length) return;
+    const heads = await cloud.getItems([...new Set(stale.map(x => x.head))]);
+    for (const { k, head, gen } of stale) {
+        const now = parseHead(heads[head]);
+        // Заголовок не прочитался – не знаем, чьи это куски.
+        if (now && now.gen !== gen) await cloud.removeItem(k);
     }
 }
 
@@ -287,6 +341,8 @@ export const store = {
             if (!cloudUsable()) return;
             await queued(key, () => sendDirty(key));
         }
+        // Уборка по возможности: её сбой ничего не портит.
+        await sweepCloud().catch(() => {});
     },
 
     /** Значение setJson из зеркала, без облака; null – его здесь нет. */

@@ -18,7 +18,10 @@ globalThis.window = {
     Telegram: {
         WebApp: {
             initData: 'query_id=Z9_TEST_NONEXISTENT',
+            initDataUnsafe: { user: { id: 1 } },
             CloudStorage: {
+                getKeys: (cb) => cb(null, [...cloudData.keys()]),
+                getItems: (ks, cb) => cb(null, Object.fromEntries(ks.map(k => [k, cloudData.get(k) ?? '']))),
                 getItem: (k, cb) => cb(cloudFails ? 'fail' : null, cloudData.get(k) ?? ''),
                 setItem: (k, v, cb) => { if (refuse()) return cb('fail'); cloudData.set(k, v); cb(null, true); },
                 removeItem: (k, cb) => { if (refuse()) return cb('fail'); cloudData.delete(k); cb(null, true); },
@@ -101,7 +104,7 @@ test('куски от разных записей – порванный док�
     const s2 = await session(10);
     await s2.store.setJson('mix', b);
     cloudFails = false;
-    cloudData.set('mix.0', JSON.stringify(b).slice(0, 3500));
+    cloudData.set([...cloudData.keys()].find(k => /^mix\..*-0$/.test(k)), JSON.stringify(b).slice(0, 3500));
 
     const s3 = await session(11);
     assert.deepEqual(await s3.store.getJson('mix'), b);
@@ -172,7 +175,7 @@ test('переполненный localStorage оставляет прежнюю 
     await (await session('l1')).store.setJson('full', old);
     cloudFails = true;
     const setItem = globalThis.localStorage.setItem;
-    globalThis.localStorage.setItem = (k, v) => { if (k === 'full.b1') throw new Error('quota'); setItem(k, v); };
+    globalThis.localStorage.setItem = (k, v) => { if (/^full\..*-1$/.test(k)) throw new Error('quota'); setItem(k, v); };
     await (await session('l2')).store.setJson('full', { text: 'д'.repeat(5000) });
     globalThis.localStorage.setItem = setItem;
     cloudFails = false;
@@ -238,7 +241,7 @@ test('запись дошла до облака без ответа и не вл
     await (await session('t1')).store.setJson('late', { v: 1 });
     const cs = globalThis.window.Telegram.WebApp.CloudStorage;
     const { setItem: cloudSet } = cs;
-    cs.setItem = (k, v, cb) => { cloudData.set(k, v); cb(k === 'late.n' ? 'timeout' : null, true); };
+    cs.setItem = (k, v, cb) => { cloudData.set(k, v); cb(k === 'late.0' ? 'timeout' : null, true); };
     const { setItem } = globalThis.localStorage;
     globalThis.localStorage.setItem = (k, v) => { if (k.startsWith('late.')) throw new Error('quota'); setItem(k, v); };
     await (await session('t2')).store.setJson('late', { v: 2 });
@@ -250,8 +253,76 @@ test('запись дошла до облака без ответа и не вл
 test('недописанные в localStorage куски убираются', async () => {
     local = new Map();
     const { setItem } = globalThis.localStorage;
-    globalThis.localStorage.setItem = (k, v) => { if (k === 'part.2') throw new Error('quota'); setItem(k, v); };
+    globalThis.localStorage.setItem = (k, v) => { if (/^part\..*-2$/.test(k)) throw new Error('quota'); setItem(k, v); };
     await (await session('p1')).store.setJson('part', { t: 'ж'.repeat(9000) });
     globalThis.localStorage.setItem = setItem;
     assert.deepEqual([...local.keys()].filter(k => k.startsWith('part')), []);
+});
+
+test('короткий документ остаётся читаемым для прежней версии webapp', async () => {
+    local = new Map();
+    const { store } = await session('o1');
+    for (const v of [1, 2, 3]) await store.setJson('short', { v });
+    assert.equal(parseInt(cloudData.get('short.n'), 10), 1);
+    assert.equal(cloudData.get('short.0'), JSON.stringify({ v: 3 }));
+});
+
+test('уборка одного устройства не удаляет записанное другим', async () => {
+    const doc = (c) => ({ t: c.repeat(5000) });
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { removeItem } = cs;
+    const phone = new Map();
+    const desktop = new Map();
+    local = phone;
+    await (await session('g0')).store.setJson('pair', doc('0'));
+    const a = await session('g1');
+    // Телефон опубликовал версию и застрял на уборке, десктоп за это время записал две свои.
+    let nested = false;
+    cs.removeItem = (k, cb) => {
+        if (nested) return removeItem(k, cb);
+        nested = true;
+        (async () => {
+            local = desktop;
+            const b = await session('g2');
+            await b.store.setJson('pair', doc('1'));
+            await b.store.setJson('pair', doc('2'));
+            local = phone;
+            removeItem(k, cb);
+        })();
+    };
+    await a.store.setJson('pair', doc('3'));
+    cs.removeItem = removeItem;
+    local = new Map();
+    assert.deepEqual(await (await session('g3')).store.getJson('pair'), doc('2'));
+});
+
+test('брошенные куски старше суток убираются, свежие и нужные остаются', async () => {
+    local = new Map();
+    const { store } = await session('s1');
+    await store.setJson('sweep', { t: 'и'.repeat(5000) });
+    const old = (Date.now() - 2 * 86_400_000).toString(36) + 'aaaa';
+    const fresh = Date.now().toString(36) + 'bbbb';
+    cloudData.set(`sweep.${old}-0`, 'x');
+    cloudData.set(`sweep.${fresh}-0`, 'x');
+    cloudData.set(`nohead.${old}-0`, 'x');
+    await store.flushDirty();
+    assert.equal(cloudData.has(`sweep.${old}-0`), false);
+    assert.equal(cloudData.has(`sweep.${fresh}-0`), true);
+    assert.equal(cloudData.has(`nohead.${old}-0`), true);
+    assert.deepEqual(await store.getJson('sweep'), { t: 'и'.repeat(5000) });
+});
+
+test('офлайн-правка одного аккаунта не уходит в облако другого', async () => {
+    local = new Map();
+    const user = globalThis.window.Telegram.WebApp.initDataUnsafe.user;
+    cloudFails = true;
+    await (await session('acc1')).store.setJson('private', { v: 'first' });
+    cloudFails = false;
+    user.id = 2;
+    const other = await session('acc2');
+    await other.store.flushDirty();
+    assert.equal(await other.store.getJson('private'), null);
+    assert.equal(cloudData.has('private.0'), false);
+    user.id = 1;
+    assert.deepEqual(await (await session('acc3')).store.getJson('private'), { v: 'first' });
 });
