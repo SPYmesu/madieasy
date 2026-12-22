@@ -101,6 +101,19 @@ class StoredFormatTest {
         }
     }
 
+    @Test
+    fun unpinRemovesOlderPinsOfSameWeekType() = runBlocking {
+        TestStore().use { store ->
+            val week = (System.currentTimeMillis() / 86_400_000L).toInt()
+            val repo = PinRepository(store.dataStore)
+            for (w in listOf(week - 14, week - 7, week)) repo.pinLesson(LessonPin(w, 1, "10:00", "Химия", "g:1"))
+
+            repo.unpinLesson(week, 1, "10:00", "g:1")
+
+            assertEquals(listOf(week - 7), repo.pinsFlow.first().map { it.weekStartEpochDays })
+        }
+    }
+
     // ----- Избранные преподаватели -----
 
     @Test

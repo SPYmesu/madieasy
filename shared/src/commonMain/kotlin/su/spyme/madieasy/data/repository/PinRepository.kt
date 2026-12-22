@@ -29,7 +29,11 @@ class PinRepository(
     }
 
     suspend fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String, owner: String) = update { pins ->
-        pins.filterNot { it.sameSlot(weekStartEpochDays, dayOfWeekIso, timeSlot, owner) }
+        // Вместе с прежними пинами слота на недели того же типа: иначе следующий из них сразу его займёт.
+        pins.filterNot {
+            it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot && it.owner == owner &&
+                (it.weekStartEpochDays - weekStartEpochDays) / 7 % 2 == 0
+        }
     }
 
     /** Пины без владельца — из версий до привязки к группе — отдаёт [owner], как claimLegacyNotes. */

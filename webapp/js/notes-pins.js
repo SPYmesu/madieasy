@@ -126,7 +126,9 @@ export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pi
 }
 
 export async function unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, owner) {
-    const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, owner));
+    // Вместе с прежними пинами слота на недели того же типа: иначе следующий из них сразу его займёт.
+    const list = (pinsAtom.get() || []).filter(p => !(p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === timeSlot
+        && (p.owner || '') === owner && ((p.weekStartEpochDays - weekStartEpochDays) / 7) % 2 === 0));
     pinsAtom.set(list);
     await store.setJson(PINS_KEY, list);
 }

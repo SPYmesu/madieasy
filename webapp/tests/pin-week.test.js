@@ -48,3 +48,10 @@ test('пин живёт весь семестр: через две недели 
     assert.deepEqual(pinsFor('g:1').map(p => p.timeSlot), ['10:00', '12:00']);
     assert.deepEqual(applyPinRotation([A, B], pinsFor('g:1'), week, 1), [B]);
 });
+
+test('открепить снимает и прежние пины слота на недели того же типа', async () => {
+    const { unpinLesson, pinsAtom, pinsFor } = await import('../js/notes-pins.js');
+    pinsAtom.set([pin(100, 'A'), pin(107, 'B'), pin(114, 'B')].map(p => ({ ...p, owner: 'g:1' })));
+    await unpinLesson(114, 1, '10:00', 'g:1');
+    assert.deepEqual(pinsFor('g:1').map(p => p.weekStartEpochDays), [107]);
+});
