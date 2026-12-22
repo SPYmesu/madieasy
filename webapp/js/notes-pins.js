@@ -141,10 +141,10 @@ export async function claimLegacyPins(owner) {
 }
 
 async function pruneOldPins(pins) {
-    // Выкидываем пины старше «текущая неделя минус 7 дней», чтобы не
-    // захламлять CloudStorage старыми записями.
+    // Полгода: от пина весь семестр идёт чередование (findPin), раньше его
+    // удалять нельзя. Старше – чужой семестр, только место в CloudStorage.
     const todayMonday = startOfWeek(madiNow());
-    const cutoff = epochDays(todayMonday) - 7;
+    const cutoff = epochDays(todayMonday) - 26 * 7;
     return pins.filter(p => p.weekStartEpochDays >= cutoff);
 }
 

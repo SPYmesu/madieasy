@@ -33,3 +33,18 @@ test('без пина этой недели берётся якорь – пер
     // 14 дней = 2 недели = одна ротация: A -> B
     assert.deepEqual(applyPinRotation([A, B], pins, 114, 1), [B]);
 });
+
+test('пин живёт весь семестр: через две недели чередование ещё работает', async () => {
+    const { pinLesson, pinsAtom, pinsFor } = await import('../js/notes-pins.js');
+    const { epochDays, startOfWeek, madiNow } = await import('../js/dateutil.js');
+    const week = epochDays(startOfWeek(madiNow()));
+    const put = (w, slot) => pinLesson({
+        weekStartEpochDays: w, dayOfWeekIso: 1, timeSlot: slot, pinnedSubject: 'A', owner: 'g:1',
+    });
+    pinsAtom.set([]);
+    await put(week - 14, '10:00');
+    await put(week - 27 * 7, '08:15');
+    await put(week, '12:00');
+    assert.deepEqual(pinsFor('g:1').map(p => p.timeSlot), ['10:00', '12:00']);
+    assert.deepEqual(applyPinRotation([A, B], pinsFor('g:1'), week, 1), [B]);
+});

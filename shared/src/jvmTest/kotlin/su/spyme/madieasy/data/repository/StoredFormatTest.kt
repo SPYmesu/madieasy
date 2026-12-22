@@ -88,6 +88,19 @@ class StoredFormatTest {
         }
     }
 
+    @Test
+    fun pinSurvivesSemesterForRotation() = runBlocking {
+        TestStore().use { store ->
+            val today = (System.currentTimeMillis() / 86_400_000L).toInt()
+            val repo = PinRepository(store.dataStore)
+            repo.pinLesson(LessonPin(today - 21, 1, "10:00", "Две-три недели назад", "g:1"))
+            repo.pinLesson(LessonPin(today - 200, 1, "08:15", "Прошлый семестр", "g:1"))
+            repo.pinLesson(LessonPin(today, 1, "12:00", "Сейчас", "g:1"))
+
+            assertEquals(listOf("10:00", "12:00"), repo.pinsFlow.first().map { it.timeSlot })
+        }
+    }
+
     // ----- Избранные преподаватели -----
 
     @Test

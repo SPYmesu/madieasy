@@ -56,9 +56,9 @@ class PinRepository(
     private fun readPins(prefs: Preferences): List<LessonPin> =
         prefs.decodeList<LessonPin>(LESSON_PINS).items
 
-    // Храним пины только за текущую и прошлую недели.
+    // Полгода: от пина весь семестр идёт чередование пар «1 раз в месяц», раньше его удалять нельзя.
     private fun cleanup(pins: List<LessonPin>): List<LessonPin> {
-        val cutoff = currentWeekStartEpochDays() - 7
+        val cutoff = currentWeekStartEpochDays() - 26 * 7
         return pins.filter { it.weekStartEpochDays >= cutoff }
     }
 
