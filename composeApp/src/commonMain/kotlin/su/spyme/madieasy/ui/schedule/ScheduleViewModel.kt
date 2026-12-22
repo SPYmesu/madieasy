@@ -275,19 +275,18 @@ class ScheduleViewModel(
     // путём (кэш/сеть недельной сетки); заочная группа и преподаватель —
     // сессионные пары по датам (+ очная недельная сетка препода).
     private suspend fun loadSubject(subject: ScheduleSubject?) {
+        // Пары прежнего субъекта убираем сразу: при ошибке загрузки они остались бы под новым именем.
+        _zaochLessons.value = emptyList()
+        _teacherWeek.value = null
+        _teacherExams.value = emptyList()
         when (subject) {
             is ScheduleSubject.FullTimeGroup -> {
-                _zaochLessons.value = emptyList()
-                _teacherWeek.value = null
-                _teacherExams.value = emptyList()
                 _selectedGroup.value = Group(subject.id, subject.name)
                 loadFromCacheOrFetch(subject.id)
             }
             is ScheduleSubject.ExtramuralGroup -> {
                 _selectedGroup.value = null
                 _schedule.value = null
-                _teacherWeek.value = null
-                _teacherExams.value = emptyList()
                 loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name)
             }
             is ScheduleSubject.Teacher -> {
@@ -298,9 +297,6 @@ class ScheduleViewModel(
             null -> {
                 _selectedGroup.value = null
                 _schedule.value = null
-                _zaochLessons.value = emptyList()
-                _teacherWeek.value = null
-                _teacherExams.value = emptyList()
             }
         }
     }
