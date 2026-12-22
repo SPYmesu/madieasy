@@ -75,6 +75,12 @@ class ScheduleRepository(
         return weekTypeOf(prefs) to prefs[CACHED_WEEK_TYPE_DAY]?.let { LocalDate.fromEpochDays(it.toInt()) }
     }
 
+    /** Тип недели [date] по сохранённому: он относится к неделе записи, а не к сегодняшней. */
+    suspend fun getCachedWeekTypeFor(date: LocalDate): WeekType {
+        val (type, savedOn) = getCachedWeekTypeWithDate()
+        return su.spyme.madieasy.data.model.weekTypeForDate(savedOn ?: date, date, type)
+    }
+
     // ----- Группы -----
 
     suspend fun getCachedGroups(): List<Group>? {

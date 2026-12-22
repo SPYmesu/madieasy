@@ -46,7 +46,7 @@ object NotificationPlanner {
         val weekCalendar = repo.getCachedWeekCalendar().orEmpty()
         val today = madiToday()
         val weekType = if (weekCalendar.isNotEmpty()) repo.getWeekTypeFromCalendar(today, weekCalendar)
-            else repo.getCachedWeekType()
+            else repo.getCachedWeekTypeFor(today)
         reschedule(
             schedule, weekType, weekCalendar,
             AppDependencies.calendarRepository.getCachedCalendar()?.calendar,
