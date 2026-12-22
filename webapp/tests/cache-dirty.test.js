@@ -361,6 +361,26 @@ test('запуск без данных аккаунта не меняет коп
     assert.equal(local.get('anon.own.0'), '{"v":"guest"}');
 });
 
+test('запись, проспавшая больше часа, не публикует заголовок на убранные куски', async () => {
+    cloudData.clear();
+    local = new Map();
+    const a = await session('nap1');
+    const long = v => ({ v, t: 'и'.repeat(5000) });
+    await a.store.setJson('nap', long(1));
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    const now = Date.now;
+    // Страница заснула после первого куска.
+    cs.setItem = (k, v, cb) => { Date.now = () => now() + 2 * DAY; setItem(k, v, cb); };
+    try { assert.equal(await a.store.setJson('nap', long(2)), true); } finally { cs.setItem = setItem; Date.now = now; }
+    const phone = local;
+    local = new Map();
+    assert.deepEqual(await (await session('nap2')).store.getJson('nap'), long(1));
+    // Правка цела на устройстве и уходит в следующий раз.
+    local = phone;
+    assert.deepEqual(await (await session('nap3')).store.getJson('nap'), long(2));
+});
+
 test('удаление не стирает документ, который другое устройство записало следом', async () => {
     cloudData.clear();
     const phone = local = new Map();

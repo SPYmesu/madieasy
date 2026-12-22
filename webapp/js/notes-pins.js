@@ -92,7 +92,8 @@ async function runMoves(moves = store.getMark(MOVES_KEY) || []) {
         atom.set(moved);
         saves.push(store.setJson(key, moved));
     }
-    await Promise.all(saves);
+    // Список не поместился ни в облако, ни на устройство – следующий запуск перенесёт ещё раз.
+    if ((await Promise.all(saves)).includes(false)) return;
     const left = (store.getMark(MOVES_KEY) || []).filter(m => !moves.some(d => d.from === m.from && d.to === m.to));
     store.setMark(MOVES_KEY, left.length ? left : null);
 }

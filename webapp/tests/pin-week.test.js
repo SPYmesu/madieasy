@@ -79,6 +79,20 @@ test('перенос, прерванный закрытием страницы, 
     assert.equal(local.has('app.ownerMoves'), false);
 });
 
+test('список некуда записать – пометка о переносе остаётся', async () => {
+    local.clear();
+    local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
+    local.set('app.ownerMoves', JSON.stringify([{ from: 'g:1', to: 'g:9' }]));
+    const { setItem } = localStorage;
+    localStorage.setItem = () => { throw new Error('quota'); };
+    const m = await import('../js/notes-pins.js?full');
+    await m.bootNotesPins();
+    localStorage.setItem = setItem;
+    assert.deepEqual(m.eventsAtom.get().map(x => x.owner), ['g:9']);
+    assert.equal(local.has('app.ownerMoves'), true);
+    local.clear();
+});
+
 test('правка события из открытого диалога не возвращает его прежнему id группы', async () => {
     const m = await import('../js/notes-pins.js');
     await m.bootNotesPins();

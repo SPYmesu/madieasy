@@ -1047,6 +1047,7 @@ export async function renderSchedule() {
             state.weekType = weekTypeForDate(madiNow(new Date(cachedSchedule.cachedAt || Date.now())), today,
                 cachedSchedule.weekType || 'UNKNOWN', state.weekCalendar);
             state.examState = cachedSchedule.examState || null;
+            examsAt = cachedSchedule.examsAt || cachedSchedule.cachedAt || 0;
             state.loading = false;
             refresh();
         }

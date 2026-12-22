@@ -191,8 +191,12 @@ async function writeDoc(side, key, doc, json) {
             return;
         }
         const gen = short ? '' : newGen();
+        const started = Date.now();
         try {
             for (let i = 0; i < parts.length; i++) await side.set(partKey(key, gen, i), parts[i]);
+            // Страница могла заснуть посреди записи: через сутки куски уберёт другое устройство
+            // (sweepCloud), и заголовок указал бы в пустоту. Лучше начать заново.
+            if (Date.now() - started > 3600 * 1000) throw new Error('запись шла слишком долго');
             await side.set(`${key}.n`, `${parts.length}/${gen ? fingerprint(doc) : ''}/${gen}`);
         } catch (e) {
             // Переполненный localStorage: недописанные куски заняли бы последнее место.
@@ -261,7 +265,7 @@ async function mirror(key, doc, json) {
     }
 }
 
-/** Запись документа: в облако и зеркало, без облака – в зеркало с отметкой. */
+/** Запись документа: в облако и зеркало, без облака – в зеркало с отметкой. false – никуда не легла. */
 async function putDoc(key, doc, json) {
     // Зеркало до записи – последняя версия облака, которую видело это устройство.
     const bases = [fingerprint(await readDoc(localSide, key))];
@@ -270,7 +274,7 @@ async function putDoc(key, doc, json) {
             await writeDoc(cloudSide, key, doc, json);
             await mirror(key, doc, json);
             clearDirty(key);
-            return;
+            return true;
         } catch (e) {
             markCloudDead(e);
             // Таймаут не значит, что запись не дошла: эту версию в облаке тоже считаем своей.
@@ -279,10 +283,11 @@ async function putDoc(key, doc, json) {
     }
     const before = dirtyDocs()[key];
     markDirty(key, bases, json);
-    if (await mirror(key, doc, json)) return;
+    if (await mirror(key, doc, json)) return true;
     // В зеркале прежняя версия, а новая могла дойти до облака: досылка затёрла бы её старой.
     clearDirty(key);
     if (before) markDirty(key, before.bases, before.json);
+    return false;
 }
 
 /** Чтение документа: облако (с обновлением зеркала), без него – зеркало. */

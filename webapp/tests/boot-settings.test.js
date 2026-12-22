@@ -71,6 +71,24 @@ test('выбор удалён офлайн, досылка быстрая: ст�
     assert.ok(Date.now() - from < 1000, `старт занял ${Date.now() - from} мс`);
 });
 
+test('страницу закрыли посреди удаления: давние ключи выбор не возвращают', async () => {
+    reset();
+    await store.setJson('app.selectedSubject', group);
+    const state = newState();
+    await bootSettings(state);
+    // Дальше – как если бы ни одно удаление не успело, осталась только пометка.
+    state.selectedSubject.set(null);
+    assert.equal(local.get('app.subjectRemoved'), 'true');
+    await new Promise(done => setTimeout(done, 50));
+    local = new Map([['app.subjectRemoved', 'true']]);
+    cloudData.clear();
+    await store.setJson('app.educationForm', 'extramural');
+    await store.setJson('app.zaochSelection', { group: 'Z9_TEST_NONEXISTENT' });
+    const next = newState();
+    await bootSettings(next);
+    assert.equal(next.selectedSubject.get(), null);
+});
+
 test('выбор удалён офлайн, облако медленное: старт укладывается в свой срок', async () => {
     await removedOffline('slow');
     delay = () => 1400;

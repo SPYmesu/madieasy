@@ -8,6 +8,9 @@ const STORE_KEYS = {
     selectedGroup: 'app.selectedGroup',
 };
 
+// Выбор на этом устройстве удаляли: переносить его с прежней модели больше нельзя.
+const REMOVED_KEY = 'app.subjectRemoved';
+
 /** Субъект → очная группа {id,name} либо null (для производного атома). */
 function deriveGroup(subject) {
     return subject && subject.kind === 'group' && Number.isFinite(subject.id)
@@ -34,7 +37,8 @@ export async function bootSettings(appState) {
         ]);
     };
     // До чтения: оно само дошлёт удаление, и отметка о нём пропадёт.
-    const subjectRemoved = await store.localJson(STORE_KEYS.selectedSubject) === null;
+    const subjectRemoved = store.getMark(REMOVED_KEY)
+        || await store.localJson(STORE_KEYS.selectedSubject) === null;
     const [s, cc, saved] = await Promise.all(
         [STORE_KEYS.settings, STORE_KEYS.customColors, STORE_KEYS.selectedSubject].map(read));
     if (s) appState.settings.set(s);
@@ -77,6 +81,8 @@ export async function bootSettings(appState) {
     onChange(appState.selectedSubject, v => {
         if (v) store.setJson(STORE_KEYS.selectedSubject, v);
         else {
+            // Первой и сразу: закроют страницу посреди удалений, давние ключи останутся.
+            store.setMark(REMOVED_KEY, true);
             store.remove(STORE_KEYS.selectedSubject);
             // Иначе следующий запуск восстановил бы по ним давний выбор вместо удалённого.
             store.remove('app.educationForm');
