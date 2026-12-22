@@ -49,6 +49,8 @@ import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.SITE_URL
 import su.spyme.madieasy.server.webapp.schedulePagePaths
 import su.spyme.madieasy.server.webapp.schedulePages
+import su.spyme.madieasy.server.webapp.sharePreview
+import su.spyme.madieasy.server.webapp.shareLinkRoutes
 import su.spyme.madieasy.server.webapp.webappRoutes
 import su.spyme.madieasy.server.webapp.zaochPages
 
@@ -165,6 +167,9 @@ fun Application.configureRouting(
         if (bot != null) {
             botRoutes(config, bot, service, registry, zaoch)
         }
+
+        // Короткие ссылки «Поделиться» – главная webapp с превью под ссылку.
+        shareLinkRoutes(config.webappDir) { sharePreview(it, service::getTeachers, zaochDir, navigation, knowledge) }
 
         // Статика WebApp, robots.txt и sitemap.xml со страницами выше.
         webappRoutes(config.webappDir) { schedulePagePaths(snapshot, service::getTeachers, zaoch) }

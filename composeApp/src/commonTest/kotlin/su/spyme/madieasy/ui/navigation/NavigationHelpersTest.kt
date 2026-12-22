@@ -3,6 +3,8 @@ package su.spyme.madieasy.ui.navigation
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
+import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.link.url
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -72,17 +74,25 @@ class NavigationHelpersTest {
             NavigationRoute(from = "main-entrance-glk", to = "913н"),
             parseAppLink("https://madieasy.ru/?from=main-entrance-glk&to=913%D0%BD&ref=nav-qr"),
         )
-        val teacher = teacherShareUrl("Иванов Иван Иванович", 42, "Иванов И.И.", "")
+        // Короткие ссылки «Поделиться» (ShareLink.kt); преподавателя App.kt ищет по справочнику.
         assertEquals(
-            TeacherScheduleRoute(displayName = "Иванов Иван Иванович", fullTimeId = 42, fullTimeName = "Иванов И.И."),
-            parseAppLink(teacher),
+            NavigationRoute(from = "room-101-glk", to = "Актовый"),
+            parseAppLink(ShareLink.Route("room-101-glk", "Актовый").url()),
         )
+        assertEquals(NavigationRoute(to = "913н"), parseAppLink(ShareLink.Route("", "913н").url() + "?utm=x"))
+        assertEquals(ShareLink.Teacher(42, null), parseAppLink(ShareLink.Teacher.of(42, null).url()))
+        assertEquals(WebPageRoute("#/kb/123"), parseAppLink(ShareLink.Kb(123).url()))
+        assertEquals(null, parseAppLink("https://madieasy.ru/link/kb/BHtpRDt"))
+        assertEquals(null, parseAppLink("https://madieasy.ru/link/kb/BHtpRDt?kb=123"))
+        // Путь ссылки – только сам путь, не `/link/…` из квери адреса без пути.
+        assertEquals(null, parseAppLink("https://madieasy.ru?x=/link/kb/BHtpRDs"))
+        // Старые длинные ссылки уже разосланы и напечатаны в QR.
         assertEquals(
             TeacherScheduleRoute(displayName = "Z9", extramuralKey = "Z9 (Кафедра)"),
-            parseAppLink(teacherShareUrl("Z9", -1, "", "Z9 (Кафедра)")),
+            parseAppLink("https://madieasy.ru/?teacher=_&name=Z9&exKey=Z9+%28%D0%9A%D0%B0%D1%84%D0%B5%D0%B4%D1%80%D0%B0%29&ref=teacher-share"),
         )
         assertEquals(NavigationRoute(building = "lab"), parseAppLink("https://madieasy.ru/?native=0#/nav?building=lab"))
-        // Вопрос базы знаний (`kbShareUrl` в knowledge.js) – страница webapp.
+        // Вопрос базы знаний (старая `/?kb=`) – страница webapp.
         assertEquals(WebPageRoute("#/kb/123"), parseAppLink("https://madieasy.ru/?kb=123&ref=kb-share"))
         assertEquals(null, parseAppLink("https://madieasy.ru/?kb=../x"))
         assertEquals(null, parseAppLink("https://madieasy.ru/"))

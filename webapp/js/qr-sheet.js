@@ -11,6 +11,7 @@ import { t } from './i18n.js';
 import { api } from './api.js';
 import { event as analyticsEvent } from './analytics.js';
 import { openLink, appBridge, isAppWebView, SHARE_ORIGIN } from './platform.js';
+import { shareUrl as shortUrl } from './share-link.js';
 import { icons } from './icons.js';
 
 /** Сторона PNG, который уходит в шаринг и в скачивание. */
@@ -30,10 +31,9 @@ export function openQrSheet({ from, to, caption }) {
     openSheet(sheet);
 
     const text = caption || `${from} → ${to}`;
-    // Ссылка та же, что у кнопки «скопировать», но с ref=nav-qr — чтобы в дашборде отличать
+    // Ссылка та же, что у кнопки «скопировать», но с меткой nav-qr, чтобы в дашборде отличать
     // переходы по отсканированному коду от переходов по скопированной ссылке.
-    const linkUrl = `${SHARE_ORIGIN}/?from=${encodeURIComponent(from)}`
-        + `&to=${encodeURIComponent(to)}&ref=nav-qr`;
+    const linkUrl = shortUrl({ kind: 'nav', from, to, ref: 'nav-qr' }, SHARE_ORIGIN);
 
     const hint = el('div.qr-sheet-hint');
     let hintTimer = 0;
@@ -48,10 +48,9 @@ export function openQrSheet({ from, to, caption }) {
         alt: t('navQrTitle'),
     });
 
-    // ref=nav-share атрибутирует переходы по ссылке в дашборде (иначе
+    // Метка nav-share атрибутирует переходы по ссылке в дашборде (иначе
     // браузерный заход теряется в общем «direct»).
-    const shareUrl = `${SHARE_ORIGIN}/?from=${encodeURIComponent(from)}`
-        + `&to=${encodeURIComponent(to)}&ref=nav-share`;
+    const shareUrl = shortUrl({ kind: 'nav', from, to }, SHARE_ORIGIN);
     const copyIcon = el('span.qr-copy-ic', null, icons.msContentCopy(), icons.msCheck());
     const copyBtn = el('button.btn.btn-tonal.qr-copy', {
         type: 'button',

@@ -44,6 +44,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -75,6 +78,8 @@ import su.spyme.madieasy.analytics.extraOf
 import su.spyme.madieasy.data.model.AppLanguage
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.findTeacher
+import su.spyme.madieasy.data.link.ShareLink
+import su.spyme.madieasy.data.repository.loadAllTeachers
 import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.model.stripKafedra
 import su.spyme.madieasy.di.AppDependencies
@@ -720,17 +725,45 @@ fun App() {
                 }
 
                 // Ссылка madieasy.ru, которой открыли приложение (App Links).
-                // collect, а не LaunchedEffect(ссылка): обнуление ссылки перезапускало
-                // эффект и отменяло ожидание пробы навигации.
+                // collectLatest, а не LaunchedEffect(ссылка): обнуление ссылки перезапускало
+                // эффект и отменяло ожидание пробы навигации. Новая ссылка отменяет разбор
+                // предыдущей, чтобы та не открылась следом. Обнуляем, когда экран уже
+                // выбран: поворот во время загрузки справочника отменяет этот эффект, и
+                // новая композиция подхватывает ту же ссылку (MainActivity её второй раз не кладёт).
                 LaunchedEffect(Unit) {
-                    PendingAppLink.url.filterNotNull().collect { link ->
-                        PendingAppLink.url.value = null
-                        val route = parseAppLink(link) ?: return@collect
+                    PendingAppLink.url.filterNotNull().collectLatest { link ->
+                        // Ушёл на другой экран, пока грузился справочник, – ссылку поверх не открываем.
+                        val entryId = link.startEntryId ?: navController.currentBackStackEntry?.id.also { link.startEntryId = it }
+                        val route = when (val parsed = parseAppLink(link.url)) {
+                            // В ссылке только id: имена – из того же справочника, что в поиске.
+                            // Справочник не загрузился или человека в нём нет – поиск преподавателей
+                            // (покажет свою ошибку сети), а не молча главная.
+                            // Не дольше, чем ждёт сайт: иначе экран выскочил бы поверх уже начатой работы.
+                            is ShareLink.Teacher -> runCatching {
+                                withTimeoutOrNull(8_000) {
+                                    // Ссылке по id очный список нужен, ждём его; заочной (по хешу) хватит индекса.
+                                    loadAllTeachers(AppDependencies.teacherRepository, AppDependencies.zaochRepository, forShareLink = true, fullTimeOptional = parsed.fullTimeId == null)
+                                }
+                            }.getOrNull()?.let(parsed::find)?.let {
+                                TeacherScheduleRoute(
+                                    displayName = it.displayName,
+                                    fullTimeId = it.fullTimeId ?: -1,
+                                    fullTimeName = it.fullTimeName ?: "",
+                                    extramuralKey = it.extramuralKey ?: ""
+                                )
+                            } ?: TeacherSearchRoute()
+                            else -> parsed
+                        }
+                        // runCatching глотает и отмену: поворот во время загрузки иначе обнулил бы
+                        // ссылку ниже, и новая композиция её уже не получила бы.
+                        currentCoroutineContext().ensureActive()
                         // Экран навигатора сам закрывается, пока проба не подтвердила бэкенд.
-                        if (route is NavigationRoute &&
-                            withTimeoutOrNull(10_000) { AppDependencies.navAvailable.first { it } } == null
-                        ) return@collect
-                        openRoute(route)
+                        val ready = route !is NavigationRoute ||
+                            withTimeoutOrNull(10_000) { AppDependencies.navAvailable.first { it } } != null
+                        // Пока ждали, могла прийти новая ссылка – её не трогаем.
+                        val consumed = PendingAppLink.url.compareAndSet(link, null)
+                        val stayed = navController.currentBackStackEntry?.id == entryId
+                        if (consumed && stayed && route != null && ready) openRoute(route)
                     }
                 }
 

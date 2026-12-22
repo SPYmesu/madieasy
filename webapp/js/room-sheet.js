@@ -12,7 +12,7 @@ import { icons } from './icons.js';
 import { openLink } from './platform.js';
 import { todayLocal, dayIndex, currentMinutes, parseTimeRange, shouldShowLesson, currentWeekType } from './dateutil.js';
 import { roomSlotRow, normalizeRoom } from './screens/room-search.js';
-import { findTeacher, loadAllTeachers, teacherHref } from './subject.js';
+import { findTeacher, loadAllTeachers, normalizeTeacherKey, stripKafedra, teacherHref } from './subject.js';
 
 /**
  * @param {object} opts
@@ -115,15 +115,25 @@ function loadTeachers() {
 
 /** Сотрудник, которого знает расписание преподавателей, — ссылка на его расписание. */
 function linkTeachers(people, host, close) {
-    const row = (p, teacher) => {
+    const row = (p, href) => {
         const body = [el('b', null, p.name), p.role ? el('span', null, p.role) : null];
-        return teacher
-            ? el('button.room-sheet-person.is-link', { type: 'button', onClick: () => { close(); navigate(teacherHref(teacher)); } },
+        return href
+            ? el('button.room-sheet-person.is-link', { type: 'button', onClick: () => { close(); navigate(href); } },
                 el('span', null, ...body), icons.msChevronRight())
             : el('div.room-sheet-person', null, el('span', null, ...body));
     };
+    // Однофамильцев по имени не различить – ведём в поиск по фамилии, где видны все: полное имя
+    // поиск с инициалами («Аббасов Э.М.») не сопоставит. Нет в справочнике – строка без перехода.
+    const hrefOf = (all, name) => {
+        const found = findTeacher(all, name);
+        if (found) return teacherHref(found);
+        const key = normalizeTeacherKey(name);
+        return all.some(t => normalizeTeacherKey(t.displayName) === key)
+            ? `#/settings/teacher-search?query=${encodeURIComponent(stripKafedra(name).split(/\s+/)[0])}`
+            : null;
+    };
     host.replaceChildren(...people.map(p => row(p, null)));
     loadTeachers().then(all => {
-        host.replaceChildren(...people.map(p => row(p, findTeacher(all, p.name))));
+        host.replaceChildren(...people.map(p => row(p, hrefOf(all, p.name))));
     });
 }

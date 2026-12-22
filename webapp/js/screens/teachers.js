@@ -1,5 +1,6 @@
 import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, shareButton, pillSegments, weekSegmentItems } from '../components.js';
 import { SHARE_ORIGIN } from '../platform.js';
+import { shareUrl, teacherLink } from '../share-link.js';
 import { examCard, retakesBlock } from '../exam-card.js';
 import { isTabRoot } from '../tab-bar.js';
 import { api, errorText } from '../api.js';
@@ -16,7 +17,7 @@ import { roomBadge } from '../nav-helpers.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
     loadAllTeachers, loadZaochLessons, ZAOCH_TEACHER_SECTIONS,
-    teacherHref, teacherShareUrl,
+    teacherHref,
     searchMatches,
 } from '../subject.js';
 
@@ -179,12 +180,15 @@ export async function renderTeacherSchedule(params) {
     }) : null;
     if (starBtn && state.isFav) starBtn.classList.add('starred');
 
-    const shareBtn = shareButton({
+    // Ссылка держится на id или заочном ключе; без обоих её некуда открыть – кнопки нет, как в приложении.
+    const linkId = Number.isFinite(fullTimeId) && fullTimeId >= 0 ? fullTimeId : null;
+    const shareBtn = linkId != null || extramuralKey ? shareButton({
         label: t('navShare'),
         title: displayName,
-        url: () => teacherShareUrl(subject, SHARE_ORIGIN),
+        // id и без ftName, как в приложении: иначе ссылка ушла бы по пустому ключу и не открылась.
+        url: () => shareUrl(teacherLink({ ...subject, fullTimeId: linkId }), SHARE_ORIGIN),
         onShare: () => analyticsEvent('teacher_shared', 'TeacherSchedule', { teacher: displayName }),
-    });
+    }) : null;
 
     // Экзамены есть только у очного: без очного источника переключатель
     // вёл бы в вечную заглушку.

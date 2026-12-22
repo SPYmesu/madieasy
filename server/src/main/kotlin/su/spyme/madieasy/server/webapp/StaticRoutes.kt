@@ -40,9 +40,9 @@ fun Route.webappRoutes(dir: File, sitemapPages: suspend () -> List<String> = { e
     staticFiles("/", dir)
 }
 
-private suspend fun RoutingCall.respondIndex(dir: File) {
+internal suspend fun RoutingCall.respondIndex(dir: File, transform: (String) -> String = { it }) {
     val index = File(dir, "index.html")
-    if (index.isFile) respondText(renderIndex(dir, index.readText()), ContentType.Text.Html)
+    if (index.isFile) respondText(transform(renderIndex(dir, index.readText())), ContentType.Text.Html)
 }
 
 private val SAFARI_ID = Regex("web-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
