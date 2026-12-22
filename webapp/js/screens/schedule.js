@@ -341,7 +341,7 @@ export async function renderSchedule() {
             ),
             el('div.lesson-subject', null, event.text),
         );
-        card.addEventListener('click', () => openDayEventDialog({ date, event }));
+        card.addEventListener('click', () => openDayEventDialog({ date, event, owner }));
         return card;
     }
 
@@ -349,7 +349,7 @@ export async function renderSchedule() {
         return el('button.day-event-add', {
             'aria-label': t('dayEventAdd'),
             title: t('dayEventAdd'),
-            onClick: () => openDayEventDialog({ date }),
+            onClick: () => openDayEventDialog({ date, owner }),
         }, icons.msAdd());
     }
 
@@ -508,7 +508,7 @@ export async function renderSchedule() {
         );
 
         const openSheet = () => openLessonSheet({
-            lesson, date, conflicts, pins: pinsFor(owner()),
+            lesson, date, conflicts, pins: pinsFor(owner()), owner,
         });
         let longPressedAt = 0;
         attachLongPress(card, () => { longPressedAt = Date.now(); openSheet(); });
@@ -969,6 +969,8 @@ export async function renderSchedule() {
 
     // Показать вместо чужой группы из ссылки свою: выбор не менялся, экран просто строится заново.
     function leaveView() {
+        // Уходящий экран живёт ещё на время анимации: просмотр уже сброшен или сменён – не трогаем маршрут.
+        if (appState.viewSubject.get() !== subject) return;
         appState.viewSubject.set(null);
         navigate('#/schedule', { replace: true });
     }

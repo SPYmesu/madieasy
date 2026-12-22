@@ -25,11 +25,16 @@ import { findTeacher, loadZaochTeacherKeys, mergeTeachers, stripKafedra, teacher
  * @param {Array}  opts.conflicts     Все пары на том же временном слоте, включая `lesson`
  * @param {Array}  opts.pins          Текущий список пинов
  */
-/** Владелец берётся при открытии: пока шторка открыта, маршрут мог сбросить чужую группу. */
-const currentOwner = () => noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get());
+/**
+ * Владелец записей – функция: экран расписания передаёт свою, она помнит чужую группу
+ * после ухода с маршрута и видит новый id своей. Без неё владелец фиксируется при открытии.
+ */
+function fixedOwner() {
+    const owner = noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get());
+    return () => owner;
+}
 
-export function openLessonSheet({ lesson, date, conflicts, pins }) {
-    const owner = currentOwner();
+export function openLessonSheet({ lesson, date, conflicts, pins, owner = fixedOwner() }) {
     const dayIso = isoDayNumber(date);
     const weekStart = epochDays(startOfWeek(date));
     const existingPin = findPin(pins, weekStart, dayIso, lesson.time);
@@ -99,7 +104,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
         if (existingPin && isPinnedHere) {
             sheet.appendChild(el('button.lesson-sheet-action.action-danger', {
                 onClick: async () => {
-                    await unpinLesson(existingPin.weekStartEpochDays, dayIso, lesson.time, owner);
+                    await unpinLesson(existingPin.weekStartEpochDays, dayIso, lesson.time, owner());
                     close();
                 },
             }, t('unpinLesson')));
@@ -111,7 +116,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
                         dayOfWeekIso: dayIso,
                         timeSlot: lesson.time,
                         pinnedSubject: lesson.subject,
-                        owner,
+                        owner: owner(),
                     });
                     close();
                 },
@@ -120,8 +125,8 @@ export function openLessonSheet({ lesson, date, conflicts, pins }) {
     }
 }
 
-function openNoteDialog({ lesson, date, owner = currentOwner() }) {
-    const existing = findNote(owner, lesson.subject, date);
+function openNoteDialog({ lesson, date, owner = fixedOwner() }) {
+    const existing = findNote(owner(), lesson.subject, date);
     // Новая заметка — на эту дату: чаще пишут «сдать реферат», чем то, что
     // повторяется каждую неделю.
     let everyWeek = !!existing && !existing.date;
@@ -144,7 +149,7 @@ function openNoteDialog({ lesson, date, owner = currentOwner() }) {
                 dayOfWeek: isoDayNumber(date),
                 text: txt,
                 updatedAt: Date.now(),
-                owner,
+                owner: owner(),
                 date: everyWeek ? '' : isoDate(date),
             }, existing);
             close();
@@ -180,8 +185,7 @@ function openNoteDialog({ lesson, date, owner = currentOwner() }) {
  * Диалог своего события на день `date` — зеркало `DayEventDialog` из
  * ScheduleScreen.kt. `event` — правимое событие, без него — новое.
  */
-export function openDayEventDialog({ date, event = null }) {
-    const owner = event?.owner ?? currentOwner();
+export function openDayEventDialog({ date, event = null, owner = fixedOwner() }) {
     const dialog = el('div.note-dialog');
     const close = openSheet(dialog);
 
@@ -208,7 +212,7 @@ export function openDayEventDialog({ date, event = null }) {
             if (!text) { textarea.focus(); return; }
             await saveEvent({
                 id: event?.id ?? Date.now(),
-                owner,
+                owner: event?.owner ?? owner(),
                 date: isoDate(date),
                 time: `${hours.value}:${minutes.value}`,
                 text,
