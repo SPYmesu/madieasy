@@ -512,7 +512,8 @@ class ScheduleViewModel(
     private fun refreshWeekTypeInBackground() {
         viewModelScope.launch {
             try {
-                _weekType.value = repository.refreshWeekType()
+                val newType = repository.refreshWeekType()
+                if (newType != WeekType.UNKNOWN) _weekType.value = newType
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
             }

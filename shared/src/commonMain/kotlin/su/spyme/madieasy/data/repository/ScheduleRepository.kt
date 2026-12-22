@@ -50,8 +50,6 @@ class ScheduleRepository(
 
     // ----- Числитель/знаменатель -----
 
-    suspend fun getCachedWeekType(): WeekType = weekTypeOf(dataStore.data.first())
-
     private fun weekTypeOf(prefs: Preferences): WeekType {
         val raw = prefs[CACHED_WEEK_TYPE] ?: return WeekType.UNKNOWN
         return runCatching { WeekType.valueOf(raw) }.getOrDefault(WeekType.UNKNOWN)

@@ -138,7 +138,7 @@ class SettingsViewModel(
         put("schedule", cachedSchedule?.let {
             "group=${it.group.id} days=${it.schedule.days.size} cachedAt=${it.cachedAt}"
         } ?: "none")
-        put("weekType", scheduleRepository.getCachedWeekType().name)
+        put("weekType", scheduleRepository.getCachedWeekTypeFor(su.spyme.madieasy.data.model.madiToday()).name)
         put("weekCalendar", scheduleRepository.getCachedWeekCalendar()?.size ?: 0)
 
         put("calendar", cachedCalendar.value?.let {
