@@ -126,7 +126,7 @@ fun ScheduleScreen(
     val teacherExams by viewModel.teacherExams.collectAsState()
     val nonGroupSubject = selectedSubject != null &&
         selectedSubject !is su.spyme.madieasy.data.model.ScheduleSubject.FullTimeGroup
-    val subjectDataReady = zaochLessons.isNotEmpty() || teacherWeek != null
+    val subjectDataReady = zaochLessons.isNotEmpty() || teacherWeek != null || teacherExams.isNotEmpty()
 
     // Состояние диалога заметки.
     var noteDialogLesson by remember { mutableStateOf<Lesson?>(null) }
@@ -453,7 +453,9 @@ fun ScheduleScreen(
                             onOpenRoute = if (navAvailable) onOpenRoute else null,
                         )
 
-                        if (error != null && schedule == null && !subjectDataReady) WithDayEvents(events, s) {
+                        // У очной группы без расписания рисовать нечего, даже если на экране
+                        // ещё не убраны данные прежнего субъекта.
+                        if (error != null && schedule == null && !(nonGroupSubject && subjectDataReady)) WithDayEvents(events, s) {
                             Box(
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                                 contentAlignment = Alignment.Center
@@ -595,7 +597,7 @@ fun ScheduleScreen(
                                 DayStatus.Regular -> Unit
                             }
                         } else {
-                            val daySchedule = schedule!!.dayFor(date)
+                            val daySchedule = schedule?.dayFor(date) ?: DaySchedule(s.daysFull[dayIndex], emptyList())
                             val pageWeekType = weekTypeForDate(today, date, weekType, weekCalendarEntries)
                             DayPage(
                                 daySchedule = daySchedule,

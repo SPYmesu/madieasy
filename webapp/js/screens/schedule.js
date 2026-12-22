@@ -91,7 +91,8 @@ export async function renderSchedule() {
     // преподаватель — через subjectLessonsForDate по датам.
     const selectedGroup = isGroup ? { id: subject.id, name: subject.name } : null;
     const subjectTitle = subject.kind === 'teacher' ? subject.displayName : subject.name;
-    const subjectDataReady = () => state.zaochLessons.length > 0 || state.teacherWeek != null;
+    const subjectDataReady = () => state.zaochLessons.length > 0 || state.teacherWeek != null
+        || state.teacherExams.length > 0;
 
     // Берём начало из первой половины строки: у заочных экзаменов время
     // одиночное («16:00»), без диапазона, и parseTimeRange на нём молчит —
@@ -927,12 +928,15 @@ export async function renderSchedule() {
                     ? await loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, subject.extramuralKey)
                     : [];
                 if (Number.isFinite(subject.fullTimeId) && subject.fullTimeName) {
+                    // Сбой недельной сетки не отменяет экзамены: в сессию нужны именно они.
+                    let weekError = null;
                     const [week, exams] = await Promise.all([
-                        api.teacherSchedule(subject.fullTimeId, subject.fullTimeName),
+                        api.teacherSchedule(subject.fullTimeId, subject.fullTimeName).catch(e => { weekError = e; return null; }),
                         api.teacherExams(subject.fullTimeId, subject.fullTimeName).catch(() => null),
                     ]);
-                    state.teacherWeek = week;
                     if (exams) state.teacherExams = exams.exams || [];
+                    if (weekError) throw weekError;
+                    state.teacherWeek = week;
                 }
             }
             state.stale = null;

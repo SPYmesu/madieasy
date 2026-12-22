@@ -234,7 +234,7 @@ class ScheduleViewModel(
 
         viewModelScope.launch {
             // Достаём из кэша тип недели и календарь.
-            _weekType.value = repository.getCachedWeekType()
+            _weekType.value = repository.getCachedWeekTypeFor(madiToday())
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
             val today = madiToday()
             // Календарь точнее, чем простой endpoint, — используем его,
@@ -315,7 +315,7 @@ class ScheduleViewModel(
 
     /** Загруженное раньше остаётся на экране с плашкой, как у очной группы. */
     private fun subjectFailed() {
-        if (_zaochLessons.value.isEmpty() && _teacherWeek.value == null) return
+        if (_zaochLessons.value.isEmpty() && _teacherWeek.value == null && _teacherExams.value.isEmpty()) return
         _staleSince.value = subjectLoadedAt ?: Clock.System.now().toEpochMilliseconds()
     }
 
@@ -344,10 +344,18 @@ class ScheduleViewModel(
             val ftId = subject.fullTimeId
             val ftName = subject.fullTimeName
             if (ftId != null && ftName != null) {
-                _teacherWeek.value = teacherRepository.getSchedule(ftId, ftName)
+                // Сбой недельной сетки не отменяет экзамены: в сессию нужны именно они.
+                var weekError: Exception? = null
+                try {
+                    _teacherWeek.value = teacherRepository.getSchedule(ftId, ftName)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    weekError = e
+                }
                 _teacherExams.value =
                     (teacherRepository.getExamSchedule(ftId, ftName) as? ExamScheduleState.Ready)
                         ?.exams.orEmpty()
+                weekError?.let { throw it }
             } else {
                 _teacherWeek.value = null
                 _teacherExams.value = emptyList()
@@ -525,6 +533,8 @@ class ScheduleViewModel(
     /** Принудительный поход в сеть — за этим скрывается кнопка «Обновить» на тулбаре. */
     fun refresh() {
         refreshJob?.cancel()
+        // До замка: пока первая загрузка держит его, кнопка иначе выглядела бы мёртвой.
+        _isLoading.value = true
         refreshJob = viewModelScope.launch {
             // После первой загрузки субъекта, а не параллельно: её поздний ответ иначе
             // лёг бы поверх обновлённых данных. Субъект читаем уже под замком – загрузка
@@ -539,6 +549,7 @@ class ScheduleViewModel(
                     subject is ScheduleSubject.ExtramuralGroup ->
                         loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name)
                     subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject)
+                    else -> _isLoading.value = false
                 }
             }
         }
