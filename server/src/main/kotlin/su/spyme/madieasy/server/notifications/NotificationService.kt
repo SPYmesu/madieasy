@@ -69,6 +69,10 @@ class NotificationService(
     // минуты, пока он шёл, не попадали ни в одно окно. Дубли отсекает markSent.
     private var lastWindowEnd: Instant? = null
 
+    // Уведомления с потерянным ответом Telegram: повторяем один раз. Пропуск хуже дубля,
+    // но без предела при долгих таймаутах копия уходила бы каждую минуту.
+    private val unclearOnce = mutableSetOf<String>()
+
     fun start(scope: CoroutineScope) = scope.launch {
         while (isActive) {
             val now = Clock.System.now()
@@ -112,7 +116,8 @@ class NotificationService(
                         TelegramBot.SendResult.FORBIDDEN -> io { store.delete(userId) }
                         // Не дошло (лимит, сеть, 5xx): отметку снимаем, и следующий тик
                         // в пределах окна отправит уведомление снова.
-                        TelegramBot.SendResult.FAILED -> {
+                        TelegramBot.SendResult.FAILED, TelegramBot.SendResult.UNCLEAR -> {
+                            if (result == TelegramBot.SendResult.UNCLEAR && !unclearOnce.add("$userId:$occurrenceId")) continue
                             io { store.unmarkSent(userId, occurrenceId) }
                             val before = Instant.fromEpochMilliseconds(n.triggerAtMillis - 1)
                             failedFrom = failedFrom?.let { minOf(it, before) } ?: before
@@ -124,6 +129,7 @@ class NotificationService(
         }
         failedFrom?.let { f -> lastWindowEnd = lastWindowEnd?.let { minOf(it, f) } ?: f }
         if (now.epochSeconds / 60 % 60 == 0L) io { store.cleanupSent() }
+        if (failedFrom == null) unclearOnce.clear()
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }

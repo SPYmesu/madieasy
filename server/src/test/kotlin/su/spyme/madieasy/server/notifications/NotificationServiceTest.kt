@@ -54,11 +54,12 @@ class NotificationServiceTest {
     }
 
     /** Telegram, который отвечает на очередные sendMessage заданными статусами; по умолчанию — 200. */
-    private class FakeTelegram(vararg statuses: HttpStatusCode) {
+    private class FakeTelegram(vararg statuses: HttpStatusCode, lostAnswers: Boolean = false) {
         private val queue = statuses.toMutableList()
         val attempts = CopyOnWriteArrayList<String>()
         val client = HttpClient(MockEngine { request ->
             attempts += request.url.encodedPath
+            if (lostAnswers) throw java.net.SocketTimeoutException("Read timed out")
             val status = synchronized(queue) { queue.removeFirstOrNull() } ?: HttpStatusCode.OK
             val body = if (status == HttpStatusCode.OK) """{"ok":true,"result":{}}"""
             else """{"ok":false,"error_code":${status.value},"description":"x"}"""
@@ -90,6 +91,17 @@ class NotificationServiceTest {
 
         // Прод-цикл тикает раз в минуту: срабатывание 09:25 к этому моменту уже в прошлом.
         service.tick(moscow(9, 26))
+        assertEquals(2, sendCalls(telegram))
+    }
+
+    @Test
+    fun `потерянный ответ Telegram даёт один повтор, а не копию каждую минуту`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        val telegram = FakeTelegram(lostAnswers = true)
+        val service = service(store, telegram)
+
+        for (m in 25..31) service.tick(moscow(9, m))
+
         assertEquals(2, sendCalls(telegram))
     }
 

@@ -105,16 +105,16 @@ class TelegramBot(
             put("parse_mode", JsonPrimitive("HTML"))
             if (replyMarkup != null) put("reply_markup", replyMarkup)
         }
-        var forbidden = false
-        val ok = postJson("sendMessage", body) { code -> forbidden = code == 403 }
-        return when {
-            ok != null -> SendResult.OK
-            forbidden -> SendResult.FORBIDDEN
-            else -> SendResult.FAILED
+        // Ответа с кодом не было: сообщение могло и дойти.
+        var result = SendResult.UNCLEAR
+        val ok = postJson("sendMessage", body) { code ->
+            result = if (code == 403) SendResult.FORBIDDEN else SendResult.FAILED
         }
+        return if (ok != null) SendResult.OK else result
     }
 
-    enum class SendResult { OK, FORBIDDEN, FAILED }
+    /** [FAILED] – точно не доставлено, [UNCLEAR] – ответ потерялся (таймаут, обрыв). */
+    enum class SendResult { OK, FORBIDDEN, FAILED, UNCLEAR }
 
     suspend fun answerInlineQuery(queryId: String, results: JsonElement, cacheTimeSec: Int = 60): Boolean {
         val body = buildJsonObject {
@@ -186,6 +186,8 @@ class TelegramBot(
             // Сообщения исключений клиента несут URL запроса, а в нём токен бота.
             log.warn("Telegram API $method упал с исключением: ${redactTelegramToken(e.message.orEmpty())}")
             outcome = "exception"
+            // Соединения не было – запрос точно не ушёл.
+            if (e is java.net.ConnectException || e is java.net.UnknownHostException) onErrorCode(null)
             return null
         } finally {
             registry.counter("bot_send_total", "method", method, "outcome", outcome).increment()
