@@ -142,6 +142,23 @@ test('прежний id выдали другой группе и её выбр�
     local.clear();
 });
 
+test('перенос отменили, пока грузились записи, – он не применяется', async () => {
+    for (const full of [false, true]) {
+        local.clear();
+        local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
+        const m = await import(`../js/notes-pins.js?cancel${full}`);
+        const { setItem } = localStorage;
+        if (full) localStorage.setItem = (k, v) => { if (k === 'app.ownerMoves') throw new Error('quota'); setItem(k, v); };
+        try {
+            const moving = m.moveOwner('g:1', 'g:9');
+            m.followGroup({ kind: 'group', id: 9, name: '1бИТС1' }, { id: 1, name: '2бИТС1' });
+            await moving;
+        } finally { localStorage.setItem = setItem; }
+        assert.deepEqual(m.eventsAtom.get().map(x => x.owner), ['g:1'], `места нет: ${full}`);
+    }
+    local.clear();
+});
+
 test('правка события из открытого диалога не возвращает его прежнему id группы', async () => {
     const m = await import('../js/notes-pins.js');
     await m.bootNotesPins();
