@@ -246,17 +246,6 @@ class ScheduleViewModel(
             // Достаём из кэша тип недели и календарь.
             setWeekType(repository.getCachedWeekTypeFor(madiToday()))
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
-            val today = madiToday()
-            // Календарь точнее, чем простой endpoint, — используем его,
-            // если он у нас есть.
-            if (_weekCalendar.value.isNotEmpty()) {
-                val calType = repository.getWeekTypeFromCalendar(today, _weekCalendar.value)
-                if (calType != WeekType.UNKNOWN) setWeekType(calType)
-            }
-            // Кэш списка групп — нужен для подсказки о переходе на
-            // следующий курс (year transition).
-            _allGroups.value = repository.getCachedGroups().orEmpty()
-
             // Latest: новый выбор не ждёт, пока догрузится прежний. Так же приходит и новый id той же
             // группы, найденный посреди её загрузки.
             repository.selectedSubjectFlow().collectLatest { subject ->
@@ -297,6 +286,9 @@ class ScheduleViewModel(
                 // То же имя – та же группа под новым id, её пары на экране верные.
                 if (_selectedGroup.value?.name != subject.name) _schedule.value = null
                 val group = Group(subject.id, subject.name)
+                // Список групп – для подсказки о переходе на следующий курс. На первом запуске он
+                // появляется только с выбором группы.
+                _allGroups.value = repository.getCachedGroups().orEmpty()
                 _selectedGroup.value = group
                 loadFromCacheOrFetch(group)
             }
