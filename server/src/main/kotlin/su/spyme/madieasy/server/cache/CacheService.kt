@@ -236,6 +236,11 @@ class CacheService(
         return Entry(value, entry.expiresAtMillis, serializer).also { store[key] = it }
     }
 
+    /** Последнее известное значение по ключу, даже протухшее; null – нет. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> peek(key: String, serializer: KSerializer<T>): T? =
+        synchronized(store) { current(key, serializer)?.value as T? }
+
     fun invalidate(key: String) {
         val removed = synchronized(store) { store.remove(key) != null }
         if (removed) {

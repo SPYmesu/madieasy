@@ -1,7 +1,11 @@
 package su.spyme.madieasy.server.service
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondOk
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.serializer
 import su.spyme.madieasy.data.model.AcademicYearOption
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.CalendarSelectors
@@ -9,15 +13,19 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.SpecialtyOption
 import su.spyme.madieasy.data.model.StudyForm
 import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.offlineMadi
 import su.spyme.madieasy.server.seed
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
 
 // МАДИ в этих тестах недоступен: любой сетевой запрос кончился бы исключением,
 // поэтому пустой ответ доказывает, что запроса не было.
@@ -48,6 +56,23 @@ class MadiServiceTest {
         // Справочник недоступен: безымянный id берём как есть, а имя сверить не с чем.
         assertEquals(Group(1, ""), offlineMadi().currentGroup(1, "#1"))
         assertFailsWith<MadiApiException> { offlineMadi().currentGroup(1, "Z9_MINE") }
+    }
+
+    @Test
+    fun `страница техработ не затирает тип недели, поднятый с диска после перезапуска`() = runBlocking {
+        val file = File.createTempFile("cache", ".json")
+        CacheService(SimpleMeterRegistry()).apply {
+            getOrLoad(weekTypeCacheKey(), 1.hours, serializer()) { WeekType.NUMERATOR }
+            save(file)
+        }
+        // Прошло два часа: запись протухла, сервер перезапустили, МАДИ отвечает заглушкой с кодом 200.
+        val cache = CacheService(SimpleMeterRegistry()) { System.currentTimeMillis() + 2 * 3600 * 1000 }
+        cache.load(file)
+        file.delete()
+        val madi = MadiService(MadiApi(HttpClient(MockEngine { respondOk("<html>Техработы</html>") })), cache, SimpleMeterRegistry())
+
+        assertEquals(WeekType.NUMERATOR, madi.getWeekType())
+        assertEquals(WeekType.NUMERATOR, madi.getWeekType())
     }
 
     @Test
