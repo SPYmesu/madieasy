@@ -61,7 +61,7 @@ private fun ApplicationCall.groupName(): String? = request.queryParameters["name
 fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
     suspend fun scheduleOf(id: Int, name: String?, known: Group? = null) = orSnapshot(
         { (known ?: service.currentGroup(id, name))?.let { service.getSchedule(it) } ?: WeekSchedule(days = emptyList()) },
-        { it.scheduleOf(id, name, service) },
+        { it.scheduleOf(id, known?.name?.ifEmpty { null } ?: name, service) },
         rooms,
     )
 
