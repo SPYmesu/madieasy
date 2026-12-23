@@ -142,19 +142,22 @@ test('прежний id выдали другой группе и её выбр�
     local.clear();
 });
 
-test('перенос отменили, пока грузились записи, – он не применяется', async () => {
+test('пока грузились записи, выбрали прежний id: своя группа забирает их обратно, чужая – нет', async () => {
     for (const full of [false, true]) {
-        local.clear();
-        local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
-        const m = await import(`../js/notes-pins.js?cancel${full}`);
-        const { setItem } = localStorage;
-        if (full) localStorage.setItem = (k, v) => { if (k === 'app.ownerMoves') throw new Error('quota'); setItem(k, v); };
-        try {
-            const moving = m.moveOwner('g:1', 'g:9');
-            m.followGroup({ kind: 'group', id: 9, name: '1бИТС1' }, { id: 1, name: '2бИТС1' });
-            await moving;
-        } finally { localStorage.setItem = setItem; }
-        assert.deepEqual(m.eventsAtom.get().map(x => x.owner), ['g:1'], `места нет: ${full}`);
+        for (const [name, expected] of [['1бИТС1', 'g:1'], ['2бИТС1', 'g:9']]) {
+            local.clear();
+            local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
+            const m = await import(`../js/notes-pins.js?back${full}${expected}`);
+            const { setItem } = localStorage;
+            if (full) localStorage.setItem = (k, v) => { if (k === 'app.ownerMoves') throw new Error('quota'); setItem(k, v); };
+            try {
+                const moving = m.moveOwner('g:1', 'g:9');
+                m.followGroup({ kind: 'group', id: 9, name: '1бИТС1' }, { id: 1, name });
+                await moving;
+                await new Promise(done => setTimeout(done));
+            } finally { localStorage.setItem = setItem; }
+            assert.deepEqual(m.eventsAtom.get().map(x => x.owner), [expected], `${name}, места нет: ${full}`);
+        }
     }
     local.clear();
 });
@@ -165,8 +168,6 @@ test('прежний id выдали другой группе: её запис�
     await m.moveOwner('g:1', 'g:9');
     const note = { owner: 'g:9', subject: 'A', dayOfWeek: 1, date: '', text: 'своя' };
     await m.saveNote(note);
-    // Просмотр подтвердил id по списку групп, выбор не менялся.
-    m.followGroup(null, { id: 1, name: '2бИТС1' });
     await m.saveNote({ ...note, owner: 'g:1', text: 'чужая' });
     const next = await import('../js/notes-pins.js?viewed2');
     await next.bootNotesPins();
@@ -204,6 +205,43 @@ test('запись, начатая до смены id и ждавшая загр
     local.clear();
 });
 
+test('перенос начался, пока правка и удаление ждали загрузки, – прежняя запись заменяется и удаляется', async () => {
+    const note = { owner: 'g:1', subject: 'A', dayOfWeek: 1, date: '', text: 'было' };
+    const pinned = { ...pin(100_000, 'A'), owner: 'g:1' };
+    const run = async (name, action) => {
+        local.clear();
+        local.set('app.lessonNotes', JSON.stringify([note]));
+        local.set('app.lessonPins', JSON.stringify([pinned]));
+        const m = await import(`../js/notes-pins.js?race${name}`);
+        await Promise.all([action(m), m.moveOwner('g:1', 'g:9')]);
+        return m;
+    };
+    let m = await run('save', x => x.saveNote({ ...note, text: 'стало', date: '2026-12-23' }, note));
+    assert.deepEqual(m.notesAtom.get().map(n => [n.owner, n.text]), [['g:9', 'стало']]);
+    m = await run('delete', x => x.deleteNote(note));
+    assert.deepEqual(m.notesAtom.get(), []);
+    m = await run('pin', x => x.pinLesson({ ...pinned, pinnedSubject: 'B' }));
+    assert.deepEqual(m.pinsAtom.get().map(p => [p.owner, p.pinnedSubject]), [['g:9', 'B']]);
+    m = await run('unpin', x => x.unpinLesson(100_000, 1, pinned.timeSlot, 'g:1'));
+    assert.deepEqual(m.pinsAtom.get(), []);
+    local.clear();
+});
+
+test('перенос не записался, а под прежним id уже пишут, – старое переезжает, новое остаётся', async () => {
+    local.clear();
+    local.set('app.lessonNotes', JSON.stringify([{ owner: 'g:1', subject: 'A' }]));
+    const m = await import('../js/notes-pins.js?both1');
+    const { setItem } = localStorage;
+    localStorage.setItem = (k, v) => { if (k.startsWith('app.lessonNotes')) throw new Error('quota'); setItem(k, v); };
+    try { await m.moveOwner('g:1', 'g:9'); } finally { localStorage.setItem = setItem; }
+    await saves.pins(m);
+    const next = await import('../js/notes-pins.js?both2');
+    await next.bootNotesPins();
+    assert.deepEqual(next.notesAtom.get().map(n => n.owner), ['g:9']);
+    assert.deepEqual(next.pinsAtom.get().map(p => p.owner), ['g:1']);
+    local.clear();
+});
+
 test('followGroup сообщает, что перенос негде запомнить', async () => {
     local.clear();
     const m = await import('../js/notes-pins.js?told');
@@ -223,7 +261,7 @@ test('правка события из открытого диалога не в
     m.eventsAtom.set([event]);
     await m.moveOwner('g:1', 'g:9');
     await m.saveEvent({ ...event, text: 'стало' });
-    assert.deepEqual(m.eventsAtom.get(), [{ owner: 'g:9', id: 5, text: 'стало' }]);
+    assert.deepEqual(m.eventsAtom.get().map(e => [e.owner, e.id, e.text]), [['g:9', 5, 'стало']]);
 });
 
 test('записи идут за группой только при том же имени и новом id', async () => {
