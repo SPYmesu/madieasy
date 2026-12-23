@@ -49,6 +49,38 @@ test('запись при мёртвом облаке переживает сл�
     assert.equal(await s2.store.get('sel'), 'from-other-device');
 });
 
+test('страницу закрыли между отметкой и зеркалом – дошедший до облака документ не удаляется', async () => {
+    cloudData.clear();
+    local.clear();
+    const s1 = await session('lost1');
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    // Облако запись приняло, ответ потерялся.
+    cs.setItem = (k, v, cb) => { cloudData.set(k, v); cb(k.endsWith('.n') ? 'fail' : null, true); };
+    await s1.store.setJson('lost', [1]);
+    cs.setItem = setItem;
+    for (const k of [...local.keys()]) if (k.startsWith('lost')) local.delete(k);
+
+    assert.deepEqual(await (await session('lost2')).store.getJson('lost'), [1]);
+    assert.equal(cloudData.get('lost.0'), '[1]');
+});
+
+test('другое устройство переключило заголовок во время короткой записи – читается записанное последним', async () => {
+    cloudData.clear();
+    local.clear();
+    const { store } = await session('head1');
+    await store.setJson('head', [1]);
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    cs.setItem = (k, v, cb) => {
+        if (k === 'head.0') cloudData.set('head.n', '2/x/abcdefghijkl');
+        setItem(k, v, cb);
+    };
+    try { await store.setJson('head', [2]); } finally { cs.setItem = setItem; }
+    local.clear();
+    assert.deepEqual(await (await session('head2')).store.getJson('head'), [2]);
+});
+
 test('удаление при мёртвом облаке не воскресает из облака', async () => {
     cloudData.set('note', 'x');
     local.set('note', 'x');
