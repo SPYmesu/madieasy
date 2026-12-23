@@ -106,7 +106,7 @@ object IcsExporter {
                 schedule.lessonsOn(date, weekType).forEach { lesson ->
                     val (from, to) = lessonMinutes(lesson.time) ?: return@forEach
                     // Индекс считается только среди пар с тем же началом: удаление
-                    // более ранней пары не меняет UID следующих. До 1.1.3 индекс шёл по всему дню,
+                    // более ранней пары не меняет UID следующих. До 1.1.3 включительно индекс шёл по всему дню,
                     // и повторный импорт поверх такого файла даст дубли – разрыв принят осознанно.
                     val index = sameStart[from] ?: 0
                     sameStart[from] = index + 1
