@@ -10,7 +10,7 @@ import {
     formatDateDot, dateFromIso, isoDate, dayMonth, hhmm, plusYear,
     madiNow,
 } from '../dateutil.js';
-import { store, CACHE_KEYS } from '../cache.js';
+import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
 import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
@@ -968,9 +968,10 @@ export async function renderSchedule() {
     // Складываем то, что показываем, чтобы следующий заход начался
     // мгновенно и пережил отсутствие сети. Запись не ждём.
     function cacheSchedule() {
-        if (!isGroup || viewOnly || !(state.schedule?.days || []).length) return;
+        if (!isGroup || viewOnly || unnamed() || !(state.schedule?.days || []).length) return;
         store.setJson(CACHE_KEYS.schedule, {
             groupId: selectedGroup.id,
+            groupName: selectedGroup.name,
             schedule: state.schedule,
             weekType: state.weekType,
             weekCalendar: state.weekCalendar,
@@ -1044,10 +1045,8 @@ export async function renderSchedule() {
         // расписание за кэш не считаем: обычно оно осталось от мёртвого
         // id группы, и чинит его только поход в сеть.
         // Кэш хранит расписание своей группы – у чужой его нет.
-        const cachedSchedule = viewOnly ? null : await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
-        const hasUsableCache = !!cachedSchedule
-            && cachedSchedule.groupId === selectedGroup.id
-            && (cachedSchedule.schedule?.days || []).length > 0;
+        const cachedSchedule = viewOnly ? null : await cachedScheduleOf(selectedGroup);
+        const hasUsableCache = (cachedSchedule?.schedule?.days || []).length > 0;
         if (hasUsableCache) {
             state.schedule = cachedSchedule.schedule;
             state.weekCalendar = cachedSchedule.weekCalendar || [];
@@ -1062,16 +1061,15 @@ export async function renderSchedule() {
 
         let groupsError = null;
         // Сбой экзаменов не прячет и не стирает из кэша уже известные – как в мобилке.
-        const ownCache = cachedSchedule?.groupId === selectedGroup.id ? cachedSchedule : null;
-        const keptExams = state.examState || ownCache?.examState || null;
-        examsAt ||= ownCache?.examsAt || ownCache?.cachedAt || 0;
+        const keptExams = state.examState || cachedSchedule?.examState || null;
+        examsAt ||= cachedSchedule?.examsAt || cachedSchedule?.cachedAt || 0;
         let examsError = null;
         try {
             const [schedule, weekType, weekCalendar, examState, allGroups] = await Promise.all([
-                api.schedule(selectedGroup.id),
+                api.schedule(selectedGroup),
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
-                api.exams(selectedGroup.id).catch(e => { examsError = e; return keptExams; }),
+                api.exams(selectedGroup).catch(e => { examsError = e; return keptExams; }),
                 // Имя группы из ссылки – сразу, даже если само расписание не загрузится.
                 api.groups().then(groups => { applyLinkName(groups); return groups; })
                     .catch(e => {
@@ -1085,10 +1083,7 @@ export async function renderSchedule() {
             if (disposed) return;
             // Пусто и без справочника не отличить «нет такой группы» от сбоя МАДИ – это сбой.
             if (viewOnly && groupsError && !(schedule?.days || []).length) throw groupsError;
-            // Id уже отдали другой группе: её пары – не наши. Как при пустом ответе, ниже найдём
-            // свою группу по имени.
-            const reassigned = (allGroups || []).some(g => g.id === selectedGroup.id && g.name !== selectedGroup.name);
-            const picked = freshOrCachedSchedule(reassigned ? { days: [] } : schedule, cachedSchedule, selectedGroup.id);
+            const picked = freshOrCachedSchedule(schedule, cachedSchedule);
             state.schedule = picked.schedule;
             // Порядок важен и повторяет ScheduleViewModel.refreshFromNetwork:
             // UNKNOWN от эндпоинта не затирает уже известное (например, из
@@ -1103,9 +1098,11 @@ export async function renderSchedule() {
             const calendarWeekType = weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar);
             if (calendarWeekType !== 'UNKNOWN') state.weekType = calendarWeekType;
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
-            state.examState = reassigned ? keptExams : examState;
+            // Группы нет в справочнике: пары остались из кэша, и экзамены тоже, а не «нет данных».
+            const keepExams = !!picked.stale && !!keptExams && (examState?.type || '').endsWith('NoData');
+            state.examState = keepExams ? keptExams : examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
-            if (!examsError && !reassigned) examsAt = Date.now();
+            if (!examsError && !keepExams) examsAt = Date.now();
             state.stale = picked.stale || examsStale(examsError);
             loadedAt = Date.now();
             // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
@@ -1138,36 +1135,16 @@ export async function renderSchedule() {
         }
         if (disposed) return;
 
-        // МАДИ каждый учебный год заводит группы заново: id меняются все
-        // разом, а на прошлогодний id отдаёт пустую таблицу, а не ошибку.
-        // Сохранённый id мог протухнуть — ищем свою группу по имени в
-        // свежем списке, иначе человек видит «нет занятий».
-        // Кэш при пустом ответе остаётся на экране, но это тоже повод проверить id.
+        // МАДИ каждый учебный год заводит группы заново, и id меняются. Расписание сервер нашёл
+        // по имени – здесь запоминаем новый id.
         // Выбор мог смениться без перерисовки (опоздавшее облако) – чужой не перебиваем.
         const own = appState.selectedSubject.get();
-        const stillOwn = own?.kind === 'group' && own.id === selectedGroup.id;
-        if (!viewOnly && stillOwn && (!(state.schedule?.days || []).length || state.stale)) {
-            const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
-            if (fresh && fresh.id !== selectedGroup.id) {
-                selectedGroup.id = fresh.id;
-                appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
-                const renewed = await api.schedule(fresh.id).catch(() => null);
-                if (renewed) {
-                    state.schedule = renewed;
-                    if (renewed.days?.length) state.stale = null;
-                }
-                examsError = null;
-                state.examState = await api.exams(fresh.id).catch(e => { examsError = e; return state.examState; });
-                // Экран сняли – его кэш и автонастройка легли бы поверх новой группы.
-                if (disposed) return;
-                if (!examsError) examsAt = Date.now();
-                state.stale ||= examsStale(examsError);
-                // Кэш перезаписываем под новый id — иначе следующий холодный
-                // старт снова начнётся с сети, а старая запись останется мусором.
-                // Без новых пар не трогаем: прежний кэш выглядел бы сегодняшним.
-                if (renewed?.days?.length) cacheSchedule();
+        if (!viewOnly && own?.kind === 'group' && own.id === selectedGroup.id && own.name === selectedGroup.name) {
+            const same = state.allGroups.filter(g => g.name === own.name);
+            if (same.length && !same.some(g => g.id === own.id)) {
+                selectedGroup.id = same[0].id;
+                appState.selectedSubject.set({ kind: 'group', id: same[0].id, name: own.name });
                 noteLoad();
-                refresh();
             }
         }
 
@@ -1190,14 +1167,18 @@ export async function renderSchedule() {
     async function autoSetup() {
         // Группу из ссылки настраиваем, когда узнали её имя (applyLinkName).
         if (viewOnly || unnamed() || autoSetupTriedFor === selectedGroup.name) return;
-        autoSetupTriedFor = selectedGroup.name;
+        const name = selectedGroup.name;
+        autoSetupTriedFor = name;
+        const isCurrent = () => appState.selectedGroup.get()?.name === name;
 
         const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
-        const groupChanged = builtForGroup !== selectedGroup.name;
+        if (!isCurrent()) return;
+        const groupChanged = builtForGroup !== name;
         if (groupChanged || !hasUsefulCalendar(state.academicCalendar)) {
             if (state.academicCalendar) await store.remove(CACHE_KEYS.calendar);
             state.academicCalendar = null;
-            tryAutoSetupCalendar(selectedGroup.name).then(async (ok) => {
+            tryAutoSetupCalendar(name, isCurrent).then(async (ok) => {
+                if (!isCurrent()) return;
                 reportAutoSetup('calendar', ok);
                 if (!ok) return;
                 const fresh = await store.getJson(CACHE_KEYS.calendar, null);
@@ -1209,11 +1190,13 @@ export async function renderSchedule() {
         // Авто-настройка учебного плана идёт параллельно; обратной связи в UI не нужно, потому что
         // экран учебного плана читает из CloudStorage напрямую.
         const cachedCur = await store.getJson(CACHE_KEYS.curriculum, null);
+        if (!isCurrent()) return;
         if (groupChanged || !hasUsefulCurriculum(cachedCur?.curriculum)) {
             if (cachedCur) await store.remove(CACHE_KEYS.curriculum);
-            tryAutoSetupCurriculum(selectedGroup.name).then(ok => reportAutoSetup('curriculum', ok));
+            tryAutoSetupCurriculum(name, isCurrent)
+                .then(ok => { if (isCurrent()) reportAutoSetup('curriculum', ok); });
         }
-        await store.setJson(AUTO_SETUP_GROUP_KEY, selectedGroup.name);
+        await store.setJson(AUTO_SETUP_GROUP_KEY, name);
     }
 
     // Зеркало reportAutoSetup из ScheduleViewModel: без него в дашборде

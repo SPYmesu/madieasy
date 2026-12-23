@@ -59,8 +59,9 @@ async function request(path, { method = 'GET', body, query, headers } = {}) {
 export const api = {
     // Расписание и группы
     groups:          ()        => request('/api/groups'),
-    schedule:        (gid)     => request(`/api/groups/${gid}/schedule`),
-    exams:           (gid)     => request(`/api/groups/${gid}/exams`),
+    // Группа – целиком: прежний id МАДИ отдаёт другой группе, и нынешний сервер находит по имени.
+    schedule:        ({ id, name }) => request(`/api/groups/${id}/schedule`, { query: { name } }),
+    exams:           ({ id, name }) => request(`/api/groups/${id}/exams`, { query: { name } }),
     // selection — выбор учебного графика: по нему сервер пропускает праздники
     // и выгружает до конца теории.
     scheduleIcsUrl:  (gid, n, selection) => `/api/groups/${gid}/schedule.ics?` +

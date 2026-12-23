@@ -20,10 +20,13 @@ import {
 } from './year-transition.js';
 import { madiNow } from './dateutil.js';
 
-/** Кладёт календарь группы в кэш; false – не нашёлся. */
-export async function tryAutoSetupCalendar(groupName) {
+/**
+ * Кладёт календарь группы в кэш; false – не нашёлся. Кэш один на всех: пока искали, группу могли
+ * сменить, и `isCurrent` не даёт записать прежнюю поверх новой.
+ */
+export async function tryAutoSetupCalendar(groupName, isCurrent) {
     const found = await findCalendar(groupName);
-    if (!found) return false;
+    if (!found || !isCurrent()) return false;
     await store.setJson(CACHE_KEYS.calendar, { ...found, cachedAt: Date.now() });
     return true;
 }
@@ -81,7 +84,7 @@ export async function findCalendar(groupName) {
     return null;
 }
 
-export async function tryAutoSetupCurriculum(groupName) {
+export async function tryAutoSetupCurriculum(groupName, isCurrent) {
     const D = (s) => window.__push?.('cur-auto: ' + s);
     const info = parseGroupName(groupName);
     if (!info) return false;
@@ -118,6 +121,7 @@ export async function tryAutoSetupCurriculum(groupName) {
                 crsNo: course.id,
                 crsSem: course.displayName,
             });
+            if (!isCurrent()) return false;
             await store.setJson(CACHE_KEYS.curriculum, {
                 selection: { levelId, yearId: year.id, formId, specialtyId: specialty.id, crsNo: course.id, crsSem: course.displayName },
                 curriculum,

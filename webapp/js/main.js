@@ -405,19 +405,22 @@ function healPlaceholderGroup(fromUrl) {
     api.groups().then(groups => {
         // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
         if (appState.selectedSubject.get() !== subj) return;
-        // Имя известно – проверяем только, есть ли ещё такая группа: её id мог достаться другой.
-        // Новый id своей группы подставит экран расписания.
+        // Имя известно – группа та, что под ним: её id мог смениться и достаться другой.
         const unnamed = subj.name.startsWith('#');
-        const found = groups.find(g => (unnamed ? g.id === subj.id : g.name === subj.name));
+        const same = groups.filter(g => (unnamed ? g.id === subj.id : g.name === subj.name));
+        const found = same.find(g => g.id === subj.id) || same[0];
         if (found?.name) {
-            if (unnamed) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
-        } else {
-            appState.selectedSubject.set(null);
-            // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
-            // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
-            // Путь – как его видит роутер: в Telegram хэш занят `#tgWebAppData=…`, это тоже корень.
-            if (['/', '/schedule'].includes(parseHash().path)) navigate('#/groups');
+            if (found.id !== subj.id || found.name !== subj.name) {
+                appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
+            }
+            return;
         }
+        // Известную группу не сбрасываем: при сбое МАДИ список бывает неполным.
+        if (unnamed) appState.selectedSubject.set(null);
+        // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
+        // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
+        // Путь – как его видит роутер: в Telegram хэш занят `#tgWebAppData=…`, это тоже корень.
+        if (['/', '/schedule'].includes(parseHash().path)) navigate('#/groups');
     }).catch(() => {});
 }
 

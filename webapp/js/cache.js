@@ -490,6 +490,15 @@ export const store = {
 };
 
 /**
+ * Сохранённое расписание группы `group` или null. Узнаём её по имени: прежний id мог достаться
+ * другой группе. В записях прежних версий имени нет – только id.
+ */
+export async function cachedScheduleOf(group) {
+    const c = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
+    return c && group && (c.groupName ? c.groupName === group.name : c.groupId === group.id) ? c : null;
+}
+
+/**
  * Первый же таймаут/сбой облака помечает его мёртвым на всю сессию —
  * дальше сразу идём в localStorage, чтобы не ждать таймаут на каждом
  * последующем вызове.

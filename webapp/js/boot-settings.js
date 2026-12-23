@@ -1,5 +1,5 @@
 /** Старт webapp: сохранённые настройки и выбранный субъект. */
-import { store, CACHE_KEYS } from './cache.js';
+import { store } from './cache.js';
 
 const STORE_KEYS = {
     settings: 'app.settings',
@@ -139,10 +139,6 @@ export async function bootSettings(appState) {
         else   store.remove(STORE_KEYS.customColors);
     });
     onChange(appState.selectedSubject, (v, previous) => {
-        // Другой группе достался id прежней: расписание в кэше записано под этим id.
-        // `#<id>` – та же группа до ответа справочника.
-        if (v?.kind === 'group' && previous?.id === v.id && previous.name !== v.name
-            && !previous.name.startsWith('#')) store.remove(CACHE_KEYS.schedule);
         if (v) saveSubject(v, store.getMark(REMOVED_KEY));
         else removeSubject(previous);
     });

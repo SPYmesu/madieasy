@@ -10,7 +10,7 @@ import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
 import { appState } from '../main.js';
 import { icons } from '../icons.js';
-import { store, CACHE_KEYS } from '../cache.js';
+import { cachedScheduleOf } from '../cache.js';
 import {
     todayLocal, dayIndex, findDaySchedule, shouldShowLesson, weekTypeForDate,
     fallbackWeekType, currentMinutes, parseTimeRange,
@@ -135,13 +135,13 @@ async function lessonForRoute() {
     const group = appState.selectedGroup.get();
     if (!group) return null;
     try {
-        const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
-        let schedule = cached?.groupId === group.id ? cached.schedule : null;
-        let weekType = cached?.groupId === group.id ? cached.weekType : 'UNKNOWN';
-        let weekCalendar = cached?.groupId === group.id ? cached.weekCalendar : [];
+        const cached = await cachedScheduleOf(group);
+        let schedule = cached?.schedule;
+        let weekType = cached ? cached.weekType : 'UNKNOWN';
+        let weekCalendar = cached ? cached.weekCalendar : [];
         if (!schedule) {
             const [fresh, wt, wc] = await Promise.all([
-                api.schedule(group.id),
+                api.schedule(group),
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
             ]);

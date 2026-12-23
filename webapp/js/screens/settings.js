@@ -13,7 +13,7 @@ import { notificationsAvailable, loadNotificationSettings, saveNotificationSetti
 import { openBugReportDialog } from '../bug-report.js';
 import { isTabRoot, centerInfo, openCenterActionSheet } from '../tab-bar.js';
 import { subjectDisplayName } from '../subject.js';
-import { store, CACHE_KEYS } from '../cache.js';
+import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
 import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth, madiNow } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
@@ -69,7 +69,7 @@ export async function renderSettings() {
     const [cachedCalendar, cachedCurriculum, cachedSchedule, theme] = await Promise.all([
         store.getJson(CACHE_KEYS.calendar, null).catch(() => null),
         store.getJson(CACHE_KEYS.curriculum, null).catch(() => null),
-        store.getJson(CACHE_KEYS.schedule, null).catch(() => null),
+        cachedScheduleOf(appState.selectedGroup.get()),
         loadTheme(),
     ]);
     // Состояние сессии, графика и плана видно сразу под пунктом — без захода внутрь.
