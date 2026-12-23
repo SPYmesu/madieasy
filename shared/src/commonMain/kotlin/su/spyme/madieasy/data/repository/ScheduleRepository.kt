@@ -43,7 +43,6 @@ class ScheduleRepository(
         private val CACHED_GROUPS_AT = longPreferencesKey("cached_groups_at")
         // Столько же, сколько сервер держит список групп в своём кэше.
         private const val GROUPS_TTL_MILLIS = 12L * 60 * 60 * 1000
-        private const val RESERVE_GROUPS_TTL_MILLIS = 30L * 60 * 1000
         private val CACHED_WEEK_TYPE = stringPreferencesKey("cached_week_type")
         // Московский день записи типа недели: тип относится к той неделе, а не к сегодняшней.
         private val CACHED_WEEK_TYPE_DAY = longPreferencesKey("cached_week_type_day")
@@ -98,13 +97,13 @@ class ScheduleRepository(
         return dataStore.data.first().decode<List<Group>>(CACHED_GROUPS)
     }
 
-    // Список резервного сервера и когда получен. Сохранённый от МАДИ он не заменяет, но без него
-    // тот, у кого МАДИ не открывается, качал бы список при каждом обращении.
+    // Список резервного сервера. Сохранённый от МАДИ он не заменяет, но без него тот, у кого МАДИ
+    // не открывается, качал бы список при каждом обращении. Годится, только пока и расписание берётся
+    // оттуда: там группу находят по имени, а у МАДИ – по id, и его надо сверить.
     @Volatile
-    private var reserveGroups: Pair<Long, List<Group>>? = null
+    private var reserveGroups: List<Group>? = null
 
-    private fun recentReserveGroups(): List<Group>? =
-        reserveGroups?.takeIf { nowMillis() - it.first < RESERVE_GROUPS_TTL_MILLIS }?.second
+    private fun recentReserveGroups(): List<Group>? = reserveGroups?.takeIf { reserve?.skipsMadi == true }
 
     suspend fun refreshGroups(): List<Group> {
         var fromMadi = false
@@ -119,7 +118,7 @@ class ScheduleRepository(
             if (fromMadi || it[CACHED_GROUPS_AT] == null) it[CACHED_GROUPS] = repoJson.encodeToString(groups)
             if (fromMadi) it[CACHED_GROUPS_AT] = nowMillis()
         }
-        reserveGroups = if (fromMadi) null else nowMillis() to groups
+        reserveGroups = if (fromMadi) null else groups
         return groups
     }
 

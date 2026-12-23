@@ -43,13 +43,16 @@ class ReserveApi(
 
     private var retryMadiAt = 0L
 
+    /** МАДИ недавно не ответил: запросы пока идут сразу сюда. */
+    val skipsMadi: Boolean get() = now() < retryMadiAt
+
     /**
      * [madi] — запрос к МАДИ с разбором, [reserve] — то же с нашего сервера. На резерв
      * переходим только при сетевом сбое или 5xx у МАДИ. Резерв тоже не ответил —
      * наверх уходит ошибка МАДИ: её текст и показывает экран.
      */
     suspend fun <T> madiOr(reserve: suspend ReserveApi.() -> T, madi: suspend () -> T): T {
-        if (now() < retryMadiAt) {
+        if (skipsMadi) {
             try {
                 return reserve()
             } catch (e: CancellationException) {

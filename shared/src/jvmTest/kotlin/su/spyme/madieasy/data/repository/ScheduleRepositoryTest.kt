@@ -278,6 +278,36 @@ class ScheduleRepositoryTest {
     }
 
     @Test
+    fun idIsCheckedAgainOnceMadiIsBack() = runBlocking {
+        TestStore().use { store ->
+            store.putGroups("""[{"id":1,"name":"1бАБ1"}]""", at = 1)
+            var madiUp = false
+            var time = 1_000L
+            val asked = mutableListOf<Int>()
+            val madi = MadiApi(HttpClient(MockEngine { request ->
+                val id = Regex("gp_id=(\\d+)").find(request.body.toByteArray().decodeToString())?.groupValues?.get(1)
+                if (!madiUp) return@MockEngine respondError(HttpStatusCode.BadGateway)
+                id?.let { asked += it.toInt() }
+                respondOk(if (id == null) """<li value="1">2бВВ2</li><li value="9">1бАБ1</li>""" else "<table></table>")
+            }))
+            val reserve = ReserveApi(
+                HttpClient(MockEngine { respond("""[{"id":1,"name":"1бАБ1"}]""", headers = headersOf(HttpHeaders.ContentType, "application/json")) }),
+                "https://reserve.test",
+            ) { time }
+            val repo = ScheduleRepository(madi, store.dataStore, reserve)
+            repo.saveSelectedGroup(groupA)
+            repo.getGroups()
+
+            madiUp = true
+            time += ReserveApi.MADI_RETRY_MS
+            repo.refreshSchedule(groupA)
+
+            assertEquals(Group(9, groupA.name), repo.getSelectedGroup())
+            assertEquals(setOf(9), asked.toSet())
+        }
+    }
+
+    @Test
     fun cacheIsWrittenForSelectedGroupOnPlainRefresh() = runBlocking {
         TestStore().use { store ->
             val repo = newRepo(store)
