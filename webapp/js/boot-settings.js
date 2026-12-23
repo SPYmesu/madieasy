@@ -84,7 +84,7 @@ export async function bootSettings(appState) {
     if (s) appState.settings.set(s);
     if (cc) appState.customColors.set(cc);
 
-    // Субъект. Если его ещё нет — миграция со старой модели
+    // Субъект. Если его ещё нет – миграция со старой модели
     // (selectedGroup + educationForm/zaochSelection).
     let subject = saved;
     // Удаление прервали. Выбор тот же – не показываем, но и не удаляем: в облаке к этому мигу

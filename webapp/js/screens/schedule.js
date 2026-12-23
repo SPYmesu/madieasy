@@ -1132,7 +1132,9 @@ export async function renderSchedule() {
             // Свежие экзамены в нём всё же обновляем.
             if (!picked.stale) cacheSchedule();
             else if (cachedSchedule && !examsError && !keepExams) {
-                store.setJson(CACHE_KEYS.schedule, { ...cachedSchedule, examState, examsAt }).catch(() => {});
+                // Поверх сохранённого сейчас: другая вкладка могла записать и пары новее, и другую группу.
+                store.updateJson(CACHE_KEYS.schedule, (saved = cachedSchedule) => (saved.groupId === cachedSchedule.groupId
+                    && saved.groupName === cachedSchedule.groupName ? { ...saved, examState, examsAt } : saved)).catch(() => {});
             }
             // Id из ссылки, которого нет в справочнике и с пустым расписанием, не показываем –
             // возвращаем свою группу. Справочник не ответил – имя спросим ещё раз.
@@ -1185,7 +1187,7 @@ export async function renderSchedule() {
 
     // Авто-настройка при первом запуске: если кэша календаря/учебного плана ещё нет,
     // пытаемся вывести его из имени группы (та же логика, что у мобильного
-    // CalendarRepository.tryAutoSetup). Работает в фоне — когда
+    // CalendarRepository.tryAutoSetup). Работает в фоне – когда
     // удаётся, перечитываем из store и перерисовываем, чтобы статусные страницы (каникулы
     // / сессия / практика) начали показываться без участия пользователя.
     //
@@ -1209,6 +1211,9 @@ export async function renderSchedule() {
         const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
         if (!isCurrent()) return;
         const groupChanged = builtForGroup !== name;
+        // Прервут посередине – план и график останутся ничьими, и следующий заход соберёт их заново.
+        if (groupChanged) await store.setJson(AUTO_SETUP_GROUP_KEY, '');
+        if (!isCurrent()) return;
         if (groupChanged || !hasUsefulCalendar(state.academicCalendar)) {
             if (state.academicCalendar) await store.remove(CACHE_KEYS.calendar);
             state.academicCalendar = null;
@@ -1231,7 +1236,7 @@ export async function renderSchedule() {
             tryAutoSetupCurriculum(name, isCurrent)
                 .then(ok => { if (isCurrent()) reportAutoSetup('curriculum', ok); });
         }
-        await store.setJson(AUTO_SETUP_GROUP_KEY, name);
+        if (isCurrent()) await store.setJson(AUTO_SETUP_GROUP_KEY, name);
     }
 
     // Зеркало reportAutoSetup из ScheduleViewModel: без него в дашборде
@@ -1359,6 +1364,8 @@ export async function renderSchedule() {
     bootNotesPins().then(() => refillPagerSlots());
     const unsubNotes = notesAtom.subscribe(() => refillPagerSlots());
     const unsubEvents = eventsAtom.subscribe(() => refillPagerSlots());
+    // Справочник пришёл проверке при старте, а здешний запрос мог и не дойти.
+    const unsubGroups = appState.linkGroups.subscribe(applyLinkName);
     const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });
 
     let detachPullRefresh = null;
@@ -1371,7 +1378,7 @@ export async function renderSchedule() {
     screen.dispose = () => {
         disposed = true;
         clearInterval(tick);
-        unsubNotes(); unsubPins(); unsubEvents();
+        unsubNotes(); unsubPins(); unsubEvents(); unsubGroups();
         detachPullRefresh?.();
         snow?.dispose();
     };

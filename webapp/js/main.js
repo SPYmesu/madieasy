@@ -68,6 +68,8 @@ export const appState = {
     // видны снова, когда её откроют. Заочная группа из ссылки – `{ kind: 'extramural', name, view: true }`.
     // Сбрасывается при уходе с расписания. Не сохраняется.
     viewSubject:     atom(null),
+    // Справочник групп, по которому открытое расписание исправляет группу из ссылки. Не сохраняется.
+    linkGroups:      atom(null),
 };
 
 // Палитра приложения, когда webapp открыт в его WebView (`palette=`): экран
@@ -421,7 +423,7 @@ function healPlaceholderGroup(fromUrl) {
         const shown = ['/', '/schedule'].includes(parseHash().path) && !appState.viewSubject.get();
         if (found?.name) {
             // Открытое расписание перестроит себя само (applyLinkName): оно знает выбранный день.
-            if (unnamed && shown && linkMissed(subj, found)) return;
+            if (unnamed && shown && linkMissed(subj, found)) return appState.linkGroups.set(groups);
             if (found.id !== subj.id || found.name !== subj.name) {
                 appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
             }
