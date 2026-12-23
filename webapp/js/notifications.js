@@ -8,6 +8,7 @@ import { api } from './api.js';
 import { appState } from './main.js';
 import { telegramInitData } from './platform.js';
 import { store, CACHE_KEYS } from './cache.js';
+import { AUTO_SETUP_GROUP_KEY } from './auto-setup.js';
 
 export const DEFAULT_NOTIFICATION_SETTINGS = {
     firstLessonEnabled: false, firstLessonMinutes: 30,
@@ -33,25 +34,31 @@ export async function loadNotificationSettings() {
 export async function saveNotificationSettings(settings) {
     const group = appState.selectedGroup.get();
     if (!group) return;
-    const cached = await store.getJson(CACHE_KEYS.calendar, null).catch(() => null);
+    const [cached, builtFor] = await Promise.all([CACHE_KEYS.calendar, AUTO_SETUP_GROUP_KEY]
+        .map(key => store.getJson(key, null).catch(() => null)));
     await api.notifications.put(telegramInitData(), {
         settings,
         group: { id: group.id, name: group.linkName || group.name },
-        calendar: cached?.selection || null,
+        // Сразу после смены группы в кэше ещё график прежней: свой придёт с автонастройкой.
+        calendar: (builtFor === group.name && cached?.selection) || null,
     });
 }
 
-/**
- * При запуске и смене группы переносит включённые уведомления на текущую
- * группу и её учебный график — иначе бот слал бы пары прежней группы.
- */
-export function startNotificationSync() {
+let syncing = Promise.resolve();
+
+/** Переносит включённые уведомления на текущую группу и её учебный график. По очереди: последний вызов – последний и на сервере. */
+export function syncNotifications() {
     if (!telegramInitData()) return;
-    appState.selectedGroup.subscribe(async (group) => {
-        if (!group) return;
+    syncing = syncing.then(async () => {
+        if (!appState.selectedGroup.get()) return;
         try {
             const current = await api.notifications.get(telegramInitData());
             await saveNotificationSettings(current.settings);
         } catch { /* не включены или сервер недоступен – синхронизировать нечего */ }
     });
+}
+
+/** При запуске и смене группы – иначе бот слал бы пары прежней. Второй раз зовёт автонастройка, когда готов график. */
+export function startNotificationSync() {
+    appState.selectedGroup.subscribe(() => syncNotifications());
 }

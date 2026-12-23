@@ -20,6 +20,9 @@ import {
 } from './year-transition.js';
 import { madiNow } from './dateutil.js';
 
+/** Для какой группы собраны график и план в кэше. */
+export const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
+
 /**
  * Кладёт календарь группы в кэш; false – не нашёлся. Кэш один на всех: пока искали, группу могли
  * сменить, и `isCurrent` не даёт записать прежнюю поверх новой.

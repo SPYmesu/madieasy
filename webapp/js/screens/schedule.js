@@ -23,7 +23,8 @@ import {
 import { attachPullRefresh } from '../pull-refresh.js';
 import { haptic } from '../platform.js';
 import { icons } from '../icons.js';
-import { findCalendar, tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
+import { AUTO_SETUP_GROUP_KEY, findCalendar, tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
+import { syncNotifications } from '../notifications.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { winterEnabled, attachSnow, garlandEl } from '../winter.js';
 import {
@@ -34,7 +35,6 @@ import {
 // Группа, под которую собраны кэши календаря и учебного плана. План и
 // график зависят от курса, а курс меняется вместе с группой, поэтому
 // кэш от другой группы — всегда чужой учебный год, даже заполненный.
-const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
 // Группа, для которой автонастройку графика и плана уже пробовали в этой
 // сессии. Зеркалит `autoSetupAttemptedForGroup` из ScheduleViewModel.
 let autoSetupTriedFor = null;
@@ -749,12 +749,14 @@ export async function renderSchedule() {
         pivot = newDate;
         pagerTrack.style.transition = 'none';
         const oldCenterNode = Math.abs(delta) === 1 ? slotCenter.firstChild : null;
+        // Обновление посреди анимации возвращает слоту соседний день: тогда страницу рисуем заново.
+        const target = direction > 0 ? slotNext : slotPrev;
+        const newCenterNode = +target._date === +newDate && target.firstChild || renderPageContent(newDate);
         if (direction > 0) {
             // slotNext (где уже отрендерен newDate) становится новым
             // центром, slotCenter (старый pivot) — новым prev'ом.
-            const newCenterNode = slotNext.firstChild;
             const prevDate = addDays(newDate, -1);
-            slotCenter.replaceChildren(...(newCenterNode ? [newCenterNode] : []));
+            slotCenter.replaceChildren(newCenterNode);
             slotCenter._date = +newDate;
             slotPrev.replaceChildren(oldCenterNode || renderPageContent(prevDate));
             slotPrev._date = +prevDate;
@@ -762,9 +764,8 @@ export async function renderSchedule() {
             slotNext.replaceChildren(renderPageContent(nextDate));
             slotNext._date = +nextDate;
         } else {
-            const newCenterNode = slotPrev.firstChild;
             const nextDate = addDays(newDate, 1);
-            slotCenter.replaceChildren(...(newCenterNode ? [newCenterNode] : []));
+            slotCenter.replaceChildren(newCenterNode);
             slotCenter._date = +newDate;
             slotNext.replaceChildren(oldCenterNode || renderPageContent(nextDate));
             slotNext._date = +nextDate;
@@ -1159,7 +1160,8 @@ export async function renderSchedule() {
                 state.error = errorText(e);
             }
         } finally {
-            if (seq === loadSeq) {
+            // Снятый экран не пишет свой итог поверх итога нового.
+            if (seq === loadSeq && !disposed) {
                 state.loading = false;
                 recomputeYearTransition();
                 noteLoad();
@@ -1226,6 +1228,7 @@ export async function renderSchedule() {
                 state.academicCalendar = fresh?.calendar || null;
                 recomputeYearTransition();
                 refresh();
+                syncNotifications();
             });
         }
         // Авто-настройка учебного плана идёт параллельно; обратной связи в UI не нужно, потому что
