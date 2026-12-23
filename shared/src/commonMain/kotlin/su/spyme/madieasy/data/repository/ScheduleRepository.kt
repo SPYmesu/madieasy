@@ -171,11 +171,12 @@ class ScheduleRepository(
             schedule = schedule,
             cachedAt = nowMillis()
         )
-        dataStore.edit { if (isSelected(it, group)) it[CACHED_SCHEDULE] = repoJson.encodeToString(cached) }
+        dataStore.edit { if (own != null && isSelected(it, group)) it[CACHED_SCHEDULE] = repoJson.encodeToString(cached) }
         return schedule
     }
 
-    // Кэш – только для выбранной группы: поздний ответ для прежней вытеснил бы данные новой.
+    // Кэш – только для группы, выбранной и до запроса (иначе её id не сверен), и после:
+    // поздний ответ для прежней вытеснил бы данные новой.
     private fun isSelected(prefs: Preferences, group: Group): Boolean =
         (selectedSubject(prefs) as? ScheduleSubject.FullTimeGroup)?.name == group.name
 
@@ -223,23 +224,20 @@ class ScheduleRepository(
     suspend fun refreshExamSchedule(group: Group): ExamScheduleState {
         val own = getSelectedGroup()?.takeIf { it.name == group.name }
         val id = if (own == null) group.id else renewed(own)?.id ?: throw EmptyScheduleException()
-        val known = getCachedExamSchedule()?.takeIf { it.isOf(group) }?.state is ExamScheduleState.Ready
-        val state = reserve.madiOrReserve({
-            // Группы нет в списке резервного сервера – он тоже отвечает «нет данных». Известные экзамены таким
-            // ответом не затираем, а если группа в списке есть, экзаменов и правда больше нет.
-            exams(id, group.name).also {
-                check(!known || it !is ExamScheduleState.NoData || groups().any { g -> g.name == group.name }) {
-                    "Группы нет на резервном сервере"
-                }
-            }
-        }) { ExamScheduleParser.parse(api.getExamScheduleHtml(id)) }
+        val state = reserve.madiOrReserve({ exams(id, group.name) }) { ExamScheduleParser.parse(api.getExamScheduleHtml(id)) }
+        // «Нет данных» приходит и на заглушку техработ, и когда группы нет в списке резервного сервера.
+        // Пока впереди есть известные экзамены, ему не верим. Зеркало keepsKnownExams в webapp.
+        if (state is ExamScheduleState.NoData) {
+            val known = getCachedExamSchedule()?.takeIf { it.isOf(group) }?.state as? ExamScheduleState.Ready
+            if (known?.exams.orEmpty().any { it.date >= madiToday() }) throw EmptyScheduleException()
+        }
         val cached = CachedExamSchedule(
             groupId = id,
             state = state,
             cachedAt = nowMillis(),
             groupName = group.name,
         )
-        dataStore.edit { if (isSelected(it, group)) it[CACHED_EXAMS] = repoJson.encodeToString(cached) }
+        dataStore.edit { if (own != null && isSelected(it, group)) it[CACHED_EXAMS] = repoJson.encodeToString(cached) }
         return state
     }
 

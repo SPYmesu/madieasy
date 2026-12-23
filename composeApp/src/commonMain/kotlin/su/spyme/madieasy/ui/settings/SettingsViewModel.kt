@@ -150,7 +150,7 @@ class SettingsViewModel(
             "year=${it.curriculum.meta.year} disciplines=${it.curriculum.disciplines.size} " +
                 "yearId=${it.selection.yearId}"
         } ?: "none")
-        put("autoSetupGroup", runCatching { settingsRepository.getAutoSetupGroup() }.getOrNull() ?: "none")
+        put("autoSetupGroup", runCatching { settingsRepository.getAutoSetupGroup() }.getOrNull().orEmpty().ifEmpty { "none" })
 
         return lines.joinToString("\n")
     }

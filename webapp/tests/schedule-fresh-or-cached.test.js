@@ -1,7 +1,7 @@
 // node --experimental-detect-module --test webapp/tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freshOrCachedSchedule } from '../js/schedule-fresh-or-cached.js';
+import { freshOrCachedSchedule, keepsKnownExams } from '../js/schedule-fresh-or-cached.js';
 
 const full = { days: [{ dayOfWeek: 'Понедельник', lessons: [], allDay: [{ title: 'СРС', frequency: 'WEEKLY' }] }] };
 const empty = { days: [] };
@@ -43,4 +43,13 @@ test('кэш узнаёт группу по имени, а запись преж
     assert.equal(await hit({ groupId: 1, groupName: 'A' }, { id: 1, name: 'B' }), false);
     assert.equal(await hit({ groupId: 1 }, { id: 1, name: 'A' }), true);
     assert.equal(await hit({ groupId: 1 }, { id: 9, name: 'A' }), false);
+});
+
+test('«нет данных» не прячет предстоящие экзамены, а прошедшую сессию убирает', () => {
+    const known = { type: 'Ready', exams: [{ dateTime: '2026-01-10T09:00' }, { dateTime: '2026-01-15T09:00' }] };
+    const noData = { type: 'su.spyme.madieasy.data.model.ExamScheduleState.NoData' };
+    assert.equal(keepsKnownExams(known, noData, '2026-01-15'), true);
+    assert.equal(keepsKnownExams(known, noData, '2026-01-16'), false);
+    assert.equal(keepsKnownExams(known, { type: 'Ready', exams: [] }, '2026-01-01'), false);
+    assert.equal(keepsKnownExams(null, noData, '2026-01-01'), false);
 });

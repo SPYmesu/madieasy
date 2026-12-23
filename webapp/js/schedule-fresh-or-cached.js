@@ -8,3 +8,12 @@ export function freshOrCachedSchedule(fresh, cachedEntry) {
     }
     return { schedule: fresh, stale: null };
 }
+
+/**
+ * Оставить известные экзамены вместо ответа «нет данных»: он приходит и на заглушку техработ, и когда
+ * группы нет в справочнике. Верим ему, когда впереди (с `today`, ГГГГ-ММ-ДД) экзаменов уже нет.
+ * Зеркало ScheduleRepository.refreshExamSchedule.
+ */
+export function keepsKnownExams(known, answer, today) {
+    return (answer?.type || '').endsWith('NoData') && (known?.exams || []).some(e => e.dateTime.slice(0, 10) >= today);
+}

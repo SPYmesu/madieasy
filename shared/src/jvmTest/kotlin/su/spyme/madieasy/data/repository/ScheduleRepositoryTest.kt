@@ -10,13 +10,18 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.atTime
+import kotlinx.datetime.minus
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.CachedExamSchedule
 import su.spyme.madieasy.data.model.CachedSchedule
+import su.spyme.madieasy.data.model.Exam
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.model.madiToday
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.ReserveApi
 import kotlin.test.Test
@@ -304,26 +309,30 @@ class ScheduleRepositoryTest {
     }
 
     @Test
-    fun noExamsOnReserveReplaceKnownOnesOnlyIfItKnowsTheGroup() = runBlocking {
-        for (groups in listOf(emptyList(), listOf(groupA))) TestStore().use { store ->
-            val ready = CachedExamSchedule(1, ExamScheduleState.Ready(emptyList()), 123, groupA.name)
-            val madi = MadiApi(HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) }))
-            val reserve = ReserveApi(
-                HttpClient(MockEngine { request ->
-                    val body = if (request.url.encodedPath.endsWith("/groups")) Json.encodeToString(groups)
-                        else Json.encodeToString<ExamScheduleState>(ExamScheduleState.NoData)
-                    respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
-                }),
-                "https://reserve.test",
-            )
-            val repo = ScheduleRepository(madi, store.dataStore, reserve)
+    fun noDataDoesNotReplaceUpcomingExams() = runBlocking {
+        for ((date, kept) in listOf(madiToday() to true, madiToday().minus(1, DateTimeUnit.DAY) to false)) TestStore().use { store ->
+            val repo = newRepo(store)
             repo.saveSelectedGroup(groupA)
-            store.put("cached_exams", Json.encodeToString(ready))
+            val exam = Exam("Z9", date.atTime(9, 0), "1", "Z9")
+            store.put("cached_exams", Json.encodeToString(CachedExamSchedule(1, ExamScheduleState.Ready(listOf(exam)), 123, groupA.name)))
 
-            val known = groups.isNotEmpty()
-            assertEquals(known, runCatching { repo.refreshExamSchedule(groupA) }.isSuccess)
+            assertEquals(kept, runCatching { repo.refreshExamSchedule(groupA) }.isFailure)
 
-            assertEquals(if (known) ExamScheduleState.NoData else ready.state, repo.getCachedExamSchedule()?.state)
+            assertEquals(kept, repo.getCachedExamSchedule()?.state is ExamScheduleState.Ready)
+        }
+    }
+
+    @Test
+    fun answerIsNotCachedIfGroupWasReselectedDuringRequest() = runBlocking {
+        TestStore().use { store ->
+            lateinit var repo: ScheduleRepository
+            repo = newRepo(store, onRequest = { repo.saveSelectedGroup(groupA) })
+            repo.saveSelectedGroup(groupB)
+
+            // Запрос начат, когда выбрана другая: id этой группы никто не сверил.
+            repo.refreshSchedule(groupA)
+            assertEquals(groupA, repo.getSelectedGroup())
+            assertNull(repo.getCachedSchedule())
         }
     }
 

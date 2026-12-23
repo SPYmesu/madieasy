@@ -10,7 +10,7 @@ import {
     formatDateDot, dateFromIso, isoDate, dayMonth, hhmm, plusYear,
 } from '../dateutil.js';
 import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
-import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
+import { freshOrCachedSchedule, keepsKnownExams } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner,
@@ -907,8 +907,9 @@ export async function renderSchedule() {
     // Когда получены экзамены группы на экране: они могут быть старше самих пар.
     let examsAt = 0;
     // Плашка, если экзамены обновить не вышло, а прежние остались на экране.
+    const KEPT = 'kept';   // сервер ответил, но экзамены остались прежние
     const examsStale = e => e && state.examState?.exams?.length
-        ? { since: examsAt || Date.now(), offline: !(e instanceof ApiError) } : null;
+        ? { since: examsAt || Date.now(), offline: e !== KEPT && !(e instanceof ApiError) } : null;
 
     // Загрузка данных субъекта (заочка/препод): пары по датам + при
     // наличии очного источника — недельная сетка и экзамены преподавателя.
@@ -1095,12 +1096,11 @@ export async function renderSchedule() {
             const calendarWeekType = weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar);
             if (calendarWeekType !== 'UNKNOWN') state.weekType = calendarWeekType;
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
-            // Группы нет в справочнике: пары остались из кэша, и экзамены тоже, а не «нет данных».
-            const keepExams = !!picked.stale && !!keptExams && (examState?.type || '').endsWith('NoData');
+            const keepExams = keepsKnownExams(keptExams, examState, isoDate(today));
             state.examState = keepExams ? keptExams : examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
             if (!examsError && !keepExams) examsAt = Date.now();
-            state.stale = picked.stale || examsStale(examsError);
+            state.stale = picked.stale || examsStale(examsError || (keepExams && KEPT));
             loadedAt = Date.now();
             // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
             if (!picked.stale) cacheSchedule();

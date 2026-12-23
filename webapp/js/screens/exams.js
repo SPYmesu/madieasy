@@ -9,6 +9,7 @@ import { dateFromIso, formatDateDot, examSession, isoDate, madiNow } from '../da
 import { icons } from '../icons.js';
 import { DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
+import { keepsKnownExams } from '../schedule-fresh-or-cached.js';
 import { examCard, sessionSummary, rangeText, untilText, retakesBlock } from '../exam-card.js';
 
 export async function renderExamSchedule() {
@@ -56,7 +57,7 @@ export async function renderExamSchedule() {
         });
         try {
             const exams = await api.exams(selectedGroup);
-            if (seq === loadSeq) state = exams;
+            if (seq === loadSeq && !keepsKnownExams(state, exams, isoDate(madiNow()))) state = exams;
         } catch (e) {
             // Ошибку показываем, только когда показать больше нечего.
             if (seq === loadSeq && !state) error = errorText(e, 'examsMadiUnavailable');
