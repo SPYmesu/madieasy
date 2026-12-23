@@ -4,7 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -273,7 +275,9 @@ fun App() {
                 }
                 val onGroupSelection = backEntry?.destination?.hasRoute<GroupSelectionRoute>() != false
                 val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                val barVisible = !onGroupSelection && !imeVisible
+                // В навигаторе клавиатура накрывает меню: оно стоит на месте, а поле ввода – сразу над ней.
+                val onNavigator = backEntry?.destination?.hasRoute<NavigationRoute>() == true
+                val barVisible = !onGroupSelection && (!imeVisible || onNavigator)
 
                 fun tabRoot(tab: AppTab, action: CenterAction = settings.centerAction): Any = when (tab) {
                     AppTab.SCHEDULE -> ScheduleRoute
@@ -341,6 +345,7 @@ fun App() {
                             if (barVisible) Modifier
                                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                                 .padding(bottom = BottomBarSpace)
+                                .consumeWindowInsets(PaddingValues(bottom = BottomBarSpace))
                             else Modifier
                         ),
                     navController = navController,
