@@ -76,9 +76,11 @@ export async function claimLegacyNotes(owner) {
 export async function moveOwner(from, to) {
     // Пометка – до смены выбора: закроют страницу посередине, перенос закончит следующий запуск.
     const known = recentMoves().filter(m => m.from !== from || m.to !== to);
-    store.setMark(MOVES_KEY, [...known, { from, to, at: Date.now() }]);
+    const moves = [...known, { from, to, at: Date.now() }];
+    store.setMark(MOVES_KEY, moves);
     await bootNotesPins();
-    await runMoves();
+    // Не из пометки: в переполненный localStorage она не легла, а облако перенос примет.
+    await runMoves(moves);
 }
 
 const recentMoves = () => (store.getMark(MOVES_KEY) || []).filter(m => Date.now() - m.at < 30 * 86_400_000);
@@ -88,8 +90,7 @@ const recentMoves = () => (store.getMark(MOVES_KEY) || []).filter(m => Date.now(
  * поместиться, а перенесённый без связи список – уступить облачному, где владелец ещё прежний.
  * Переносить нечего – ничего не пишем.
  */
-async function runMoves() {
-    const moves = recentMoves();
+async function runMoves(moves = recentMoves()) {
     if (!moves.length) return;
     // Сначала все атомы, потом запись: экран не ждёт облака.
     const saves = [];
@@ -109,6 +110,10 @@ async function runMoves() {
  * `group` – только из списка групп: id из ссылки может быть прошлогодним.
  */
 export function followGroup(before, group) {
+    // Прежний id снова выдан, и его выбрали: перенос с него забрал бы записи этой группы.
+    const moves = recentMoves();
+    const valid = moves.filter(m => m.from !== `g:${group.id}`);
+    if (valid.length < moves.length) store.setMark(MOVES_KEY, valid);
     if (before?.kind !== 'group' || before.name !== group.name || before.id === group.id) return;
     moveOwner(`g:${before.id}`, `g:${group.id}`).catch(() => {});
 }

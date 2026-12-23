@@ -117,6 +117,31 @@ test('победила версия из облака с прежним id – �
     local.clear();
 });
 
+test('пометка о переносе не записалась – сам перенос всё равно выполняется', async () => {
+    local.clear();
+    const m = await import('../js/notes-pins.js?nomark');
+    await m.bootNotesPins();
+    m.eventsAtom.set([{ owner: 'g:1', id: 1 }]);
+    const { setItem } = localStorage;
+    localStorage.setItem = (k, v) => { if (k === 'app.ownerMoves') throw new Error('quota'); setItem(k, v); };
+    try { await m.moveOwner('g:1', 'g:9'); } finally { localStorage.setItem = setItem; }
+    assert.deepEqual(m.eventsAtom.get().map(x => x.owner), ['g:9']);
+    assert.deepEqual(JSON.parse(local.get('app.dayEvents.0')).map(x => x.owner), ['g:9']);
+    local.clear();
+});
+
+test('прежний id выдали другой группе и её выбрали – перенос с него больше не действует', async () => {
+    local.clear();
+    const m = await import('../js/notes-pins.js?reused1');
+    await m.moveOwner('g:1', 'g:9');
+    m.followGroup({ kind: 'group', id: 9, name: '1бИТС1' }, { id: 1, name: '2бИТС1' });
+    await m.saveEvent({ owner: 'g:1', id: 7 });
+    const next = await import('../js/notes-pins.js?reused2');
+    await next.bootNotesPins();
+    assert.deepEqual(next.eventsAtom.get().map(x => x.owner), ['g:1']);
+    local.clear();
+});
+
 test('правка события из открытого диалога не возвращает его прежнему id группы', async () => {
     const m = await import('../js/notes-pins.js');
     await m.bootNotesPins();
