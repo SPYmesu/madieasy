@@ -23,7 +23,6 @@ import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
@@ -69,6 +68,8 @@ class ScheduleViewModel(
     val schedule: StateFlow<WeekSchedule?> = _schedule
 
     private val _weekType = MutableStateFlow(WeekType.UNKNOWN)
+    // День, к неделе которого он относится.
+    private var weekTypeDay = madiToday()
     val weekType: StateFlow<WeekType> = _weekType
 
     private val _selectedGroup = MutableStateFlow<Group?>(null)
@@ -242,20 +243,14 @@ class ScheduleViewModel(
 
         viewModelScope.launch {
             // Достаём из кэша тип недели и календарь.
-            _weekType.value = repository.getCachedWeekTypeFor(madiToday())
+            setWeekType(repository.getCachedWeekTypeFor(madiToday()))
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
             val today = madiToday()
             // Календарь точнее, чем простой endpoint, — используем его,
             // если он у нас есть.
             if (_weekCalendar.value.isNotEmpty()) {
                 val calType = repository.getWeekTypeFromCalendar(today, _weekCalendar.value)
-                if (calType != WeekType.UNKNOWN) _weekType.value = calType
-            }
-            // Если ничего не удалось узнать — считаем «руками» (см.
-            // fallbackWeekType). Иначе UI показывал бы одновременно
-            // занятия и из числителя, и из знаменателя.
-            if (_weekType.value == WeekType.UNKNOWN) {
-                _weekType.value = fallbackWeekType(today)
+                if (calType != WeekType.UNKNOWN) setWeekType(calType)
             }
             // Кэш списка групп — нужен для подсказки о переходе на
             // следующий курс (year transition).
@@ -536,12 +531,26 @@ class ScheduleViewModel(
         }
     }
 
+    private fun setWeekType(type: WeekType) {
+        weekTypeDay = madiToday()
+        _weekType.value = type
+    }
+
+    /** Наступил день [today]: тип прошлой недели к новой не относится, а приложение могли не закрывать. */
+    fun onDay(today: LocalDate) {
+        if (today == weekTypeDay) return
+        val type = weekTypeForDate(weekTypeDay, today, _weekType.value, _weekCalendar.value)
+        weekTypeDay = today
+        _weekType.value = type
+        refreshWeekTypeInBackground()
+    }
+
     /** Тихо обновляет тип недели и календарь в фоне, чтобы при смене недели UI не показывал старое значение. */
     private fun refreshWeekTypeInBackground() {
         viewModelScope.launch {
             try {
                 val newType = repository.refreshWeekType()
-                if (newType != WeekType.UNKNOWN) _weekType.value = newType
+                if (newType != WeekType.UNKNOWN) setWeekType(newType)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
             }
@@ -554,10 +563,11 @@ class ScheduleViewModel(
     private suspend fun refreshWeekCalendar() {
         try {
             val cal = repository.refreshWeekCalendar()
+            // Пусто приходит и на страницу техработ: известный календарь она не стирает.
+            if (cal.isEmpty()) return
             _weekCalendar.value = cal
-            val today = madiToday()
-            val calType = repository.getWeekTypeFromCalendar(today, cal)
-            if (calType != WeekType.UNKNOWN) _weekType.value = calType
+            val calType = repository.getWeekTypeFromCalendar(madiToday(), cal)
+            if (calType != WeekType.UNKNOWN) setWeekType(calType)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
         }
@@ -598,7 +608,7 @@ class ScheduleViewModel(
             // Если сервер вернул UNKNOWN (а у нас уже было нормальное
             // значение), не затираем — лучше показать чуть устаревшее,
             // чем «не знаю».
-            if (newType != WeekType.UNKNOWN) _weekType.value = newType
+            if (newType != WeekType.UNKNOWN) setWeekType(newType)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
         }
@@ -609,7 +619,7 @@ class ScheduleViewModel(
         // считаем тип недели «руками» из даты (см. fallbackWeekType).
         if (_weekType.value == WeekType.UNKNOWN) {
             val today = madiToday()
-            _weekType.value = fallbackWeekType(today)
+            setWeekType(fallbackWeekType(today))
         }
 
         var scheduleError: Exception? = null
@@ -694,21 +704,5 @@ class ScheduleViewModel(
         viewModelScope.launch {
             settingsRepository.markYearTransitionSeen(year)
         }
-    }
-
-    /**
-     * Считает тип недели «руками», когда ни endpoint, ни календарь не
-     * помогли. Якорь — 1 сентября, считается неделей 1 (числитель).
-     * Дальше отсчитываем целые недели (от понедельника) до нужной
-     * даты и смотрим чётность. Это лучше, чем разом показать и
-     * числитель, и знаменатель.
-     */
-    private fun fallbackWeekType(date: LocalDate): WeekType {
-        val academicYear = if (date.monthNumber >= 9) date.year else date.year - 1
-        val sep1 = LocalDate(academicYear, 9, 1)
-        val mondayOfSep1 = sep1.minus(sep1.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-        val mondayOfDate = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-        val weeks = mondayOfSep1.daysUntil(mondayOfDate) / 7
-        return if (weeks % 2 == 0) WeekType.NUMERATOR else WeekType.DENOMINATOR
     }
 }

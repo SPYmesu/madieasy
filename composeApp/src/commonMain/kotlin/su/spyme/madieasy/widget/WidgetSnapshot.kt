@@ -262,15 +262,15 @@ suspend fun loadWidgetInput(): WidgetInput {
     val cachedExams = repo.getCachedExamSchedule()?.takeIf { it.isOf(selected) }
     val weekCalendar = repo.getCachedWeekCalendar()
     // Тип недели в кэше относится к неделе, когда его записали.
-    val (cachedType, cachedTypeDate) = repo.getCachedWeekTypeWithDate()
-    val typeDate = cachedTypeDate ?: su.spyme.madieasy.data.model.madiToday()
+    val today = su.spyme.madieasy.data.model.madiToday()
+    val todayType = repo.getCachedWeekTypeFor(today)
     return WidgetInput(
         schedule = cached?.schedule,
         calendar = AppDependencies.calendarRepository.getCachedCalendar()?.calendar,
         exams = (cachedExams?.state as? ExamScheduleState.Ready)?.exams.orEmpty(),
-        // Даты вне календаря недель сдвигаем по чётности от недели, когда записан тип.
+        // Даты вне календаря недель сдвигаем по чётности от сегодняшней.
         weekType = { date ->
-            su.spyme.madieasy.data.model.weekTypeForDate(typeDate, date, cachedType, weekCalendar.orEmpty())
+            su.spyme.madieasy.data.model.weekTypeForDate(today, date, todayType, weekCalendar.orEmpty())
         },
         strings = strings,
         tz = su.spyme.madieasy.data.model.MadiTimeZone,

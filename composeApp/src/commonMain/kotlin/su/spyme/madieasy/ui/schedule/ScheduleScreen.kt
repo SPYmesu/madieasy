@@ -211,6 +211,7 @@ fun ScheduleScreen(
     val today = remember(currentTime) {
         currentTime.toLocalDateTime(MadiTimeZone).date
     }
+    LaunchedEffect(today) { viewModel.onDay(today) }
 
     // Тип недели для страницы пейджера, которая сейчас показывается
     // (числитель и знаменатель чередуются неделя через неделю).
@@ -489,7 +490,7 @@ fun ScheduleScreen(
                                 // сетку препода (не только заочные даты), и
                                 // календарь (каникулы/сессия) с числ/знам.
                                 val nextDate = remember(
-                                    date, zaochLessons, teacherWeek, teacherExams, calendar, weekType
+                                    date, today, zaochLessons, teacherWeek, teacherExams, calendar, weekType, weekCalendarEntries
                                 ) {
                                     var d = date.plus(1, DateTimeUnit.DAY)
                                     var result: LocalDate? = null

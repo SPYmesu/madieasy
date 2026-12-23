@@ -81,18 +81,15 @@ class ScheduleRepository(
     }
 
     /**
-     * Тип недели и день, на который он записан, из одного снимка: между двумя чтениями
-     * [refreshWeekType] мог бы сменить пару. День `null` – записан версией без этой метки.
+     * Тип недели [date] по сохранённому: он относится к неделе записи, а не к сегодняшней. Дня записи
+     * нет у прежних версий. Не сохраняли ни разу – считаем сами, иначе показались бы пары обеих недель.
      */
-    suspend fun getCachedWeekTypeWithDate(): Pair<WeekType, LocalDate?> {
-        val prefs = dataStore.data.first()
-        return weekTypeOf(prefs) to prefs[CACHED_WEEK_TYPE_DAY]?.let { LocalDate.fromEpochDays(it.toInt()) }
-    }
-
-    /** Тип недели [date] по сохранённому: он относится к неделе записи, а не к сегодняшней. */
     suspend fun getCachedWeekTypeFor(date: LocalDate): WeekType {
-        val (type, savedOn) = getCachedWeekTypeWithDate()
-        return su.spyme.madieasy.data.model.weekTypeForDate(savedOn ?: date, date, type)
+        val prefs = dataStore.data.first()
+        val type = weekTypeOf(prefs)
+        if (type == WeekType.UNKNOWN) return fallbackWeekType(date)
+        val savedOn = prefs[CACHED_WEEK_TYPE_DAY]?.let { LocalDate.fromEpochDays(it.toInt()) }
+        return weekTypeForDate(savedOn ?: date, date, type)
     }
 
     // ----- Группы -----

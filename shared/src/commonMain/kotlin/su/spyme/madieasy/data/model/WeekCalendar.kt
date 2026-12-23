@@ -16,6 +16,17 @@ data class WeekCalendarEntry(
 )
 
 /**
+ * Считает тип недели «руками», когда ни endpoint, ни календарь не
+ * помогли. Якорь — 1 сентября, считается неделей 1 (числитель).
+ * Дальше отсчитываем целые недели (от понедельника) до нужной
+ * даты и смотрим чётность. Это лучше, чем разом показать и
+ * числитель, и знаменатель.
+ */
+fun fallbackWeekType(date: LocalDate): WeekType =
+    LocalDate(if (date.monthNumber >= 9) date.year else date.year - 1, 9, 1)
+        .let { weekTypeForDate(it, date, WeekType.NUMERATOR) }
+
+/**
  * Определяет тип недели (числитель/знаменатель) для конкретной даты.
  * Если есть [weekCalendar] от МАДИ — берём точное значение из него.
  * Если нет — считаем «руками», чередуя от [currentWeekType] по
