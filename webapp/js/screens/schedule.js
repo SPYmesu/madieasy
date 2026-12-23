@@ -1316,6 +1316,8 @@ export async function renderSchedule() {
             // Наступили новые сутки: вчерашний день не должен оставаться «сегодня»
             // с подсветкой идущих пар, а с понедельником меняется и тип недели —
             // его берём заново вместе с остальным.
+            // Известный тип относится к прошлому дню: на новой неделе он другой, а сеть может не ответить.
+            state.weekType = weekTypeForDate(today, now, state.weekType, state.weekCalendar);
             today = now;
             updateHomeBtnVisibility();
             renderDateTabs();
