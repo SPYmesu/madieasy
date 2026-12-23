@@ -54,7 +54,9 @@ export async function renderExamSchedule() {
             if (!loading) render();
         });
         try {
-            state = await api.exams(selectedGroup.id);
+            const [exams, groups] = await Promise.all([api.exams(selectedGroup.id), api.groups().catch(() => [])]);
+            // Id уже отдали другой группе: её экзамены – не наши.
+            state = groups.some(g => g.id === selectedGroup.id && g.name !== selectedGroup.name) ? { type: 'NoData' } : exams;
         } catch (e) {
             // Ошибку показываем, только когда показать больше нечего.
             if (!state) {

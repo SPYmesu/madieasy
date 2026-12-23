@@ -253,12 +253,12 @@ async function main() {
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
     // Имя из ссылки не проверено: выдуманным подменяли группу. До ответа справочника – `#<id>`.
-    // Ссылка на свою же группу (иконка на главном экране) ничего не меняет.
+    // Ссылка на свою же группу (иконка на главном экране) ничего не меняет, даже если id в ней прежний.
     const chosen = appState.selectedSubject.get();
     // Явно, до смены выбора: подписка отдаёт текущее значение только в микрозадаче.
     rememberSubject(chosen);
     appState.selectedSubject.subscribe(s => rememberSubject(s));
-    if (groupFromUrl && !(chosen?.kind === 'group' && chosen.id === groupId && chosen.name === groupName)) {
+    if (groupFromUrl && !(chosen?.kind === 'group' && chosen.name === groupName)) {
         appState.selectedSubject.set({ kind: 'group', id: groupId, name: '#' + groupId });
     }
 
@@ -392,21 +392,25 @@ async function main() {
         // имени у нас нет. Берём имя из
         // /api/groups; если id не существует, сбрасываем выбор и кидаем
         // пользователя на GroupSelection.
-        healPlaceholderGroup();
+        healPlaceholderGroup(groupFromUrl);
     }
     dbg.clear();
 }
 
-function healPlaceholderGroup() {
+/** `fromUrl` – группу из ссылки проверяем, даже если она совпала с выбранной. */
+function healPlaceholderGroup(fromUrl) {
     const subj = appState.selectedSubject.get();
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
-    if (!subj.name.startsWith('#')) return;
+    if (!fromUrl && !subj.name.startsWith('#')) return;
     api.groups().then(groups => {
         // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
         if (appState.selectedSubject.get() !== subj) return;
-        const found = groups.find(g => g.id === subj.id);
+        // Имя известно – проверяем только, есть ли ещё такая группа: её id мог достаться другой.
+        // Новый id своей группы подставит экран расписания.
+        const unnamed = subj.name.startsWith('#');
+        const found = groups.find(g => (unnamed ? g.id === subj.id : g.name === subj.name));
         if (found?.name) {
-            appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
+            if (unnamed) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);
             // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)

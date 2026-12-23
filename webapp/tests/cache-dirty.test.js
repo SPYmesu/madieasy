@@ -406,6 +406,9 @@ test('победило облако, а другая вкладка тем вр�
     local = new Map();
 });
 
+/** Отпечаток документа из cache.js без длины. */
+const print7 = doc => ([...doc].reduce((h, c) => (Math.imul(h, 33) ^ c.charCodeAt(0)) >>> 0, 5381)).toString(36);
+
 /** Web Locks без самих вкладок: очередь по имени и отмена ожидания. */
 function fakeLocks() {
     const tails = new Map();
@@ -471,8 +474,25 @@ test('сохранение не снимает отметку, которую д
     cs.setItem = (k, v, cb) => { local.set('app.cloudDirty', JSON.stringify({ saving: theirs })); setItem(k, v, cb); };
     await store.setJson('saving', { v: 1 });
     cs.setItem = setItem;
-    assert.deepEqual(JSON.parse(local.get('app.cloudDirty')).saving, theirs);
+    // Записанная сейчас версия – не чужая: правка другой вкладки дошлётся поверх неё.
+    assert.deepEqual(JSON.parse(local.get('app.cloudDirty')).saving, { ...theirs, bases: ['z', '7:' + print7('{"v":1}')] });
     local = new Map();
+});
+
+test('без блокировок: пока вкладка читала облако, другая записала правку офлайн, – правка остаётся и доходит', async () => {
+    local = new Map();
+    const ours = (await session('reading1')).store;
+    await ours.setJson('reading', { v: 'a' });
+    cloudFails = true;
+    const theirs = (await session('reading2')).store;
+    await theirs.getJson('reading');
+    cloudFails = false;
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    cs.getItem = (...args) => { cs.getItem = getItem; theirs.setJson('reading', { v: 'b' }).then(() => getItem(...args)); };
+    assert.deepEqual(await ours.getJson('reading'), { v: 'b' });
+    assert.deepEqual(await (await session('reading3')).store.getJson('reading'), { v: 'b' });
+    assert.equal(cloudData.get('reading.0'), JSON.stringify({ v: 'b' }));
 });
 
 test('короткий документ не поместился в localStorage – прежний остаётся целым', async () => {

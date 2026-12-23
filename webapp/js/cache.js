@@ -272,10 +272,13 @@ async function putDoc(key, doc, json) {
         const marked = dirtyDocs()[key]?.doc;
         try {
             await writeDoc(cloudSide, key, doc, json);
-            // Отметка сменилась – в зеркале уже более новая правка другой вкладки.
-            if (dirtyDocs()[key]?.doc === marked) {
+            const now = dirtyDocs()[key];
+            if (now?.doc === marked) {
                 setDirty(key, null);
                 await mirror(key, doc, json);
+            } else if (now) {
+                // В зеркале уже более новая правка другой вкладки: она дошлётся поверх этой версии.
+                setDirty(key, { ...now, bases: [...now.bases, fingerprint(doc)] });
             }
             return true;
         } catch (e) {
@@ -307,6 +310,8 @@ async function getDoc(key, json) {
             // Пусто или порвано в облаке – смотрим зеркало: там последняя
             // целая версия или запись, сделанная до учёта офлайн-правок.
             if (doc != null) {
+                // Пока читали, другая вкладка записала правку без облака.
+                if (key in dirtyDocs()) return (await readDoc(localSide, key)) ?? null;
                 await mirror(key, doc, json);
                 return doc;
             }

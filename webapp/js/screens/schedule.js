@@ -999,17 +999,23 @@ export async function renderSchedule() {
         navigate('#/schedule', { replace: true });
     }
 
-    /** Имя группы из ссылки по справочнику, чужой – и календарь; false – такого id в нём нет. */
+    /** Ссылка принесла только id, и справочник его ещё не назвал. */
+    const unnamed = () => isGroup && subject.name.startsWith('#');
+
+    /** Имя группы из ссылки по справочнику, чужой – и календарь. */
     function applyLinkName(groups) {
-        const found = (groups || []).find(g => g.id === subject.id);
-        if (!found?.name) return false;
-        if (disposed) return true;
-        // Свою могла уже назвать проверка при старте (main.js).
-        if (!viewOnly && appState.selectedSubject.get() === subject) {
-            appState.selectedSubject.set({ kind: 'group', id: subject.id, name: found.name });
+        const found = !disposed && (groups || []).find(g => g.id === subject.id);
+        if (!found?.name) return;
+        if (unnamed()) {
+            // Свою могла уже назвать проверка при старте (main.js).
+            if (!viewOnly && appState.selectedSubject.get() === subject) {
+                appState.selectedSubject.set({ kind: 'group', id: subject.id, name: found.name });
+            }
+            subject.name = selectedGroup.name = found.name;
+            titleEl.textContent = found.name;
+            refresh();
+            autoSetup().catch(() => {});
         }
-        subject.name = selectedGroup.name = found.name;
-        titleEl.textContent = found.name;
         if (viewOnly && !state.academicCalendar) {
             findCalendar(found.name).then(c => {
                 if (!c || disposed) return;
@@ -1017,7 +1023,6 @@ export async function renderSchedule() {
                 refresh();
             }).catch(() => {});
         }
-        return true;
     }
 
     async function loadAll(force = false) {
@@ -1067,14 +1072,23 @@ export async function renderSchedule() {
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
                 api.exams(selectedGroup.id).catch(e => { examsError = e; return keptExams; }),
-                api.groups().catch(e => { groupsError = e; return []; }),
+                // Имя группы из ссылки – сразу, даже если само расписание не загрузится.
+                api.groups().then(groups => { applyLinkName(groups); return groups; })
+                    .catch(e => {
+                        groupsError = e;
+                        if (unnamed()) setTimeout(() => api.groups().then(applyLinkName).catch(() => {}), 5000);
+                        return [];
+                    }),
             ]);
             // Пока шёл запрос, экран сняли (сменили группу) — не пишем его кэш
             // поверх кэша новой группы и не трогаем её выбор ниже.
             if (disposed) return;
             // Пусто и без справочника не отличить «нет такой группы» от сбоя МАДИ – это сбой.
             if (viewOnly && groupsError && !(schedule?.days || []).length) throw groupsError;
-            const picked = freshOrCachedSchedule(schedule, cachedSchedule, selectedGroup.id);
+            // Id уже отдали другой группе: её пары – не наши. Как при пустом ответе, ниже найдём
+            // свою группу по имени.
+            const reassigned = (allGroups || []).some(g => g.id === selectedGroup.id && g.name !== selectedGroup.name);
+            const picked = freshOrCachedSchedule(reassigned ? { days: [] } : schedule, cachedSchedule, selectedGroup.id);
             state.schedule = picked.schedule;
             // Порядок важен и повторяет ScheduleViewModel.refreshFromNetwork:
             // UNKNOWN от эндпоинта не затирает уже известное (например, из
@@ -1089,27 +1103,18 @@ export async function renderSchedule() {
             const calendarWeekType = weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar);
             if (calendarWeekType !== 'UNKNOWN') state.weekType = calendarWeekType;
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
-            state.examState = examState;
+            state.examState = reassigned ? keptExams : examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
-            if (!examsError) examsAt = Date.now();
+            if (!examsError && !reassigned) examsAt = Date.now();
             state.stale = picked.stale || examsStale(examsError);
             loadedAt = Date.now();
             // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
             if (!picked.stale) cacheSchedule();
-            if (viewOnly || subject.name.startsWith('#')) {
-                // Ссылка принесла только id: имя берём из справочника, а id, которого в нём нет
-                // и расписание пустое, не показываем – возвращаем свою группу.
-                if (applyLinkName(state.allGroups)) {
-                    // Имя и календарь подставлены.
-                } else if (groupsError) {
-                    // Справочник не ответил – спросим ещё раз, расписание уже на экране.
-                    setTimeout(() => api.groups().then(groups => {
-                        if (applyLinkName(groups) && !disposed) refresh();
-                    }).catch(() => {}), 5000);
-                } else if (viewOnly && !(state.schedule?.days || []).length) {
-                    leaveView();
-                    return;
-                }
+            // Id из ссылки, которого нет в справочнике и с пустым расписанием, не показываем –
+            // возвращаем свою группу. Справочник не ответил – имя спросим ещё раз.
+            if (viewOnly && unnamed() && !groupsError && !(state.schedule?.days || []).length) {
+                leaveView();
+                return;
             }
         } catch (e) {
             // Сеть отвалилась, но кэш уже нарисован — вместо экрана ошибки
@@ -1166,20 +1171,25 @@ export async function renderSchedule() {
             }
         }
 
-        // Авто-настройка при первом запуске: если кэша календаря/учебного плана ещё нет,
-        // пытаемся вывести его из имени группы (та же логика, что у мобильного
-        // CalendarRepository.tryAutoSetup). Работает в фоне — когда
-        // удаётся, перечитываем из store и перерисовываем, чтобы статусные страницы (каникулы
-        // / сессия / практика) начали показываться без участия пользователя.
-        //
-        // Прошлая версия кэшировала пустой placeholder, когда МАДИ не вернул
-        // данных; считаем это тоже "не настроено" и пробуем снова.
         // Кнопка «Обновить» и pull-to-refresh автонастройку не дёргают —
         // как и мобильный refresh(), он передаёт autoSetupCalendar = false.
-        // Один заход на группу за сессию: если МАДИ данных не отдаёт,
-        // иначе три запроса уходили бы на каждое открытие расписания
-        // (мобилка помнит попытку в autoSetupAttemptedForGroup).
-        if (force || viewOnly || autoSetupTriedFor === selectedGroup.name) return;
+        if (!force) await autoSetup();
+    }
+
+    // Авто-настройка при первом запуске: если кэша календаря/учебного плана ещё нет,
+    // пытаемся вывести его из имени группы (та же логика, что у мобильного
+    // CalendarRepository.tryAutoSetup). Работает в фоне — когда
+    // удаётся, перечитываем из store и перерисовываем, чтобы статусные страницы (каникулы
+    // / сессия / практика) начали показываться без участия пользователя.
+    //
+    // Прошлая версия кэшировала пустой placeholder, когда МАДИ не вернул
+    // данных; считаем это тоже "не настроено" и пробуем снова.
+    // Один заход на группу за сессию: если МАДИ данных не отдаёт,
+    // иначе три запроса уходили бы на каждое открытие расписания
+    // (мобилка помнит попытку в autoSetupAttemptedForGroup).
+    async function autoSetup() {
+        // Группу из ссылки настраиваем, когда узнали её имя (applyLinkName).
+        if (viewOnly || unnamed() || autoSetupTriedFor === selectedGroup.name) return;
         autoSetupTriedFor = selectedGroup.name;
 
         const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
