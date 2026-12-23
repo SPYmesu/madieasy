@@ -105,4 +105,13 @@ class MadiServiceTest {
         assertEquals(fallbackWeekType(madiToday()), offlineMadi().weekTypeOrFallback())
         assertFailsWith<MadiApiException> { offlineMadi().getWeekType() }
     }
+
+    @Test
+    fun `пустой календарь недель не остаётся в кэше`() = runBlocking {
+        var asked = 0
+        val api = MadiApi(HttpClient(MockEngine { asked++; respondOk("<html>Техработы</html>") }))
+        val madi = MadiService(api, CacheService(SimpleMeterRegistry()), SimpleMeterRegistry())
+        repeat(2) { assertEquals(emptyList(), madi.getWeekCalendar()) }
+        assertEquals(2, asked)
+    }
 }

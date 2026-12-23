@@ -144,12 +144,16 @@ class MadiService(
     suspend fun weekTypeOrFallback(): WeekType =
         runCatching { getWeekType() }.getOrNull()?.takeIf { it != WeekType.UNKNOWN } ?: fallbackWeekType(madiToday())
 
-    suspend fun getWeekCalendar(): List<WeekCalendarEntry> =
-        cache.getOrLoad("weekCalendar", 12.hours, serializer()) {
+    suspend fun getWeekCalendar(): List<WeekCalendarEntry> {
+        val entries = cache.getOrLoad("weekCalendar", 12.hours, serializer<List<WeekCalendarEntry>>()) {
             // Как у типа недели: страница техработ читается пустым календарём и осела бы на 12 часов.
             timedUpstream("weekCalendar") { WeekCalendarParser.parse(api.getWeekCalendarHtml()) }
                 .ifEmpty { cache.peek("weekCalendar", serializer<List<WeekCalendarEntry>>()).orEmpty() }
         }
+        // Прежнего нет – пустоту не держим: следующий запрос снова спросит МАДИ.
+        if (entries.isEmpty()) cache.invalidate("weekCalendar")
+        return entries
+    }
 
     // ---- Календарь учебного процесса ----
 
