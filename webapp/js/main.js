@@ -263,7 +263,7 @@ async function main() {
     appState.selectedSubject.subscribe(s => rememberSubject(s));
     // Справочник – параллельно с пробой навигации: экраны сразу открываются с нужной группой.
     const linkedGroup = groupFromUrl && !(chosen?.kind === 'group' && chosen.name === groupName)
-        ? withTimeout('linkedGroup', 3000, api.groups()).then(all => groupFromLink(all, groupId, groupName)).catch(() => null)
+        ? withTimeout('linkedGroup', 3000, api.groups()).then(all => groupFromLink(all, groupId, groupName) || chosen).catch(() => null)
         : undefined;
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
@@ -274,9 +274,10 @@ async function main() {
     if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
     if (linkedGroup) {
         const found = await linkedGroup;
-        appState.selectedSubject.set(found
+        // Такой группы нет – своя остаётся. Справочник молчит – свою помним в заглушке, до его ответа.
+        if (!found || found !== chosen) appState.selectedSubject.set(found
             ? { kind: 'group', id: found.id, name: found.name }
-            : { kind: 'group', id: groupId, name: '#' + groupId, linkName: groupName });
+            : { kind: 'group', id: groupId, name: '#' + groupId, linkName: groupName, previous: chosen?.previous ?? chosen });
     }
     // Навигация не ответила: маршрут короткой ссылки – в `?from=&to=`, как у старых ссылок,
     // чтобы перезагрузка его открыла (путь `/link/…` уже снят).
@@ -407,7 +408,10 @@ async function main() {
     dbg.clear();
 }
 
-/** `fromUrl` – группу из ссылки проверяем, даже если она совпала с выбранной. */
+/**
+ * `fromUrl` – группу из ссылки проверяем, даже если она совпала с выбранной. Группы из ссылки
+ * не существует – возвращается выбор до неё (`previous`), хоть бы и на следующем запуске.
+ */
 function healPlaceholderGroup(fromUrl) {
     const subj = appState.selectedSubject.get();
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
@@ -430,11 +434,12 @@ function healPlaceholderGroup(fromUrl) {
             return;
         }
         // Известную группу не сбрасываем: при сбое МАДИ список бывает неполным.
-        if (unnamed) appState.selectedSubject.set(null);
+        const previous = unnamed && subj.previous;
+        if (unnamed) appState.selectedSubject.set(previous || null);
         // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
         // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
         // Путь – как его видит роутер: в Telegram хэш занят `#tgWebAppData=…`, это тоже корень.
-        if (shown) navigate('#/groups');
+        if (shown) navigate(previous ? '#/schedule' : '#/groups', { replace: !!previous });
     }).catch(() => {});
 }
 
