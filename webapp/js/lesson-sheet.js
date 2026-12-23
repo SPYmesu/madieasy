@@ -51,6 +51,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins, owner }) {
         sheet.appendChild(el('button.lesson-sheet-action', {
             onClick: async () => {
                 close();
+                const from = location.hash;
                 // Тот же объединённый список, что в поиске: у заочной пары
                 // имя полное и с кафедрой, в очном списке его нет. Не нашли —
                 // поиск остаётся запасным путём.
@@ -58,6 +59,8 @@ export function openLessonSheet({ lesson, date, conflicts, pins, owner }) {
                     api.teachers().catch(() => []),
                     loadZaochTeacherKeys(api).catch(() => []),
                 ]);
+                // Пока список грузился, ушли с расписания – не перебиваем.
+                if (location.hash !== from) return;
                 const found = findTeacher(mergeTeachers(fullTime || [], extramural), lesson.teacher);
                 navigate(found
                     ? teacherHref(found)
