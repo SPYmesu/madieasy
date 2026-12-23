@@ -47,7 +47,12 @@ class NotificationServiceTest {
         override fun all() = users
         override fun markSent(userId: Long, occurrenceId: String) = sent.add(userId to occurrenceId)
         override fun unmarkSent(userId: Long, occurrenceId: String) { sent.remove(userId to occurrenceId) }
-        override fun deleteUnchanged(userId: Long, since: kotlinx.datetime.Instant): Int { deleted += userId; return 1 }
+        val updatedAt = mutableMapOf<Long, kotlinx.datetime.Instant>()
+        override fun deleteUnchanged(userId: Long, since: kotlinx.datetime.Instant): Int {
+            if (updatedAt[userId]?.let { it >= since } == true) return 0
+            deleted += userId
+            return 1
+        }
         override fun put(userId: Long, state: NotificationState) = 1
         override fun updateGroup(userId: Long, oldId: Int, group: Group) = 1
         override fun cleanupSent() = 0
@@ -187,5 +192,16 @@ class NotificationServiceTest {
 
         assertEquals(1, sendCalls(telegram))
         assertEquals(listOf(userId), store.deleted)
+    }
+
+    @Test
+    fun `подписку, включённую заново во время тика, 403 не удаляет`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        store.updatedAt[userId] = moscow(9, 25, 30)
+        val service = service(store, FakeTelegram(HttpStatusCode.Forbidden))
+
+        service.tick(moscow(9, 25))
+
+        assertEquals(emptyList<Long>(), store.deleted)
     }
 }
