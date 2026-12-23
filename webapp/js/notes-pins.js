@@ -25,7 +25,7 @@ let booting = null;
 export function bootNotesPins() {
     return booting ??= (async () => {
         notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
-        pinsAtom.set(await pruneOldPins(await store.getJson(PINS_KEY, []) || []));
+        pinsAtom.set(pruneOldPins(await store.getJson(PINS_KEY, []) || []));
         eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
         // Перенос прошлых сессий, который не закончился или проиграл облаку.
         await runMoves();
@@ -200,7 +200,7 @@ export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pi
     await bootNotesPins();
     const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, owner));
     list.push({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner });
-    const pruned = await pruneOldPins(list);
+    const pruned = pruneOldPins(list);
     pinsAtom.set(pruned);
     await store.setJson(PINS_KEY, pruned);
 }
@@ -223,7 +223,7 @@ export async function claimLegacyPins(owner) {
     await store.setJson(PINS_KEY, claimed);
 }
 
-async function pruneOldPins(pins) {
+function pruneOldPins(pins) {
     const cutoff = pinCutoff(madiNow());
     return pins.filter(p => p.weekStartEpochDays >= cutoff);
 }

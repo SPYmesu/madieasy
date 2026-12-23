@@ -174,12 +174,14 @@ test('прежний id выдали другой группе: её запис�
     local.clear();
 });
 
+/** По одной записи каждого вида под `g:1`. */
+const saves = {
+    notes: m => m.saveNote({ owner: 'g:1', subject: 'A', dayOfWeek: 1, date: '' }),
+    events: m => m.saveEvent({ owner: 'g:1', id: 7 }),
+    pins: m => m.pinLesson({ weekStartEpochDays: 100_000, dayOfWeekIso: 1, timeSlot: 's', pinnedSubject: 'A', owner: 'g:1' }),
+};
+
 test('список групп не ответил, а запись к группе с прежним id сделали – следующий запуск её не уносит', async () => {
-    const saves = {
-        notes: m => m.saveNote({ owner: 'g:1', subject: 'A', dayOfWeek: 1, date: '' }),
-        events: m => m.saveEvent({ owner: 'g:1', id: 7 }),
-        pins: m => m.pinLesson({ weekStartEpochDays: 100_000, dayOfWeekIso: 1, timeSlot: 's', pinnedSubject: 'A', owner: 'g:1' }),
-    };
     for (const [kind, save] of Object.entries(saves)) {
         local.clear();
         const m = await import(`../js/notes-pins.js?unanswered1${kind}`);
@@ -193,11 +195,12 @@ test('список групп не ответил, а запись к групп
 });
 
 test('запись, начатая до смены id и ждавшая загрузки, переезжает вместе с группой', async () => {
-    local.clear();
-    const m = await import('../js/notes-pins.js?waiting');
-    const saving = m.saveNote({ owner: 'g:1', subject: 'A', dayOfWeek: 1, date: '' });
-    await Promise.all([saving, m.moveOwner('g:1', 'g:9')]);
-    assert.deepEqual(m.notesAtom.get().map(n => n.owner), ['g:9']);
+    for (const [kind, save] of Object.entries(saves)) {
+        local.clear();
+        const m = await import(`../js/notes-pins.js?waiting${kind}`);
+        await Promise.all([save(m), m.moveOwner('g:1', 'g:9')]);
+        assert.deepEqual(m[`${kind}Atom`].get().map(x => x.owner), ['g:9'], kind);
+    }
     local.clear();
 });
 
