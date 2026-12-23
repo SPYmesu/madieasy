@@ -8,6 +8,7 @@ import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { atom } from './state.js';
 import { bootSettings } from './boot-settings.js';
 import { followGroup } from './notes-pins.js';
+import { store } from './cache.js';
 import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
@@ -35,6 +36,10 @@ import { renderMaterials } from './screens/materials.js';
 import { renderKnowledge, renderKnowledgeEntry, kbHashFromQuery } from './screens/knowledge.js';
 import { startNotificationSync } from './notifications.js';
 import { initTabBar } from './tab-bar.js';
+
+// Выбор до ссылки `?group=`, пока её id не сверен со списком групп: закроют страницу раньше –
+// следующий запуск ещё сможет перенести записи своей группы на новый id.
+const BEFORE_LINK_KEY = 'app.beforeLink';
 
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
@@ -252,8 +257,11 @@ async function main() {
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
-    const beforeUrl = appState.selectedSubject.get();
+    // Прошлую ссылку проверить не успели – сверяем с выбором, который был до неё.
+    const unchecked = store.getMark(BEFORE_LINK_KEY);
+    const beforeUrl = unchecked ?? appState.selectedSubject.get();
     if (groupFromUrl) {
+        if (beforeUrl?.kind === 'group') store.setMark(BEFORE_LINK_KEY, beforeUrl);
         // URLSearchParams уже раскодировал: второй decodeURIComponent падал на `%` в имени.
         appState.selectedSubject.set({ kind: 'group', id: groupId, name: groupName });
     }
@@ -389,7 +397,7 @@ async function main() {
         // ссылкой с выдуманным именем подменяли группу. Берём имя из
         // /api/groups; если id не существует, сбрасываем выбор и кидаем
         // пользователя на GroupSelection.
-        healPlaceholderGroup(groupFromUrl, beforeUrl);
+        healPlaceholderGroup(groupFromUrl || !!unchecked, beforeUrl);
     }
     dbg.clear();
 }
@@ -402,6 +410,7 @@ function healPlaceholderGroup(fromUrl, before) {
         // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
         if (appState.selectedSubject.get() !== subj) return;
         const found = groups.find(g => g.id === subj.id);
+        store.setMark(BEFORE_LINK_KEY, null);
         if (found?.name) {
             // Свой прежний id ещё живой – значит, это не он сменился, записи остаются при нём.
             if (fromUrl && !groups.some(g => g.id === before?.id)) followGroup(before, found);
