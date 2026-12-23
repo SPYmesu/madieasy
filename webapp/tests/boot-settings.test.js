@@ -91,23 +91,57 @@ async function interruptedRemoval() {
 }
 const settle = () => new Promise(done => setTimeout(done, 100));
 
-test('удаление прервали сразу после пометки: следующий запуск доводит его до конца', async () => {
+test('удаление прервали сразу после пометки: прежний выбор не возвращается, пока его не сделают снова', async () => {
     await interruptedRemoval();
+    for (let start = 0; start < 2; start++) {
+        const state = newState();
+        await bootSettings(state);
+        await settle();
+        assert.equal(state.selectedSubject.get(), null);
+    }
     const state = newState();
     await bootSettings(state);
-    assert.equal(state.selectedSubject.get(), null);
+    state.selectedSubject.set({ ...group });
     await settle();
-    assert.equal(await store.getJson('app.selectedSubject'), null);
-    assert.equal(local.get('app.subjectRemoved'), 'true');
+    const next = newState();
+    await bootSettings(next);
+    assert.deepEqual(next.selectedSubject.get(), group);
 });
 
 test('после прерванного удаления выбор с другого устройства остаётся', async () => {
     await interruptedRemoval();
     const other = { kind: 'group', id: 2, name: '2бИТС1' };
+    // У другого устройства своё зеркало: здесь остаётся прежний выбор.
+    const mine = local;
+    local = new Map(mine);
     await (await import('../js/cache.js?other')).store.setJson('app.selectedSubject', other);
+    local = mine;
     const state = newState();
     await bootSettings(state);
+    await settle();
     assert.deepEqual(state.selectedSubject.get(), other);
+    assert.deepEqual(await store.getJson('app.selectedSubject'), other);
+});
+
+test('новый выбор записать не успели: удалённый до него не возвращается', async () => {
+    await interruptedRemoval();
+    const state = newState();
+    await bootSettings(state);
+    await settle();
+    const before = [new Map(local), new Map(cloudData)];
+    delay = () => 50;
+    state.selectedSubject.set({ kind: 'group', id: 3, name: '3бИТС1' });
+    // Страницу закрыли сразу: до облака и зеркала запись не дошла.
+    const mark = local.get('app.subjectRemoved');
+    await new Promise(done => setTimeout(done, 1000));
+    delay = () => 0;
+    [local] = before;
+    cloudData.clear();
+    for (const [k, v] of before[1]) cloudData.set(k, v);
+    local.set('app.subjectRemoved', mark);
+    const next = newState();
+    await bootSettings(next);
+    assert.equal(next.selectedSubject.get(), null);
 });
 
 test('тот же выбор, сделанный заново после удаления, не удаляется', async () => {
