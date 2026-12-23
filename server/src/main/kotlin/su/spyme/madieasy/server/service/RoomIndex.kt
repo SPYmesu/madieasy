@@ -78,13 +78,14 @@ class RoomIndex(
     internal suspend fun crawl() {
         val groups = service.getGroups()
         val schedules = LinkedHashMap<Group, WeekSchedule>()
-        val previous = snapshot?.groups?.entries?.associate { it.key.id to it.value }.orEmpty()
+        // По id вместе с именем: прежний id МАДИ мог выдать другой группе.
+        val previous = snapshot?.groups.orEmpty()
         var answered = 0
         for (group in groups) {
             runCatching { service.getSchedule(group.id) }
                 .onSuccess { schedules[group] = it; answered++ }
                 // Не ответившая группа остаётся с прежним расписанием, а не пропадает из индекса.
-                .onFailure { previous[group.id]?.let { old -> schedules[group] = old } }
+                .onFailure { previous[group]?.let { old -> schedules[group] = old } }
             // МАДИ один на всех: идём по группам по одной и с паузой.
             delay(pause)
         }

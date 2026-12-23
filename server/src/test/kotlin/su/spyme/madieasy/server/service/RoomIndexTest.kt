@@ -140,6 +140,18 @@ class RoomIndexTest {
     }
 
     @Test
+    fun `группа, получившая чужой прежний id и не ответившая, не получает чужое расписание`() = runBlocking {
+        val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_NEW"))
+        val index = index(groups, mapOf(groups[0] to week("111z")))
+        index.save(ScheduleSnapshot(mapOf(groups[0] to week("999z"), Group(2, "Z9_OLD") to week("888z")), good.builtAt))
+        index.load()
+
+        index.crawl()
+
+        assertEquals(emptyList(), index.search("888z", 5))
+    }
+
+    @Test
     fun `битый файл снимка не роняет загрузку и оставляет индекс несобранным`() {
         val writer = index(emptyList())
         writer.save(good)
