@@ -61,19 +61,19 @@ class CacheService(
 ) {
 
     /**
-     * [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. [loadedAtMillis] –
-     * когда само значение пришло из МАДИ, а не когда ему продлили срок.
+     * [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. [emptySince] –
+     * с какого времени МАДИ вместо этого значения отвечает пустым; null – не отвечал.
      */
     private class Entry(
         val value: Any?,
         val expiresAtMillis: Long,
-        val loadedAtMillis: Long,
+        val emptySince: Long?,
         val serializer: KSerializer<*>?,
         val json: JsonElement? = null,
     )
 
     @Serializable
-    private class Saved(val expiresAt: Long, val value: JsonElement, val loadedAt: Long? = null)
+    private class Saved(val expiresAt: Long, val value: JsonElement, val emptySince: Long? = null)
 
     private val log = LoggerFactory.getLogger(CacheService::class.java)
 
@@ -220,18 +220,20 @@ class CacheService(
                 // попытка — через STALE_RETRY: иначе каждый запрос ждал бы таймаут МАДИ заново.
                 registry.counter("cache_stale_served_total", "prefix", prefix).increment()
                 synchronized(store) {
-                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.loadedAtMillis, serializer)
+                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.emptySince, serializer)
                 }
                 @Suppress("UNCHECKED_CAST")
                 return@withLock stale.value as T
             }
             upstreamDownUntil = 0L
             val empty = isEmpty(loaded)
-            val kept = stale?.takeIf { empty && now() - it.loadedAtMillis < EMPTY_GRACE.inWholeMilliseconds }
+            // Срок – от первого пустого ответа, а не от последнего удачного: запись могли долго не спрашивать.
+            val emptySince = if (empty && stale != null) stale.emptySince ?: now() else null
+            val keep = emptySince != null && now() - emptySince < EMPTY_GRACE.inWholeMilliseconds
             @Suppress("UNCHECKED_CAST")
-            val value = if (kept != null) kept.value as T else loaded
+            val value = if (keep) stale!!.value as T else loaded
             val expiresAt = now() + (if (empty) minOf(ttl, EMPTY_TTL) else ttl).inWholeMilliseconds
-            synchronized(store) { store[key] = Entry(value, expiresAt, kept?.loadedAtMillis ?: now(), serializer) }
+            synchronized(store) { store[key] = Entry(value, expiresAt, emptySince.takeIf { keep }, serializer) }
             value
         }
     }
@@ -248,7 +250,7 @@ class CacheService(
             store.remove(key)
             return null
         }
-        return Entry(value, entry.expiresAtMillis, entry.loadedAtMillis, serializer).also { store[key] = it }
+        return Entry(value, entry.expiresAtMillis, entry.emptySince, serializer).also { store[key] = it }
     }
 
     /** Последнее известное значение по ключу, даже протухшее; null – нет. */
@@ -272,7 +274,7 @@ class CacheService(
             val value = e.json ?: (e.serializer as KSerializer<Any>?)?.let { s ->
                 runCatching { json.encodeToJsonElement(s, e.value!!) }.getOrNull()
             }
-            value?.let { key to Saved(e.expiresAtMillis, it, e.loadedAtMillis) }
+            value?.let { key to Saved(e.expiresAtMillis, it, e.emptySince) }
         }.toMap()
         runCatching {
             val tmp = File(file.path + ".tmp")
@@ -286,7 +288,7 @@ class CacheService(
         runCatching { json.decodeFromString<Map<String, Saved>>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
             .onSuccess { saved ->
                 synchronized(store) {
-                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.loadedAt ?: now(), null, s.value) }
+                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.emptySince, null, s.value) }
                 }
                 log.info("Кэш: поднял ${saved.size} записей из $file")
             }

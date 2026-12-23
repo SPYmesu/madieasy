@@ -142,7 +142,8 @@ class MadiServiceTest {
         val cache = CacheService(SimpleMeterRegistry()) { time }
         val known = WeekSchedule(listOf(DaySchedule("Понедельник", emptyList())))
         cache.seed("schedule:1:Z9", known)
-        time += 2.hours.inWholeMilliseconds
+        // Давно не спрашивали: первый же пустой ответ его всё равно не стирает.
+        time += 240.hours.inWholeMilliseconds
         val madi = MadiService(MadiApi(HttpClient(MockEngine { respondOk("<html>Техработы</html>") })), cache, SimpleMeterRegistry())
         assertEquals(known, madi.getSchedule(Group(1, "Z9")))
         // Пусто третий день подряд – расписание сняли: напоминаний по нему быть не должно.
