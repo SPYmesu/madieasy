@@ -648,6 +648,11 @@ private fun WeekStrip(
     val monday = selected.minus(dayOfWeekIndex(selected), DateTimeUnit.DAY)
     var dragged by remember { mutableFloatStateOf(0f) }
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
+    // Снег прежней недели осыпается до сдвига полосы: в конце анимации плитки стоят уже на чужих местах.
+    val snow = LocalSnowfall.current
+    DisposableEffect(snow, monday) {
+        onDispose { for (i in 0..6) snow?.shake(monday.plus(i, DateTimeUnit.DAY), 1f) }
+    }
     AnimatedContent(
         targetState = monday,
         transitionSpec = {
