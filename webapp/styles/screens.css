@@ -1177,9 +1177,12 @@ html.native-embed .nav-screen {
     bottom: calc(12px + env(safe-area-inset-bottom));
     z-index: 5;
     padding: 0 14px;
-    transition: translate 240ms cubic-bezier(.2, 0, 0, 1), opacity 200ms ease;
+    /* Назад, к таббару, – с задержкой: иначе подсказка уехала бы из-под пальца раньше click. */
+    transition: translate 240ms cubic-bezier(.2, 0, 0, 1), opacity 200ms ease, bottom 0s 200ms;
 }
 body.has-tab-bar .nav-home-bar { bottom: calc(92px + env(safe-area-inset-bottom)); }
+/* При наборе таббара под полем нет: оно встаёт сразу над клавиатурой. */
+body.has-tab-bar .nav-home-bar:focus-within { bottom: calc(12px + env(safe-area-inset-bottom)); transition-delay: 0s; }
 /* Уходит вниз, как таббар при наборе (.tab-bar.typing). */
 .nav-home-bar.is-away {
     translate: 0 calc(100% + 32px);
