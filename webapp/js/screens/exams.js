@@ -50,7 +50,7 @@ export async function renderExamSchedule() {
             }
         }
         // Пересдачи с нашего сервера, не с МАДИ. Не ответил (503): «недоступны», а не «пересдач нет».
-        api.retakes({ group: selectedGroup.name }).then(list => list || [], () => null).then(list => {
+        api.retakes({ group: selectedGroup.linkName || selectedGroup.name }).then(list => list || [], () => null).then(list => {
             if (seq !== loadSeq) return;
             retakes = loadedRetakes = list ?? loadedRetakes;
             if (!loading) render();
