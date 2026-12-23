@@ -203,7 +203,7 @@ class TelegramBot(
             log.warn("Telegram API $method упал с исключением: ${redactTelegramToken(e.message.orEmpty())}")
             outcome = "exception"
             // Соединения не было – запрос точно не ушёл.
-            if (e is java.net.ConnectException || e is java.net.UnknownHostException) onErrorCode(null)
+            if (e is java.net.ConnectException || e is java.net.NoRouteToHostException || e is java.net.UnknownHostException) onErrorCode(null)
             return null
         } finally {
             registry.counter("bot_send_total", "method", method, "outcome", outcome).increment()
