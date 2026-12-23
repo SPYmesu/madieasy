@@ -64,7 +64,7 @@ open class NotificationStore(private val url: String, user: String, password: St
         }
     }
 
-    fun get(userId: Long): NotificationState? = db { c ->
+    open fun get(userId: Long): NotificationState? = db { c ->
         c.prepareStatement("SELECT state FROM notification_users WHERE tg_user_id = ?").use { st ->
             st.setLong(1, userId)
             st.executeQuery().use { rs -> if (rs.next()) json.decodeFromString<NotificationState>(rs.getString(1)) else null }

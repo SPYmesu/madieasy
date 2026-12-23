@@ -114,6 +114,13 @@ class NotificationService(
                 }
                 val calendar = state.calendar?.let { runCatching { madi.getCalendar(it) }.getOrNull() }
                 for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now, userFrom)) {
+                    // Настройки могли сменить, пока шёл тик: план по прежним уже не нужен,
+                    // а обычное окно по новым пройдёт следующий тик.
+                    val current = io { store.get(userId) }
+                    if (current != state) {
+                        current?.let { failed[userId] = Owed(from, it) }
+                        break
+                    }
                     val occurrenceId = "${n.triggerAtMillis}:${n.title}"
                     if (!io { store.markSent(userId, occurrenceId) }) continue
                     val result = bot.send(userId, notificationText(n))

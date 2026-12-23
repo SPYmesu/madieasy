@@ -45,6 +45,9 @@ class NotificationServiceTest {
         val sent = mutableSetOf<Pair<Long, String>>()
         var deleted = mutableListOf<Long>()
         override fun all() = users
+        /** Что пользователь сохранил уже после того, как тик прочитал [users]. */
+        var changed: NotificationState? = null
+        override fun get(userId: Long) = changed ?: users.firstOrNull { it.first == userId }?.second
         override fun markSent(userId: Long, occurrenceId: String) = sent.add(userId to occurrenceId)
         override fun unmarkSent(userId: Long, occurrenceId: String) { sent.remove(userId to occurrenceId) }
         val updatedAt = mutableMapOf<Long, kotlinx.datetime.Instant>()
@@ -152,6 +155,23 @@ class NotificationServiceTest {
         // этого тика оно не входит, только в окно долга.
         store.users = listOf(userId to state.copy(settings = state.settings.copy(afterGapMinutes = 11)))
         service.tick(moscow(9, 27))
+        assertEquals(1, sendCalls(telegram))
+    }
+
+    @Test
+    fun `настройки сменили, пока шёл тик – прежний план не уходит, новый догоняет следующий`() = runBlocking {
+        val store = MemoryStore(listOf(userId to state))
+        val telegram = FakeTelegram()
+        val service = service(store, telegram)
+
+        val fresh = state.copy(settings = state.settings.copy(afterGapMinutes = 11))
+        store.changed = fresh
+        service.tick(moscow(9, 25))
+        assertEquals(0, sendCalls(telegram))
+
+        store.users = listOf(userId to fresh)
+        // Срабатывание 09:25 ровно на границе: обычное окно 09:26:01 его уже не захватит.
+        service.tick(moscow(9, 26, 1))
         assertEquals(1, sendCalls(telegram))
     }
 
