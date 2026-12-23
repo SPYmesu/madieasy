@@ -7,7 +7,7 @@ import { applyTheme, loadTheme, paletteFromParam } from './theme.js';
 import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { atom } from './state.js';
 import { bootSettings } from './boot-settings.js';
-import { followGroup } from './notes-pins.js';
+import { rememberSubject } from './notes-pins.js';
 import { store } from './cache.js';
 import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
@@ -38,7 +38,7 @@ import { startNotificationSync } from './notifications.js';
 import { initTabBar } from './tab-bar.js';
 
 // Выбор до ссылки `?group=`, пока её id не сверен со списком групп: закроют страницу раньше –
-// следующий запуск ещё сможет перенести записи своей группы на новый id.
+// следующий запуск сверит её заново.
 const BEFORE_LINK_KEY = 'app.beforeLink';
 
 export const appState = {
@@ -260,11 +260,16 @@ async function main() {
     // Прошлую ссылку проверить не успели – сверяем с выбором, который был до неё.
     const unchecked = store.getMark(BEFORE_LINK_KEY);
     const beforeUrl = unchecked ?? appState.selectedSubject.get();
+    rememberSubject(beforeUrl);
+    // Имя из ссылки ещё не проверено: чужие прежние записи ему не отдаём.
+    let unverified = unchecked && appState.selectedSubject.get();
     if (groupFromUrl) {
         if (beforeUrl?.kind === 'group') store.setMark(BEFORE_LINK_KEY, beforeUrl);
         // URLSearchParams уже раскодировал: второй decodeURIComponent падал на `%` в имени.
-        appState.selectedSubject.set({ kind: 'group', id: groupId, name: groupName });
+        unverified = { kind: 'group', id: groupId, name: groupName };
+        appState.selectedSubject.set(unverified);
     }
+    appState.selectedSubject.subscribe(s => { if (s !== unverified) rememberSubject(s); });
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
     // аудиторий, экран /nav), когда backend отдал каталог корпусов.
@@ -410,11 +415,10 @@ function healPlaceholderGroup(fromUrl, before) {
         // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
         if (appState.selectedSubject.get() !== subj) return;
         const found = groups.find(g => g.id === subj.id);
-        // Свой прежний id ещё живой – значит, это не он сменился, записи остаются при нём.
-        const moved = found?.name && fromUrl && !groups.some(g => g.id === before?.id);
-        // Перенос негде запомнить – следующий запуск начнёт его заново отсюда.
-        if (!moved || followGroup(before, found)) store.setMark(BEFORE_LINK_KEY, null);
+        // Прежний выбор негде запомнить – следующий запуск возьмёт его отсюда.
+        if (rememberSubject(before)) store.setMark(BEFORE_LINK_KEY, null);
         if (found?.name) {
+            rememberSubject({ kind: 'group', id: subj.id, name: found.name });
             if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);

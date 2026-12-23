@@ -3,7 +3,6 @@ import { api, errorText } from '../api.js';
 import { t } from '../i18n.js';
 import { appState } from '../main.js';
 import { navigate, back } from '../router.js';
-import { followGroup } from '../notes-pins.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
     mergeGroupChoices, loadAllTeachers,
@@ -66,7 +65,6 @@ export async function renderGroupSelection() {
             type: 'button',
             onClick: () => {
                 try { analyticsEvent('group_selected', 'GroupSelection', { groupName: g.name, extramural: g.isExtramural }); } catch {}
-                if (!g.isExtramural) followGroup(appState.selectedSubject.get(), { id: g.fullTimeId, name: g.name });
                 appState.selectedSubject.set(g.isExtramural
                     ? { kind: 'extramural', name: g.name }
                     : { kind: 'group', id: g.fullTimeId, name: g.name });

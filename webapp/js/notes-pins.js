@@ -10,8 +10,8 @@ import { epochDays, startOfWeek, isoDayNumber, isoDate, madiNow } from './dateut
 const NOTES_KEY = 'app.lessonNotes';
 const PINS_KEY  = 'app.lessonPins';
 const EVENTS_KEY = 'app.dayEvents';
-// Переносы на новый id группы за последний месяц: [{ from, to, at }].
-const MOVES_KEY = 'app.ownerMoves';
+// Прежние ключи владельцев → нынешние, см. rememberSubject.
+const OWNERS_KEY = 'app.recordOwners';
 
 // Реактивные атомы — на них подписан экран расписания, чтобы при
 // добавлении/удалении заметки или пина перерисовка случалась сама.
@@ -27,20 +27,63 @@ export function bootNotesPins() {
         notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
         pinsAtom.set(pruneOldPins(await store.getJson(PINS_KEY, []) || []));
         eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
-        // Перенос прошлых сессий, который не закончился или проиграл облаку.
-        await runMoves();
+        await renameOwners();
     })();
 }
 
 /**
- * Ключ владельца заметок — зеркало `ScheduleSubject.noteOwner`: без него
- * заметка одной группы всплывала у любой другой.
+ * Ключ владельца заметок, пинов и событий. Очная группа – по имени, а не по id, как в
+ * `ScheduleSubject.noteOwner`: id МАДИ каждый год меняет и отдаёт прежний другой группе. Приложение
+ * переносит записи вместе с выбором одной транзакцией, а здесь списки лежат в облаке порознь.
  */
 export function noteOwner(subject) {
     if (!subject) return '';
-    if (subject.kind === 'group') return `g:${subject.id}`;
+    if (subject.kind === 'group') return ownerNow(`g:${subject.name}`);
     if (subject.kind === 'extramural') return `z:${subject.name}`;
     return subject.fullTimeId != null ? `t:${subject.fullTimeId}` : `tz:${subject.extramuralKey}`;
+}
+
+let owners = null;
+const knownOwners = () => owners ??= store.getMark(OWNERS_KEY) || {};
+const ownerNow = owner => knownOwners()[owner || ''] ?? owner;
+const renamed = x => ({ ...x, owner: ownerNow(x.owner) });
+
+/**
+ * Запоминает, чьи записи лежат под прежними ключами: `g:<id>` – из версий, где владельцем был id,
+ * пустой – из версий до привязки, `g:#<id>` – сделанные, пока имени группы не знали. Первые два
+ * достаются тому, кого запомнили первым: новых записей под ними не бывает. Звать только с
+ * проверенным именем. `viewed` – группа из ссылки, прежние записи не её.
+ * false – не поместилось в localStorage и действует до закрытия страницы.
+ */
+export function rememberSubject(subject, viewed = false) {
+    if (!subject || (subject.kind === 'group' && /^(#|$)/.test(subject.name || ''))) return true;
+    const owner = noteOwner(subject);
+    const group = subject.kind === 'group';
+    owners = {
+        ...(viewed ? {} : { '': owner, ...(group && { [`g:${subject.id}`]: owner }) }),
+        ...knownOwners(), ...store.getMark(OWNERS_KEY),
+        ...(group && { [`g:#${subject.id}`]: owner }),
+    };
+    store.setMark(OWNERS_KEY, owners);
+    if (booting) booting.then(renameOwners).catch(() => {});
+    return JSON.stringify(store.getMark(OWNERS_KEY)) === JSON.stringify(owners);
+}
+
+/**
+ * Записи под прежними ключами получают нынешний. На каждом старте, а не один раз: список мог не
+ * записаться или уступить облачному, где ключи ещё прежние. Менять нечего – ничего не пишем.
+ */
+async function renameOwners() {
+    // Сначала все атомы, потом запись: экран не ждёт облака.
+    const saves = [];
+    for (const [key, atom] of [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]]) {
+        const before = atom.get() || [];
+        const list = before.map(renamed);
+        if (list.every((x, i) => x.owner === before[i].owner)) continue;
+        atom.set(list);
+        saves.push(store.setJson(key, list));
+    }
+    await Promise.all(saves);
 }
 
 // owner и date в старых заметках нет: пустой owner — заметка до привязки к
@@ -55,90 +98,17 @@ async function setNotes(list) {
 
 /** Кладёт `note` вместо `replacing` (её могли перевести из «каждую неделю» в разовую). */
 export async function saveNote(note, replacing) {
-    const at = stamp();
     await bootNotesPins();
-    const saved = moved({ ...note, at });
-    const old = replacing && moved({ ...replacing, at });
+    const saved = renamed(note);
+    const old = replacing && renamed(replacing);
     const list = (notesAtom.get() || []).filter(n => !sameSlot(n, saved) && !(old && sameSlot(n, old)));
     await setNotes([...list, saved]);
 }
 
 export async function deleteNote(note) {
-    const at = stamp();
     await bootNotesPins();
-    const old = moved({ ...note, at });
+    const old = renamed(note);
     await setNotes((notesAtom.get() || []).filter(n => !sameSlot(n, old)));
-}
-
-/** Заметки без владельца — из версий до привязки к группе — отдаёт `owner`. */
-export async function claimLegacyNotes(owner) {
-    const list = notesAtom.get() || [];
-    if (!owner || !list.some(n => !n.owner)) return;
-    const at = stamp();
-    await setNotes(list.map(n => n.owner ? n : { ...n, owner, at }));
-}
-
-/** Группа получила новый id: её заметки, события и пины переходят к нему. */
-export async function moveOwner(from, to) {
-    // Пометка – до смены выбора: закроют страницу посередине, перенос закончит следующий запуск.
-    const known = recentMoves().filter(m => m.from !== from || m.to !== to);
-    setMoves([...known, { from, to, at: stamp() }]);
-    await bootNotesPins();
-    await runMoves();
-}
-
-// Переносы, не поместившиеся в localStorage: до конца сессии действуют отсюда.
-let unsavedMoves = null;
-
-const recentMoves = () => (unsavedMoves ?? store.getMark(MOVES_KEY) ?? []).filter(m => Date.now() - m.at < 30 * 86_400_000);
-
-function setMoves(moves) {
-    store.setMark(MOVES_KEY, moves);
-    unsavedMoves = JSON.stringify(store.getMark(MOVES_KEY)) === JSON.stringify(moves) ? null : moves;
-}
-
-/**
- * Время записи (`at`): позже всех прежних переносов, даже если часы отстали. Брать до ожиданий –
- * перенос, начатый позже, касается и этой записи.
- */
-const stamp = () => Math.max(Date.now(), ...recentMoves().map(m => m.at + 1));
-
-/**
- * Запись с владельцем после переносов. Сделанное под прежним id позже переноса – уже записи
- * другой группы, которой его выдали. У записей прежних версий времени нет, они старше переноса.
- */
-const moved = x => ({
-    ...x, owner: recentMoves().reduce((owner, m) => (owner === m.from && (x.at || 0) <= m.at ? m.to : owner), x.owner),
-});
-
-/**
- * Переносы применяются на каждом старте месяц подряд, а не до первого успеха: запись могла не
- * поместиться, а перенесённый без связи список – уступить облачному, где владелец ещё прежний.
- * Переносить нечего – ничего не пишем.
- */
-async function runMoves() {
-    // Сначала все атомы, потом запись: экран не ждёт облака.
-    const saves = [];
-    for (const [key, atom] of [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]]) {
-        const before = atom.get() || [];
-        const list = before.map(moved);
-        if (list.every((x, i) => x.owner === before[i].owner)) continue;
-        atom.set(list);
-        saves.push(store.setJson(key, list));
-    }
-    await Promise.all(saves);
-}
-
-/**
- * Та же группа под новым id (МАДИ заводит их заново каждый год) – записи идут за ней.
- * `group` – только из списка групп: id из ссылки может быть прошлогодним. false – переносы не
- * поместились в localStorage и действуют только до закрытия страницы.
- */
-export function followGroup(before, group) {
-    if (before?.kind === 'group' && before.name === group.name && before.id !== group.id) {
-        moveOwner(`g:${before.id}`, `g:${group.id}`).catch(() => {});
-    }
-    return !unsavedMoves;
 }
 
 /** Заметка к паре в день `date` — зеркало `noteFor`: разовая важнее еженедельной. */
@@ -173,12 +143,8 @@ async function setEvents(list) {
 
 /** Новое событие или правка прежнего с тем же `id`. */
 export async function saveEvent(event) {
-    const at = stamp();
     await bootNotesPins();
-    const list = eventsAtom.get() || [];
-    // Пока диалог открыт, группа могла получить новый id: владелец – тот, что записан сейчас.
-    const owner = list.find(e => e.id === event.id)?.owner ?? moved({ ...event, at }).owner;
-    await setEvents([...list.filter(e => e.id !== event.id), { ...event, owner, at }]);
+    await setEvents([...(eventsAtom.get() || []).filter(e => e.id !== event.id), renamed(event)]);
 }
 
 export async function deleteEvent(event) {
@@ -200,9 +166,8 @@ export function pinsFor(owner) {
 
 /** Закрепляет пару на конкретной (неделя, день, временной слот) в расписании `owner`. */
 export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner }) {
-    const at = stamp();
     await bootNotesPins();
-    const pin = moved({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner, at });
+    const pin = renamed({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner });
     const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, pin.owner));
     list.push(pin);
     const pruned = pruneOldPins(list);
@@ -211,24 +176,13 @@ export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pi
 }
 
 export async function unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, openedFor) {
-    const at = stamp();
     await bootNotesPins();
-    const { owner } = moved({ owner: openedFor, at });
+    const owner = ownerNow(openedFor);
     // Вместе с прежними пинами слота на недели того же типа: иначе следующий из них сразу его займёт.
     const list = (pinsAtom.get() || []).filter(p => !(p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === timeSlot
         && (p.owner || '') === owner && ((p.weekStartEpochDays - weekStartEpochDays) / 7) % 2 === 0));
     pinsAtom.set(list);
     await store.setJson(PINS_KEY, list);
-}
-
-/** Пины без владельца — из версий до привязки — отдаёт `owner`, как claimLegacyNotes. */
-export async function claimLegacyPins(owner) {
-    const list = pinsAtom.get() || [];
-    if (!owner || !list.some(p => !p.owner)) return;
-    const at = stamp();
-    const claimed = list.map(p => p.owner ? p : { ...p, owner, at });
-    pinsAtom.set(claimed);
-    await store.setJson(PINS_KEY, claimed);
 }
 
 function pruneOldPins(pins) {

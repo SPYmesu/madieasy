@@ -14,8 +14,8 @@ import { store, CACHE_KEYS } from '../cache.js';
 import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
-    bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, claimLegacyNotes, claimLegacyPins,
-    followGroup, applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
+    bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, rememberSubject,
+    applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
 } from '../notes-pins.js';
 import { openLessonSheet, openDayEventDialog } from '../lesson-sheet.js';
 import {
@@ -84,9 +84,8 @@ export async function renderSchedule() {
     // выбора: кэша расписания и календаря, автонастройки, переезда на новый id, смены года.
     const viewOnly = isGroup && !!subject.view;
     // Владелец заметок, пинов и событий – субъект экрана: выбор другой группы при открытой
-    // шторке его не меняет. Id группы берётся из selectedGroup – там он обновляется при
-    // автозамене и остаётся новым, что бы ни выбрали потом.
-    const owner = () => noteOwner(isGroup ? { ...subject, id: selectedGroup.id } : subject);
+    // шторке его не меняет.
+    const owner = () => noteOwner(subject);
     const nonGroup = !isGroup;
     // Очная группа рендерится прежней логикой из state.schedule; заочка и
     // преподаватель — через subjectLessonsForDate по датам.
@@ -1006,6 +1005,7 @@ export async function renderSchedule() {
         if (!found?.name) return false;
         if (disposed) return true;
         subject.name = found.name;
+        rememberSubject(subject, true);
         titleEl.textContent = found.name;
         if (!state.academicCalendar) {
             findCalendar(found.name).then(c => {
@@ -1139,7 +1139,6 @@ export async function renderSchedule() {
         if (!viewOnly && stillOwn && (!(state.schedule?.days || []).length || state.stale)) {
             const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
             if (fresh && fresh.id !== selectedGroup.id) {
-                followGroup(own, fresh);
                 selectedGroup.id = fresh.id;
                 appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
                 const renewed = await api.schedule(fresh.id).catch(() => null);
@@ -1322,11 +1321,7 @@ export async function renderSchedule() {
         }
     }, 30_000);
 
-    // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
-    bootNotesPins()
-        .then(() => claimLegacyNotes(noteOwner(appState.selectedSubject.get())))
-        .then(() => claimLegacyPins(noteOwner(appState.selectedSubject.get())))
-        .then(() => refillPagerSlots());
+    bootNotesPins().then(() => refillPagerSlots());
     const unsubNotes = notesAtom.subscribe(() => refillPagerSlots());
     const unsubEvents = eventsAtom.subscribe(() => refillPagerSlots());
     const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });
