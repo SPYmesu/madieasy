@@ -282,6 +282,32 @@ test('запись дошла до облака без ответа и не вл
     assert.deepEqual(await (await session('t3')).store.getJson('late'), { v: 2 });
 });
 
+test('страницу закрыли до записи зеркала – прежняя копия не откатывает дошедшую до облака версию', async () => {
+    local = new Map();
+    await (await session('back1')).store.setJson('back', { v: 1 });
+    const mirror = new Map([...local].filter(([k]) => k.startsWith('back')));
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    cs.setItem = (k, v, cb) => { cloudData.set(k, v); cb(k === 'back.0' ? 'timeout' : null, true); };
+    await (await session('back2')).store.setJson('back', { v: 2 });
+    cs.setItem = setItem;
+    for (const [k, v] of mirror) local.set(k, v);
+    assert.deepEqual(await (await session('back3')).store.getJson('back'), { v: 2 });
+    assert.equal(cloudData.get('back.0'), JSON.stringify({ v: 2 }));
+});
+
+test('короткий документ не поместился в localStorage – прежний остаётся целым', async () => {
+    local = new Map();
+    cloudFails = true;
+    await (await session('keep1')).store.setJson('keep', { v: 1 });
+    const { setItem } = globalThis.localStorage;
+    globalThis.localStorage.setItem = (k, v) => { if (k === 'keep.0') throw new Error('quota'); setItem(k, v); };
+    await (await session('keep2')).store.setJson('keep', { v: 2 });
+    globalThis.localStorage.setItem = setItem;
+    assert.deepEqual(await (await session('keep3')).store.getJson('keep'), { v: 1 });
+    cloudFails = false;
+});
+
 test('недописанные в localStorage куски убираются', async () => {
     local = new Map();
     const { setItem } = globalThis.localStorage;
