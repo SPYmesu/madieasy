@@ -406,6 +406,75 @@ test('победило облако, а другая вкладка тем вр�
     local = new Map();
 });
 
+/** Web Locks без самих вкладок: очередь по имени и отмена ожидания. */
+function fakeLocks() {
+    const tails = new Map();
+    return {
+        request(name, { signal }, fn) {
+            const before = tails.get(name) || Promise.resolve();
+            const run = Promise.race([before, new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)))]).then(fn);
+            tails.set(name, Promise.allSettled([before, run]));
+            return run;
+        },
+    };
+}
+
+async function withLocks(run) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { value: { locks: fakeLocks() }, configurable: true });
+    try { await run(); } finally {
+        if (old) Object.defineProperty(globalThis, 'navigator', old); else delete globalThis.navigator;
+    }
+}
+
+test('вкладка сохранила новее, пока другая читала облако, – зеркало не откатывается, офлайн-правка доходит', () => withLocks(async () => {
+    local = new Map();
+    const theirs = (await session('locks1')).store;
+    await theirs.setJson('locks', { v: 'a' });
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    let saved;
+    // Прочитали прежнюю версию, и до ответа другая вкладка начала запись.
+    cs.getItem = (k, cb) => {
+        if (k !== 'locks.0') return getItem(k, cb);
+        cs.getItem = getItem;
+        getItem(k, (e, v) => {
+            saved = theirs.setJson('locks', { v: 'c' });
+            setTimeout(() => cb(e, v), 20);
+        });
+    };
+    const ours = (await session('locks2')).store;
+    await ours.getJson('locks');
+    await saved;
+    assert.equal(local.get('locks.0'), JSON.stringify({ v: 'c' }));
+
+    cloudFails = true;
+    await (await session('locks3')).store.setJson('locks', { v: 'd' });
+    cloudFails = false;
+    assert.deepEqual(await (await session('locks4')).store.getJson('locks'), { v: 'd' });
+}));
+
+test('блокировку держит уснувшая вкладка – чтение и запись идут без неё', () => withLocks(async () => {
+    local = new Map();
+    navigator.locks.request('madieasy.asleep', { signal: new AbortController().signal }, () => new Promise(() => {}));
+    const { store } = await session('asleep1');
+    await store.setJson('asleep', { v: 1 });
+    assert.deepEqual(await store.getJson('asleep'), { v: 1 });
+}));
+
+test('сохранение не снимает отметку, которую другая вкладка поставила во время записи', async () => {
+    local = new Map();
+    const { store } = await session('saving1');
+    const theirs = { bases: ['z'], json: true, doc: 'z' };
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    cs.setItem = (k, v, cb) => { local.set('app.cloudDirty', JSON.stringify({ saving: theirs })); setItem(k, v, cb); };
+    await store.setJson('saving', { v: 1 });
+    cs.setItem = setItem;
+    assert.deepEqual(JSON.parse(local.get('app.cloudDirty')).saving, theirs);
+    local = new Map();
+});
+
 test('короткий документ не поместился в localStorage – прежний остаётся целым', async () => {
     local = new Map();
     cloudFails = true;

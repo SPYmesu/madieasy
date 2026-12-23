@@ -269,10 +269,14 @@ async function putDoc(key, doc, json) {
     const local = await readDoc(localSide, key);
     const bases = [fingerprint(local)];
     if (cloudUsable()) {
+        const marked = dirtyDocs()[key]?.doc;
         try {
             await writeDoc(cloudSide, key, doc, json);
-            await mirror(key, doc, json);
-            setDirty(key, null);
+            // Отметка сменилась – в зеркале уже более новая правка другой вкладки.
+            if (dirtyDocs()[key]?.doc === marked) {
+                setDirty(key, null);
+                await mirror(key, doc, json);
+            }
             return true;
         } catch (e) {
             markCloudDead(e);
@@ -355,6 +359,31 @@ async function sendDirty(key) {
     return local;
 }
 
+/**
+ * Одна операция с ключом на все вкладки. Дольше двух секунд не ждём: вкладку, которая держит
+ * блокировку, система могла усыпить, а старт на этом стоять не должен. Тогда и там, где Web Locks
+ * нет, остаются сверки отметок.
+ */
+async function locked(key, fn) {
+    const locks = globalThis.navigator?.locks;
+    if (!locks) return fn();
+    const wait = new AbortController();
+    const timer = setTimeout(() => wait.abort(), 2000);
+    let entered = false;
+    try {
+        return await locks.request(`madieasy.${scope}${key}`, { signal: wait.signal }, () => {
+            entered = true;
+            clearTimeout(timer);
+            return fn();
+        });
+    } catch (e) {
+        if (entered) throw e;
+        return fn();
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /** Очередь операций с документом по ключу. */
 const queues = new Map();
 
@@ -365,7 +394,7 @@ const queues = new Map();
  */
 async function queued(key, fn) {
     const previous = queues.get(key) || Promise.resolve();
-    const next = previous.catch(() => {}).then(fn);
+    const next = previous.catch(() => {}).then(() => locked(key, fn));
     queues.set(key, next);
     try { return await next; } finally { if (queues.get(key) === next) queues.delete(key); }
 }
