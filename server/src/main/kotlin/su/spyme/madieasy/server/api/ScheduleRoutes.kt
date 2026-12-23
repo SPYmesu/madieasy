@@ -2,6 +2,7 @@ package su.spyme.madieasy.server.api
 
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
@@ -14,6 +15,7 @@ import kotlinx.datetime.toLocalDateTime
 import io.ktor.http.encodeURLParameter
 import su.spyme.madieasy.data.export.IcsExporter
 import su.spyme.madieasy.data.model.CalendarSelection
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.network.MadiApiException
@@ -38,15 +40,29 @@ private suspend fun <T> orSnapshot(load: suspend () -> T, fromSnapshot: suspend 
         rooms.snapshot?.let { fromSnapshot(it) } ?: throw e
     }
 
-/** Расписание группы [id] из снимка; null – его нет или id с тех пор отдали группе с другим именем. */
-internal suspend fun ScheduleSnapshot.scheduleOf(id: Int, service: MadiService): WeekSchedule? {
+/**
+ * Расписание группы из снимка: по имени, а без него по [id], если его с тех пор не отдали группе с
+ * другим именем. null – нет.
+ */
+internal suspend fun ScheduleSnapshot.scheduleOf(id: Int, name: String?, service: MadiService): WeekSchedule? {
+    if (!name.isNullOrBlank() && !name.startsWith("#")) return groups.entries.firstOrNull { it.key.name == name }?.value
     val (group, schedule) = groups.entries.firstOrNull { it.key.id == id } ?: return null
     val current = try { service.getGroups().firstOrNull { it.id == id } } catch (_: MadiApiException) { null }
     return schedule.takeIf { current == null || current.name == group.name }
 }
 
+private fun ApplicationCall.groupId(): Int =
+    parameters["id"]?.toIntOrNull() ?: throw IllegalArgumentException("id группы должен быть числом")
+
+/** Имя группы, которой клиент считает этот id; у прежних версий его нет. */
+private fun ApplicationCall.groupName(): String? = request.queryParameters["name"]?.take(64)
+
 fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
-    suspend fun scheduleOf(id: Int) = orSnapshot({ service.getSchedule(id) }, { it.scheduleOf(id, service) }, rooms)
+    suspend fun scheduleOf(id: Int, name: String?) = orSnapshot(
+        { service.currentGroupId(id, name)?.let { service.getSchedule(it) } ?: WeekSchedule(days = emptyList()) },
+        { it.scheduleOf(id, name, service) },
+        rooms,
+    )
 
     route("/api") {
 
@@ -64,27 +80,24 @@ fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
 
         route("/groups/{id}") {
             get("/schedule") {
-                val id = call.parameters["id"]?.toIntOrNull()
-                    ?: throw IllegalArgumentException("id группы должен быть числом")
-                call.respond(scheduleOf(id))
+                call.respond(scheduleOf(call.groupId(), call.groupName()))
             }
 
             get("/exams") {
-                val id = call.parameters["id"]?.toIntOrNull()
-                    ?: throw IllegalArgumentException("id группы должен быть числом")
-                call.respond(service.getExamSchedule(id))
+                val id = service.currentGroupId(call.groupId(), call.groupName())
+                call.respond<ExamScheduleState>(id?.let { service.getExamSchedule(it) } ?: ExamScheduleState.NoData)
             }
 
             get("/schedule.ics") {
-                val id = call.parameters["id"]?.toIntOrNull()
-                    ?: throw IllegalArgumentException("id группы должен быть числом")
+                val current = service.currentGroupId(call.groupId(), call.groupName())
+                val id = current ?: call.groupId()
                 // Имя — из списка групп: от него зависят UID событий, и разное написание
                 // в ссылке плодило бы дубли при повторном импорте. Параметр — запасной.
-                val groupName = runCatching { service.getGroups() }.getOrNull()?.firstOrNull { it.id == id }?.name
-                    ?: call.request.queryParameters["name"]?.take(64)
+                val groupName = current?.let { runCatching { service.getGroups() }.getOrNull()?.firstOrNull { g -> g.id == it }?.name }
+                    ?: call.groupName()
                     ?: id.toString()
 
-                val schedule = scheduleOf(id)
+                val schedule = scheduleOf(id, call.groupName())
                 // Учебный график у каждого свой — webapp передаёт выбор из своих
                 // настроек. Без него выгрузка идёт до конца полугодия без праздников.
                 val q = call.request.queryParameters

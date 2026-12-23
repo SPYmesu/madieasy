@@ -22,7 +22,18 @@ class SnapshotScheduleTest {
         for ((name, expected) in listOf("Z9_OLD" to week, "Z9_NEW" to null, null to week)) {
             val cache = CacheService(SimpleMeterRegistry())
             name?.let { cache.seed("groups", listOf(Group(1, it))) }
-            assertEquals(expected, snapshot.scheduleOf(1, offlineMadi(cache)), name)
+            assertEquals(expected, snapshot.scheduleOf(1, null, offlineMadi(cache)), name)
         }
+    }
+
+    @Test
+    fun `клиент назвал группу – снимок ищет её по имени, а не по id`() = runBlocking {
+        val week = WeekSchedule(days = emptyList())
+        val snapshot = ScheduleSnapshot(mapOf(Group(1, "Z9_OTHER") to week), Instant.parse("2026-10-12T00:30:00Z"))
+        val madi = offlineMadi(CacheService(SimpleMeterRegistry()))
+
+        assertEquals(week, snapshot.scheduleOf(9, "Z9_OTHER", madi))
+        assertEquals(null, snapshot.scheduleOf(1, "Z9_MINE", madi))
+        assertEquals(week, snapshot.scheduleOf(1, "#1", madi))
     }
 }

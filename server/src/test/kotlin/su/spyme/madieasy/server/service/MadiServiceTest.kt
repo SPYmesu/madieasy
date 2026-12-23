@@ -33,6 +33,21 @@ class MadiServiceTest {
     }
 
     @Test
+    fun `группу находим по имени, даже если её id уже у другой`() = runBlocking {
+        val cache = CacheService(SimpleMeterRegistry())
+        cache.seed("groups", listOf(Group(1, "Z9_NEW"), Group(9, "Z9_MINE")))
+        val madi = offlineMadi(cache)
+
+        assertEquals(9, madi.currentGroupId(1, "Z9_MINE"))
+        assertEquals(9, madi.currentGroupId(9, "Z9_MINE"))
+        assertNull(madi.currentGroupId(1, "Z9_GONE"))
+        // Имени нет или его ещё не узнали – верим id.
+        for (name in listOf(null, "", "#1")) assertEquals(1, madi.currentGroupId(1, name))
+        // Справочник недоступен.
+        assertEquals(1, offlineMadi().currentGroupId(1, "Z9_MINE"))
+    }
+
+    @Test
     fun `выдуманный выбор графика не уходит в МАДИ`() = runBlocking {
         val cache = CacheService(SimpleMeterRegistry())
         cache.seed(

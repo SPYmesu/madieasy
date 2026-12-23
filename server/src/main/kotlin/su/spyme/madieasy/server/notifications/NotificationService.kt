@@ -102,19 +102,14 @@ class NotificationService(
             var state = saved
             val userFrom = owed[userId]?.takeIf { it.state == saved }?.let { minOf(it.from, from) }?.coerceAtLeast(now - MAX_CATCH_UP) ?: from
             runCatching {
-                // МАДИ к новому учебному году переназначает id групп: старый отдаёт пустое
-                // расписание или уже чужое, а группа с тем же именем – под новым.
-                // `#<id>` – имя, которого webapp ещё не узнал.
-                val current = runCatching { madi.getGroups() }.getOrNull()?.firstOrNull { it.id == state.group.id }
-                val reassigned = current != null && current.name != state.group.name && !state.group.name.startsWith("#")
-                var schedule = if (reassigned) WeekSchedule(days = emptyList()) else madi.getSchedule(state.group.id)
-                if (schedule.days.isEmpty()) {
-                    madi.getGroups().firstOrNull { it.name == state.group.name && it.id != state.group.id }?.let { fresh ->
-                        io { store.updateGroup(userId, state.group, fresh) }
-                        state = state.copy(group = fresh)
-                        schedule = madi.getSchedule(fresh.id)
-                    }
+                // МАДИ к новому учебному году переназначает id групп. Группы больше нет – слать нечего.
+                val groupId = madi.currentGroupId(state.group.id, state.group.name)
+                if (groupId != null && groupId != state.group.id) {
+                    val fresh = state.group.copy(id = groupId)
+                    io { store.updateGroup(userId, state.group, fresh) }
+                    state = state.copy(group = fresh)
                 }
+                val schedule = groupId?.let { madi.getSchedule(it) } ?: WeekSchedule(days = emptyList())
                 val calendar = state.calendar?.let { runCatching { madi.getCalendar(it) }.getOrNull() }
                 for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now, userFrom)) {
                     // Настройки могли сменить, пока шёл тик: план по прежним уже не нужен,

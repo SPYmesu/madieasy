@@ -99,6 +99,18 @@ class MadiService(
         }
 
     /**
+     * Нынешний id группы [name]: МАДИ каждый год меняет id и отдаёт прежний другой группе. Имени
+     * нет (`#<id>` – webapp его ещё не узнал) или справочник недоступен – [id] как есть. null –
+     * группы с таким именем больше нет.
+     */
+    suspend fun currentGroupId(id: Int, name: String?): Int? {
+        if (name.isNullOrBlank() || name.startsWith("#")) return id
+        val groups = try { getGroups() } catch (_: MadiApiException) { return id }
+        val same = groups.filter { it.name == name }
+        return (same.firstOrNull { it.id == id } ?: same.firstOrNull())?.id
+    }
+
+    /**
      * Ключ кэша группы: id вместе с именем, потому что прежний id МАДИ отдаёт другой группе, а
      * протухшая запись при сбое живёт дальше. null – такой группы нет; справочник недоступен –
      * имя в ключе пустое.
