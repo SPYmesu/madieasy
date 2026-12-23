@@ -64,7 +64,7 @@ fun isWinterSeason(date: LocalDate): Boolean = when (date.month) {
 enum class SnowKind(val max: Float, val catchP: Float, val slope: Float) {
     DAY(9f, 0.9f, 1.1f),
     CARD(4.5f, 0.55f, 0.35f),
-    BAR(5f, 1f, 0.5f),
+    BAR(7f, 1f, 0.5f),
 }
 
 val LocalSnowfall = staticCompositionLocalOf<Snowfall?> { null }
@@ -82,6 +82,18 @@ private fun dayShape(n: Int): FloatArray {
     return FloatArray(n) { i ->
         val u = i / max(1f, n - 1f)
         (height * (1f - 0.7f * abs(u - peak)) + 0.15f * sin(u * freq * 2 * PI.toFloat() + ph)).coerceIn(0.3f, 1f)
+    }
+}
+
+// Меню ловит всё и быстро заполняется до предела, поэтому неровный сам предел: бугры разной высоты по всей длине.
+private fun barShape(n: Int): FloatArray {
+    val f1 = 2f + 1.5f * Random.nextFloat()
+    val f2 = 5f + 3f * Random.nextFloat()
+    val p1 = Random.nextFloat() * 6.3f
+    val p2 = Random.nextFloat() * 6.3f
+    return FloatArray(n) { i ->
+        val a = i / max(1f, n - 1f) * 2 * PI.toFloat()
+        (0.58f + 0.27f * sin(a * f1 + p1) + 0.17f * sin(a * f2 + p2)).coerceIn(0.2f, 1f)
     }
 }
 
@@ -103,7 +115,11 @@ class Snowfall(private val density: Float, light: Boolean) {
         var visible = false
 
         init {
-            val shape = if (kind == SnowKind.DAY) dayShape(n) else null
+            val shape = when (kind) {
+                SnowKind.DAY -> dayShape(n)
+                SnowKind.BAR -> barShape(n)
+                SnowKind.CARD -> null
+            }
             for (i in 0 until n) {
                 val d = min(i * COL + COL / 2, w - i * COL - COL / 2)
                 if (d < radius) {

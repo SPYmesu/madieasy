@@ -26,7 +26,7 @@ const SNOW_MIN = 0.3;     // тоньше не рисуем
 const MIN_RUN = 3;        // кусок уже стольких столбиков не рисуем: в углах он мерцает
 const DAY = { max: 9, catchP: 0.9, slope: 1.1 };
 const CARD = { max: 4.5, catchP: 0.55, slope: 0.35 };   // на парах тонкий рыхлый слой
-const BAR = { max: 5, catchP: 1, slope: 0.5 };          // нижнее меню ловит всё, что до него долетело
+const BAR = { max: 7, catchP: 1, slope: 0.5 };          // нижнее меню ловит всё, что до него долетело
 const KINDS = { day: DAY, card: CARD, bar: BAR };
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -39,11 +39,20 @@ function dayShape(n) {
     });
 }
 
+/** Меню ловит всё и быстро заполняется до предела, поэтому неровный сам предел: бугры разной высоты по всей длине. */
+export function barShape(n) {
+    const f1 = rnd(2, 3.5), f2 = rnd(5, 8), p1 = rnd(0, 6.3), p2 = rnd(0, 6.3);
+    return Array.from({ length: n }, (_, i) => {
+        const a = i / Math.max(1, n - 1) * 2 * Math.PI;
+        return Math.max(0.2, Math.min(1, 0.58 + 0.27 * Math.sin(a * f1 + p1) + 0.17 * Math.sin(a * f2 + p2)));
+    });
+}
+
 // Столбики поверхности: drop – на сколько верх ниже края (на углах он уходит вниз
 // по дуге скругления), cap – сколько снега держит столбик.
 function makeSurface(cfg, radius, w) {
     const n = Math.ceil(w / COL);
-    const shape = cfg === DAY ? dayShape(n) : null;
+    const shape = cfg === DAY ? dayShape(n) : cfg === BAR ? barShape(n) : null;
     const drop = new Float32Array(n), cap = new Float32Array(n);
     for (let i = 0; i < n; i++) {
         const d = Math.min(i * COL + COL / 2, w - i * COL - COL / 2);
