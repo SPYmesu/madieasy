@@ -25,7 +25,7 @@ class MadiServiceTest {
     fun `выдуманный id группы не уходит в МАДИ`() = runBlocking {
         val cache = CacheService(SimpleMeterRegistry())
         cache.seed("groups", listOf(Group(1, "1бАС1")))
-        cache.seed("schedule:1", WeekSchedule(days = emptyList()))
+        cache.seed("schedule:1:1бАС1", WeekSchedule(days = emptyList()))
         val madi = offlineMadi(cache)
 
         assertTrue(madi.getSchedule(999_999).days.isEmpty())

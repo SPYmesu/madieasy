@@ -49,7 +49,7 @@ class RoomIndexTest {
     private fun index(groups: List<Group>, schedules: Map<Group, WeekSchedule> = emptyMap()): RoomIndex {
         val cache = CacheService(SimpleMeterRegistry())
         cache.seed("groups", groups)
-        schedules.forEach { (g, w) -> cache.seed("schedule:${g.id}", w) }
+        schedules.forEach { (g, w) -> cache.seed("schedule:${g.id}:${g.name}", w) }
         return RoomIndex(offlineMadi(cache), file, pause = 0.seconds)
     }
 
@@ -124,6 +124,17 @@ class RoomIndexTest {
 
         assertEquals(listOf("111z"), index.search("111z", 5)?.map { it.room })
         assertEquals(emptyList(), index.search("999z", 5))
+    }
+
+    @Test
+    fun `расписание прежней группы из кэша не публикуется под группой, получившей её id`() = runBlocking {
+        val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_NEW"))
+        val index = index(groups, mapOf(groups[0] to week("111z"), Group(2, "Z9_OLD") to week("888z")))
+
+        index.crawl()
+
+        assertEquals(listOf("111z"), index.search("111z", 5)?.map { it.room })
+        assertEquals(emptyList(), index.search("888z", 5))
     }
 
     @Test

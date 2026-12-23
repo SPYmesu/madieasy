@@ -83,7 +83,8 @@ class NotificationServiceTest {
     ): NotificationService {
         cache.seed(weekTypeCacheKey(), WeekType.UNKNOWN)
         cache.seed("weekCalendar", emptyList<su.spyme.madieasy.data.model.WeekCalendarEntry>())
-        if (scheduleKnown) cache.seed("schedule:${group.id}", schedule)
+        cache.seed("groups", listOf(group))
+        if (scheduleKnown) cache.seed("schedule:${group.id}:${group.name}", schedule)
         val bot = TelegramBot(telegram.client, "123456:Z9_TEST_NONEXISTENT", "https://example.invalid", SimpleMeterRegistry())
         return NotificationService(store, offlineMadi(cache), bot, SimpleMeterRegistry())
     }
@@ -137,7 +138,7 @@ class NotificationServiceTest {
         service.tick(moscow(9, 25))
         assertEquals(0, sendCalls(telegram))
 
-        cache.seed("schedule:${group.id}", schedule)
+        cache.seed("schedule:${group.id}:${group.name}", schedule)
         service.tick(moscow(9, 27))
         assertEquals(1, sendCalls(telegram))
     }

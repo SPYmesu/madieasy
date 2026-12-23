@@ -92,24 +92,34 @@ class MadiService(
     suspend fun getGroups(): List<Group> =
         cache.getOrLoad("groups", 12.hours, serializer()) {
             // Пустой справочник после 200 – сбой МАДИ, а не «групп нет»: иначе он осел бы в кэше
-            // на 12 ч и knownGroup отвечал бы false для всех. Ошибка включает прежний кэш и снимок.
+            // на 12 ч и любая группа считалась бы выдуманной. Ошибка включает прежний кэш и снимок.
             timedUpstream("groups") {
                 ScheduleParser.parseGroups(api.getGroupsHtml()).ifEmpty { throw MadiApiException("Пустой список групп") }
             }
         }
 
-    private suspend fun knownGroup(groupId: Int) = known { getGroups().any { it.id == groupId } }
+    /**
+     * Ключ кэша группы: id вместе с именем, потому что прежний id МАДИ отдаёт другой группе, а
+     * протухшая запись при сбое живёт дальше. null – такой группы нет; справочник недоступен –
+     * имя в ключе пустое.
+     */
+    private suspend fun groupKey(kind: String, groupId: Int): String? {
+        val name = try {
+            (getGroups().firstOrNull { it.id == groupId } ?: return null).name
+        } catch (_: MadiApiException) { "" }
+        return "$kind:$groupId:$name"
+    }
 
     suspend fun getSchedule(groupId: Int): WeekSchedule {
-        if (!knownGroup(groupId)) return WeekSchedule(days = emptyList())
-        return cache.getOrLoad("schedule:$groupId", 30.minutes, serializer()) {
+        val key = groupKey("schedule", groupId) ?: return WeekSchedule(days = emptyList())
+        return cache.getOrLoad(key, 30.minutes, serializer()) {
             timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(groupId)) }
         }
     }
 
     suspend fun getExamSchedule(groupId: Int): ExamScheduleState {
-        if (!knownGroup(groupId)) return ExamScheduleState.NoData
-        return cache.getOrLoad("exams:$groupId", 30.minutes, serializer()) {
+        val key = groupKey("exams", groupId) ?: return ExamScheduleState.NoData
+        return cache.getOrLoad(key, 30.minutes, serializer()) {
             timedUpstream("exams") { ExamScheduleParser.parse(api.getExamScheduleHtml(groupId)) }
         }
     }
