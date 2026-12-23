@@ -75,8 +75,8 @@ class CompareViewModel(
                 // экран навсегда останется пустым: показать нечего, а ошибки нет.
                 val schedule = if (cached != null && cached.days.isNotEmpty()) cached
                 else runCatching { repository.refreshSchedule(my) }.getOrNull()
-                // Пока грузилось, слева могли выбрать другую группу.
-                if (_leftGroup.value == my) _leftSchedule.value = schedule
+                // Пока грузилось, слева могли выбрать другую группу или загрузить эту же заново.
+                if (schedule != null && _leftGroup.value == my) _leftSchedule.value = schedule
             }
         }
         viewModelScope.launch {

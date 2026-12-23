@@ -251,7 +251,7 @@ class ScheduleRepository(
     private suspend fun loadSchedule(group: Group): Pair<Group, WeekSchedule>? =
         loadChecked(group, { schedule(it.id, it.name) }, { it.days.isEmpty() }, ::requestSchedule)
 
-    /** Расписание группы без кэша — для сравнения расписаний. */
+    /** Расписание группы без кэша – для сравнения расписаний. */
     suspend fun fetchSchedule(groupId: Int, name: String): WeekSchedule =
         loadSchedule(Group(groupId, name))?.second ?: WeekSchedule(days = emptyList())
 
@@ -346,7 +346,7 @@ class ScheduleRepository(
             } else prefs.remove(CACHED_EXAMS)
         }
         prefs[SELECTED_SUBJECT] = repoJson.encodeToString(subject)
-        // Легаси-ключи группы держим актуальными — их читают виджет,
+        // Легаси-ключи группы держим актуальными – их читают виджет,
         // сравнение расписаний, экзамены и календарь (очные фичи).
         if (subject is ScheduleSubject.FullTimeGroup) {
             prefs[SELECTED_GROUP_ID] = subject.id
