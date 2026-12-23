@@ -40,11 +40,13 @@ import su.spyme.madieasy.ui.winter.isWinterSeason
 import su.spyme.madieasy.ui.winter.snowSurface
 import su.spyme.madieasy.ui.winter.garland
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -653,10 +655,12 @@ private fun WeekStrip(
     DisposableEffect(snow, monday) {
         onDispose { for (i in 0..6) snow?.shake(monday.plus(i, DateTimeUnit.DAY), 1f) }
     }
+    // Справа налево следующая неделя – слева.
+    val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     AnimatedContent(
         targetState = monday,
         transitionSpec = {
-            val dir = if (targetState > initialState) 1 else -1
+            val dir = if (targetState > initialState) forward else -forward
             (slideInHorizontally(tween(STRIP_ANIM_MS)) { it / 4 * dir } + fadeIn(tween(STRIP_ANIM_MS))) togetherWith
                 (slideOutHorizontally(tween(STRIP_ANIM_MS)) { -it / 4 * dir } + fadeOut(tween(STRIP_ANIM_MS / 2)))
         },
@@ -666,7 +670,7 @@ private fun WeekStrip(
                 state = rememberDraggableState { dragged += it },
                 orientation = Orientation.Horizontal,
                 onDragStarted = { dragged = 0f },
-                onDragStopped = { if (abs(dragged) > threshold) onWeekSwipe(if (dragged < 0) 1 else -1) },
+                onDragStopped = { if (abs(dragged) > threshold) onWeekSwipe(if (dragged < 0) forward else -forward) },
             ),
     ) { weekStart ->
         // Отступы внутри ряда: гирлянда тянется до краёв экрана и въезжает вместе с неделей.
