@@ -41,8 +41,12 @@ function withUnsaved(key, saved) {
     if (key === PINS_KEY) list = pruneOldPins(list);
     for (const edits of unsaved.get(key)) {
         for (const [id, { before, after }] of edits) {
-            // Запись с тех пор сменили, хоть бы и в другой вкладке, – та правка новее.
-            if (JSON.stringify(list.filter(x => recordId(x) === id)) !== JSON.stringify(before)) continue;
+            // Запись с тех пор сменили, хоть бы и в другой вкладке, – та правка новее, и насовсем:
+            // вернут прежнее значение – эта не должна ожить.
+            if (JSON.stringify(list.filter(x => recordId(x) === id)) !== JSON.stringify(before)) {
+                edits.delete(id);
+                continue;
+            }
             list = [...list.filter(x => recordId(x) !== id), ...after];
         }
     }

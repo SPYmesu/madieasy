@@ -264,8 +264,10 @@ test('незаписанная правка не перебивает более
     await other.saveNote(note('X', 'v2'));
     await Promise.all(listeners.map(fn => fn({ key: 'app.lessonNotes.0' })));
     assert.deepEqual(texts(m), ['v2']);
+    // Вернули прежнее значение – отвергнутая правка не оживает.
+    await other.saveNote(note('X', 'v0'));
     await m.saveNote(note('Y', 'y'));
-    assert.deepEqual(texts(m), ['v2', 'y']);
+    assert.deepEqual(texts(m), ['v0', 'y']);
 });
 
 test('две записи на одном месте: незаписанное удаление всё равно применяется', async () => {
