@@ -151,6 +151,23 @@ class RoomIndexTest {
     }
 
     @Test
+    fun `пустые расписания не затирают прежних`() = runBlocking {
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        index(emptyList()).save(good)
+        val empty = WeekSchedule(emptyList())
+        val rooms = index(listOf(group), mapOf(group to empty))
+        rooms.load()
+        rooms.crawl()
+        assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
+
+        // Прежнего нет – пустота не публикуется: через пару минут обход повторится.
+        file.delete()
+        val fresh = index(listOf(group), mapOf(group to empty))
+        fresh.crawl()
+        assertNull(fresh.snapshot)
+    }
+
+    @Test
     fun `группа, получившая чужой прежний id и не ответившая, не получает чужое расписание`() = runBlocking {
         val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_NEW"))
         val index = index(groups, mapOf(groups[0] to week("111z")))

@@ -118,7 +118,8 @@ class MadiService(
     private fun groupKey(kind: String, group: Group) = "$kind:${group.id}:${group.name}"
 
     suspend fun getSchedule(group: Group): WeekSchedule {
-        return cache.getOrLoad(groupKey("schedule", group), 30.minutes, serializer()) {
+        // Настоящее расписание у группы пустым не бывает – так же считают приложение и webapp.
+        return cache.getOrLoad(groupKey("schedule", group), 30.minutes, serializer(), { it.days.isEmpty() }) {
             timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(group.id)) }
         }
     }
@@ -130,13 +131,10 @@ class MadiService(
     }
 
     suspend fun getWeekType(): WeekType {
-        val key = weekTypeCacheKey()
         // Понедельник в ключе: тип недели меняется на границе недели, а кэш на 30 минут пережил бы её.
         // Внутри недели при сбое МАДИ остаётся прежнее значение этой же недели.
-        return cache.getOrLoad(key, 30.minutes, serializer()) {
-            val type = timedUpstream("weekType") { ScheduleParser.parseWeekType(api.getWeekType()) }
-            // Страница техработ с кодом 200 читается как UNKNOWN: известный тип ей не затираем.
-            if (type != WeekType.UNKNOWN) type else cache.peek(key, serializer<WeekType>()) ?: type
+        return cache.getOrLoad(weekTypeCacheKey(), 30.minutes, serializer(), { it == WeekType.UNKNOWN }) {
+            timedUpstream("weekType") { ScheduleParser.parseWeekType(api.getWeekType()) }
         }
     }
 
@@ -144,16 +142,10 @@ class MadiService(
     suspend fun weekTypeOrFallback(): WeekType =
         runCatching { getWeekType() }.getOrNull()?.takeIf { it != WeekType.UNKNOWN } ?: fallbackWeekType(madiToday())
 
-    suspend fun getWeekCalendar(): List<WeekCalendarEntry> {
-        val entries = cache.getOrLoad("weekCalendar", 12.hours, serializer<List<WeekCalendarEntry>>()) {
-            // Как у типа недели: страница техработ читается пустым календарём и осела бы на 12 часов.
+    suspend fun getWeekCalendar(): List<WeekCalendarEntry> =
+        cache.getOrLoad("weekCalendar", 12.hours, serializer(), { it.isEmpty() }) {
             timedUpstream("weekCalendar") { WeekCalendarParser.parse(api.getWeekCalendarHtml()) }
-                .ifEmpty { cache.peek("weekCalendar", serializer<List<WeekCalendarEntry>>()).orEmpty() }
         }
-        // Прежнего нет – пустоту не держим: следующий запрос снова спросит МАДИ.
-        if (entries.isEmpty()) cache.invalidate("weekCalendar")
-        return entries
-    }
 
     // ---- Календарь учебного процесса ----
 

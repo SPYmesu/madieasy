@@ -100,11 +100,16 @@ class CacheService(
             .register(registry)
     }
 
-    /** [serializer] задан — запись попадает в файл [save] и переживает перезапуск. */
+    /**
+     * [serializer] задан — запись попадает в файл [save] и переживает перезапуск. [isEmpty] – так
+     * разбирается страница техработ с кодом 200: известное таким ответом не затираем, а сам он
+     * живёт STALE_RETRY, а не [ttl].
+     */
     suspend fun <T : Any> getOrLoad(
         key: String,
         ttl: Duration,
         serializer: KSerializer<T>? = null,
+        isEmpty: (T) -> Boolean = { false },
         loader: suspend () -> T,
     ): T {
         val prefix = key.substringBefore(':')
@@ -124,12 +129,12 @@ class CacheService(
         val mutex = globalMutex.withLock {
             keyMutexes.getOrPut(key) { Mutex() }
         }
-        if (stale == null) return load(key, ttl, prefix, serializer, mutex, loader)
+        if (stale == null) return load(key, ttl, prefix, serializer, mutex, isEmpty, loader)
         // Есть протухшая запись: медленный МАДИ не должен держать запрос. Пока ключ уже
         // грузится, отдаём старое сразу; сами ждём загрузку не дольше STALE_WAIT, дальше
         // она идёт в фоне и обновит кэш, когда МАДИ наконец ответит.
         if (!mutex.isLocked) {
-            val loading = background.async { load(key, ttl, prefix, serializer, mutex, loader) }
+            val loading = background.async { load(key, ttl, prefix, serializer, mutex, isEmpty, loader) }
             withTimeoutOrNull(STALE_WAIT) { loading.await() }?.let { return it }
         }
         registry.counter("cache_stale_served_total", "prefix", prefix).increment()
@@ -143,10 +148,11 @@ class CacheService(
         prefix: String,
         serializer: KSerializer<T>?,
         mutex: Mutex,
+        isEmpty: (T) -> Boolean,
         loader: suspend () -> T,
     ): T {
         try {
-            return loadLocked(key, ttl, prefix, serializer, mutex, loader)
+            return loadLocked(key, ttl, prefix, serializer, mutex, isEmpty, loader)
         } finally {
             // Мьютекс нужен только на время загрузки: иначе карта растёт на каждый
             // когда-либо запрошенный ключ. Если кто-то успел взять ссылку и ещё не
@@ -165,6 +171,7 @@ class CacheService(
         prefix: String,
         serializer: KSerializer<T>?,
         mutex: Mutex,
+        isEmpty: (T) -> Boolean,
         loader: suspend () -> T,
     ): T {
         return mutex.withLock {
@@ -214,10 +221,13 @@ class CacheService(
                 return@withLock stale.value as T
             }
             upstreamDownUntil = 0L
+            val empty = isEmpty(loaded)
+            @Suppress("UNCHECKED_CAST")
+            val value = if (empty && stale != null) stale.value as T else loaded
             synchronized(store) {
-                store[key] = Entry(loaded, now() + ttl.inWholeMilliseconds, serializer)
+                store[key] = Entry(value, now() + (if (empty) minOf(ttl, STALE_RETRY) else ttl).inWholeMilliseconds, serializer)
             }
-            loaded
+            value
         }
     }
 
@@ -235,11 +245,6 @@ class CacheService(
         }
         return Entry(value, entry.expiresAtMillis, serializer).also { store[key] = it }
     }
-
-    /** Последнее известное значение по ключу, даже протухшее; null – нет. */
-    @Suppress("UNCHECKED_CAST")
-    fun <T : Any> peek(key: String, serializer: KSerializer<T>): T? =
-        synchronized(store) { current(key, serializer)?.value as T? }
 
     fun invalidate(key: String) {
         val removed = synchronized(store) { store.remove(key) != null }

@@ -83,7 +83,8 @@ class RoomIndex(
         var answered = 0
         for (group in groups) {
             runCatching { service.getSchedule(group) }
-                .onSuccess { schedules[group] = it; answered++ }
+                // Пустое – скорее страница техработ, чем снятые пары: прежнее им не затираем.
+                .onSuccess { schedules[group] = it.takeIf { w -> w.days.isNotEmpty() } ?: previous[group] ?: it; answered++ }
                 // Не ответившая группа остаётся с прежним расписанием, а не пропадает из индекса.
                 .onFailure { previous[group]?.let { old -> schedules[group] = old } }
             // МАДИ один на всех: идём по группам по одной и с паузой.
@@ -92,7 +93,7 @@ class RoomIndex(
         // Если МАДИ лежал половину обхода, лучше оставить вчерашний индекс. Обход без единого
         // расписания (пустой список групп, МАДИ не отвечал) не публикуется никогда: он стёр бы
         // и снимок в памяти, и файл на диске.
-        if (answered == 0 || (answered * 2 < groups.size && rooms != null)) {
+        if (schedules.values.all { it.days.isEmpty() } || (answered * 2 < groups.size && rooms != null)) {
             log.warn("Занятость аудиторий: ответили $answered из ${groups.size} групп, оставляю прежнюю")
             return
         }

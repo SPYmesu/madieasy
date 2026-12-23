@@ -9,6 +9,7 @@ import kotlinx.serialization.serializer
 import su.spyme.madieasy.data.model.AcademicYearOption
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.CalendarSelectors
+import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.SpecialtyOption
 import su.spyme.madieasy.data.model.StudyForm
@@ -107,11 +108,26 @@ class MadiServiceTest {
     }
 
     @Test
-    fun `пустой календарь недель не остаётся в кэше`() = runBlocking {
+    fun `пустой календарь недель живёт в кэше минуту, а не 12 часов`() = runBlocking {
         var asked = 0
+        var time = 0L
         val api = MadiApi(HttpClient(MockEngine { asked++; respondOk("<html>Техработы</html>") }))
-        val madi = MadiService(api, CacheService(SimpleMeterRegistry()), SimpleMeterRegistry())
+        val madi = MadiService(api, CacheService(SimpleMeterRegistry()) { time }, SimpleMeterRegistry())
         repeat(2) { assertEquals(emptyList(), madi.getWeekCalendar()) }
+        assertEquals(1, asked)
+        time += CacheService.STALE_RETRY.inWholeMilliseconds
+        madi.getWeekCalendar()
         assertEquals(2, asked)
+    }
+
+    @Test
+    fun `страница техработ не стирает известное расписание группы`() = runBlocking {
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        val known = WeekSchedule(listOf(DaySchedule("Понедельник", emptyList())))
+        cache.seed("schedule:1:Z9", known)
+        time += 2.hours.inWholeMilliseconds
+        val madi = MadiService(MadiApi(HttpClient(MockEngine { respondOk("<html>Техработы</html>") })), cache, SimpleMeterRegistry())
+        assertEquals(known, madi.getSchedule(Group(1, "Z9")))
     }
 }
