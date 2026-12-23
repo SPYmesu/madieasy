@@ -71,22 +71,57 @@ test('выбор удалён офлайн, досылка быстрая: ст�
     assert.ok(Date.now() - from < 1000, `старт занял ${Date.now() - from} мс`);
 });
 
-test('страницу закрыли посреди удаления: давние ключи выбор не возвращают', async () => {
+/** Прежний выбор и давние ключи на месте, удаление прервано сразу после пометки. */
+async function interruptedRemoval() {
+    reset();
+    await store.setJson('app.selectedSubject', group);
+    await store.setJson('app.educationForm', 'extramural');
+    await store.setJson('app.zaochSelection', { group: 'Z9_TEST_NONEXISTENT' });
+    const state = newState();
+    await bootSettings(state);
+    await settle();
+    const before = [new Map(local), new Map(cloudData)];
+    state.selectedSubject.set(null);
+    const mark = local.get('app.subjectRemoved');
+    await settle();
+    [local] = before;
+    cloudData.clear();
+    for (const [k, v] of before[1]) cloudData.set(k, v);
+    local.set('app.subjectRemoved', mark);
+}
+const settle = () => new Promise(done => setTimeout(done, 100));
+
+test('удаление прервали сразу после пометки: следующий запуск доводит его до конца', async () => {
+    await interruptedRemoval();
+    const state = newState();
+    await bootSettings(state);
+    assert.equal(state.selectedSubject.get(), null);
+    await settle();
+    assert.equal(await store.getJson('app.selectedSubject'), null);
+    assert.equal(local.get('app.subjectRemoved'), 'true');
+});
+
+test('после прерванного удаления выбор с другого устройства остаётся', async () => {
+    await interruptedRemoval();
+    const other = { kind: 'group', id: 2, name: '2бИТС1' };
+    await (await import('../js/cache.js?other')).store.setJson('app.selectedSubject', other);
+    const state = newState();
+    await bootSettings(state);
+    assert.deepEqual(state.selectedSubject.get(), other);
+});
+
+test('тот же выбор, сделанный заново после удаления, не удаляется', async () => {
     reset();
     await store.setJson('app.selectedSubject', group);
     const state = newState();
     await bootSettings(state);
-    // Дальше – как если бы ни одно удаление не успело, осталась только пометка.
+    await settle();
     state.selectedSubject.set(null);
-    assert.equal(local.get('app.subjectRemoved'), 'true');
-    await new Promise(done => setTimeout(done, 50));
-    local = new Map([['app.subjectRemoved', 'true']]);
-    cloudData.clear();
-    await store.setJson('app.educationForm', 'extramural');
-    await store.setJson('app.zaochSelection', { group: 'Z9_TEST_NONEXISTENT' });
+    state.selectedSubject.set({ ...group });
+    await settle();
     const next = newState();
     await bootSettings(next);
-    assert.equal(next.selectedSubject.get(), null);
+    assert.deepEqual(next.selectedSubject.get(), group);
 });
 
 test('выбор удалён офлайн, облако медленное: старт укладывается в свой срок', async () => {
