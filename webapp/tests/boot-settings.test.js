@@ -332,3 +332,15 @@ test('выбор удалён офлайн, облако медленное: с�
     assert.equal(state.selectedSubject.get(), null);
     assert.ok(Date.now() - from < 6000, `старт занял ${Date.now() - from} мс`);
 });
+
+test('другая группа получила id прежней – кэш расписания прежней не остаётся', async () => {
+    for (const [from, to, kept] of [['1бИТС1', '2бИТС1', false], ['#1', '1бИТС1', true]]) {
+        reset();
+        await store.setJson('app.selectedSubject', { ...group, name: from });
+        await store.setJson('app.cachedSchedule', { groupId: 1 });
+        const state = newState();
+        await bootSettings(state);
+        state.selectedSubject.set({ ...group, name: to });
+        assert.equal(!!await store.getJson('app.cachedSchedule'), kept, to);
+    }
+});

@@ -163,6 +163,11 @@ export function dayIndexOfName(name) {
     return RU_DAY_NAMES_LC.findIndex(n => lower.includes(n));
 }
 
+/** Тип недели на [today] по кэшу расписания: тип в нём относится к неделе записи, а не к сегодняшней. */
+export function cachedWeekType(cached, today) {
+    return weekTypeForDate(madiNow(new Date(cached.cachedAt || Date.now())), today, cached.weekType || 'UNKNOWN', cached.weekCalendar);
+}
+
 /**
  * Тип текущей недели для экранов без своей загрузки (сравнение, преподаватель):
  * из кэша экрана расписания, сдвинутый от дня записи к сегодняшнему. Кэша нет
@@ -171,9 +176,7 @@ export function dayIndexOfName(name) {
 export async function currentWeekType() {
     const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
     const today = madiNow();
-    const wt = cached
-        ? weekTypeForDate(madiNow(new Date(cached.cachedAt || Date.now())), today, cached.weekType || 'UNKNOWN', cached.weekCalendar)
-        : 'UNKNOWN';
+    const wt = cached ? cachedWeekType(cached, today) : 'UNKNOWN';
     return wt === 'UNKNOWN' ? fallbackWeekType(today) : wt;
 }
 

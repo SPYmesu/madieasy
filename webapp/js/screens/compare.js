@@ -119,12 +119,12 @@ export async function renderCompare() {
             const list = el('div.group-list');
             body.appendChild(search);
             body.appendChild(list);
-            const taken = state.sides.map(s => s.group?.id).filter(id => id != null);
+            const taken = state.sides.map(s => s.group?.name).filter(Boolean);
             const renderList = () => {
                 list.replaceChildren();
                 const q = state.query.trim().toLowerCase();
                 const items = (q ? state.groups.filter(g => searchMatches(g.name, q)) : state.groups)
-                    .filter(g => !taken.includes(g.id));
+                    .filter(g => !taken.includes(g.name));
                 for (const g of items) {
                     list.appendChild(el('button.card.clickable.group-card', { type: 'button', onClick: () => chooseGroup(picking, g) },
                         el('span.group-name', null, g.name)));

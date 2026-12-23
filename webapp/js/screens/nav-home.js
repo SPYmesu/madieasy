@@ -12,7 +12,7 @@ import { appState } from '../main.js';
 import { icons } from '../icons.js';
 import { cachedScheduleOf } from '../cache.js';
 import {
-    todayLocal, dayIndex, findDaySchedule, shouldShowLesson, weekTypeForDate,
+    todayLocal, dayIndex, findDaySchedule, shouldShowLesson, weekTypeForDate, cachedWeekType,
     fallbackWeekType, currentMinutes, parseTimeRange,
 } from '../dateutil.js';
 import { DEFAULT_NAV_FROM, firstRoomToken, whenRoutable } from '../nav-helpers.js';
@@ -135,22 +135,20 @@ async function lessonForRoute() {
     const group = appState.selectedGroup.get();
     if (!group) return null;
     try {
+        const today = todayLocal();
         const cached = await cachedScheduleOf(group);
         let schedule = cached?.schedule;
-        let weekType = cached ? cached.weekType : 'UNKNOWN';
-        let weekCalendar = cached ? cached.weekCalendar : [];
-        if (!schedule) {
+        let type;
+        if (schedule) type = cachedWeekType(cached, today);
+        else {
             const [fresh, wt, wc] = await Promise.all([
                 api.schedule(group),
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
             ]);
             schedule = fresh;
-            weekType = wt.type || 'UNKNOWN';
-            weekCalendar = Array.isArray(wc) ? wc : [];
+            type = weekTypeForDate(today, today, wt.type || 'UNKNOWN', Array.isArray(wc) ? wc : []);
         }
-        const today = todayLocal();
-        let type = weekTypeForDate(today, today, weekType, weekCalendar);
         if (type === 'UNKNOWN') type = fallbackWeekType(today);
         const lessons = (findDaySchedule(schedule, dayIndex(today))?.lessons || []).filter(l => shouldShowLesson(l, type));
         return pickNavLesson(lessons, currentMinutes(), parseTimeRange);

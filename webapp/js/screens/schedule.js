@@ -5,10 +5,9 @@ import { appState } from '../main.js';
 import { navigate } from '../router.js';
 import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
-    currentMinutes, weekTypeForDate, findDaySchedule, shouldShowLesson,
+    currentMinutes, weekTypeForDate, cachedWeekType, findDaySchedule, shouldShowLesson,
     resolveDayStatus, epochDays, startOfWeek, isoDayNumber, fallbackWeekType,
     formatDateDot, dateFromIso, isoDate, dayMonth, hhmm, plusYear,
-    madiNow,
 } from '../dateutil.js';
 import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
 import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
@@ -1050,9 +1049,7 @@ export async function renderSchedule() {
         if (hasUsableCache) {
             state.schedule = cachedSchedule.schedule;
             state.weekCalendar = cachedSchedule.weekCalendar || [];
-            // Тип в кэше относится к неделе записи, а не к сегодняшней.
-            state.weekType = weekTypeForDate(madiNow(new Date(cachedSchedule.cachedAt || Date.now())), today,
-                cachedSchedule.weekType || 'UNKNOWN', state.weekCalendar);
+            state.weekType = cachedWeekType(cachedSchedule, today);
             state.examState = cachedSchedule.examState || null;
             examsAt = cachedSchedule.examsAt || cachedSchedule.cachedAt || 0;
             state.loading = false;
@@ -1169,7 +1166,12 @@ export async function renderSchedule() {
         if (viewOnly || unnamed() || autoSetupTriedFor === selectedGroup.name) return;
         const name = selectedGroup.name;
         autoSetupTriedFor = name;
-        const isCurrent = () => appState.selectedGroup.get()?.name === name;
+        const isCurrent = () => {
+            if (appState.selectedGroup.get()?.name === name) return true;
+            // Настройку бросили на полпути: вернутся к группе – начнём заново.
+            if (autoSetupTriedFor === name) autoSetupTriedFor = null;
+            return false;
+        };
 
         const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
         if (!isCurrent()) return;
