@@ -59,7 +59,7 @@ private fun ApplicationCall.groupName(): String? = request.queryParameters["name
 
 fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
     suspend fun scheduleOf(id: Int, name: String?) = orSnapshot(
-        { service.currentGroupId(id, name)?.let { service.getSchedule(it) } ?: WeekSchedule(days = emptyList()) },
+        { service.currentGroup(id, name)?.let { service.getSchedule(it) } ?: WeekSchedule(days = emptyList()) },
         { it.scheduleOf(id, name, service) },
         rooms,
     )
@@ -84,20 +84,18 @@ fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
             }
 
             get("/exams") {
-                val id = service.currentGroupId(call.groupId(), call.groupName())
-                call.respond<ExamScheduleState>(id?.let { service.getExamSchedule(it) } ?: ExamScheduleState.NoData)
+                val group = service.currentGroup(call.groupId(), call.groupName())
+                call.respond<ExamScheduleState>(group?.let { service.getExamSchedule(it) } ?: ExamScheduleState.NoData)
             }
 
             get("/schedule.ics") {
-                val current = service.currentGroupId(call.groupId(), call.groupName())
-                val id = current ?: call.groupId()
                 // Имя — из списка групп: от него зависят UID событий, и разное написание
                 // в ссылке плодило бы дубли при повторном импорте. Параметр — запасной.
-                val groupName = current?.let { runCatching { service.getGroups() }.getOrNull()?.firstOrNull { g -> g.id == it }?.name }
-                    ?: call.groupName()
-                    ?: id.toString()
+                val current = try { service.currentGroup(call.groupId(), call.groupName()) } catch (_: MadiApiException) { null }
+                val id = current?.id ?: call.groupId()
+                val groupName = current?.name?.ifEmpty { null } ?: call.groupName() ?: id.toString()
 
-                val schedule = scheduleOf(id, call.groupName())
+                val schedule = scheduleOf(call.groupId(), call.groupName())
                 // Учебный график у каждого свой — webapp передаёт выбор из своих
                 // настроек. Без него выгрузка идёт до конца полугодия без праздников.
                 val q = call.request.queryParameters

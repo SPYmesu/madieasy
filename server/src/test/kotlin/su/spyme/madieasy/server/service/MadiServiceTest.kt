@@ -9,11 +9,13 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.SpecialtyOption
 import su.spyme.madieasy.data.model.StudyForm
 import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.offlineMadi
 import su.spyme.madieasy.server.seed
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -28,23 +30,24 @@ class MadiServiceTest {
         cache.seed("schedule:1:1бАС1", WeekSchedule(days = emptyList()))
         val madi = offlineMadi(cache)
 
-        assertTrue(madi.getSchedule(999_999).days.isEmpty())
-        assertEquals(WeekSchedule(days = emptyList()), madi.getSchedule(1))
+        assertNull(madi.currentGroup(999_999, null))
+        assertEquals(WeekSchedule(days = emptyList()), madi.getSchedule(madi.currentGroup(1, null)!!))
     }
 
     @Test
-    fun `группу находим по имени, даже если её id уже у другой`() = runBlocking {
+    fun `группу находим по имени, даже если её id уже у другой`() = runBlocking<Unit> {
         val cache = CacheService(SimpleMeterRegistry())
         cache.seed("groups", listOf(Group(1, "Z9_NEW"), Group(9, "Z9_MINE")))
         val madi = offlineMadi(cache)
 
-        assertEquals(9, madi.currentGroupId(1, "Z9_MINE"))
-        assertEquals(9, madi.currentGroupId(9, "Z9_MINE"))
-        assertNull(madi.currentGroupId(1, "Z9_GONE"))
+        assertEquals(Group(9, "Z9_MINE"), madi.currentGroup(1, "Z9_MINE"))
+        assertEquals(Group(9, "Z9_MINE"), madi.currentGroup(9, "Z9_MINE"))
+        assertNull(madi.currentGroup(1, "Z9_GONE"))
         // Имени нет или его ещё не узнали – верим id.
-        for (name in listOf(null, "", "#1")) assertEquals(1, madi.currentGroupId(1, name))
-        // Справочник недоступен.
-        assertEquals(1, offlineMadi().currentGroupId(1, "Z9_MINE"))
+        for (name in listOf(null, "", "#1")) assertEquals(Group(1, "Z9_NEW"), madi.currentGroup(1, name))
+        // Справочник недоступен: безымянный id берём как есть, а имя сверить не с чем.
+        assertEquals(Group(1, ""), offlineMadi().currentGroup(1, "#1"))
+        assertFailsWith<MadiApiException> { offlineMadi().currentGroup(1, "Z9_MINE") }
     }
 
     @Test

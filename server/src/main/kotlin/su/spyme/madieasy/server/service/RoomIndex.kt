@@ -82,7 +82,7 @@ class RoomIndex(
         val previous = snapshot?.groups.orEmpty()
         var answered = 0
         for (group in groups) {
-            runCatching { service.getSchedule(group.id) }
+            runCatching { service.getSchedule(group) }
                 .onSuccess { schedules[group] = it; answered++ }
                 // Не ответившая группа остаётся с прежним расписанием, а не пропадает из индекса.
                 .onFailure { previous[group]?.let { old -> schedules[group] = old } }

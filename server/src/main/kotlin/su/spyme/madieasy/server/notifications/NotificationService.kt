@@ -103,13 +103,13 @@ class NotificationService(
             val userFrom = owed[userId]?.takeIf { it.state == saved }?.let { minOf(it.from, from) }?.coerceAtLeast(now - MAX_CATCH_UP) ?: from
             runCatching {
                 // МАДИ к новому учебному году переназначает id групп. Группы больше нет – слать нечего.
-                val groupId = madi.currentGroupId(state.group.id, state.group.name)
-                if (groupId != null && groupId != state.group.id) {
-                    val fresh = state.group.copy(id = groupId)
+                val group = madi.currentGroup(state.group.id, state.group.name)
+                if (group != null && group.id != state.group.id) {
+                    val fresh = state.group.copy(id = group.id)
                     io { store.updateGroup(userId, state.group, fresh) }
                     state = state.copy(group = fresh)
                 }
-                val schedule = groupId?.let { madi.getSchedule(it) } ?: WeekSchedule(days = emptyList())
+                val schedule = group?.let { madi.getSchedule(it) } ?: WeekSchedule(days = emptyList())
                 val calendar = state.calendar?.let { runCatching { madi.getCalendar(it) }.getOrNull() }
                 for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now, userFrom)) {
                     // Настройки могли сменить, пока шёл тик: план по прежним уже не нужен,

@@ -315,12 +315,12 @@ private suspend fun loadGroupDays(
     val started = TimeSource.Monotonic.markNow()
     suspend fun <T> inBudget(d: Deferred<T>): T? = withTimeoutOrNull(SESSION_INFO_BUDGET - started.elapsedNow()) { d.await() }
     groups.map { group ->
-        val schedule = async { runCatching { service.getSchedule(group.id) }.getOrNull() }
+        val schedule = async { runCatching { service.getSchedule(group) }.getOrNull() }
         val calendar = background.async { runCatching { service.getGroupCalendar(group.name) }.getOrNull() }
         async {
             val cal = inBudget(calendar)
             val exams = if (days.none { DayStatusResolver.resolve(it, cal) == DayStatus.ExamSession }) null
-            else inBudget(background.async { runCatching { service.getExamSchedule(group.id) }.getOrNull() })
+            else inBudget(background.async { runCatching { service.getExamSchedule(group) }.getOrNull() })
             GroupDays(schedule.await(), cal, exams)
         }
     }.awaitAll()

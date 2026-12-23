@@ -51,7 +51,7 @@ fun main(args: Array<String>) {
         for ((idx, group) in groups.withIndex()) {
             if (idx % 50 == 0) println("  обработано $idx/${groups.size}")
             try {
-                val schedule = service.getSchedule(group.id)
+                val schedule = service.getSchedule(group)
                 for (day in schedule.days) {
                     for (lesson in day.lessons) {
                         if (lesson.room.isBlank()) continue

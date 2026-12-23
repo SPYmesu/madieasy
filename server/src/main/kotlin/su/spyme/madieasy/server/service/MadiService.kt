@@ -99,40 +99,33 @@ class MadiService(
         }
 
     /**
-     * Нынешний id группы [name]: МАДИ каждый год меняет id и отдаёт прежний другой группе. Имени
-     * нет (`#<id>` – webapp его ещё не узнал) или справочник недоступен – [id] как есть. null –
-     * группы с таким именем больше нет.
+     * Группа запроса по справочнику: МАДИ каждый год меняет id и отдаёт прежний другой группе,
+     * поэтому решает имя, а [id] – подсказка. Имени нет (`#<id>` – webapp его ещё не узнал) – по id;
+     * справочник при этом недоступен – id как есть, с пустым именем. null – такой группы нет.
+     * @throws MadiApiException имя есть, а сверить его не с чем: под этим id могла быть уже другая.
      */
-    suspend fun currentGroupId(id: Int, name: String?): Int? {
-        if (name.isNullOrBlank() || name.startsWith("#")) return id
-        val groups = try { getGroups() } catch (_: MadiApiException) { return id }
-        val same = groups.filter { it.name == name }
-        return (same.firstOrNull { it.id == id } ?: same.firstOrNull())?.id
+    suspend fun currentGroup(id: Int, name: String?): Group? {
+        if (name.isNullOrBlank() || name.startsWith("#")) {
+            val groups = try { getGroups() } catch (_: MadiApiException) { return Group(id, "") }
+            return groups.firstOrNull { it.id == id }
+        }
+        val same = getGroups().filter { it.name == name }
+        return same.firstOrNull { it.id == id } ?: same.firstOrNull()
     }
 
-    /**
-     * Ключ кэша группы: id вместе с именем, потому что прежний id МАДИ отдаёт другой группе, а
-     * протухшая запись при сбое живёт дальше. null – такой группы нет; справочник недоступен –
-     * имя в ключе пустое.
-     */
-    private suspend fun groupKey(kind: String, groupId: Int): String? {
-        val name = try {
-            (getGroups().firstOrNull { it.id == groupId } ?: return null).name
-        } catch (_: MadiApiException) { "" }
-        return "$kind:$groupId:$name"
-    }
+    // В ключе id вместе с именем: прежний id МАДИ отдаёт другой группе, а протухшая запись при
+    // сбое живёт дальше. [group] – из справочника (getGroups, currentGroup), а не из запроса.
+    private fun groupKey(kind: String, group: Group) = "$kind:${group.id}:${group.name}"
 
-    suspend fun getSchedule(groupId: Int): WeekSchedule {
-        val key = groupKey("schedule", groupId) ?: return WeekSchedule(days = emptyList())
-        return cache.getOrLoad(key, 30.minutes, serializer()) {
-            timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(groupId)) }
+    suspend fun getSchedule(group: Group): WeekSchedule {
+        return cache.getOrLoad(groupKey("schedule", group), 30.minutes, serializer()) {
+            timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(group.id)) }
         }
     }
 
-    suspend fun getExamSchedule(groupId: Int): ExamScheduleState {
-        val key = groupKey("exams", groupId) ?: return ExamScheduleState.NoData
-        return cache.getOrLoad(key, 30.minutes, serializer()) {
-            timedUpstream("exams") { ExamScheduleParser.parse(api.getExamScheduleHtml(groupId)) }
+    suspend fun getExamSchedule(group: Group): ExamScheduleState {
+        return cache.getOrLoad(groupKey("exams", group), 30.minutes, serializer()) {
+            timedUpstream("exams") { ExamScheduleParser.parse(api.getExamScheduleHtml(group.id)) }
         }
     }
 
