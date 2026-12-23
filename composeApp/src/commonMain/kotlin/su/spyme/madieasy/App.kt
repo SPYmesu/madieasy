@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -348,9 +347,7 @@ fun App() {
                                 .padding(bottom = BottomBarSpace)
                                 .consumeWindowInsets(PaddingValues(bottom = BottomBarSpace))
                             else Modifier
-                        )
-                        // Экран кончается над клавиатурой: поле у нижнего края остаётся на виду.
-                        .imePadding(),
+                        ),
                     navController = navController,
                     startDestination = startDestination,
                     enterTransition = {

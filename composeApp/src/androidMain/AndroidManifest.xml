@@ -22,7 +22,6 @@
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="uiMode"
-            android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask"
             android:theme="@style/Theme.MadiEasy">
             <intent-filter>
