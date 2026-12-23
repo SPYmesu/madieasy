@@ -73,8 +73,10 @@ class CompareViewModel(
                 val cached = repository.getCachedSchedule()?.takeIf { it.isOf(my) }?.schedule
                 // Кэша может не быть (или он пустой) — тогда без похода в сеть
                 // экран навсегда останется пустым: показать нечего, а ошибки нет.
-                _leftSchedule.value = if (cached != null && cached.days.isNotEmpty()) cached
+                val schedule = if (cached != null && cached.days.isNotEmpty()) cached
                 else runCatching { repository.refreshSchedule(my) }.getOrNull()
+                // Пока грузилось, слева могли выбрать другую группу.
+                if (_leftGroup.value == my) _leftSchedule.value = schedule
             }
         }
         viewModelScope.launch {
@@ -93,17 +95,18 @@ class CompareViewModel(
     fun onSearchQueryChanged(query: String) { _searchQuery.value = query }
 
     fun selectGroup(side: Int, group: Group) {
-        if (side == 0) _leftGroup.value = group else _rightGroup.value = group
+        val (shown, result) = if (side == 0) _leftGroup to _leftSchedule else _rightGroup to _rightSchedule
+        shown.value = group
         _searchQuery.value = ""
         _error.value = null
         viewModelScope.launch {
             _isLoading.value = true
             try {
                 val parsed = repository.fetchSchedule(group.id, group.name)
-                if (side == 0) _leftSchedule.value = parsed else _rightSchedule.value = parsed
+                if (shown.value == group) result.value = parsed
             } catch (e: Exception) {
                 // Молчаливый catch оставлял экран пустым без объяснений.
-                _error.value = e.message ?: ""
+                if (shown.value == group) _error.value = e.message ?: ""
             }
             _isLoading.value = false
         }
