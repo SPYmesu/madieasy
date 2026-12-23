@@ -64,19 +64,19 @@ export async function renderCompare() {
     }
 
     async function chooseGroup(index, group) {
-        state.sides[index] = { group, schedule: null };
+        // Загрузка – у стороны: крестик или новый выбор её отменяет, ответ достанется уже снятой.
+        const side = state.sides[index] = { group, schedule: null, loading: true };
         state.query = '';
-        state.loading = true;
         state.error = null;
         render();
         try {
-            state.sides[index].schedule = await scheduleFor(group);
+            side.schedule = await scheduleFor(group);
         } catch (e) {
             // Группу оставляем выбранной: иначе экран отбрасывает назад и
             // непонятно, что именно не загрузилось.
-            state.error = describeError(e);
+            if (state.sides[index] === side) state.error = describeError(e);
         } finally {
-            state.loading = false;
+            side.loading = false;
             render();
         }
     }
@@ -96,7 +96,7 @@ export async function renderCompare() {
     function render() {
         closeBtn.hidden = !state.sides[1].group;
         body.replaceChildren();
-        if (state.loading) {
+        if (state.loading || state.sides.some(s => s.loading)) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
         }
