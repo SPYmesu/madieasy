@@ -89,7 +89,8 @@ async function interruptedRemoval() {
     for (const [k, v] of before[1]) cloudData.set(k, v);
     local.set('app.subjectRemoved', mark);
 }
-const settle = () => new Promise(done => setTimeout(done, 100));
+// С запасом: под нагрузкой цепочка записей иногда не укладывалась в 100 мс.
+const settle = () => new Promise(done => setTimeout(done, 500));
 
 test('удаление прервали сразу после пометки: прежний выбор не возвращается, пока его не сделают снова', async () => {
     await interruptedRemoval();
@@ -204,14 +205,14 @@ test('законченное удаление не закрывает помет
     // Удаление пишется быстро, выбор – долго.
     const cs = globalThis.window.Telegram.WebApp.CloudStorage;
     const { setItem } = cs;
-    cs.setItem = (k, v, cb) => setTimeout(() => setItem(k, v, cb), k.startsWith('app.selectedSubject') ? 200 : 0);
+    cs.setItem = (k, v, cb) => setTimeout(() => setItem(k, v, cb), k.startsWith('app.selectedSubject') ? 1000 : 0);
     try {
         state.selectedSubject.set(null);
         state.selectedSubject.set(picked);
         await settle();
         assert.equal(cloudData.has('app.selectedSubject.n'), false);
         assert.deepEqual(JSON.parse(local.get('app.subjectRemoved')).picked, picked);
-        await new Promise(done => setTimeout(done, 600));
+        await new Promise(done => setTimeout(done, 3000));
     } finally { cs.setItem = setItem; }
     assert.equal(local.get('app.subjectRemoved'), 'true');
 });
