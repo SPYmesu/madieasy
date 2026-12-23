@@ -209,3 +209,40 @@ test('открытая вкладка показывает записанное 
     await Promise.all(listeners.map(fn => fn({ key: 'app.lessonNotes.0' })));
     assert.deepEqual(a.notesAtom.get().map(n => n.subject), ['B']);
 });
+
+test('пин прошлого семестра не возвращается ни с правкой другого слота, ни из другой вкладки', async () => {
+    local.clear();
+    const old = { weekStartEpochDays: 7, dayOfWeekIso: 1, timeSlot: '08:00', pinnedSubject: 'A', owner: 'g:1бИТС1' };
+    put('app.lessonPins', [old, { ...old, weekStartEpochDays: 100_002, timeSlot: '10:00' }]);
+    const listeners = [];
+    globalThis.addEventListener = (type, fn) => { if (type === 'storage') listeners.push(fn); };
+    const m = await start();
+    await m.bootNotesPins();
+    delete globalThis.addEventListener;
+    await Promise.all(listeners.map(fn => fn({ key: 'app.lessonPins.0' })));
+    await m.unpinLesson(100_002, 1, '10:00', 'g:1бИТС1');
+    assert.deepEqual(m.pinsAtom.get(), []);
+});
+
+test('правка, которую некуда было записать, сохраняется со следующей', async () => {
+    local.clear();
+    const note = (subject) => ({ owner: 'g:1бИТС1', subject, dayOfWeek: 1, date: '', text: subject });
+    const m = await start();
+    await m.bootNotesPins();
+    await m.saveNote(note('A'));
+    await m.saveNote(note('B'));
+    await full(/^app\.lessonNotes/, async () => {
+        await m.saveNote(note('C'));
+        await m.deleteNote(note('A'));
+    });
+    assert.deepEqual(m.notesAtom.get().map(n => n.subject), ['B', 'C']);
+    // Другая вкладка тем временем удалила B: её правка тоже в силе.
+    const other = await start();
+    await other.bootNotesPins();
+    await other.deleteNote(note('B'));
+    await m.saveNote(note('D'));
+    assert.deepEqual(m.notesAtom.get().map(n => n.subject), ['C', 'D']);
+    const next = await start();
+    await next.bootNotesPins();
+    assert.deepEqual(next.notesAtom.get().map(n => n.subject), ['C', 'D']);
+});

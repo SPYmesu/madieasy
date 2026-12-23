@@ -19,6 +19,8 @@ export const notesAtom = atom([]);
 export const pinsAtom  = atom([]);
 export const eventsAtom = atom([]);
 const LISTS = [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]];
+// Правки, которые некуда было записать: ключ → функции. Следующая запись начинает с них.
+const unsaved = new Map(LISTS.map(([key]) => [key, []]));
 
 let booting = null;
 
@@ -28,23 +30,33 @@ export function bootNotesPins() {
         notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
         pinsAtom.set(pruneOldPins(await store.getJson(PINS_KEY, []) || []));
         eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
-        for (const [key, atom] of LISTS) store.watchJson(key, list => atom.set((list || []).map(renamed)));
+        for (const [key, atom] of LISTS) store.watchJson(key, list => atom.set(withUnsaved(key, list || [])));
         await renameOwners();
     })();
+}
+
+/** Сохранённый список как для экрана: нынешние владельцы, без старых пинов, с незаписанными правками. */
+function withUnsaved(key, saved) {
+    const list = saved.map(renamed);
+    return unsaved.get(key).reduce((l, change) => change(l), key === PINS_KEY ? pruneOldPins(list) : list);
 }
 
 /**
  * Правит список: на экране – сразу, в хранилище – поверх последней сохранённой версии, иначе
  * пропала бы запись, сделанная в другой вкладке.
  */
-function edit(key, atom, change) {
+async function edit(key, atom, change) {
     atom.set(change(atom.get() || []));
-    return store.updateJson(key, saved => {
+    let applied = [];
+    const stored = await store.updateJson(key, saved => {
+        applied = [...unsaved.get(key)];
         // Копии на устройстве нет – остаётся то, что на экране.
-        const list = saved ? change(saved.map(renamed)) : atom.get();
+        const list = saved ? change(withUnsaved(key, saved)) : atom.get();
         if (JSON.stringify(list) !== JSON.stringify(atom.get())) atom.set(list);
         return list;
     });
+    if (stored === false) unsaved.get(key).push(change);
+    else unsaved.set(key, unsaved.get(key).filter(c => !applied.includes(c)));
 }
 
 /**
