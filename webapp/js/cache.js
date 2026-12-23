@@ -321,7 +321,7 @@ async function getDoc(key, json) {
  */
 async function sendDirty(key) {
     if (!(key in dirtyDocs())) return undefined;
-    const { json } = dirtyDocs()[key];
+    const { json, doc } = dirtyDocs()[key];
     const local = await readDoc(localSide, key);
     // Нет – в зеркале не то, что записывали: досылать нечего.
     const mark = mirroredMark(key, local);
@@ -338,8 +338,10 @@ async function sendDirty(key) {
             // До записи: брошенные куски могли занять все ключи, и досылка не прошла бы никогда.
             await sweepOnce();
             await writeDoc(cloudSide, key, local, mark.json);
-            setDirty(key, null);
+            // Другая вкладка могла тем временем записать новее – её отметку не снимаем.
+            if (dirtyDocs()[key]?.doc === mark.doc) setDirty(key, null);
         } else if (remote !== undefined) {
+            if (dirtyDocs()[key]?.doc !== doc) return await readDoc(localSide, key);
             await mirror(key, remote, json);
             setDirty(key, null);
             return remote;

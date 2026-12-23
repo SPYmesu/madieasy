@@ -343,6 +343,24 @@ test('отметка о досылке не поместилась – запи�
     cloudFails = false;
 });
 
+test('другая вкладка записала новее, пока шла досылка, – её отметка остаётся', async () => {
+    local = new Map();
+    await (await session('tabs1')).store.setJson('tabs', { v: 'a' });
+    cloudFails = true;
+    await (await session('tabs2')).store.setJson('tabs', { v: 'b' });
+    const theirs = (await session('tabs3')).store;
+    // Вторая вкладка без облака: свой экземпляр уже считает его мёртвым.
+    await theirs.getJson('tabs');
+    cloudFails = false;
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    cs.setItem = (k, v, cb) => theirs.setJson('tabs', { v: 'c' }).then(() => setItem(k, v, cb));
+    await (await session('tabs4')).store.flushDirty();
+    cs.setItem = setItem;
+    assert.deepEqual(await (await session('tabs5')).store.getJson('tabs'), { v: 'c' });
+    assert.equal(cloudData.get('tabs.0'), JSON.stringify({ v: 'c' }));
+});
+
 test('короткий документ не поместился в localStorage – прежний остаётся целым', async () => {
     local = new Map();
     cloudFails = true;
