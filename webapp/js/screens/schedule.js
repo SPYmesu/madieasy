@@ -1005,8 +1005,6 @@ export async function renderSchedule() {
         const found = (groups || []).find(g => g.id === subject.id);
         if (!found?.name) return false;
         if (disposed) return true;
-        // Id живой: переносить записи с него больше нельзя, даже если его раньше носила своя группа.
-        followGroup(null, found);
         subject.name = found.name;
         titleEl.textContent = found.name;
         if (!state.academicCalendar) {
@@ -1151,6 +1149,8 @@ export async function renderSchedule() {
                 }
                 examsError = null;
                 state.examState = await api.exams(fresh.id).catch(e => { examsError = e; return state.examState; });
+                // Экран сняли – его кэш и автонастройка легли бы поверх новой группы.
+                if (disposed) return;
                 if (!examsError) examsAt = Date.now();
                 state.stale ||= examsStale(examsError);
                 // Кэш перезаписываем под новый id — иначе следующий холодный
