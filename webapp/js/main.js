@@ -8,7 +8,6 @@ import { initI18n, loadBundle, setLanguage } from './i18n.js';
 import { atom } from './state.js';
 import { bootSettings } from './boot-settings.js';
 import { rememberSubject } from './notes-pins.js';
-import { store } from './cache.js';
 import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
@@ -36,10 +35,6 @@ import { renderMaterials } from './screens/materials.js';
 import { renderKnowledge, renderKnowledgeEntry, kbHashFromQuery } from './screens/knowledge.js';
 import { startNotificationSync } from './notifications.js';
 import { initTabBar } from './tab-bar.js';
-
-// Выбор до ссылки `?group=`, пока её id не сверен со списком групп: закроют страницу раньше –
-// следующий запуск сверит её заново.
-const BEFORE_LINK_KEY = 'app.beforeLink';
 
 export const appState = {
     settings:        atom({ themeMode: 'DARK', language: 'ru' }),
@@ -257,19 +252,15 @@ async function main() {
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
-    // Прошлую ссылку проверить не успели – сверяем с выбором, который был до неё.
-    const unchecked = store.getMark(BEFORE_LINK_KEY);
-    const beforeUrl = unchecked ?? appState.selectedSubject.get();
-    rememberSubject(beforeUrl);
-    // Имя из ссылки ещё не проверено: чужие прежние записи ему не отдаём.
-    let unverified = unchecked && appState.selectedSubject.get();
-    if (groupFromUrl) {
-        if (beforeUrl?.kind === 'group') store.setMark(BEFORE_LINK_KEY, beforeUrl);
-        // URLSearchParams уже раскодировал: второй decodeURIComponent падал на `%` в имени.
-        unverified = { kind: 'group', id: groupId, name: groupName };
-        appState.selectedSubject.set(unverified);
+    // Имя из ссылки не проверено: выдуманным подменяли группу. До ответа справочника – `#<id>`.
+    // Ссылка на свою же группу (иконка на главном экране) ничего не меняет.
+    const chosen = appState.selectedSubject.get();
+    // Явно, до смены выбора: подписка отдаёт текущее значение только в микрозадаче.
+    rememberSubject(chosen);
+    appState.selectedSubject.subscribe(s => rememberSubject(s));
+    if (groupFromUrl && !(chosen?.kind === 'group' && chosen.id === groupId && chosen.name === groupName)) {
+        appState.selectedSubject.set({ kind: 'group', id: groupId, name: '#' + groupId });
     }
-    appState.selectedSubject.subscribe(s => { if (s !== unverified) rememberSubject(s); });
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
     // аудиторий, экран /nav), когда backend отдал каталог корпусов.
@@ -397,29 +388,25 @@ async function main() {
     // списком групп ему бессмысленно.
     if (groupFromUrl || !(location.hash.startsWith('#/nav') && appState.navAvailable.get())) {
         // Fire-and-forget самоисцеление: имя вида `#NNNN` означает, что
-        // мы получили id из deep-link или из старого state, а настоящего
-        // имени у нас нет. Имя из `?group=&name=` тоже не проверено:
-        // ссылкой с выдуманным именем подменяли группу. Берём имя из
+        // мы получили id из ссылки или из старого state, а настоящего
+        // имени у нас нет. Берём имя из
         // /api/groups; если id не существует, сбрасываем выбор и кидаем
         // пользователя на GroupSelection.
-        healPlaceholderGroup(groupFromUrl || !!unchecked, beforeUrl);
+        healPlaceholderGroup();
     }
     dbg.clear();
 }
 
-function healPlaceholderGroup(fromUrl, before) {
+function healPlaceholderGroup() {
     const subj = appState.selectedSubject.get();
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
-    if (!fromUrl && !subj.name.startsWith('#')) return;
+    if (!subj.name.startsWith('#')) return;
     api.groups().then(groups => {
         // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
         if (appState.selectedSubject.get() !== subj) return;
         const found = groups.find(g => g.id === subj.id);
-        // Прежний выбор негде запомнить – следующий запуск возьмёт его отсюда.
-        if (rememberSubject(before)) store.setMark(BEFORE_LINK_KEY, null);
         if (found?.name) {
-            rememberSubject({ kind: 'group', id: subj.id, name: found.name });
-            if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
+            appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);
             // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)

@@ -108,17 +108,17 @@ test('прежние записи достаются тому, у кого бы�
     assert.deepEqual(ownersOf(m), Array(3).fill(['g:1бИТС1']));
 });
 
-test('просмотр группы по ссылке не забирает прежние записи, но сделанные до её имени – получает', async () => {
+test('имя группы из ссылки не проверено – владельца у неё нет и прежних записей она не получает', async () => {
     local.clear();
     putAll('g:1');
     const m = await start();
+    assert.equal(m.noteOwner(group(1, '#1')), null);
+    m.rememberSubject(group(1, '#1'));
     await m.bootNotesPins();
-    const viewed = group(1, '#1');
-    await m.saveEvent({ owner: m.noteOwner(viewed), id: 7 });
-    viewed.name = '2бИТС1';
-    m.rememberSubject(viewed, true);
+    assert.deepEqual(ownersOf(m), Array(3).fill(['g:1']));
+    m.rememberSubject(group(1, '1бИТС1'));
     await new Promise(done => setTimeout(done));
-    assert.deepEqual(ownersOf(m), [['g:1'], ['g:1', 'g:2бИТС1'], ['g:1']]);
+    assert.deepEqual(ownersOf(m), Array(3).fill(['g:1бИТС1']));
 });
 
 test('правка и удаление, ждавшие загрузки, находят запись под прежним ключом', async () => {
@@ -156,14 +156,13 @@ test('списки не поместились – ключи меняет сл�
     assert.deepEqual(ownersOf(next), Array(3).fill(['g:1бИТС1']));
 });
 
-test('прежний ключ негде запомнить – об этом известно, а в этой сессии он действует', async () => {
+test('прежний ключ негде запомнить – в этой сессии он всё равно действует', async () => {
     local.clear();
     putAll('g:1');
     const m = await start();
     await full(/^app\.recordOwners$/, async () => {
-        assert.equal(m.rememberSubject(group(1, '1бИТС1')), false);
+        m.rememberSubject(group(1, '1бИТС1'));
         await m.bootNotesPins();
     });
     assert.deepEqual(ownersOf(m), Array(3).fill(['g:1бИТС1']));
-    assert.equal(m.rememberSubject(group(1, '1бИТС1')), true);
 });

@@ -24,7 +24,7 @@ import { findTeacher, loadZaochTeacherKeys, mergeTeachers, stripKafedra, teacher
  * @param {Array}  opts.conflicts     Все пары на том же временном слоте, включая `lesson`
  * @param {Array}  opts.pins          Текущий список пинов
  * @param {Function} opts.owner       Владелец заметок и пинов – функция экрана: помнит чужую
- *                                    группу после ухода с маршрута и видит новый id своей
+ *                                    группу после ухода с маршрута. null – добавлять их некуда
  */
 export function openLessonSheet({ lesson, date, conflicts, pins, owner }) {
     const dayIso = isoDayNumber(date);
@@ -80,6 +80,8 @@ export function openLessonSheet({ lesson, date, conflicts, pins, owner }) {
             }, t('materialsOfDepartment', { name: kafedra })));
         }
     }).catch(() => {});
+
+    if (owner() == null) return;
 
     // Кнопка «Заметка».
     sheet.appendChild(el('button.lesson-sheet-action', {

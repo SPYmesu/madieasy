@@ -35,10 +35,11 @@ export function bootNotesPins() {
  * Ключ владельца заметок, пинов и событий. Очная группа – по имени, а не по id, как в
  * `ScheduleSubject.noteOwner`: id МАДИ каждый год меняет и отдаёт прежний другой группе. Приложение
  * переносит записи вместе с выбором одной транзакцией, а здесь списки лежат в облаке порознь.
+ * null – имя группы ещё не проверено справочником (`#<id>`): записывать не к кому.
  */
 export function noteOwner(subject) {
     if (!subject) return '';
-    if (subject.kind === 'group') return ownerNow(`g:${subject.name}`);
+    if (subject.kind === 'group') return /^(#|$)/.test(subject.name || '') ? null : `g:${subject.name}`;
     if (subject.kind === 'extramural') return `z:${subject.name}`;
     return subject.fullTimeId != null ? `t:${subject.fullTimeId}` : `tz:${subject.extramuralKey}`;
 }
@@ -50,23 +51,18 @@ const renamed = x => ({ ...x, owner: ownerNow(x.owner) });
 
 /**
  * Запоминает, чьи записи лежат под прежними ключами: `g:<id>` – из версий, где владельцем был id,
- * пустой – из версий до привязки, `g:#<id>` – сделанные, пока имени группы не знали. Первые два
- * достаются тому, кого запомнили первым: новых записей под ними не бывает. Звать только с
- * проверенным именем. `viewed` – группа из ссылки, прежние записи не её.
- * false – не поместилось в localStorage и действует до закрытия страницы.
+ * пустой – из версий до привязки. Новых записей под ними не бывает, поэтому они достаются тому,
+ * кого выбрали первым, даже если id потом отдали другой группе.
  */
-export function rememberSubject(subject, viewed = false) {
-    if (!subject || (subject.kind === 'group' && /^(#|$)/.test(subject.name || ''))) return true;
+export function rememberSubject(subject) {
     const owner = noteOwner(subject);
-    const group = subject.kind === 'group';
+    if (!owner) return;
     owners = {
-        ...(viewed ? {} : { '': owner, ...(group && { [`g:${subject.id}`]: owner }) }),
+        '': owner, ...(subject.kind === 'group' && { [`g:${subject.id}`]: owner }),
         ...knownOwners(), ...store.getMark(OWNERS_KEY),
-        ...(group && { [`g:#${subject.id}`]: owner }),
     };
     store.setMark(OWNERS_KEY, owners);
     if (booting) booting.then(renameOwners).catch(() => {});
-    return JSON.stringify(store.getMark(OWNERS_KEY)) === JSON.stringify(owners);
 }
 
 /**

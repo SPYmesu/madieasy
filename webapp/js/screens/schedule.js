@@ -14,7 +14,7 @@ import { store, CACHE_KEYS } from '../cache.js';
 import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
-    bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, rememberSubject,
+    bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner,
     applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
 } from '../notes-pins.js';
 import { openLessonSheet, openDayEventDialog } from '../lesson-sheet.js';
@@ -84,7 +84,7 @@ export async function renderSchedule() {
     // выбора: кэша расписания и календаря, автонастройки, переезда на новый id, смены года.
     const viewOnly = isGroup && !!subject.view;
     // Владелец заметок, пинов и событий – субъект экрана: выбор другой группы при открытой
-    // шторке его не меняет.
+    // шторке его не меняет. null – имя группы ещё не проверено, добавлять записи некуда.
     const owner = () => noteOwner(subject);
     const nonGroup = !isGroup;
     // Очная группа рендерится прежней логикой из state.schedule; заочка и
@@ -357,7 +357,7 @@ export async function renderSchedule() {
         const events = eventsFor(owner(), date);
         page.appendChild(el('div.day-events', null,
             ...events.map(e => dayEventCard(e, date, DEFAULT_NAV_FROM)),
-            addEventButton(date),
+            owner() != null && addEventButton(date),
         ));
         return page;
     }
@@ -378,7 +378,7 @@ export async function renderSchedule() {
             },
             finish() {
                 events.slice(shown).forEach(put);
-                list.appendChild(addEventButton(date));
+                if (owner() != null) list.appendChild(addEventButton(date));
             },
         };
     }
@@ -999,15 +999,18 @@ export async function renderSchedule() {
         navigate('#/schedule', { replace: true });
     }
 
-    /** Имя и календарь чужой группы по справочнику; false – такого id в нём нет. */
-    function applyViewName(groups) {
+    /** Имя группы из ссылки по справочнику, чужой – и календарь; false – такого id в нём нет. */
+    function applyLinkName(groups) {
         const found = (groups || []).find(g => g.id === subject.id);
         if (!found?.name) return false;
         if (disposed) return true;
-        subject.name = found.name;
-        rememberSubject(subject, true);
+        // Свою могла уже назвать проверка при старте (main.js).
+        if (!viewOnly && appState.selectedSubject.get() === subject) {
+            appState.selectedSubject.set({ kind: 'group', id: subject.id, name: found.name });
+        }
+        subject.name = selectedGroup.name = found.name;
         titleEl.textContent = found.name;
-        if (!state.academicCalendar) {
+        if (viewOnly && !state.academicCalendar) {
             findCalendar(found.name).then(c => {
                 if (!c || disposed) return;
                 state.academicCalendar = c.calendar;
@@ -1093,15 +1096,17 @@ export async function renderSchedule() {
             loadedAt = Date.now();
             // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
             if (!picked.stale) cacheSchedule();
-            if (viewOnly) {
+            if (viewOnly || subject.name.startsWith('#')) {
                 // Ссылка принесла только id: имя берём из справочника, а id, которого в нём нет
                 // и расписание пустое, не показываем – возвращаем свою группу.
-                if (applyViewName(state.allGroups)) {
+                if (applyLinkName(state.allGroups)) {
                     // Имя и календарь подставлены.
                 } else if (groupsError) {
                     // Справочник не ответил – спросим ещё раз, расписание уже на экране.
-                    setTimeout(() => api.groups().then(applyViewName).catch(() => {}), 5000);
-                } else if (!(state.schedule?.days || []).length) {
+                    setTimeout(() => api.groups().then(groups => {
+                        if (applyLinkName(groups) && !disposed) refresh();
+                    }).catch(() => {}), 5000);
+                } else if (viewOnly && !(state.schedule?.days || []).length) {
                     leaveView();
                     return;
                 }
