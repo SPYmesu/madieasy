@@ -2,7 +2,7 @@
 // Границы сезона зимнего оформления: getMonth() в JS с нуля, легко промахнуться на месяц.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { isWinterSeason, winterEnabled, barShape } = await import('../js/winter.js');
+const { isWinterSeason, winterEnabled, longShape } = await import('../js/winter.js');
 
 const d = (m, day) => new Date(2026, m - 1, day);
 
@@ -22,9 +22,9 @@ test('настройка по умолчанию включена, выключ�
     assert.equal(winterEnabled({ winterDecor: true }, d(6, 1)), false);
 });
 
-test('снег на нижнем меню лежит буграми, а не ровно', () => {
+test('снег на нижнем меню и карточках пар лежит буграми, а не ровно', () => {
     for (let run = 0; run < 200; run++) {
-        const shape = barShape(180);
+        const shape = longShape(180);
         const peaks = shape.filter((h, i) => i > 0 && i < 179 && h > shape[i - 1] && h >= shape[i + 1]).length;
         assert.ok(peaks >= 3, `бугров: ${peaks}`);
         assert.ok(Math.max(...shape) - Math.min(...shape) > 0.3);

@@ -63,7 +63,7 @@ fun isWinterSeason(date: LocalDate): Boolean = when (date.month) {
 /** Сколько снега держит поверхность. На парах тонкий рыхлый слой; нижнее меню ловит всё, что до него долетело. */
 enum class SnowKind(val max: Float, val catchP: Float, val slope: Float) {
     DAY(9f, 0.9f, 1.1f),
-    CARD(4.5f, 0.55f, 0.35f),
+    CARD(6.5f, 0.55f, 0.35f),
     BAR(7f, 1f, 0.5f),
 }
 
@@ -85,8 +85,8 @@ private fun dayShape(n: Int): FloatArray {
     }
 }
 
-// Меню ловит всё и быстро заполняется до предела, поэтому неровный сам предел: бугры разной высоты по всей длине.
-private fun barShape(n: Int): FloatArray {
+// Меню и карточки пар со временем заполняются до предела, поэтому неровный сам предел: бугры разной высоты по всей длине.
+private fun longShape(n: Int): FloatArray {
     val f1 = 2f + 1.5f * Random.nextFloat()
     val f2 = 5f + 3f * Random.nextFloat()
     val p1 = Random.nextFloat() * 6.3f
@@ -115,11 +115,7 @@ class Snowfall(private val density: Float, light: Boolean) {
         var visible = false
 
         init {
-            val shape = when (kind) {
-                SnowKind.DAY -> dayShape(n)
-                SnowKind.BAR -> barShape(n)
-                SnowKind.CARD -> null
-            }
+            val shape = if (kind == SnowKind.DAY) dayShape(n) else longShape(n)
             for (i in 0 until n) {
                 val d = min(i * COL + COL / 2, w - i * COL - COL / 2)
                 if (d < radius) {
@@ -127,7 +123,7 @@ class Snowfall(private val density: Float, light: Boolean) {
                     drop[i] = radius - sqrt(radius * radius - dx * dx)
                 }
                 // на крутом скате угла снег не держится
-                cap[i] = kind.max * ((d - 2f) / (radius * 0.9f)).coerceIn(0f, 1f).pow(0.8f) * (shape?.get(i) ?: 1f)
+                cap[i] = kind.max * ((d - 2f) / (radius * 0.9f)).coerceIn(0f, 1f).pow(0.8f) * shape[i]
             }
         }
     }
