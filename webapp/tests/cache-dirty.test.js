@@ -385,6 +385,27 @@ test('другая вкладка записала новее, пока досы
     }
 });
 
+test('победило облако, а другая вкладка тем временем отметила свою правку, – отметка остаётся', async () => {
+    local = new Map();
+    await (await session('beaten1')).store.setJson('beaten', { v: 'a' });
+    cloudFails = true;
+    await (await session('beaten2')).store.setJson('beaten', { v: 'b' });
+    cloudFails = false;
+    cloudData.set('beaten.0', JSON.stringify({ v: 'remote' }));
+    const theirs = { bases: ['z'], json: true, doc: 'z' };
+    const { setItem } = globalThis.localStorage;
+    // Заголовок – последняя запись зеркала.
+    globalThis.localStorage.setItem = (k, v) => {
+        setItem(k, v);
+        if (k === 'beaten.n') setItem('app.cloudDirty', JSON.stringify({ beaten: theirs }));
+    };
+    await (await session('beaten3')).store.flushDirty();
+    globalThis.localStorage.setItem = setItem;
+    assert.equal(local.get('beaten.0'), JSON.stringify({ v: 'remote' }));
+    assert.deepEqual(JSON.parse(local.get('app.cloudDirty')).beaten, theirs);
+    local = new Map();
+});
+
 test('короткий документ не поместился в localStorage – прежний остаётся целым', async () => {
     local = new Map();
     cloudFails = true;

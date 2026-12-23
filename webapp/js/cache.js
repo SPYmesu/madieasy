@@ -344,8 +344,9 @@ async function sendDirty(key) {
             // Другая вкладка могла тем временем записать новее – её отметку не снимаем.
             if (dirtyDocs()[key]?.doc === mark.doc) setDirty(key, null);
         } else if (remote !== undefined) {
-            await mirror(key, remote, json);
+            // До зеркала: после него другая вкладка могла поставить уже свою отметку.
             setDirty(key, null);
+            await mirror(key, remote, json);
             return remote;
         }
     } catch (e) {
