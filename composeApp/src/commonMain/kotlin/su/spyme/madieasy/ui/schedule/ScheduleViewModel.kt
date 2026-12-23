@@ -358,6 +358,8 @@ class ScheduleViewModel(
     }
 
     private suspend fun loadTeacherSubject(subject: ScheduleSubject.Teacher, fresh: Boolean = false) {
+        // Недельная сетка преподавателя тоже делится на числитель и знаменатель.
+        refreshWeekTypeInBackground()
         _isLoading.value = true
         _error.value = null
         // Источники независимы: сбой одного не прячет остальные и не стирает загруженное.
