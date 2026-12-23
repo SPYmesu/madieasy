@@ -619,6 +619,7 @@ class ScheduleViewModel(
             scheduleError = e
         }
 
+        var examsSince: Long? = null
         try {
             _examState.value = repository.refreshExamSchedule(group)
         } catch (e: Exception) {
@@ -627,7 +628,8 @@ class ScheduleViewModel(
             val cached = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
             _examState.value = cached?.state
             // Прежние экзамены на экране – предупреждаем, даже если сами пары свежие.
-            if ((cached?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) _staleSince.value = cached.cachedAt
+            if ((cached?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) examsSince = cached.cachedAt
+            examsSince?.let { _staleSince.value = it }
         }
 
         if (scheduleError != null) {
@@ -636,7 +638,8 @@ class ScheduleViewModel(
             val cached = repository.getCachedSchedule()?.takeIf { it.isOf(group) }
             if (cached != null) {
                 _schedule.value = cached.schedule
-                _staleSince.value = cached.cachedAt
+                // Экзамены на экране бывают старше пар: плашка – по самому старому, как в webapp.
+                _staleSince.value = minOf(cached.cachedAt, examsSince ?: Long.MAX_VALUE)
             } else {
                 _schedule.value = null
                 _error.value = scheduleError.message
