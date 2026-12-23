@@ -339,14 +339,26 @@ class ScheduleRepositoryTest {
     }
 
     @Test
+    fun unnamedExamCacheFollowsItsGroupToTheNewId() = runBlocking {
+        TestStore().use { store ->
+            val repo = newRepo(store)
+            repo.saveSelectedGroup(groupA)
+            store.put("cached_exams", Json.encodeToString(CachedExamSchedule(1, ExamScheduleState.NoData, 123)))
+            val renewed = Group(9, groupA.name)
+
+            repo.saveSelectedGroup(renewed)
+
+            assertEquals(true, repo.getCachedExamSchedule()?.isOf(renewed))
+        }
+    }
+
+    @Test
     fun unnamedExamCacheDoesNotPassToGroupWithTheSameId() = runBlocking {
         TestStore().use { store ->
             val repo = newRepo(store)
             repo.saveSelectedGroup(groupA)
             store.put("cached_exams", Json.encodeToString(CachedExamSchedule(1, ExamScheduleState.NoData, 123)))
 
-            repo.saveSelectedGroup(groupA)
-            assertEquals(123L, repo.getCachedExamSchedule()?.cachedAt)
             repo.saveSelectedGroup(Group(1, groupB.name))
             assertNull(repo.getCachedExamSchedule())
         }

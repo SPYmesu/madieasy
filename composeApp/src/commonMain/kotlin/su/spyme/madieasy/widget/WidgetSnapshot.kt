@@ -268,10 +268,9 @@ suspend fun loadWidgetInput(): WidgetInput {
         schedule = cached?.schedule,
         calendar = AppDependencies.calendarRepository.getCachedCalendar()?.calendar,
         exams = (cachedExams?.state as? ExamScheduleState.Ready)?.exams.orEmpty(),
+        // Даты вне календаря недель сдвигаем по чётности от недели, когда записан тип.
         weekType = { date ->
-            if (!weekCalendar.isNullOrEmpty()) repo.getWeekTypeFromCalendar(date, weekCalendar)
-            // Без календаря недель тип кеша относится к неделе записи, другие даты сдвигаем по чётности.
-            else su.spyme.madieasy.data.model.weekTypeForDate(typeDate, date, cachedType)
+            su.spyme.madieasy.data.model.weekTypeForDate(typeDate, date, cachedType, weekCalendar.orEmpty())
         },
         strings = strings,
         tz = su.spyme.madieasy.data.model.MadiTimeZone,

@@ -450,6 +450,8 @@ class ScheduleViewModel(
                     _examState.value = repository.refreshExamSchedule(group)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
+                    // На экране остались прежние экзамены.
+                    if ((cachedExams?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) _staleSince.value = cachedExams.cachedAt
                 }
             }
             // Тип недели обновляем в фоне — чтобы при переходе с одной

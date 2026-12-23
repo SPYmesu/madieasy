@@ -285,9 +285,13 @@ class ScheduleRepository(
             NoteRepository.moveOwner(prefs, previous.noteOwner, subject.noteOwner)
             PinRepository.moveOwner(prefs, previous.noteOwner, subject.noteOwner)
         }
-        // В кэше экзаменов прежних версий имени нет, а id мог достаться новой группе.
-        if (previous?.name != (subject as? ScheduleSubject.FullTimeGroup)?.name
-            && prefs.decode<CachedExamSchedule>(CACHED_EXAMS)?.groupName == null) prefs.remove(CACHED_EXAMS)
+        // В кэше экзаменов прежних версий имени нет, а id мог достаться другой группе. Пока выбрана
+        // та же группа, подписываем кэш её именем, иначе убираем.
+        prefs.decode<CachedExamSchedule>(CACHED_EXAMS)?.takeIf { it.groupName == null }?.let { exams ->
+            if (previous != null && exams.groupId == previous.id && previous.name == (subject as? ScheduleSubject.FullTimeGroup)?.name) {
+                prefs[CACHED_EXAMS] = repoJson.encodeToString(exams.copy(groupName = previous.name))
+            } else prefs.remove(CACHED_EXAMS)
+        }
         prefs[SELECTED_SUBJECT] = repoJson.encodeToString(subject)
         // Легаси-ключи группы держим актуальными — их читают виджет,
         // сравнение расписаний, экзамены и календарь (очные фичи).
