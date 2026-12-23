@@ -103,7 +103,7 @@ class CacheService(
     /**
      * [serializer] задан — запись попадает в файл [save] и переживает перезапуск. [isEmpty] – так
      * разбирается страница техработ с кодом 200: известное таким ответом не затираем, а сам он
-     * живёт STALE_RETRY, а не [ttl].
+     * живёт EMPTY_TTL, а не [ttl].
      */
     suspend fun <T : Any> getOrLoad(
         key: String,
@@ -225,7 +225,7 @@ class CacheService(
             @Suppress("UNCHECKED_CAST")
             val value = if (empty && stale != null) stale.value as T else loaded
             synchronized(store) {
-                store[key] = Entry(value, now() + (if (empty) minOf(ttl, STALE_RETRY) else ttl).inWholeMilliseconds, serializer)
+                store[key] = Entry(value, now() + (if (empty) minOf(ttl, EMPTY_TTL) else ttl).inWholeMilliseconds, serializer)
             }
             value
         }
@@ -245,6 +245,11 @@ class CacheService(
         }
         return Entry(value, entry.expiresAtMillis, serializer).also { store[key] = it }
     }
+
+    /** Последнее известное значение по ключу, даже протухшее; null – нет. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> peek(key: String, serializer: KSerializer<T>): T? =
+        synchronized(store) { current(key, serializer)?.value as T? }
 
     fun invalidate(key: String) {
         val removed = synchronized(store) { store.remove(key) != null }
@@ -299,6 +304,9 @@ class CacheService(
 
     internal companion object {
         val STALE_RETRY = 1.minutes
+
+        /** Не минута: летом пусты расписания всех групп, а тик уведомлений спрашивает их ежеминутно. */
+        val EMPTY_TTL = 10.minutes
 
         /** Сколько запрос с протухшей записью ждёт МАДИ, прежде чем ответить старым. */
         val STALE_WAIT = 2.seconds

@@ -6,7 +6,9 @@ import io.ktor.client.engine.mock.respondOk
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.serializer
+import su.spyme.madieasy.data.model.AcademicCalendar
 import su.spyme.madieasy.data.model.AcademicYearOption
+import su.spyme.madieasy.data.model.CalendarMeta
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.CalendarSelectors
 import su.spyme.madieasy.data.model.DaySchedule
@@ -108,16 +110,30 @@ class MadiServiceTest {
     }
 
     @Test
-    fun `пустой календарь недель живёт в кэше минуту, а не 12 часов`() = runBlocking {
+    fun `пустой календарь недель живёт в кэше недолго, а не 12 часов`() = runBlocking {
         var asked = 0
         var time = 0L
         val api = MadiApi(HttpClient(MockEngine { asked++; respondOk("<html>Техработы</html>") }))
         val madi = MadiService(api, CacheService(SimpleMeterRegistry()) { time }, SimpleMeterRegistry())
         repeat(2) { assertEquals(emptyList(), madi.getWeekCalendar()) }
         assertEquals(1, asked)
-        time += CacheService.STALE_RETRY.inWholeMilliseconds
+        time += CacheService.EMPTY_TTL.inWholeMilliseconds
         madi.getWeekCalendar()
         assertEquals(2, asked)
+    }
+
+    @Test
+    fun `страница техработ не прячет график группы`() = runBlocking {
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        val selection = CalendarSelection(levelId = 2, yearId = 1, formId = 1, specialtyId = 1, courseNo = 1)
+        val known = AcademicCalendar(CalendarMeta("Z9", "", "", "", 1, null, null), emptyList(), emptyList())
+        cache.seed("groupCalendar:Z9", listOf(selection))
+        cache.seed("calendarSelectors:2", CalendarSelectors(listOf(AcademicYearOption(1, "Z9")), listOf(StudyForm.DAY), listOf(SpecialtyOption(1, "Z9")), listOf(1)))
+        cache.seed("calendar:2:1:1:1:1", known)
+        time += 13.hours.inWholeMilliseconds
+        val madi = MadiService(MadiApi(HttpClient(MockEngine { respondOk("<html>Техработы</html>") })), cache, SimpleMeterRegistry())
+        repeat(2) { assertEquals(known, madi.getGroupCalendar("Z9")) }
     }
 
     @Test

@@ -150,7 +150,7 @@ class MadiService(
     // ---- Календарь учебного процесса ----
 
     suspend fun getCalendarLevels(): List<EducationLevel> =
-        cache.getOrLoad("calendarLevels", 12.hours, serializer()) {
+        cache.getOrLoad("calendarLevels", 12.hours, serializer(), { it.isEmpty() }) {
             timedUpstream("calendarLevels") {
                 CalendarParser.parseEducationLevels(api.getCalendarLevelsHtml())
             }
@@ -159,7 +159,7 @@ class MadiService(
     suspend fun getCalendarSelectors(levelId: Int): CalendarSelectors {
         // Уровни у МАДИ фиксированные, их же знает и парсер уровней.
         if (EducationLevel.fromId(levelId) == null) return CalendarSelectors(emptyList(), emptyList(), emptyList(), emptyList())
-        return cache.getOrLoad("calendarSelectors:$levelId", 12.hours, serializer()) {
+        return cache.getOrLoad("calendarSelectors:$levelId", 12.hours, serializer(), { it.years.isEmpty() }) {
             timedUpstream("calendarSelectors") {
                 CalendarParser.parseSelectors(api.getCalendarSelectorsHtml(levelId))
             }
@@ -176,7 +176,8 @@ class MadiService(
         }
         if (!valid) return null
         val key = "calendar:${selection.levelId}:${selection.yearId}:${selection.formId}:${selection.specialtyId}:${selection.courseNo}"
-        val result = cache.getOrLoad(key, 12.hours, serializer<AcademicCalendar>()) {
+        val isEmpty = { c: AcademicCalendar -> c.semesters.isEmpty() && c.meta.standard.isEmpty() }
+        val result = cache.getOrLoad(key, 12.hours, serializer(), isEmpty) {
             timedUpstream("calendar") {
                 val html = api.getCalendarHtml(
                     levelId = selection.levelId,
@@ -196,7 +197,7 @@ class MadiService(
         // МАДИ отдаёт пустую страницу. Эту пустоту в кэше не держим,
         // чтобы следующая попытка снова пошла в МАДИ — вдруг данные
         // появились или пользователь выбрал что-то осмысленное.
-        if (result.semesters.isEmpty() && result.meta.standard.isEmpty()) {
+        if (isEmpty(result)) {
             cache.invalidate(key)
             return null
         }
@@ -210,8 +211,12 @@ class MadiService(
      * Сбой сети до кэша не доходит — исключение летит наверх.
      */
     suspend fun getGroupCalendar(groupName: String): AcademicCalendar? {
-        val selection = cache.getOrLoad("groupCalendar:$groupName", 12.hours, serializer<List<CalendarSelection>>()) {
+        val key = "groupCalendar:$groupName"
+        val selection = cache.getOrLoad(key, 12.hours, serializer<List<CalendarSelection>>()) {
+            // Во время техработ график не находится: прежний выбор этим не затираем. Срок полный –
+            // у групп без графика поиск каждый раз стоил бы нескольких запросов.
             listOfNotNull(findGroupCalendar(groupName, ::getCalendarSelectors, ::getCalendar))
+                .ifEmpty { cache.peek(key, serializer<List<CalendarSelection>>()).orEmpty() }
         }.firstOrNull() ?: return null
         return getCalendar(selection)
     }
@@ -219,7 +224,7 @@ class MadiService(
     // ---- Учебный план (curriculum) ----
 
     suspend fun getCurriculumLevels(): List<EducationLevel> =
-        cache.getOrLoad("curriculumLevels", 12.hours, serializer()) {
+        cache.getOrLoad("curriculumLevels", 12.hours, serializer(), { it.isEmpty() }) {
             timedUpstream("curriculumLevels") {
                 // HTML здесь точно такой же, как у уровней календаря, —
                 // удобно переиспользовать тот же парсер.
@@ -229,7 +234,7 @@ class MadiService(
 
     suspend fun getCurriculumSelectors(levelId: Int): CurriculumSelectors {
         if (EducationLevel.fromId(levelId) == null) return CurriculumSelectors(emptyList(), emptyList(), emptyList(), emptyList())
-        return cache.getOrLoad("curriculumSelectors:$levelId", 12.hours, serializer()) {
+        return cache.getOrLoad("curriculumSelectors:$levelId", 12.hours, serializer(), { it.years.isEmpty() }) {
             timedUpstream("curriculumSelectors") {
                 CurriculumParser.parseSelectors(api.getCurriculumSelectorsHtml(levelId))
             }
@@ -245,7 +250,8 @@ class MadiService(
         }
         if (!valid) return null
         val key = "curriculum:${selection.levelId}:${selection.yearId}:${selection.formId}:${selection.specialtyId}:${selection.crsNo}:${selection.crsSem}"
-        val result = cache.getOrLoad(key, 12.hours, serializer<Curriculum>()) {
+        val isEmpty = { c: Curriculum -> c.disciplines.isEmpty() && c.meta.standard.isEmpty() }
+        val result = cache.getOrLoad(key, 12.hours, serializer(), isEmpty) {
             timedUpstream("curriculum") {
                 val html = api.getCurriculumHtml(
                     levelId = selection.levelId,
@@ -261,7 +267,7 @@ class MadiService(
                 )
             }
         }
-        if (result.disciplines.isEmpty() && result.meta.standard.isEmpty()) {
+        if (isEmpty(result)) {
             cache.invalidate(key)
             return null
         }
@@ -276,7 +282,7 @@ class MadiService(
     private data class TeacherDirectory(val teachers: List<Teacher>, val term: AcademicTerm)
 
     private suspend fun teacherDirectory(): TeacherDirectory =
-        cache.getOrLoad("teachers", 12.hours, serializer()) {
+        cache.getOrLoad("teachers", 12.hours, serializer(), { it.teachers.isEmpty() }) {
             timedUpstream("teachers") {
                 val html = api.getTeacherListHtml()
                 TeacherDirectory(
@@ -296,7 +302,7 @@ class MadiService(
         val term = directory.term
         val name = directory.teachers.firstOrNull { it.id == prId }?.name
             ?: return TeacherSchedule(days = emptyList())
-        return cache.getOrLoad("teacherSchedule:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer()) {
+        return cache.getOrLoad("teacherSchedule:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer(), { it.days.isEmpty() }) {
             timedUpstream("teacherSchedule") {
                 TeacherScheduleParser.parseSchedule(
                     api.getTeacherScheduleHtml(prId, name, term.yearId, term.semNo),
