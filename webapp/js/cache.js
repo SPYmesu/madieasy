@@ -333,15 +333,17 @@ async function sendDirty(key) {
             ? parseHead(await cloudSide.get(`${key}.n`))?.print
             : fingerprint(remote);
         // Пустое облако своё не затирает: getDoc в этом случае тоже верит зеркалу.
-        if (mark && (!print || mark.bases.includes(print))) {
+        const send = mark && (!print || mark.bases.includes(print));
+        // До записи: брошенные куски могли занять все ключи, и досылка не прошла бы никогда.
+        if (send) await sweepOnce();
+        // Пока читали облако, другая вкладка могла записать новее: своя отметка стёрла бы её правку.
+        if (dirtyDocs()[key]?.doc !== doc) return await readDoc(localSide, key);
+        if (send) {
             setDirty(key, { ...mark, bases: [...new Set([...mark.bases, mark.doc])], prev: undefined });
-            // До записи: брошенные куски могли занять все ключи, и досылка не прошла бы никогда.
-            await sweepOnce();
             await writeDoc(cloudSide, key, local, mark.json);
             // Другая вкладка могла тем временем записать новее – её отметку не снимаем.
             if (dirtyDocs()[key]?.doc === mark.doc) setDirty(key, null);
         } else if (remote !== undefined) {
-            if (dirtyDocs()[key]?.doc !== doc) return await readDoc(localSide, key);
             await mirror(key, remote, json);
             setDirty(key, null);
             return remote;

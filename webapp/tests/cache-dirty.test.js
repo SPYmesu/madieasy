@@ -361,6 +361,30 @@ test('другая вкладка записала новее, пока шла �
     assert.equal(cloudData.get('tabs.0'), JSON.stringify({ v: 'c' }));
 });
 
+test('другая вкладка записала новее, пока досылка читала облако, – её версия доходит до облака', async () => {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    // Чтение облака и уборка брошенных кусков – оба ожидания до записи.
+    for (const method of ['getItem', 'getKeys']) {
+        local = new Map();
+        const key = `early${method}`;
+        await (await session(`${key}1`)).store.setJson(key, { v: 'a' });
+        cloudFails = true;
+        await (await session(`${key}2`)).store.setJson(key, { v: 'b' });
+        const theirs = (await session(`${key}3`)).store;
+        await theirs.getJson(key);
+        cloudFails = false;
+        const real = cs[method];
+        // Один раз: повторная запись вернула бы отметку, стёртую досылкой.
+        cs[method] = (...args) => {
+            cs[method] = real;
+            theirs.setJson(key, { v: 'c' }).then(() => real(...args));
+        };
+        await (await session(`${key}4`)).store.flushDirty();
+        assert.deepEqual(await (await session(`${key}5`)).store.getJson(key), { v: 'c' }, method);
+        assert.equal(cloudData.get(`${key}.0`), JSON.stringify({ v: 'c' }), method);
+    }
+});
+
 test('короткий документ не поместился в localStorage – прежний остаётся целым', async () => {
     local = new Map();
     cloudFails = true;
