@@ -33,6 +33,7 @@ class ScheduleRepository(
     private val api: MadiApi,
     private val dataStore: DataStore<Preferences>,
     private val reserve: ReserveApi? = null,
+    private val nowMillis: () -> Long = { kotlinx.datetime.Clock.System.now().toEpochMilliseconds() },
 ) {
     companion object {
         private val SELECTED_SUBJECT = stringPreferencesKey("selected_subject")
@@ -71,7 +72,10 @@ class ScheduleRepository(
     }
 
     suspend fun refreshWeekType(): WeekType {
+        val asked = madiToday()
         val type = reserve.madiOrReserve({ weekType() }) { ScheduleParser.parseWeekType(api.getWeekType()) }
+        // Полночь застала запрос: к какой неделе относится ответ, не узнать.
+        if (madiToday() != asked) return WeekType.UNKNOWN
         // Нераспознанный ответ (страница техработ с кодом 200) не затирает известный тип.
         if (type != WeekType.UNKNOWN) dataStore.edit {
             it[CACHED_WEEK_TYPE] = type.name
@@ -389,7 +393,4 @@ class ScheduleRepository(
         .distinctUntilChanged()
 
     suspend fun getSelectedGroup(): Group? = selectedGroupFlow().first()
-
-    private fun nowMillis(): Long =
-        kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
 }

@@ -27,6 +27,7 @@ import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.data.network.ReserveApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -284,8 +285,9 @@ class ScheduleRepositoryTest {
         TestStore().use { store ->
             store.putGroups("""[{"id":1,"name":"1бАБ1"}]""", at = 1)
             var madiUp = false
-            var time = 1_000L
+            var time = 1_000_000_000_000L
             val asked = mutableListOf<Int>()
+            val byName = """{"days":[{"dayOfWeek":"Понедельник","lessons":[],"allDay":[{"title":"Z9","frequency":"WEEKLY"}]}]}"""
             val madi = MadiApi(HttpClient(MockEngine { request ->
                 val id = Regex("gp_id=(\\d+)").find(request.body.toByteArray().decodeToString())?.groupValues?.get(1)
                 if (!madiUp) return@MockEngine respondError(HttpStatusCode.BadGateway)
@@ -293,16 +295,25 @@ class ScheduleRepositoryTest {
                 respondOk(if (id == null) """<li value="1">2бВВ2</li><li value="9">1бАБ1</li>""" else "<table></table>")
             }))
             val reserve = ReserveApi(
-                HttpClient(MockEngine { respond("""[{"id":1,"name":"1бАБ1"}]""", headers = headersOf(HttpHeaders.ContentType, "application/json")) }),
+                HttpClient(MockEngine { request ->
+                    val isList = request.url.encodedPath.endsWith("/groups")
+                    respond(if (isList) """[{"id":1,"name":"1бАБ1"}]""" else byName, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }),
                 "https://reserve.test",
             ) { time }
-            val repo = ScheduleRepository(madi, store.dataStore, reserve)
+            val repo = ScheduleRepository(madi, store.dataStore, reserve) { time }
             repo.saveSelectedGroup(groupA)
             repo.getGroups()
 
             madiUp = true
-            time += ReserveApi.MADI_RETRY_MS
+            time += ReserveApi.MADI_RETRY_MS - 1
             repo.refreshSchedule(groupA)
+            assertEquals(groupA, repo.getSelectedGroup())
+            assertEquals(emptyList(), asked)
+
+            time++
+            // Таблица МАДИ здесь пустая, а в кэше пары резервного сервера: важно, по какому id спросили.
+            assertFailsWith<EmptyScheduleException> { repo.refreshSchedule(groupA) }
 
             assertEquals(Group(9, groupA.name), repo.getSelectedGroup())
             assertEquals(setOf(9), asked.toSet())
