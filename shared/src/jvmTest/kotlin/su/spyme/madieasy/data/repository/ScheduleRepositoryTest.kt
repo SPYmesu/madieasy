@@ -23,6 +23,7 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.madiToday
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.data.network.ReserveApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -255,12 +256,13 @@ class ScheduleRepositoryTest {
         TestStore().use { store ->
             store.putGroups("""[{"id":9,"name":"1бАБ1"}]""", at = 1)
             var lists = 0
+            val noExams = Json.encodeToString<ExamScheduleState>(ExamScheduleState.NoData)
             val madi = MadiApi(HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) }))
             val reserve = ReserveApi(
                 HttpClient(MockEngine { request ->
                     val isList = request.url.encodedPath.endsWith("/groups")
                     if (isList) lists++
-                    respond(if (isList) """[{"id":9,"name":"1бАБ1"},{"id":10,"name":"2бАБ1"}]""" else """{"days":[]}""",
+                    respond(if (isList) """[{"id":9,"name":"1бАБ1"},{"id":10,"name":"2бАБ1"}]""" else noExams,
                         headers = headersOf(HttpHeaders.ContentType, "application/json"))
                 }),
                 "https://reserve.test",
@@ -271,7 +273,7 @@ class ScheduleRepositoryTest {
 
             assertEquals(2, repo.getGroups().size)
             assertEquals(2, repo.getGroups().size)
-            runCatching { repo.refreshExamSchedule(own) }
+            assertEquals(ExamScheduleState.NoData, repo.refreshExamSchedule(own))
 
             assertEquals(1, lists)
         }
@@ -304,6 +306,44 @@ class ScheduleRepositoryTest {
 
             assertEquals(Group(9, groupA.name), repo.getSelectedGroup())
             assertEquals(setOf(9), asked.toSet())
+        }
+    }
+
+    /** Список групп от МАДИ устарел, у выбранной id 1, а его уже отдали другой. */
+    @Test
+    fun uncheckedIdIsNeverSentToMadi() = runBlocking {
+        // Вместо списка групп – сбой или заглушка с кодом 200, а расписание по id МАДИ отдаёт.
+        for (stub in listOf(false, true)) for (reserveUp in listOf(true, false)) TestStore().use { store ->
+            store.putGroups("""[{"id":1,"name":"1бАБ1"}]""", at = 1)
+            val asked = mutableListOf<Int>()
+            var lists = 0
+            val madi = MadiApi(HttpClient(MockEngine { request ->
+                val id = Regex("gp_id=(\\d+)").find(request.body.toByteArray().decodeToString())?.groupValues?.get(1)
+                id?.let { asked += it.toInt() }
+                if (id == null && !stub) respondError(HttpStatusCode.BadGateway) else respondOk("<html></html>")
+            }))
+            val byName = """{"days":[{"dayOfWeek":"Понедельник","lessons":[],"allDay":[{"title":"Z9","frequency":"WEEKLY"}]}]}"""
+            val reserve = ReserveApi(
+                HttpClient(MockEngine { request ->
+                    val isList = request.url.encodedPath.endsWith("/groups")
+                    if (isList) lists++
+                    if (!isList && !reserveUp) respondError(HttpStatusCode.BadGateway)
+                    else respond(if (isList) """[{"id":9,"name":"1бАБ1"}]""" else byName, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }),
+                "https://reserve.test",
+            ) { 0L }
+            val repo = ScheduleRepository(madi, store.dataStore, reserve)
+            repo.saveSelectedGroup(groupA)
+
+            val result = runCatching { repo.refreshSchedule(groupA) }
+            repo.getGroups()
+            // Сравнение берёт группу из того же списка.
+            assertEquals(reserveUp, runCatching { repo.fetchSchedule(1, groupA.name) }.isSuccess)
+
+            assertEquals(emptyList(), asked, "stub=$stub reserveUp=$reserveUp")
+            assertEquals(reserveUp, result.isSuccess)
+            if (!reserveUp) assertTrue(result.exceptionOrNull() is MadiApiException)
+            if (reserveUp) assertEquals(1, lists, "stub=$stub")
         }
     }
 

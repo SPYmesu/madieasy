@@ -27,6 +27,9 @@ import su.spyme.madieasy.data.model.*
  * Первым всегда идёт МАДИ — если лежат наши серверы, приложение работает от
  * МАДИ. Не ответил МАДИ — берём с нашего сервера, и [MADI_RETRY_MS] сразу
  * идём сюда, не дожидаясь таймаута МАДИ на каждом экране.
+ *
+ * Исключение – расписание и экзамены группы, id которой не сверен со списком МАДИ: их берём
+ * только здесь, по имени (`ScheduleRepository.loadChecked`). По такому id МАДИ отдал бы чужие пары.
  */
 class ReserveApi(
     private val client: HttpClient,
@@ -43,16 +46,13 @@ class ReserveApi(
 
     private var retryMadiAt = 0L
 
-    /** МАДИ недавно не ответил: запросы пока идут сразу сюда. */
-    val skipsMadi: Boolean get() = now() < retryMadiAt
-
     /**
      * [madi] — запрос к МАДИ с разбором, [reserve] — то же с нашего сервера. На резерв
      * переходим только при сетевом сбое или 5xx у МАДИ. Резерв тоже не ответил —
      * наверх уходит ошибка МАДИ: её текст и показывает экран.
      */
     suspend fun <T> madiOr(reserve: suspend ReserveApi.() -> T, madi: suspend () -> T): T {
-        if (skipsMadi) {
+        if (now() < retryMadiAt) {
             try {
                 return reserve()
             } catch (e: CancellationException) {
