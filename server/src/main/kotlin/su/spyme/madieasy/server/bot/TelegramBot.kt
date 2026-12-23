@@ -112,7 +112,8 @@ class TelegramBot(
         val ok = postJson("sendMessage", body) { code ->
             result = when {
                 code == 403 -> SendResult.FORBIDDEN
-                code != null && code in 400..499 && code != 429 -> SendResult.REJECTED
+                // 401 и 404 – не принят токен самого бота, получатель ни при чём.
+                code != null && code in 400..499 && code !in setOf(401, 404, 429) -> SendResult.REJECTED
                 else -> SendResult.FAILED
             }
         }
