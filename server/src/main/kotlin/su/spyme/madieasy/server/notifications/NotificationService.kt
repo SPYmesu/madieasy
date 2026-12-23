@@ -103,7 +103,7 @@ class NotificationService(
             val userFrom = owed[userId]?.takeIf { it.state == saved }?.let { minOf(it.from, from) }?.coerceAtLeast(now - MAX_CATCH_UP) ?: from
             runCatching {
                 // МАДИ к новому учебному году переназначает id групп: старый отдаёт пустое
-                // расписание или уже чужое, а группа с тем же именем — под новым.
+                // расписание или уже чужое, а группа с тем же именем – под новым.
                 // `#<id>` – имя, которого webapp ещё не узнал.
                 val current = runCatching { madi.getGroups() }.getOrNull()?.firstOrNull { it.id == state.group.id }
                 val reassigned = current != null && current.name != state.group.name && !state.group.name.startsWith("#")
