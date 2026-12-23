@@ -16,6 +16,7 @@ import io.ktor.http.encodeURLParameter
 import su.spyme.madieasy.data.export.IcsExporter
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.ExamScheduleState
+import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.network.MadiApiException
@@ -58,8 +59,8 @@ private fun ApplicationCall.groupId(): Int =
 private fun ApplicationCall.groupName(): String? = request.queryParameters["name"]?.take(64)
 
 fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
-    suspend fun scheduleOf(id: Int, name: String?) = orSnapshot(
-        { service.currentGroup(id, name)?.let { service.getSchedule(it) } ?: WeekSchedule(days = emptyList()) },
+    suspend fun scheduleOf(id: Int, name: String?, known: Group? = null) = orSnapshot(
+        { (known ?: service.currentGroup(id, name))?.let { service.getSchedule(it) } ?: WeekSchedule(days = emptyList()) },
         { it.scheduleOf(id, name, service) },
         rooms,
     )
@@ -95,7 +96,7 @@ fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
                 val id = current?.id ?: call.groupId()
                 val groupName = current?.name?.ifEmpty { null } ?: call.groupName() ?: id.toString()
 
-                val schedule = scheduleOf(call.groupId(), call.groupName())
+                val schedule = scheduleOf(call.groupId(), call.groupName(), current)
                 // Учебный график у каждого свой — webapp передаёт выбор из своих
                 // настроек. Без него выгрузка идёт до конца полугодия без праздников.
                 val q = call.request.queryParameters
