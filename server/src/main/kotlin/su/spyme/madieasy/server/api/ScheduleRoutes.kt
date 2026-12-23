@@ -14,6 +14,7 @@ import kotlinx.datetime.toLocalDateTime
 import io.ktor.http.encodeURLParameter
 import su.spyme.madieasy.data.export.IcsExporter
 import su.spyme.madieasy.data.model.CalendarSelection
+import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.server.service.MadiService
@@ -30,15 +31,22 @@ private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
  * открывали, экземпляр только что перезапущен) — берём данные из ночного обхода
  * [RoomIndex]: он лежит на диске и есть на каждом экземпляре. Только очные группы.
  */
-private suspend fun <T> orSnapshot(load: suspend () -> T, fromSnapshot: (ScheduleSnapshot) -> T?, rooms: RoomIndex): T =
+private suspend fun <T> orSnapshot(load: suspend () -> T, fromSnapshot: suspend (ScheduleSnapshot) -> T?, rooms: RoomIndex): T =
     try {
         load()
     } catch (e: MadiApiException) {
-        rooms.snapshot?.let(fromSnapshot) ?: throw e
+        rooms.snapshot?.let { fromSnapshot(it) } ?: throw e
     }
 
+/** Расписание группы [id] из снимка; null – его нет или id с тех пор отдали группе с другим именем. */
+internal suspend fun ScheduleSnapshot.scheduleOf(id: Int, service: MadiService): WeekSchedule? {
+    val (group, schedule) = groups.entries.firstOrNull { it.key.id == id } ?: return null
+    val current = try { service.getGroups().firstOrNull { it.id == id } } catch (_: MadiApiException) { null }
+    return schedule.takeIf { current == null || current.name == group.name }
+}
+
 fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
-    suspend fun scheduleOf(id: Int) = orSnapshot({ service.getSchedule(id) }, { s -> s.groups.entries.firstOrNull { it.key.id == id }?.value }, rooms)
+    suspend fun scheduleOf(id: Int) = orSnapshot({ service.getSchedule(id) }, { it.scheduleOf(id, service) }, rooms)
 
     route("/api") {
 
