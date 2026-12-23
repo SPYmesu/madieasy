@@ -12,6 +12,7 @@ import su.spyme.madieasy.data.model.CalendarSelectors
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.SpecialtyOption
 import su.spyme.madieasy.data.model.StudyForm
+import su.spyme.madieasy.data.model.WeekCalendarEntry
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.network.MadiApi
@@ -59,10 +60,12 @@ class MadiServiceTest {
     }
 
     @Test
-    fun `страница техработ не затирает тип недели, поднятый с диска после перезапуска`() = runBlocking {
+    fun `страница техработ не затирает тип и календарь недель, поднятые с диска после перезапуска`() = runBlocking {
         val file = File.createTempFile("cache", ".json")
+        val entry = WeekCalendarEntry(1, 9, 7, 9, WeekType.NUMERATOR)
         CacheService(SimpleMeterRegistry()).apply {
             getOrLoad(weekTypeCacheKey(), 1.hours, serializer()) { WeekType.NUMERATOR }
+            getOrLoad("weekCalendar", 1.hours, serializer()) { listOf(entry) }
             save(file)
         }
         // Прошло два часа: запись протухла, сервер перезапустили, МАДИ отвечает заглушкой с кодом 200.
@@ -71,8 +74,10 @@ class MadiServiceTest {
         file.delete()
         val madi = MadiService(MadiApi(HttpClient(MockEngine { respondOk("<html>Техработы</html>") })), cache, SimpleMeterRegistry())
 
-        assertEquals(WeekType.NUMERATOR, madi.getWeekType())
-        assertEquals(WeekType.NUMERATOR, madi.getWeekType())
+        repeat(2) {
+            assertEquals(WeekType.NUMERATOR, madi.getWeekType())
+            assertEquals(listOf(entry), madi.getWeekCalendar())
+        }
     }
 
     @Test

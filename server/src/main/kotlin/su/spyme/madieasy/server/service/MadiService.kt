@@ -142,7 +142,9 @@ class MadiService(
 
     suspend fun getWeekCalendar(): List<WeekCalendarEntry> =
         cache.getOrLoad("weekCalendar", 12.hours, serializer()) {
+            // Как у типа недели: страница техработ читается пустым календарём и осела бы на 12 часов.
             timedUpstream("weekCalendar") { WeekCalendarParser.parse(api.getWeekCalendarHtml()) }
+                .ifEmpty { cache.peek("weekCalendar", serializer<List<WeekCalendarEntry>>()).orEmpty() }
         }
 
     // ---- Календарь учебного процесса ----
