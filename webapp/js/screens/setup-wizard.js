@@ -8,7 +8,8 @@ import { isTabRoot } from '../tab-bar.js';
 import { ApiError, errorText } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
-import { store } from '../cache.js';
+import { store, CACHE_KEYS } from '../cache.js';
+import { syncNotifications } from '../notifications.js';
 import { icons } from '../icons.js';
 import { LEVEL_ID, FORM_ID } from '../year-transition.js';
 
@@ -142,6 +143,7 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
             }, wiz.course);
             const data = await fetch(sel);
             await store.setJson(cacheKey, { selection: sel, [field]: data, cachedAt: Date.now() });
+            if (cacheKey === CACHE_KEYS.calendar) syncNotifications();
             back();
         } catch (e) {
             wiz.error = (e instanceof ApiError && e.status === 404)

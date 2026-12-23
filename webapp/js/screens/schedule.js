@@ -1217,18 +1217,19 @@ export async function renderSchedule() {
         // Прервут посередине – план и график останутся ничьими, и следующий заход соберёт их заново.
         if (groupChanged) await store.setJson(AUTO_SETUP_GROUP_KEY, '');
         if (!isCurrent()) return;
+        let calendarReady = null;
         if (groupChanged || !hasUsefulCalendar(state.academicCalendar)) {
             if (state.academicCalendar) await store.remove(CACHE_KEYS.calendar);
             state.academicCalendar = null;
-            tryAutoSetupCalendar(name, isCurrent).then(async (ok) => {
-                if (!isCurrent()) return;
+            calendarReady = tryAutoSetupCalendar(name, isCurrent).then(async (ok) => {
+                if (!isCurrent()) return false;
                 reportAutoSetup('calendar', ok);
-                if (!ok) return;
+                if (!ok) return false;
                 const fresh = await store.getJson(CACHE_KEYS.calendar, null);
                 state.academicCalendar = fresh?.calendar || null;
                 recomputeYearTransition();
                 refresh();
-                syncNotifications();
+                return true;
             });
         }
         // Авто-настройка учебного плана идёт параллельно; обратной связи в UI не нужно, потому что
@@ -1240,7 +1241,10 @@ export async function renderSchedule() {
             tryAutoSetupCurriculum(name, isCurrent)
                 .then(ok => { if (isCurrent()) reportAutoSetup('curriculum', ok); });
         }
-        if (isCurrent()) await store.setJson(AUTO_SETUP_GROUP_KEY, name);
+        if (!isCurrent()) return;
+        await store.setJson(AUTO_SETUP_GROUP_KEY, name);
+        // После метки: без неё график для бота считается чужим.
+        calendarReady?.then(ok => { if (ok) syncNotifications(); });
     }
 
     // Зеркало reportAutoSetup из ScheduleViewModel: без него в дашборде

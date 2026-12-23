@@ -77,7 +77,7 @@ export async function renderSettings() {
     // Вместо «Настроен» — что идёт сейчас: студент ничего не настраивал,
     // а «сейчас занятия, до 29 декабря» ему полезно.
     const calendarSubtitle = cachedCalendar
-        ? (periodText(cachedCalendar.calendar, new Date()) || t('academicCalendarConfigured'))
+        ? (periodText(cachedCalendar.calendar, madiNow()) || t('academicCalendarConfigured'))
         : t('academicCalendarNotConfigured');
     const curriculumSubtitle = cachedCurriculum
         ? (cachedCurriculum.curriculum?.meta?.courseSemester || t('academicCalendarConfigured'))
