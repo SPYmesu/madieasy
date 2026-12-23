@@ -140,6 +140,10 @@ class MadiService(
         }
     }
 
+    /** Для напоминаний, бота и .ics: МАДИ не ответил – считаем сами, иначе вышли бы пары обеих недель. */
+    suspend fun weekTypeOrFallback(): WeekType =
+        runCatching { getWeekType() }.getOrNull()?.takeIf { it != WeekType.UNKNOWN } ?: fallbackWeekType(madiToday())
+
     suspend fun getWeekCalendar(): List<WeekCalendarEntry> =
         cache.getOrLoad("weekCalendar", 12.hours, serializer()) {
             // Как у типа недели: страница техработ читается пустым календарём и осела бы на 12 часов.

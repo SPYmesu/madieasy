@@ -15,6 +15,8 @@ import su.spyme.madieasy.data.model.StudyForm
 import su.spyme.madieasy.data.model.WeekCalendarEntry
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.fallbackWeekType
+import su.spyme.madieasy.data.model.madiToday
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.server.cache.CacheService
@@ -96,5 +98,11 @@ class MadiServiceTest {
 
         assertNull(madi.getCalendar(CalendarSelection(levelId = 2, yearId = 99, formId = 1, specialtyId = 7, courseNo = 1)))
         assertNull(madi.getCalendar(CalendarSelection(levelId = 42, yearId = 25, formId = 1, specialtyId = 7, courseNo = 1)))
+    }
+
+    @Test
+    fun `тип недели неизвестен – напоминания получают расчётный, а клиенты честный ответ`() = runBlocking<Unit> {
+        assertEquals(fallbackWeekType(madiToday()), offlineMadi().weekTypeOrFallback())
+        assertFailsWith<MadiApiException> { offlineMadi().getWeekType() }
     }
 }

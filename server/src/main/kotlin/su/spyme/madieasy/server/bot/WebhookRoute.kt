@@ -251,7 +251,7 @@ private suspend fun handleInlineQuery(
     // в chosen_inline_result, см. ниже.
 
     val days = if (date != null) listOf(date to "d$date") else listOf(today to "today", today.plus(1, DateTimeUnit.DAY) to "tomorrow")
-    val weekType = runCatching { service.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
+    val weekType = service.weekTypeOrFallback()
     // Для даты через месяц чередование недель от сегодняшней ошибается на переносах — берём календарь МАДИ.
     val weekCalendar = if (matches.isEmpty()) emptyList() else runCatching { service.getWeekCalendar() }.getOrDefault(emptyList())
 

@@ -18,7 +18,6 @@ import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.WeekSchedule
-import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.service.RoomIndex
@@ -115,7 +114,7 @@ fun Route.scheduleRoutes(service: MadiService, rooms: RoomIndex) {
                     schedule = schedule,
                     groupName = groupName,
                     today = now.toLocalDateTime(MOSCOW_TZ).date,
-                    currentWeekType = runCatching { service.getWeekType() }.getOrDefault(WeekType.UNKNOWN),
+                    currentWeekType = service.weekTypeOrFallback(),
                     weekCalendar = runCatching { service.getWeekCalendar() }.getOrDefault(emptyList()),
                     calendar = calendar,
                     stamp = now,

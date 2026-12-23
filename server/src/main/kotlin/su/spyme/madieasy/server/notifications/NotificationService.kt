@@ -96,7 +96,7 @@ class NotificationService(
         lastWindowEnd = now + 5.seconds
         if (users.isEmpty()) return
         val failed = mutableMapOf<Long, Owed>()
-        val weekType = runCatching { madi.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
+        val weekType = madi.weekTypeOrFallback()
         val weekCalendar = runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList())
         for ((userId, saved) in users) {
             var state = saved
