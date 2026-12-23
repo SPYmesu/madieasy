@@ -65,8 +65,8 @@ export const api = {
     exams:           ({ id, name, linkName }) => request(`/api/groups/${id}/exams`, { query: { name: linkName || name } }),
     // selection — выбор учебного графика: по нему сервер пропускает праздники
     // и выгружает до конца теории.
-    scheduleIcsUrl:  (gid, n, selection) => `/api/groups/${gid}/schedule.ics?` +
-        new URLSearchParams({ name: n, ...(selection || {}) }),
+    scheduleIcsUrl:  ({ id, name, linkName }, selection) => `/api/groups/${id}/schedule.ics?` +
+        new URLSearchParams({ name: linkName || name, ...(selection || {}) }),
     weekType:        ()        => request('/api/week-type'),
     weekCalendar:    ()        => request('/api/week-calendar'),
 

@@ -59,7 +59,7 @@ export async function renderSettings() {
                         close();
                         // Через openLink, а не window.open: во встроенном браузере
                         // Telegram всплывающее окно блокируется молча.
-                        openLink(api.scheduleIcsUrl(sg.id, sg.name, calendar ? cachedCalendar.selection : null));
+                        openLink(api.scheduleIcsUrl(sg, calendar ? cachedCalendar.selection : null));
                     },
                 }, t('icsExportConfirm')),
             ),

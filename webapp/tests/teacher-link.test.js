@@ -26,3 +26,19 @@ test('группа из ссылки: имя важнее id, которое м�
     assert.equal(groupFromLink(groups, 1, undefined).name, '2бИТС1');
     assert.equal(groupFromLink(groups, 5, 'выдумка'), null);
 });
+
+test('пока имя из ссылки не проверено, на сервер уходит оно, а не `#<id>`', async () => {
+    const asked = [];
+    const { fetch } = globalThis;
+    globalThis.location ??= { search: '', origin: 'https://app.invalid', href: 'https://app.invalid/' };
+    globalThis.fetch = async url => { asked.push(decodeURIComponent(String(url))); return new Response('{}', { headers: { 'Content-Type': 'application/json' } }); };
+    try {
+        const { api } = await import('../js/api.js');
+        const group = { id: 1, name: '#1', linkName: '1бИТС1' };
+        await api.schedule(group);
+        await api.exams(group);
+        asked.push(decodeURIComponent(api.scheduleIcsUrl(group, null)));
+    } finally { globalThis.fetch = fetch; }
+    assert.equal(asked.length, 3);
+    for (const url of asked) assert.match(url, /name=1бИТС1/);
+});

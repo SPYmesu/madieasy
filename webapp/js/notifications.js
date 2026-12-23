@@ -36,7 +36,7 @@ export async function saveNotificationSettings(settings) {
     const cached = await store.getJson(CACHE_KEYS.calendar, null).catch(() => null);
     await api.notifications.put(telegramInitData(), {
         settings,
-        group: { id: group.id, name: group.name },
+        group: { id: group.id, name: group.linkName || group.name },
         calendar: cached?.selection || null,
     });
 }
