@@ -52,4 +52,7 @@ test('«нет данных» не прячет предстоящие экза�
     assert.equal(keepsKnownExams(known, noData, '2026-01-16'), false);
     assert.equal(keepsKnownExams(known, { type: 'Ready', exams: [] }, '2026-01-01'), false);
     assert.equal(keepsKnownExams(null, noData, '2026-01-01'), false);
+    const notYet = { type: 'NotYet', availableFrom: '2026-01-10' };
+    assert.equal(keepsKnownExams(notYet, noData, '2026-01-10'), true);
+    assert.equal(keepsKnownExams(notYet, noData, '2026-01-11'), false);
 });

@@ -226,10 +226,14 @@ class ScheduleRepository(
         val id = if (own == null) group.id else renewed(own)?.id ?: throw EmptyScheduleException()
         val state = reserve.madiOrReserve({ exams(id, group.name) }) { ExamScheduleParser.parse(api.getExamScheduleHtml(id)) }
         // «Нет данных» приходит и на заглушку техработ, и когда группы нет в списке резервного сервера.
-        // Пока впереди есть известные экзамены, ему не верим. Зеркало keepsKnownExams в webapp.
+        // Пока впереди известные экзамены или день их публикации, ему не верим. Зеркало keepsKnownExams в webapp.
         if (state is ExamScheduleState.NoData) {
-            val known = getCachedExamSchedule()?.takeIf { it.isOf(group) }?.state as? ExamScheduleState.Ready
-            if (known?.exams.orEmpty().any { it.date >= madiToday() }) throw EmptyScheduleException()
+            val upcoming = when (val known = getCachedExamSchedule()?.takeIf { it.isOf(group) }?.state) {
+                is ExamScheduleState.Ready -> known.exams.any { it.date >= madiToday() }
+                is ExamScheduleState.NotYet -> known.availableFrom >= madiToday()
+                else -> false
+            }
+            if (upcoming) throw EmptyScheduleException()
         }
         val cached = CachedExamSchedule(
             groupId = id,

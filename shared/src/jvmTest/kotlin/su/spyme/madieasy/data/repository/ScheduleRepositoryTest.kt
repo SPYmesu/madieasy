@@ -310,15 +310,17 @@ class ScheduleRepositoryTest {
 
     @Test
     fun noDataDoesNotReplaceUpcomingExams() = runBlocking {
-        for ((date, kept) in listOf(madiToday() to true, madiToday().minus(1, DateTimeUnit.DAY) to false)) TestStore().use { store ->
-            val repo = newRepo(store)
-            repo.saveSelectedGroup(groupA)
-            val exam = Exam("Z9", date.atTime(9, 0), "1", "Z9")
-            store.put("cached_exams", Json.encodeToString(CachedExamSchedule(1, ExamScheduleState.Ready(listOf(exam)), 123, groupA.name)))
+        for ((date, kept) in listOf(madiToday() to true, madiToday().minus(1, DateTimeUnit.DAY) to false)) {
+            val ready = ExamScheduleState.Ready(listOf(Exam("Z9", date.atTime(9, 0), "1", "Z9")))
+            for (known in listOf(ready, ExamScheduleState.NotYet(date))) TestStore().use { store ->
+                val repo = newRepo(store)
+                repo.saveSelectedGroup(groupA)
+                store.put("cached_exams", Json.encodeToString(CachedExamSchedule(1, known, 123, groupA.name)))
 
-            assertEquals(kept, runCatching { repo.refreshExamSchedule(groupA) }.isFailure)
+                assertEquals(kept, runCatching { repo.refreshExamSchedule(groupA) }.isFailure)
 
-            assertEquals(kept, repo.getCachedExamSchedule()?.state is ExamScheduleState.Ready)
+                assertEquals(if (kept) known else ExamScheduleState.NoData, repo.getCachedExamSchedule()?.state)
+            }
         }
     }
 
