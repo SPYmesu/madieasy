@@ -142,6 +142,10 @@ async function interruptedPick(subject, landed) {
     local.set('app.subjectRemoved', mark);
     const next = newState();
     await bootSettings(next);
+    await settle();
+    // И на экране, и в облаке.
+    assert.deepEqual(JSON.parse(cloudData.get('app.selectedSubject.0')), next.selectedSubject.get());
+    assert.equal(local.get('app.subjectRemoved'), 'true');
     return next.selectedSubject.get();
 }
 
@@ -165,6 +169,29 @@ test('тот же выбор, сделанный заново после уда�
     const next = newState();
     await bootSettings(next);
     assert.deepEqual(next.selectedSubject.get(), group);
+});
+
+test('опоздавший ответ облака применяется, но обратно не пишется', async () => {
+    reset();
+    await store.setJson('app.settings', { language: 'ru' });
+    // Копия на устройстве старее облака.
+    cloudData.set('app.settings.0', JSON.stringify({ language: 'en' }));
+    delay = () => 1400;
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    const written = [];
+    cs.setItem = (k, v, cb) => { written.push(k); setItem(k, v, cb); };
+    const state = newState();
+    const timers = globalThis.setTimeout;
+    try {
+        // Срок старта наступает раньше ответа.
+        globalThis.setTimeout = (fn, ms, ...a) => timers(fn, ms === 4000 ? 100 : ms, ...a);
+        await bootSettings(state);
+        globalThis.setTimeout = timers;
+        await new Promise(done => setTimeout(done, 3000));
+    } finally { globalThis.setTimeout = timers; cs.setItem = setItem; delay = () => 0; }
+    assert.deepEqual(state.settings.get(), { language: 'en' });
+    assert.deepEqual(written.filter(k => k.startsWith('app.settings')), []);
 });
 
 test('выбор удалён офлайн, облако медленное: старт укладывается в свой срок', async () => {

@@ -20,6 +20,17 @@ function finishRemoval(id, write) {
     }).catch(() => {});
 }
 
+/** Новый выбор, хоть бы и тот же самый, отменяет незаконченное удаление `mark`. */
+function saveSubject(subject, mark) {
+    // В пометку – сразу: закроют страницу, пока выбор пишется, и старт не отличил бы его от удалённого.
+    if (mark?.id) store.setMark(REMOVED_KEY, { ...mark, picked: subject });
+    finishRemoval(mark?.id, store.setJson(STORE_KEYS.selectedSubject, subject));
+    const group = deriveGroup(subject);
+    // На неё смотрит analytics (app_started читает app.selectedGroup для панели «Топ групп»).
+    if (group) store.setJson(STORE_KEYS.selectedGroup, group);
+    else store.remove(STORE_KEYS.selectedGroup);
+}
+
 function removeSubject(subject) {
     const id = Math.random().toString(36).slice(2);
     // Пометка – первой и сразу: страницу могут закрыть посередине.
@@ -70,7 +81,14 @@ export async function bootSettings(appState) {
     let subject = saved;
     // Удаление прервали. Выбор тот же – не показываем, но и не удаляем: в облаке к этому мигу
     // мог появиться новый, с другого устройства. Другой выбор сделан уже после удаления.
-    if (subject && removed?.subject && JSON.stringify(subject) === JSON.stringify(removed.subject)) subject = removed.picked ?? null;
+    if (subject && removed?.subject && JSON.stringify(subject) === JSON.stringify(removed.subject)) {
+        subject = removed.picked ?? null;
+        // Записать его тогда не успели. Облако ещё не ответило – там может быть выбор новее, не пишем.
+        if (subject && !late.some(l => l.key === STORE_KEYS.selectedSubject)) saveSubject(subject, removed);
+    } else if (subject && removed?.subject && !late.some(l => l.key === STORE_KEYS.selectedSubject)) {
+        // В облаке другой выбор, значит, удаление или замена состоялись.
+        store.setMark(REMOVED_KEY, true);
+    }
     // Выбор удалён на этом устройстве – мигрировать нечего, и ждать облако незачем.
     if (!subject && !subjectRemoved) {
         // Параллельно: по очереди медленное облако не уложилось бы в срок старта.
@@ -87,6 +105,8 @@ export async function bootSettings(appState) {
     appState.selectedGroup.set(deriveGroup(subject));
     store.flushDirty().catch(() => {});
 
+    // Опоздавшие ответы облака: пришли оттуда, обратно их не пишем – там уже могло быть новее.
+    const fromStore = new WeakSet();
     // Сохраняем в store на каждое изменение. Подписка отдаёт и текущее, только что
     // прочитанное значение: записать его значило бы затереть облако копией с устройства.
     const onChange = (atom, save) => {
@@ -95,7 +115,7 @@ export async function bootSettings(appState) {
             if (v === last) return;
             const previous = last;
             last = v;
-            save(v, previous);
+            if (!fromStore.has(v)) save(v, previous);
         });
     };
     onChange(appState.settings, v => store.setJson(STORE_KEYS.settings, v));
@@ -104,21 +124,13 @@ export async function bootSettings(appState) {
         else   store.remove(STORE_KEYS.customColors);
     });
     onChange(appState.selectedSubject, (v, previous) => {
-        if (v) {
-            // Новый выбор, хоть бы и тот же самый, отменяет незаконченное удаление. В пометку – сразу:
-            // закроют страницу, пока он пишется, и старт иначе не отличил бы его от удалённого.
-            const mark = store.getMark(REMOVED_KEY);
-            if (mark?.id) store.setMark(REMOVED_KEY, { ...mark, picked: v });
-            finishRemoval(mark?.id, store.setJson(STORE_KEYS.selectedSubject, v));
-        } else removeSubject(previous);
-        // Держим производный атom в синхроне.
-        appState.selectedGroup.set(deriveGroup(v));
+        if (v) saveSubject(v, store.getMark(REMOVED_KEY));
+        else removeSubject(previous);
     });
-    // Производную группу тоже персистим — на неё смотрит analytics
-    // (app_started читает app.selectedGroup для панели «Топ групп»).
-    onChange(appState.selectedGroup, v => {
-        if (v) store.setJson(STORE_KEYS.selectedGroup, v);
-        else   store.remove(STORE_KEYS.selectedGroup);
+    // Держим производный атом в синхроне.
+    appState.selectedSubject.subscribe(v => {
+        const group = deriveGroup(v);
+        if (JSON.stringify(group) !== JSON.stringify(appState.selectedGroup.get())) appState.selectedGroup.set(group);
     });
 
     // Иначе первая же правка настроек ушла бы в облако поверх изменений с другого устройства.
@@ -130,7 +142,9 @@ export async function bootSettings(appState) {
     };
     for (const { key, local, fromCloud } of late) {
         fromCloud.then(v => {
-            if (v != null && atoms[key].get() === local && JSON.stringify(v) !== JSON.stringify(local)) atoms[key].set(v);
+            if (v == null || atoms[key].get() !== local || JSON.stringify(v) === JSON.stringify(local)) return;
+            fromStore.add(v);
+            atoms[key].set(v);
         }).catch(() => {});
     }
 }
