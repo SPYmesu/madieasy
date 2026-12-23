@@ -59,7 +59,8 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
-            _examState.value = scheduleRepository.getCachedExamSchedule()?.state
+            _examState.value = scheduleRepository.getCachedExamSchedule()
+                ?.takeIf { it.isOf(scheduleRepository.getSelectedGroup()) }?.state
         }
     }
 

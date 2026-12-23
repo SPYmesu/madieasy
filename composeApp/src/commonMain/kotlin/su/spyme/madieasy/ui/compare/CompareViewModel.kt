@@ -70,21 +70,21 @@ class CompareViewModel(
             _allGroups.value = runCatching { repository.getGroups() }.getOrDefault(emptyList())
             if (my != null) {
                 // Кэш может принадлежать другой группе (выбор сменили) – берём только свой.
-                val cached = repository.getCachedSchedule()?.takeIf { it.group.id == my.id }?.schedule
+                val cached = repository.getCachedSchedule()?.takeIf { it.isOf(my) }?.schedule
                 // Кэша может не быть (или он пустой) — тогда без похода в сеть
                 // экран навсегда останется пустым: показать нечего, а ошибки нет.
                 _leftSchedule.value = if (cached != null && cached.days.isNotEmpty()) cached
-                else runCatching { repository.refreshSchedule(my.id) }.getOrNull()
+                else runCatching { repository.refreshSchedule(my) }.getOrNull()
             }
         }
         viewModelScope.launch {
             // Группу, уже занятую другой стороной, из списка убираем —
             // сравнивать её с собой незачем.
             combine(_allGroups, _searchQuery, _leftGroup, _rightGroup) { groups, rawQuery, left, right ->
-                val taken = listOfNotNull(left?.id, right?.id)
+                val taken = listOfNotNull(left?.name, right?.name)
                 val q = rawQuery.trim()
                 groups.filter {
-                    it.id !in taken && searchMatches(it.name, q)
+                    it.name !in taken && searchMatches(it.name, q)
                 }
             }.collect { _filteredGroups.value = it }
         }
@@ -99,7 +99,7 @@ class CompareViewModel(
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                val parsed = repository.fetchSchedule(group.id)
+                val parsed = repository.fetchSchedule(group.id, group.name)
                 if (side == 0) _leftSchedule.value = parsed else _rightSchedule.value = parsed
             } catch (e: Exception) {
                 // Молчаливый catch оставлял экран пустым без объяснений.

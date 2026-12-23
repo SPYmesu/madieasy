@@ -2,11 +2,23 @@ package su.spyme.madieasy.data.repository
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
 import io.ktor.client.engine.mock.respondOk
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import su.spyme.madieasy.data.model.CachedExamSchedule
+import su.spyme.madieasy.data.model.CachedSchedule
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.ReserveApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -30,6 +42,16 @@ class ScheduleRepositoryTest {
         return ScheduleRepository(MadiApi(HttpClient(engine)), store.dataStore)
     }
 
+    /** МАДИ отвечает на список групп, а расписания и экзамены отдаёт пустыми и пишет их id в [asked]. */
+    private fun repoWithGroups(store: TestStore, asked: MutableList<Int>, vararg groups: Group): ScheduleRepository {
+        val engine = MockEngine { request ->
+            val id = Regex("gp_id=(\\d+)").find(request.body.toByteArray().decodeToString())?.groupValues?.get(1)
+            id?.let { asked += it.toInt() }
+            respondOk(if (id == null) groups.joinToString("") { "<li value=\"${it.id}\">${it.name}</li>" } else "<table></table>")
+        }
+        return ScheduleRepository(MadiApi(HttpClient(engine)), store.dataStore)
+    }
+
     // День только с полнодневным занятием — самое короткое непустое расписание.
     private val cachedJson = """{"group":{"id":1,"name":"1бАБ1"},"schedule":{"days":[{"dayOfWeek":"Понедельник","lessons":[],"allDay":[{"title":"Самостоятельная работа","frequency":"WEEKLY"}]}]},"cachedAt":123}"""
 
@@ -40,7 +62,7 @@ class ScheduleRepositoryTest {
             val repo = newRepo(store)
             repo.saveSelectedGroup(groupA)
 
-            val result = runCatching { repo.refreshSchedule(groupA.id) }
+            val result = runCatching { repo.refreshSchedule(groupA) }
 
             val cached = repo.getCachedSchedule()
             assertEquals(123L, cached?.cachedAt)
@@ -56,7 +78,7 @@ class ScheduleRepositoryTest {
             val repo = newRepo(store)
             repo.saveSelectedGroup(groupA)
 
-            val result = repo.refreshSchedule(groupA.id)
+            val result = repo.refreshSchedule(groupA)
 
             assertTrue(result.days.isEmpty())
             assertTrue(repo.getCachedSchedule()!!.schedule.days.isEmpty())
@@ -70,7 +92,7 @@ class ScheduleRepositoryTest {
             val repo = newRepo(store)
             repo.saveSelectedGroup(groupB)
 
-            val result = repo.refreshSchedule(groupB.id)
+            val result = repo.refreshSchedule(groupB)
 
             assertTrue(result.days.isEmpty())
             assertEquals(groupB, repo.getCachedSchedule()?.group)
@@ -85,9 +107,137 @@ class ScheduleRepositoryTest {
             repo = newRepo(store, onRequest = { gpId -> if (gpId == groupA.id) repo.saveSelectedGroup(groupB) })
             repo.saveSelectedGroup(groupA)
 
-            repo.refreshSchedule(groupA.id)
+            repo.refreshSchedule(groupA)
 
             assertEquals(groupA, repo.getCachedSchedule()?.group)
+        }
+    }
+
+    @Test
+    fun scheduleOfGroupThatTookOverTheIdIsNotShown() = runBlocking {
+        TestStore().use { store ->
+            store.putGroups("""[{"id":1,"name":"2бВВ2"},{"id":9,"name":"1бАБ1"}]""")
+            val asked = mutableListOf<Int>()
+            val repo = newRepo(store, onRequest = { asked += it })
+            repo.saveSelectedGroup(groupA)
+
+            repo.refreshSchedule(groupA)
+
+            assertEquals(listOf(9), asked)
+            assertEquals(Group(9, "1бАБ1"), repo.getSelectedGroup())
+        }
+    }
+
+    @Test
+    fun outdatedGroupListDoesNotReplaceScheduleWithEmpty() = runBlocking {
+        TestStore().use { store ->
+            // В сохранённом списке id 1 у другой группы, а МАДИ говорит, что он по-прежнему наш.
+            store.put("cached_groups", """[{"id":1,"name":"2бВВ2"}]""")
+            val asked = mutableListOf<Int>()
+            val repo = repoWithGroups(store, asked, groupA)
+            repo.saveSelectedGroup(groupA)
+
+            repo.refreshSchedule(groupA)
+
+            assertEquals(listOf(1), asked)
+        }
+    }
+
+    @Test
+    fun examsOfGroupThatTookOverTheIdAreNotSaved() = runBlocking {
+        TestStore().use { store ->
+            val asked = mutableListOf<Int>()
+            val repo = repoWithGroups(store, asked, Group(1, "2бВВ2"))
+            repo.saveSelectedGroup(groupA)
+
+            assertTrue(runCatching { repo.refreshExamSchedule(groupA) }.isFailure)
+            assertTrue(repo.refreshSchedule(groupA).days.isEmpty())
+
+            assertEquals(emptyList(), asked)
+            assertNull(repo.getCachedExamSchedule())
+        }
+    }
+
+    @Test
+    fun examsAreLoadedUnderTheNewId() = runBlocking {
+        TestStore().use { store ->
+            store.putGroups("""[{"id":1,"name":"2бВВ2"},{"id":9,"name":"1бАБ1"}]""")
+            val asked = mutableListOf<Int>()
+            val repo = newRepo(store, onRequest = { asked += it })
+            repo.saveSelectedGroup(groupA)
+
+            repo.refreshExamSchedule(groupA)
+
+            assertEquals(listOf(9), asked)
+            assertEquals(9, repo.getCachedExamSchedule()?.groupId)
+        }
+    }
+
+    @Test
+    fun cachesAreRecognisedByGroupName() {
+        val schedule = CachedSchedule(groupA, WeekSchedule(days = emptyList()), 1)
+        val exams = CachedExamSchedule(1, ExamScheduleState.NoData, 1, groupA.name)
+        val renewed = Group(9, groupA.name)
+        val another = Group(1, "2бВВ2")
+        assertEquals(listOf(true, false, false), listOf(renewed, another, null).map { schedule.isOf(it) })
+        assertEquals(listOf(true, false, false), listOf(renewed, another, null).map { exams.isOf(it) })
+        // Записано версией без имени – остаётся только id.
+        assertEquals(listOf(true, false), listOf(groupA, renewed).map { exams.copy(groupName = null).isOf(it) })
+    }
+
+    @Test
+    fun emptyAnswerUnderTheNewIdKeepsOwnCache() = runBlocking {
+        TestStore().use { store ->
+            store.put("cached_schedule", cachedJson)
+            store.putGroups("""[{"id":9,"name":"1бАБ1"}]""")
+            val repo = newRepo(store)
+            repo.saveSelectedGroup(groupA)
+
+            assertTrue(runCatching { repo.refreshSchedule(groupA) }.isFailure)
+
+            assertEquals(Group(9, groupA.name), repo.getSelectedGroup())
+            assertEquals(123L, repo.getCachedSchedule()?.cachedAt)
+        }
+    }
+
+    @Test
+    fun groupKnownOnlyToReserveIsNotGone() = runBlocking {
+        TestStore().use { store ->
+            // Сохранённый список старый, и новой группы в нём ещё нет, а МАДИ не отвечает.
+            store.put("cached_groups", """[{"id":2,"name":"2бВВ2"}]""")
+            val asked = mutableListOf<Int>()
+            val repo = newRepo(store, onRequest = { asked += it })
+            repo.saveSelectedGroup(groupA)
+
+            repo.refreshSchedule(groupA)
+
+            assertEquals(1, asked.first())
+        }
+    }
+
+    @Test
+    fun oldListFromReserveDoesNotBringTheOldIdBack() = runBlocking {
+        TestStore().use { store ->
+            // Список от МАДИ, но устаревший.
+            store.putGroups("""[{"id":1,"name":"2бВВ2"},{"id":9,"name":"1бАБ1"}]""", at = 1)
+            val asked = mutableListOf<String>()
+            val madi = MadiApi(HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) }))
+            val reserve = ReserveApi(
+                HttpClient(MockEngine { request ->
+                    asked += request.url.encodedPath + "?" + request.url.parameters["name"].orEmpty()
+                    val body = if (request.url.encodedPath.endsWith("/groups")) """[{"id":1,"name":"1бАБ1"}]""" else """{"days":[]}"""
+                    respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }),
+                "https://reserve.test",
+            )
+            val repo = ScheduleRepository(madi, store.dataStore, reserve)
+            val own = Group(9, "1бАБ1")
+            repo.saveSelectedGroup(own)
+
+            repo.refreshSchedule(own)
+
+            assertEquals(own, repo.getSelectedGroup())
+            assertTrue(asked.any { it.endsWith("/groups/9/schedule?1бАБ1") }, asked.toString())
         }
     }
 
@@ -97,21 +247,78 @@ class ScheduleRepositoryTest {
             val repo = newRepo(store)
             repo.saveSelectedGroup(groupB)
 
-            repo.refreshSchedule(groupB.id)
+            repo.refreshSchedule(groupB)
 
             assertEquals(groupB, repo.getCachedSchedule()?.group)
         }
     }
 
     @Test
-    fun cacheIsNotWrittenForGroupWeDoNotKnow() = runBlocking {
+    fun cacheIsNotWrittenForGroupThatIsNotSelected() = runBlocking {
         TestStore().use { store ->
             val repo = newRepo(store)
             repo.saveSelectedGroup(groupB)
 
-            repo.refreshSchedule(777)
+            repo.refreshSchedule(groupA)
 
             assertNull(repo.getCachedSchedule())
+        }
+    }
+
+    @Test
+    fun expiredListDoesNotReturnTheOldId() = runBlocking {
+        TestStore().use { store ->
+            // МАДИ список групп не отдаёт, а выбранный id новее сохранённого списка.
+            store.putGroups("""[{"id":1,"name":"1бАБ1"}]""", at = 1)
+            val asked = mutableListOf<Int>()
+            val repo = newRepo(store, onRequest = { asked += it })
+            val own = Group(9, groupA.name)
+            repo.saveSelectedGroup(own)
+
+            repo.refreshSchedule(own)
+
+            assertEquals(own, repo.getSelectedGroup())
+            assertEquals(setOf(9), asked.toSet())
+        }
+    }
+
+    @Test
+    fun ownGroupIsRecognisedAfterAnotherScreenRenewedItsId() = runBlocking {
+        TestStore().use { store ->
+            store.putGroups("""[{"id":1,"name":"2бВВ2"},{"id":9,"name":"1бАБ1"}]""")
+            val asked = mutableListOf<Int>()
+            val repo = newRepo(store, onRequest = { asked += it })
+            repo.saveSelectedGroup(Group(9, groupA.name))
+
+            // Экран ещё держит прежний id.
+            repo.refreshSchedule(groupA)
+            repo.refreshExamSchedule(groupA)
+
+            assertEquals(setOf(9), asked.toSet())
+            assertEquals(Group(9, groupA.name), repo.getCachedSchedule()?.group)
+        }
+    }
+
+    @Test
+    fun missingExamsOnReserveDoNotReplaceKnownOnes() = runBlocking {
+        TestStore().use { store ->
+            val ready = CachedExamSchedule(1, ExamScheduleState.Ready(emptyList()), 123, groupA.name)
+            store.put("cached_exams", Json.encodeToString(ready))
+            val madi = MadiApi(HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) }))
+            val reserve = ReserveApi(
+                HttpClient(MockEngine { request ->
+                    val body = if (request.url.encodedPath.endsWith("/groups")) "[]"
+                        else Json.encodeToString<ExamScheduleState>(ExamScheduleState.NoData)
+                    respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }),
+                "https://reserve.test",
+            )
+            val repo = ScheduleRepository(madi, store.dataStore, reserve)
+            repo.saveSelectedGroup(groupA)
+
+            assertTrue(runCatching { repo.refreshExamSchedule(groupA) }.isFailure)
+
+            assertEquals(ready, repo.getCachedExamSchedule())
         }
     }
 }

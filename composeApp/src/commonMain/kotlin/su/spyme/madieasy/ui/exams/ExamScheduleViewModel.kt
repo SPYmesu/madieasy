@@ -43,7 +43,7 @@ class ExamScheduleViewModel(
     // её не показываем, ждём загрузки для выбранной.
     val state: StateFlow<ExamScheduleState?> =
         combine(repository.cachedExamScheduleFlow(), selectedGroup) { cached, group ->
-            cached?.takeIf { group != null && it.groupId == group.id }?.state
+            cached?.takeIf { it.isOf(group) }?.state
         }
             .stateIn(
                 scope = viewModelScope,
@@ -64,8 +64,10 @@ class ExamScheduleViewModel(
 
     init {
         viewModelScope.launch {
-            val groupId = repository.getSelectedGroup()?.id
-            if (repository.getCachedExamSchedule()?.groupId != groupId) refresh() else loadRetakes()
+            val group = repository.getSelectedGroup()
+            val cached = repository.getCachedExamSchedule()
+            // Id сменился – кэш свой, но прежний: показываем и обновляем.
+            if (cached == null || !cached.isOf(group) || cached.groupId != group?.id) refresh() else loadRetakes()
         }
     }
 
@@ -86,7 +88,7 @@ class ExamScheduleViewModel(
             val group = repository.getSelectedGroup() ?: return@launch
             _isLoading.value = true
             try {
-                repository.refreshExamSchedule(group.id)
+                repository.refreshExamSchedule(group)
                 _loadFailed.value = false
             } catch (_: Exception) {
                 _loadFailed.value = true

@@ -42,7 +42,7 @@ object NotificationPlanner {
     suspend fun rescheduleFromCache() {
         val repo = AppDependencies.scheduleRepository
         val group = repo.getSelectedGroup()
-        val schedule = repo.getCachedSchedule()?.takeIf { group != null && it.group.id == group.id }?.schedule
+        val schedule = repo.getCachedSchedule()?.takeIf { it.isOf(group) }?.schedule
         val weekCalendar = repo.getCachedWeekCalendar().orEmpty()
         val today = madiToday()
         val weekType = if (weekCalendar.isNotEmpty()) repo.getWeekTypeFromCalendar(today, weekCalendar)

@@ -103,4 +103,7 @@ data class CachedSchedule(
     val group: Group,
     val schedule: WeekSchedule,
     val cachedAt: Long
-)
+) {
+    /** Расписание группы [other]: её узнаём по имени, id МАДИ меняет и отдаёт прежний другой. */
+    fun isOf(other: Group?) = other != null && group.name == other.name
+}

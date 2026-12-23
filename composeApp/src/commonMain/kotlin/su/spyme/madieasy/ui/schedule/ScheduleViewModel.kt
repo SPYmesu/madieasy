@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -306,8 +307,9 @@ class ScheduleViewModel(
             is ScheduleSubject.FullTimeGroup -> {
                 // То же имя – та же группа под новым id, её пары на экране верные.
                 if (_selectedGroup.value?.name != subject.name) _schedule.value = null
-                _selectedGroup.value = Group(subject.id, subject.name)
-                loadFromCacheOrFetch(subject.id)
+                val group = Group(subject.id, subject.name)
+                _selectedGroup.value = group
+                loadFromCacheOrFetch(group)
             }
             is ScheduleSubject.ExtramuralGroup -> {
                 _selectedGroup.value = null
@@ -430,20 +432,22 @@ class ScheduleViewModel(
     }
 
     /** Показывает расписание из кэша, а если кэша нет — идёт в сеть. */
-    private suspend fun loadFromCacheOrFetch(groupId: Int) {
+    private suspend fun loadFromCacheOrFetch(group: Group) {
         // Экзамены только этой группы: кэш один на всех, а в _examState могла остаться прежняя.
-        _examState.value = repository.getCachedExamSchedule()?.takeIf { it.groupId == groupId }?.state
+        val cachedExams = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
+        _examState.value = cachedExams?.state
         val cached = repository.getCachedSchedule()
         // Пустое расписание за кэш не считаем: обычно оно осталось от
         // мёртвого id группы (МАДИ на такой отдаёт пустую таблицу), и без
         // похода в сеть починить его некому — см. refreshSchedule.
-        if (cached != null && cached.group.id == groupId && cached.schedule.days.isNotEmpty()) {
+        // Имя то же, а id другой – группа переехала, и пары в кэше прежние: идём в сеть.
+        if (cached != null && cached.group == group && cached.schedule.days.isNotEmpty()) {
             _schedule.value = cached.schedule
             _error.value = null
-            // Экзаменов в кэше нет – из сети.
-            if (_examState.value == null) {
+            // Экзаменов в кэше нет или они записаны под прежним id – из сети.
+            if (cachedExams?.groupId != group.id) {
                 try {
-                    _examState.value = repository.refreshExamSchedule(groupId)
+                    _examState.value = repository.refreshExamSchedule(group)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                 }
@@ -457,47 +461,50 @@ class ScheduleViewModel(
             // loadAll(): если в кэше пустая заглушка от МАДИ — надо
             // попробовать ещё раз. Иначе пользователь так и будет
             // вечно видеть пустые экраны «Учебный план» и «Календарь».
-            ensureAutoSetup(groupId)
+            ensureAutoSetup(group.name)
             return
         }
         // Кэша нет — одна загрузка из сети.
-        refreshFromNetwork(groupId, autoSetupCalendar = true)
+        refreshFromNetwork(group, autoSetupCalendar = true)
     }
 
     /**
-     * Помним, для какого groupId уже пробовали авто-настройку в
+     * Помним, для какой группы уже пробовали авто-настройку в
      * текущем процессе. Иначе тяжёлые походы к МАДИ полетели бы при
      * каждом вызове loadFromCacheOrFetch — а коллектор ScheduleViewModel
      * крутится постоянно из-за cachedExamScheduleFlow и обычных
      * emit'ов DataStore.
      */
-    @Volatile private var autoSetupAttemptedForGroup: Int? = null
+    @Volatile private var autoSetupAttemptedForGroup: String? = null
+    private var autoSetupJob: Job? = null
 
     /**
      * Фоновое fire-and-forget обновление авто-определённого учебного
      * плана и календаря — когда в кэше пусто (или лежит заглушка МАДИ).
-     * Запускается ОДИН раз на groupId за жизнь процесса. Чтобы дёрнуть
+     * Запускается ОДИН раз на группу за жизнь процесса. Чтобы дёрнуть
      * заново, нужен либо перезапуск приложения, либо явный выбор
      * другой группы в настройках. Каждый шаг логируется отдельным
      * событием аналитики — в дашборде «Использование» по нему видно,
      * реально ли МАДИ нам отдаёт что-то осмысленное.
      */
-    private fun ensureAutoSetup(groupId: Int) {
-        if (autoSetupAttemptedForGroup == groupId) return
-        val group = _selectedGroup.value ?: return
-        autoSetupAttemptedForGroup = groupId
-        viewModelScope.launch {
+    private fun ensureAutoSetup(groupName: String) {
+        if (autoSetupAttemptedForGroup == groupName) return
+        autoSetupAttemptedForGroup = groupName
+        // Поздний ответ для прежней группы лёг бы поверх плана и графика новой.
+        autoSetupJob?.cancel()
+        autoSetupJob = viewModelScope.launch {
             // Кэш, собранный под другую группу, пересобирается целиком,
             // даже когда он заполнен: план и график зависят от курса, а
             // курс меняется вместе с группой — иначе после перехода на
             // следующий курс оба экрана показывают прошлый учебный год.
             val groupChanged = runCatching { settingsRepository.getAutoSetupGroup() }
-                .getOrNull() != group.name
+                .getOrNull() != groupName
             runCatching {
                 val cachedCal = calendarRepository.getCachedCalendar()
                 if (groupChanged || !hasUsefulCalendar(cachedCal?.calendar)) {
                     if (cachedCal != null) runCatching { calendarRepository.clearCache() }
-                    val ok = runCatching { calendarRepository.tryAutoSetup(group.name) }.getOrDefault(false)
+                    val ok = runCatching { calendarRepository.tryAutoSetup(groupName) }.getOrDefault(false)
+                    ensureActive()
                     reportAutoSetup("calendar", ok)
                 }
             }
@@ -505,11 +512,12 @@ class ScheduleViewModel(
                 val cachedCur = curriculumRepository.getCachedCurriculum()
                 if (groupChanged || !hasUsefulCurriculum(cachedCur?.curriculum)) {
                     if (cachedCur != null) runCatching { curriculumRepository.clearCache() }
-                    val ok = runCatching { curriculumRepository.tryAutoSetup(group.name) }.getOrDefault(false)
+                    val ok = runCatching { curriculumRepository.tryAutoSetup(groupName) }.getOrDefault(false)
+                    ensureActive()
                     reportAutoSetup("curriculum", ok)
                 }
             }
-            runCatching { settingsRepository.setAutoSetupGroup(group.name) }
+            runCatching { settingsRepository.setAutoSetupGroup(groupName) }
         }
     }
 
@@ -566,7 +574,7 @@ class ScheduleViewModel(
                 val subject = _selectedSubject.value
                 val group = _selectedGroup.value
                 when {
-                    group != null -> refreshFromNetwork(group.id, autoSetupCalendar = false)
+                    group != null -> refreshFromNetwork(group, autoSetupCalendar = false)
                     subject is ScheduleSubject.ExtramuralGroup ->
                         loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name, fresh = true)
                     subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject, fresh = true)
@@ -576,7 +584,7 @@ class ScheduleViewModel(
         }
     }
 
-    private suspend fun refreshFromNetwork(groupId: Int, autoSetupCalendar: Boolean) {
+    private suspend fun refreshFromNetwork(group: Group, autoSetupCalendar: Boolean) {
         _isLoading.value = true
         _error.value = null
         try {
@@ -600,7 +608,7 @@ class ScheduleViewModel(
 
         var scheduleError: Exception? = null
         try {
-            _schedule.value = repository.refreshSchedule(groupId)
+            _schedule.value = repository.refreshSchedule(group)
             _staleSince.value = null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -608,11 +616,11 @@ class ScheduleViewModel(
         }
 
         try {
-            _examState.value = repository.refreshExamSchedule(groupId)
+            _examState.value = repository.refreshExamSchedule(group)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             // Сразу после смены группы в _examState ещё сессия прежней.
-            val cached = repository.getCachedExamSchedule()?.takeIf { it.groupId == groupId }
+            val cached = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
             _examState.value = cached?.state
             // Прежние экзамены на экране – предупреждаем, даже если сами пары свежие.
             if ((cached?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) _staleSince.value = cached.cachedAt
@@ -621,7 +629,7 @@ class ScheduleViewModel(
         if (scheduleError != null) {
             // Кэш один на всех: после смены группы без сети в нём пары прежней,
             // и экран показал бы их под новым именем, а напоминания ушли бы по ним.
-            val cached = repository.getCachedSchedule()?.takeIf { it.group.id == groupId }
+            val cached = repository.getCachedSchedule()?.takeIf { it.isOf(group) }
             if (cached != null) {
                 _schedule.value = cached.schedule
                 _staleSince.value = cached.cachedAt
@@ -639,7 +647,7 @@ class ScheduleViewModel(
         if (autoSetupCalendar) {
             // Дёргаем тот же `ensureAutoSetup`, что и в ветке с кэшем —
             // чтобы понятие «пусто» определялось в одном месте.
-            ensureAutoSetup(groupId)
+            ensureAutoSetup(group.name)
         }
     }
 

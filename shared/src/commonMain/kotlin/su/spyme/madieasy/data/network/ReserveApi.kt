@@ -90,8 +90,11 @@ class ReserveApi(
     }
 
     suspend fun groups(): List<Group> = get("/groups")
-    suspend fun schedule(groupId: Int): WeekSchedule = get("/groups/$groupId/schedule")
-    suspend fun exams(groupId: Int): ExamScheduleState = get("/groups/$groupId/exams")
+
+    // С именем сервер находит группу, даже если её id в его списке другой.
+    suspend fun schedule(groupId: Int, name: String): WeekSchedule = get("/groups/$groupId/schedule", "name" to name)
+    suspend fun exams(groupId: Int, name: String): ExamScheduleState = get("/groups/$groupId/exams", "name" to name)
+
     suspend fun weekCalendar(): List<WeekCalendarEntry> = get("/week-calendar")
     suspend fun weekType(): WeekType = WeekType.valueOf(get<WeekTypeDto>("/week-type").type)
 

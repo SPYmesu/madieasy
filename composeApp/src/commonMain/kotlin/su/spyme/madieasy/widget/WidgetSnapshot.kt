@@ -258,8 +258,8 @@ suspend fun loadWidgetInput(): WidgetInput {
     // Кэш один на всех и при смене группы не чистится: после перехода на другую
     // группу, преподавателя или заочку виджет показывал бы пары прежней группы.
     val selected = repo.getSelectedGroup()
-    val cached = repo.getCachedSchedule()?.takeIf { selected != null && it.group.id == selected.id }
-    val cachedExams = repo.getCachedExamSchedule()?.takeIf { selected != null && it.groupId == selected.id }
+    val cached = repo.getCachedSchedule()?.takeIf { it.isOf(selected) }
+    val cachedExams = repo.getCachedExamSchedule()?.takeIf { it.isOf(selected) }
     val weekCalendar = repo.getCachedWeekCalendar()
     // Тип недели в кэше относится к неделе, когда его записали.
     val (cachedType, cachedTypeDate) = repo.getCachedWeekTypeWithDate()
