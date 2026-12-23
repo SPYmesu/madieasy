@@ -144,6 +144,20 @@ class NotificationServiceTest {
     }
 
     @Test
+    fun `id группы отдали другой – её расписание прежнему подписчику не уходит`() = runBlocking {
+        // Имя `#<id>` ещё не узнали: такая подписка живёт по id.
+        for ((name, expected) in listOf(group.name to 0, "#${group.id}" to 1)) {
+            val telegram = FakeTelegram()
+            val cache = CacheService(SimpleMeterRegistry())
+            cache.seed("groups", listOf(Group(group.id, "Z9_NEW")))
+            cache.seed("schedule:${group.id}:Z9_NEW", schedule)
+            val store = MemoryStore(listOf(userId to state.copy(group = Group(group.id, name))))
+            service(store, telegram, cache, scheduleKnown = false).tick(moscow(9, 25))
+            assertEquals(expected, sendCalls(telegram), name)
+        }
+    }
+
+    @Test
     fun `после смены настроек прежнее недоставленное не догоняется`() = runBlocking {
         val store = MemoryStore(listOf(userId to state))
         val telegram = FakeTelegram(HttpStatusCode.TooManyRequests)

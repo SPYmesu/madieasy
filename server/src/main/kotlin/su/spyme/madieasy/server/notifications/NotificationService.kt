@@ -102,9 +102,12 @@ class NotificationService(
             var state = saved
             val userFrom = owed[userId]?.takeIf { it.state == saved }?.let { minOf(it.from, from) }?.coerceAtLeast(now - MAX_CATCH_UP) ?: from
             runCatching {
-                var schedule = madi.getSchedule(state.group.id)
-                // МАДИ к новому учебному году переназначает id групп: старый
-                // отдаёт пустое расписание, а группа с тем же именем — под новым.
+                // МАДИ к новому учебному году переназначает id групп: старый отдаёт пустое
+                // расписание или уже чужое, а группа с тем же именем — под новым.
+                // `#<id>` – имя, которого webapp ещё не узнал.
+                val current = runCatching { madi.getGroups() }.getOrNull()?.firstOrNull { it.id == state.group.id }
+                val reassigned = current != null && current.name != state.group.name && !state.group.name.startsWith("#")
+                var schedule = if (reassigned) WeekSchedule(days = emptyList()) else madi.getSchedule(state.group.id)
                 if (schedule.days.isEmpty()) {
                     madi.getGroups().firstOrNull { it.name == state.group.name && it.id != state.group.id }?.let { fresh ->
                         io { store.updateGroup(userId, state.group.id, fresh) }
