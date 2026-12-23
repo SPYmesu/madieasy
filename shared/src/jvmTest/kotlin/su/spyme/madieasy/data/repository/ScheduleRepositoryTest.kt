@@ -100,7 +100,7 @@ class ScheduleRepositoryTest {
     }
 
     @Test
-    fun cacheBelongsToRequestedGroupWhenSelectionChangesDuringRequest() = runBlocking {
+    fun lateAnswerForPreviousGroupIsNotCached() = runBlocking {
         TestStore().use { store ->
             store.put("cached_groups", """[{"id":1,"name":"1бАБ1"},{"id":2,"name":"2бВВ2"}]""")
             lateinit var repo: ScheduleRepository
@@ -108,8 +108,12 @@ class ScheduleRepositoryTest {
             repo.saveSelectedGroup(groupA)
 
             repo.refreshSchedule(groupA)
+            repo.saveSelectedGroup(groupA)
+            repo.refreshExamSchedule(groupA)
 
-            assertEquals(groupA, repo.getCachedSchedule()?.group)
+            assertEquals(groupB, repo.getSelectedGroup())
+            assertNull(repo.getCachedSchedule())
+            assertNull(repo.getCachedExamSchedule())
         }
     }
 
@@ -300,14 +304,13 @@ class ScheduleRepositoryTest {
     }
 
     @Test
-    fun missingExamsOnReserveDoNotReplaceKnownOnes() = runBlocking {
-        TestStore().use { store ->
+    fun noExamsOnReserveReplaceKnownOnesOnlyIfItKnowsTheGroup() = runBlocking {
+        for (groups in listOf(emptyList(), listOf(groupA))) TestStore().use { store ->
             val ready = CachedExamSchedule(1, ExamScheduleState.Ready(emptyList()), 123, groupA.name)
-            store.put("cached_exams", Json.encodeToString(ready))
             val madi = MadiApi(HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) }))
             val reserve = ReserveApi(
                 HttpClient(MockEngine { request ->
-                    val body = if (request.url.encodedPath.endsWith("/groups")) "[]"
+                    val body = if (request.url.encodedPath.endsWith("/groups")) Json.encodeToString(groups)
                         else Json.encodeToString<ExamScheduleState>(ExamScheduleState.NoData)
                     respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
                 }),
@@ -315,10 +318,26 @@ class ScheduleRepositoryTest {
             )
             val repo = ScheduleRepository(madi, store.dataStore, reserve)
             repo.saveSelectedGroup(groupA)
+            store.put("cached_exams", Json.encodeToString(ready))
 
-            assertTrue(runCatching { repo.refreshExamSchedule(groupA) }.isFailure)
+            val known = groups.isNotEmpty()
+            assertEquals(known, runCatching { repo.refreshExamSchedule(groupA) }.isSuccess)
 
-            assertEquals(ready, repo.getCachedExamSchedule())
+            assertEquals(if (known) ExamScheduleState.NoData else ready.state, repo.getCachedExamSchedule()?.state)
+        }
+    }
+
+    @Test
+    fun unnamedExamCacheDoesNotPassToGroupWithTheSameId() = runBlocking {
+        TestStore().use { store ->
+            val repo = newRepo(store)
+            repo.saveSelectedGroup(groupA)
+            store.put("cached_exams", Json.encodeToString(CachedExamSchedule(1, ExamScheduleState.NoData, 123)))
+
+            repo.saveSelectedGroup(groupA)
+            assertEquals(123L, repo.getCachedExamSchedule()?.cachedAt)
+            repo.saveSelectedGroup(Group(1, groupB.name))
+            assertNull(repo.getCachedExamSchedule())
         }
     }
 }

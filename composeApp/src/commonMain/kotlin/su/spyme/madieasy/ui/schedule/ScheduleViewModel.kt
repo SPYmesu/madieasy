@@ -499,6 +499,8 @@ class ScheduleViewModel(
             // следующий курс оба экрана показывают прошлый учебный год.
             val groupChanged = runCatching { settingsRepository.getAutoSetupGroup() }
                 .getOrNull() != groupName
+            // Прервут посередине – план и график останутся ничьими, и следующий заход соберёт их заново.
+            if (groupChanged) runCatching { settingsRepository.setAutoSetupGroup("") }
             runCatching {
                 val cachedCal = calendarRepository.getCachedCalendar()
                 if (groupChanged || !hasUsefulCalendar(cachedCal?.calendar)) {

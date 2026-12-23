@@ -166,17 +166,18 @@ class ScheduleRepository(
                 throw EmptyScheduleException()
             }
         }
-        // Кэш – только для выбранной группы: чужая вытеснила бы её пары.
-        if (own != null) {
-            val cached = CachedSchedule(
-                group = requested,
-                schedule = schedule,
-                cachedAt = nowMillis()
-            )
-            dataStore.edit { it[CACHED_SCHEDULE] = repoJson.encodeToString(cached) }
-        }
+        val cached = CachedSchedule(
+            group = requested,
+            schedule = schedule,
+            cachedAt = nowMillis()
+        )
+        dataStore.edit { if (isSelected(it, group)) it[CACHED_SCHEDULE] = repoJson.encodeToString(cached) }
         return schedule
     }
+
+    // Кэш – только для выбранной группы: поздний ответ для прежней вытеснил бы данные новой.
+    private fun isSelected(prefs: Preferences, group: Group): Boolean =
+        (selectedSubject(prefs) as? ScheduleSubject.FullTimeGroup)?.name == group.name
 
     /**
      * Выбранная группа [own] под нынешним id: МАДИ каждый учебный год заводит группы заново, а
@@ -224,17 +225,21 @@ class ScheduleRepository(
         val id = if (own == null) group.id else renewed(own)?.id ?: throw EmptyScheduleException()
         val known = getCachedExamSchedule()?.takeIf { it.isOf(group) }?.state is ExamScheduleState.Ready
         val state = reserve.madiOrReserve({
-            // Группы нет в списке резервного сервера – он отвечает «нет данных». Известные экзамены им не затираем.
-            exams(id, group.name).also { check(!known || it !is ExamScheduleState.NoData) { "Экзаменов нет на резервном сервере" } }
+            // Группы нет в списке резервного сервера – он тоже отвечает «нет данных». Известные экзамены таким
+            // ответом не затираем, а если группа в списке есть, экзаменов и правда больше нет.
+            exams(id, group.name).also {
+                check(!known || it !is ExamScheduleState.NoData || groups().any { g -> g.name == group.name }) {
+                    "Группы нет на резервном сервере"
+                }
+            }
         }) { ExamScheduleParser.parse(api.getExamScheduleHtml(id)) }
-        if (own == null) return state
         val cached = CachedExamSchedule(
             groupId = id,
             state = state,
             cachedAt = nowMillis(),
-            groupName = own.name,
+            groupName = group.name,
         )
-        dataStore.edit { it[CACHED_EXAMS] = repoJson.encodeToString(cached) }
+        dataStore.edit { if (isSelected(it, group)) it[CACHED_EXAMS] = repoJson.encodeToString(cached) }
         return state
     }
 
@@ -278,6 +283,9 @@ class ScheduleRepository(
             NoteRepository.moveOwner(prefs, previous.noteOwner, subject.noteOwner)
             PinRepository.moveOwner(prefs, previous.noteOwner, subject.noteOwner)
         }
+        // В кэше экзаменов прежних версий имени нет, а id мог достаться новой группе.
+        if (previous?.name != (subject as? ScheduleSubject.FullTimeGroup)?.name
+            && prefs.decode<CachedExamSchedule>(CACHED_EXAMS)?.groupName == null) prefs.remove(CACHED_EXAMS)
         prefs[SELECTED_SUBJECT] = repoJson.encodeToString(subject)
         // Легаси-ключи группы держим актуальными — их читают виджет,
         // сравнение расписаний, экзамены и календарь (очные фичи).
