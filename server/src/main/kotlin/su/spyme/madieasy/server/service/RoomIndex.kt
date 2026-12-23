@@ -83,8 +83,7 @@ class RoomIndex(
         var answered = 0
         for (group in groups) {
             runCatching { service.getSchedule(group) }
-                // Пустое – скорее страница техработ, чем снятые пары: прежнее им не затираем.
-                .onSuccess { schedules[group] = it.takeIf { w -> w.days.isNotEmpty() } ?: previous[group] ?: it; answered++ }
+                .onSuccess { schedules[group] = it; answered++ }
                 // Не ответившая группа остаётся с прежним расписанием, а не пропадает из индекса.
                 .onFailure { previous[group]?.let { old -> schedules[group] = old } }
             // МАДИ один на всех: идём по группам по одной и с паузой.

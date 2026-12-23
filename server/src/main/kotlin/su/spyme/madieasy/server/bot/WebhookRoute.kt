@@ -654,9 +654,9 @@ internal fun formatScheduleMessage(
     if (schedule == null) return "$header<p>Расписание сейчас не загрузилось, посмотри его в приложении.</p>"
 
     // Занятия на весь день из блока МАДИ «Полнодневные занятия»: «День самостоятельной работы» и т. п.
-    val allDay = schedule?.allDayOn(date, weekType).orEmpty()
+    val allDay = schedule.allDayOn(date, weekType)
         .joinToString("") { "<p>🗓 Весь день: <b>${escape(it.title)}</b></p>" }
-    val lessons = schedule?.lessonsOn(date, weekType).orEmpty()
+    val lessons = schedule.lessonsOn(date, weekType)
     if (lessons.isEmpty()) {
         return if (allDay.isNotEmpty()) "$header$allDay" else "$header<p>Нет занятий.</p>"
     }

@@ -145,5 +145,9 @@ class MadiServiceTest {
         time += 2.hours.inWholeMilliseconds
         val madi = MadiService(MadiApi(HttpClient(MockEngine { respondOk("<html>Техработы</html>") })), cache, SimpleMeterRegistry())
         assertEquals(known, madi.getSchedule(Group(1, "Z9")))
+        // Пусто третий день подряд – расписание сняли: напоминаний по нему быть не должно.
+        time += CacheService.EMPTY_GRACE.inWholeMilliseconds
+        madi.getSchedule(Group(1, "Z9"))
+        assertEquals(WeekSchedule(emptyList()), madi.getSchedule(Group(1, "Z9")))
     }
 }
