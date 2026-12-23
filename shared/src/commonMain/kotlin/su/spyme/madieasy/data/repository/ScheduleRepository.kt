@@ -79,17 +79,20 @@ class ScheduleRepository(
         // Нераспознанный ответ (страница техработ с кодом 200) не затирает известный тип.
         if (type != WeekType.UNKNOWN) dataStore.edit {
             it[CACHED_WEEK_TYPE] = type.name
-            it[CACHED_WEEK_TYPE_DAY] = madiToday().toEpochDays().toLong()
+            it[CACHED_WEEK_TYPE_DAY] = asked.toEpochDays().toLong()
         }
-        return type
+        // Запись тоже могла дождаться полуночи: сохранено верно, а сегодня неделя уже другая.
+        return if (madiToday() == asked) type else WeekType.UNKNOWN
     }
 
     /**
-     * Тип недели [date] по сохранённому: он относится к неделе записи, а не к сегодняшней. Дня записи
-     * нет у прежних версий. Не сохраняли ни разу – считаем сами, иначе показались бы пары обеих недель.
+     * Тип недели [date] по сохранённому: сначала календарь недель, он точнее. Сам тип относится к
+     * неделе записи, а не к сегодняшней; дня записи нет у прежних версий. Не сохраняли ни разу – считаем сами, иначе показались бы пары обеих недель.
      */
     suspend fun getCachedWeekTypeFor(date: LocalDate): WeekType {
         val prefs = dataStore.data.first()
+        val byCalendar = getWeekTypeFromCalendar(date, prefs.decode<List<WeekCalendarEntry>>(CACHED_WEEK_CALENDAR).orEmpty())
+        if (byCalendar != WeekType.UNKNOWN) return byCalendar
         val type = weekTypeOf(prefs)
         if (type == WeekType.UNKNOWN) return fallbackWeekType(date)
         val savedOn = prefs[CACHED_WEEK_TYPE_DAY]?.let { LocalDate.fromEpochDays(it.toInt()) }

@@ -44,10 +44,7 @@ object NotificationPlanner {
         val group = repo.getSelectedGroup()
         val schedule = repo.getCachedSchedule()?.takeIf { it.isOf(group) }?.schedule
         val weekCalendar = repo.getCachedWeekCalendar().orEmpty()
-        val today = madiToday()
-        // Календарь может не покрывать сегодня: с неизвестным типом пришли бы пары обеих недель.
-        val weekType = repo.getWeekTypeFromCalendar(today, weekCalendar).takeIf { it != WeekType.UNKNOWN }
-            ?: repo.getCachedWeekTypeFor(today)
+        val weekType = repo.getCachedWeekTypeFor(madiToday())
         reschedule(
             schedule, weekType, weekCalendar,
             AppDependencies.calendarRepository.getCachedCalendar()?.calendar,

@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.atTime
 import kotlinx.datetime.minus
@@ -20,6 +21,7 @@ import su.spyme.madieasy.data.model.CachedSchedule
 import su.spyme.madieasy.data.model.Exam
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.madiToday
 import su.spyme.madieasy.data.network.MadiApi
@@ -277,6 +279,19 @@ class ScheduleRepositoryTest {
             assertEquals(ExamScheduleState.NoData, repo.refreshExamSchedule(own))
 
             assertEquals(1, lists)
+        }
+    }
+
+    @Test
+    fun cachedWeekTypeTrustsTheCalendarFirst() = runBlocking {
+        TestStore().use { store ->
+            val repo = newRepo(store)
+            val friday = LocalDate(2026, 10, 2)
+            // Ничего не сохранено – счёт от 1 сентября.
+            assertEquals(WeekType.NUMERATOR, repo.getCachedWeekTypeFor(friday))
+            store.put("cached_week_type", "NUMERATOR")
+            store.put("cached_week_calendar", """[{"startDay":28,"startMonth":9,"endDay":3,"endMonth":10,"type":"DENOMINATOR"}]""")
+            assertEquals(WeekType.DENOMINATOR, repo.getCachedWeekTypeFor(friday))
         }
     }
 
