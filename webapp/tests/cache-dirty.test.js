@@ -689,3 +689,63 @@ test('офлайн-правка одного аккаунта не уходит 
     user.id = 1;
     assert.deepEqual(await (await session('acc3')).store.getJson('private'), { v: 'first' });
 });
+
+/** Пока идёт `run`, облако принимает вызовы, но не отвечает и ничего не сохраняет. */
+async function silentCloud(run) {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const real = { ...cs };
+    for (const method of Object.keys(cs)) cs[method] = () => {};
+    try { return await run(); } finally { Object.assign(cs, real); }
+}
+const tick = () => new Promise(done => setTimeout(done, 20));
+
+test('облако не ответило, а страницу уже закрыли – следующий запуск видит новое и досылает его', async () => {
+    cloudData.clear();
+    local = new Map();
+    const { store } = await session('slow1');
+    await store.setJson('slow', { v: 'old' });
+    await silentCloud(async () => {
+        // Первая запись ждёт облако, вторая сделана следом. Ответа не дождались.
+        store.setJson('slow', { v: 'new' });
+        store.setJson('slow', { v: 'newest' });
+        await tick();
+        assert.deepEqual(await (await session('slow2')).store.localJson('slow'), { v: 'newest' });
+    });
+    assert.equal(cloudData.get('slow.0'), JSON.stringify({ v: 'old' }));
+    assert.deepEqual(await (await session('slow3')).store.getJson('slow'), { v: 'newest' });
+    assert.equal(cloudData.get('slow.0'), JSON.stringify({ v: 'newest' }));
+});
+
+test('правка во время медленного чтения облака не ждёт его и не откатывается прочитанным', async () => {
+    cloudData.clear();
+    local = new Map();
+    const { store } = await session('read1');
+    await store.setJson('slowread', { v: 'old' });
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    let answer;
+    cs.getItem = (k, cb) => { cs.getItem = getItem; answer = () => getItem(k, cb); };
+    const reading = store.getJson('slowread');
+    await tick();
+    const saving = store.setJson('slowread', { v: 'new' });
+    await tick();
+    assert.equal(local.get('slowread.0'), JSON.stringify({ v: 'new' }));
+    answer();
+    assert.deepEqual(await reading, { v: 'new' });
+    assert.equal(await saving, true);
+    assert.equal(cloudData.get('slowread.0'), JSON.stringify({ v: 'new' }));
+    assert.equal('slowread' in JSON.parse(local.get('app.cloudDirty')), false);
+});
+
+test('облако приняло, а на устройстве не поместилось – старой копии не остаётся', async () => {
+    cloudData.clear();
+    local = new Map();
+    const { store } = await session('stale1');
+    await store.setJson('stale', { v: 1 });
+    const { setItem } = globalThis.localStorage;
+    globalThis.localStorage.setItem = (k, v) => { if (k.startsWith('stale.')) throw new Error('quota'); setItem(k, v); };
+    assert.equal(await store.setJson('stale', { v: 2 }), true);
+    globalThis.localStorage.setItem = setItem;
+    assert.equal(await store.localJson('stale'), undefined);
+    assert.deepEqual(await store.getJson('stale'), { v: 2 });
+});
