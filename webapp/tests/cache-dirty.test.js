@@ -749,3 +749,25 @@ test('облако приняло, а на устройстве не помес�
     assert.equal(await store.localJson('stale'), undefined);
     assert.deepEqual(await store.getJson('stale'), { v: 2 });
 });
+
+test('две быстрые правки заметок: первая не поместилась и ждёт облако – вторая её не теряет', async () => {
+    cloudData.clear();
+    local = new Map();
+    const { bootNotesPins, saveNote, notesAtom } = await import('../js/notes-pins.js');
+    const note = (subject) => ({ owner: 'g:1бИТС1', subject, dayOfWeek: 1, date: '', text: subject });
+    const seen = () => notesAtom.get().map(n => n.subject);
+    await bootNotesPins();
+    await saveNote(note('A'));
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem: cloudSet } = cs;
+    const { setItem } = globalThis.localStorage;
+    cs.setItem = (...args) => setTimeout(() => cloudSet(...args), 30);
+    globalThis.localStorage.setItem = (k, v) => { if (k.startsWith('app.lessonNotes')) throw new Error('quota'); setItem(k, v); };
+    try {
+        const first = saveNote(note('C'));
+        await tick();
+        await Promise.all([first, saveNote(note('D'))]);
+    } finally { cs.setItem = cloudSet; globalThis.localStorage.setItem = setItem; }
+    assert.deepEqual(seen(), ['A', 'C', 'D']);
+    assert.deepEqual(JSON.parse(cloudData.get('app.lessonNotes.0')).map(n => n.subject), ['A', 'C', 'D']);
+});

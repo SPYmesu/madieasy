@@ -246,3 +246,24 @@ test('правка, которую некуда было записать, со�
     await next.bootNotesPins();
     assert.deepEqual(next.notesAtom.get().map(n => n.subject), ['C', 'D']);
 });
+
+test('незаписанная правка не перебивает более новую из другой вкладки', async () => {
+    local.clear();
+    const note = (subject, text) => ({ owner: 'g:1бИТС1', subject, dayOfWeek: 1, date: '', text });
+    const texts = m => m.notesAtom.get().map(n => n.text);
+    const listeners = [];
+    globalThis.addEventListener = (type, fn) => { if (type === 'storage') listeners.push(fn); };
+    const m = await start();
+    await m.bootNotesPins();
+    delete globalThis.addEventListener;
+    await m.saveNote(note('X', 'v0'));
+    await full(/^app\.lessonNotes/, () => m.saveNote(note('X', 'v1')));
+    assert.deepEqual(texts(m), ['v1']);
+    const other = await start();
+    await other.bootNotesPins();
+    await other.saveNote(note('X', 'v2'));
+    await Promise.all(listeners.map(fn => fn({ key: 'app.lessonNotes.0' })));
+    assert.deepEqual(texts(m), ['v2']);
+    await m.saveNote(note('Y', 'y'));
+    assert.deepEqual(texts(m), ['v2', 'y']);
+});
