@@ -441,6 +441,8 @@ class ScheduleViewModel(
         if (cached != null && cached.group == group && cached.schedule.days.isNotEmpty()) {
             _schedule.value = cached.schedule
             _error.value = null
+            // Показать уже есть что: заставка сеть не ждёт.
+            _isReady.value = true
             // Экзаменов в кэше нет или они записаны под прежним id – из сети.
             if (cachedExams?.groupId != group.id) {
                 try {
