@@ -9,22 +9,26 @@ const STORE_KEYS = {
 };
 
 // Выбор на этом устройстве удаляли: переносить его с прежней модели больше нельзя.
-// { subject, id, picked } – удаление `subject` ещё не закончено, старт вместо него показывает
+// { subjects, id, picked } – удаление `subjects` ещё не закончено, старт вместо них показывает
 // выбранное после (`picked`) или ничего; true – закончено.
 const REMOVED_KEY = 'app.subjectRemoved';
 
-/** Пометка `id` отработала, когда `write` легла. Чужую, поставленную позже, не трогает. */
-function finishRemoval(id, write) {
+/** Пометка всё та же: её не сменили ни следующий выбор, ни другая вкладка. */
+const isCurrent = mark => JSON.stringify(store.getMark(REMOVED_KEY)) === JSON.stringify(mark);
+
+/** Пометка `mark` отработала, когда `write` легла. Поставленную позже не трогает. */
+function finishRemoval(mark, write) {
     write.then(saved => {
-        if (saved !== false && id && store.getMark(REMOVED_KEY)?.id === id) store.setMark(REMOVED_KEY, true);
+        if (saved !== false && mark?.id && isCurrent(mark)) store.setMark(REMOVED_KEY, true);
     }).catch(() => {});
 }
 
 /** Новый выбор, хоть бы и тот же самый, отменяет незаконченное удаление `mark`. */
 function saveSubject(subject, mark) {
     // В пометку – сразу: закроют страницу, пока выбор пишется, и старт не отличил бы его от удалённого.
-    if (mark?.id) store.setMark(REMOVED_KEY, { ...mark, picked: subject });
-    finishRemoval(mark?.id, store.setJson(STORE_KEYS.selectedSubject, subject));
+    const pending = mark?.id ? { ...mark, picked: subject } : null;
+    if (pending) store.setMark(REMOVED_KEY, pending);
+    finishRemoval(pending, store.setJson(STORE_KEYS.selectedSubject, subject));
     const group = deriveGroup(subject);
     // На неё смотрит analytics (app_started читает app.selectedGroup для панели «Топ групп»).
     if (group) store.setJson(STORE_KEYS.selectedGroup, group);
@@ -32,10 +36,14 @@ function saveSubject(subject, mark) {
 }
 
 function removeSubject(subject) {
-    const id = Math.random().toString(36).slice(2);
+    // Прошлое удаление не закончено – в хранилище может лежать ещё тот выбор.
+    const mark = {
+        subjects: [...(store.getMark(REMOVED_KEY)?.subjects || []), subject],
+        id: Math.random().toString(36).slice(2),
+    };
     // Пометка – первой и сразу: страницу могут закрыть посередине.
-    store.setMark(REMOVED_KEY, { subject, id });
-    finishRemoval(id, store.remove(STORE_KEYS.selectedSubject));
+    store.setMark(REMOVED_KEY, mark);
+    finishRemoval(mark, store.remove(STORE_KEYS.selectedSubject));
     store.remove(STORE_KEYS.selectedGroup);
     // Иначе следующий запуск восстановил бы по ним давний выбор вместо удалённого.
     store.remove('app.educationForm');
@@ -81,15 +89,17 @@ export async function bootSettings(appState) {
     let subject = saved;
     // Удаление прервали. Выбор тот же – не показываем, но и не удаляем: в облаке к этому мигу
     // мог появиться новый, с другого устройства. Другой выбор сделан уже после удаления.
-    const isRemoved = v => v != null && removed?.subject && JSON.stringify(v) === JSON.stringify(removed.subject);
+    const isRemoved = v => v != null && !!removed?.subjects?.some(s => JSON.stringify(s) === JSON.stringify(v));
     // `stored` – что лежит в хранилище на самом деле, а не копия, взятая вместо медленного облака.
     const settleRemoval = stored => {
-        if (!removed?.id || stored == null) return;
-        if (!isRemoved(stored)) store.setMark(REMOVED_KEY, true);
+        if (!removed?.id || !isCurrent(removed)) return;
+        const gone = stored == null;
         // Выбранное после удаления записать тогда не успели.
-        else if (removed.picked) saveSubject(removed.picked, removed);
+        if (removed.picked && (gone || isRemoved(stored))) saveSubject(removed.picked, removed);
+        // Удаление дошло или выбор уже другой. Без облака пустота ничего не доказывает.
+        else if (gone ? !store.cloudLost() : !isRemoved(stored)) store.setMark(REMOVED_KEY, true);
     };
-    if (isRemoved(subject)) subject = removed.picked ?? null;
+    if (removed?.id && (subject == null || isRemoved(subject))) subject = removed.picked ?? null;
     if (!late.some(l => l.key === STORE_KEYS.selectedSubject)) settleRemoval(saved);
     // Выбор удалён на этом устройстве – мигрировать нечего, и ждать облако незачем.
     if (!subject && !subjectRemoved) {
@@ -145,12 +155,12 @@ export async function bootSettings(appState) {
     for (const { key, fromCloud } of late) {
         const shown = atoms[key].get();
         fromCloud.then(v => {
-            if (v == null || atoms[key].get() !== shown) return;
+            if (atoms[key].get() !== shown) return;
             if (key === STORE_KEYS.selectedSubject) {
                 settleRemoval(v);
                 if (isRemoved(v)) return;
             }
-            if (JSON.stringify(v) === JSON.stringify(shown)) return;
+            if (v == null || JSON.stringify(v) === JSON.stringify(shown)) return;
             fromStore.add(v);
             atoms[key].set(v);
         }).catch(() => {});

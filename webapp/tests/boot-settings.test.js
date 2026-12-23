@@ -157,6 +157,99 @@ test('выбор после прерванного удаления виден, 
     }
 });
 
+test('удаление дошло, а выбранное следом – нет: выбор восстанавливается, в том числе с опоздавшим облаком', async () => {
+    const picked = { kind: 'group', id: 3, name: '3бИТС1' };
+    for (const late of [false, true]) {
+        await interruptedRemoval();
+        await store.setJson('app.settings', { language: 'ru' });
+        await store.setJson('app.customColors', { a: 1 });
+        const mark = JSON.parse(local.get('app.subjectRemoved'));
+        if (late) {
+            // Удалено без связи: на устройстве пусто и ждёт досылки.
+            cloudFails = true;
+            await (await import('../js/cache.js?gone')).store.remove('app.selectedSubject');
+            cloudFails = false;
+        } else {
+            await store.remove('app.selectedSubject');
+        }
+        local.set('app.subjectRemoved', JSON.stringify({ ...mark, picked }));
+        const state = newState();
+        await (late ? lateBoot(state) : bootSettings(state));
+        await settle();
+        assert.deepEqual(state.selectedSubject.get(), picked, `опоздало: ${late}`);
+        assert.deepEqual(JSON.parse(cloudData.get('app.selectedSubject.0')), picked, `опоздало: ${late}`);
+        assert.equal(local.get('app.subjectRemoved'), 'true');
+    }
+});
+
+test('удаление дошло, пометка осталась: старт её закрывает и такой же выбор с другого устройства виден', async () => {
+    await interruptedRemoval();
+    await store.remove('app.selectedSubject');
+    await bootSettings(newState());
+    assert.equal(local.get('app.subjectRemoved'), 'true');
+    cloudData.set('app.selectedSubject.n', '1//');
+    cloudData.set('app.selectedSubject.0', JSON.stringify(group));
+    const state = newState();
+    await bootSettings(state);
+    assert.deepEqual(state.selectedSubject.get(), group);
+});
+
+test('законченное удаление не закрывает пометку о ещё не записанном выборе', async () => {
+    reset();
+    await store.setJson('app.selectedSubject', group);
+    const state = newState();
+    await bootSettings(state);
+    await settle();
+    const picked = { kind: 'group', id: 3, name: '3бИТС1' };
+    // Удаление пишется быстро, выбор – долго.
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    cs.setItem = (k, v, cb) => setTimeout(() => setItem(k, v, cb), k.startsWith('app.selectedSubject') ? 200 : 0);
+    try {
+        state.selectedSubject.set(null);
+        state.selectedSubject.set(picked);
+        await settle();
+        assert.equal(cloudData.has('app.selectedSubject.n'), false);
+        assert.deepEqual(JSON.parse(local.get('app.subjectRemoved')).picked, picked);
+        await new Promise(done => setTimeout(done, 600));
+    } finally { cs.setItem = setItem; }
+    assert.equal(local.get('app.subjectRemoved'), 'true');
+});
+
+test('удаление из другой вкладки: старт не закрывает чужую пометку', async () => {
+    await interruptedRemoval();
+    const other = { kind: 'group', id: 2, name: '2бИТС1' };
+    cloudData.set('app.selectedSubject.0', JSON.stringify(other));
+    const theirs = JSON.stringify({ subjects: [other], id: 'theirs' });
+    delay = () => 50;
+    const boot = bootSettings(newState());
+    local.set('app.subjectRemoved', theirs);
+    await boot;
+    delay = () => 0;
+    await settle();
+    assert.equal(local.get('app.subjectRemoved'), theirs);
+});
+
+test('два удаления подряд прервали: не возвращается ни один из прежних выборов', async () => {
+    await interruptedRemoval();
+    const stored = new Map(cloudData);
+    const mirror = new Map(local);
+    const state = newState();
+    await bootSettings(state);
+    state.selectedSubject.set({ kind: 'group', id: 3, name: '3бИТС1' });
+    state.selectedSubject.set(null);
+    const mark = local.get('app.subjectRemoved');
+    await settle();
+    // До хранилища не дошло ничего, там самый первый выбор.
+    local = mirror;
+    local.set('app.subjectRemoved', mark);
+    cloudData.clear();
+    for (const [k, v] of stored) cloudData.set(k, v);
+    const next = newState();
+    await bootSettings(next);
+    assert.equal(next.selectedSubject.get(), null);
+});
+
 test('тот же выбор, сделанный заново после удаления, не удаляется', async () => {
     reset();
     await store.setJson('app.selectedSubject', group);

@@ -371,6 +371,11 @@ export const store = {
         await sweepOnce();
     },
 
+    /** Облако есть, но в этой сессии не отвечает: прочитанное – копия с устройства. */
+    cloudLost() {
+        return hasCloud && cloud != null && cloudIsDead;
+    },
+
     /** Пометка только на этом устройстве, без облака и сразу: переживает закрытие страницы. */
     getMark(key) {
         try { return JSON.parse(localStorage.getItem(scope + key)); } catch { return null; }
