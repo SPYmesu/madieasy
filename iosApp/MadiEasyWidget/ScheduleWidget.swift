@@ -86,8 +86,10 @@ struct Provider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<WEntry>) -> Void) {
         let entries = timeline()
-        // Без снимка ждём, пока приложение его запишет и перезагрузит виджет.
-        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: .atEnd))
+        // Без снимка и с истёкшим ждём, пока приложение запишет новый и перезагрузит виджет: `.atEnd`
+        // просил бы ленту снова и снова.
+        let hasNext = entries.last.map { $0.date > Date() } ?? false
+        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: hasNext ? .atEnd : .never))
     }
 
     private func timeline() -> [WEntry] {
