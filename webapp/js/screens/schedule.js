@@ -1005,6 +1005,8 @@ export async function renderSchedule() {
         const found = (groups || []).find(g => g.id === subject.id);
         if (!found?.name) return false;
         if (disposed) return true;
+        // Id живой: переносить записи с него больше нельзя, даже если его раньше носила своя группа.
+        followGroup(null, found);
         subject.name = found.name;
         titleEl.textContent = found.name;
         if (!state.academicCalendar) {

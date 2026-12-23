@@ -410,10 +410,11 @@ function healPlaceholderGroup(fromUrl, before) {
         // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
         if (appState.selectedSubject.get() !== subj) return;
         const found = groups.find(g => g.id === subj.id);
-        store.setMark(BEFORE_LINK_KEY, null);
+        // Свой прежний id ещё живой – значит, это не он сменился, записи остаются при нём.
+        const moved = found?.name && fromUrl && !groups.some(g => g.id === before?.id);
+        // Перенос негде запомнить – следующий запуск начнёт его заново отсюда.
+        if (!moved || followGroup(before, found)) store.setMark(BEFORE_LINK_KEY, null);
         if (found?.name) {
-            // Свой прежний id ещё живой – значит, это не он сменился, записи остаются при нём.
-            if (fromUrl && !groups.some(g => g.id === before?.id)) followGroup(before, found);
             if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
         } else {
             appState.selectedSubject.set(null);

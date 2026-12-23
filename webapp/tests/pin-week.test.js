@@ -159,22 +159,30 @@ test('перенос отменили, пока грузились записи,
     local.clear();
 });
 
-test('запись из диалога, открытого до смены id группы, достаётся новому id', async () => {
+test('прежний id выдали другой группе: её записи и просмотр по ссылке не задевают перенесённые', async () => {
     local.clear();
-    const m = await import('../js/notes-pins.js?opened');
-    const note = { owner: 'g:1', subject: 'A', dayOfWeek: 1, date: '', text: 'было' };
-    await m.saveNote(note);
-    await m.pinLesson({ weekStartEpochDays: 100_000, dayOfWeekIso: 1, timeSlot: 's', pinnedSubject: 'A', owner: 'g:1' });
+    const m = await import('../js/notes-pins.js?viewed1');
     await m.moveOwner('g:1', 'g:9');
+    const note = { owner: 'g:9', subject: 'A', dayOfWeek: 1, date: '', text: 'своя' };
+    await m.saveNote(note);
+    // Просмотр подтвердил id по списку групп, выбор не менялся.
+    m.followGroup(null, { id: 1, name: '2бИТС1' });
+    await m.saveNote({ ...note, owner: 'g:1', text: 'чужая' });
+    const next = await import('../js/notes-pins.js?viewed2');
+    await next.bootNotesPins();
+    assert.deepEqual(next.notesAtom.get().map(n => [n.owner, n.text]), [['g:9', 'своя'], ['g:1', 'чужая']]);
+    local.clear();
+});
 
-    await m.saveNote({ ...note, text: 'стало', date: '2026-12-23' }, note);
-    assert.deepEqual(m.notesAtom.get().map(n => [n.owner, n.text]), [['g:9', 'стало']]);
-    await m.deleteNote({ ...note, date: '2026-12-23' });
-    assert.deepEqual(m.notesAtom.get(), []);
-    await m.saveEvent({ owner: 'g:1', id: 1 });
-    assert.deepEqual(m.eventsAtom.get().map(e => e.owner), ['g:9']);
-    await m.unpinLesson(100_000, 1, 's', 'g:1');
-    assert.deepEqual(m.pinsAtom.get(), []);
+test('followGroup сообщает, что перенос негде запомнить', async () => {
+    local.clear();
+    const m = await import('../js/notes-pins.js?told');
+    const own = { kind: 'group', id: 1, name: '1бИТС1' };
+    const { setItem } = localStorage;
+    localStorage.setItem = (k, v) => { if (k === 'app.ownerMoves') throw new Error('quota'); setItem(k, v); };
+    try { assert.equal(m.followGroup(own, { id: 9, name: own.name }), false); } finally { localStorage.setItem = setItem; }
+    assert.equal(m.followGroup(own, { id: 9, name: own.name }), true);
+    await m.bootNotesPins();
     local.clear();
 });
 

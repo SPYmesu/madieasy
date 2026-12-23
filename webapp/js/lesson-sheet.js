@@ -5,23 +5,13 @@
 import { el, openSheet } from './components.js';
 import { t } from './i18n.js';
 import {
-    saveNote, deleteNote, findNote, noteOwner, saveEvent, deleteEvent,
+    saveNote, deleteNote, findNote, saveEvent, deleteEvent,
     pinLesson, unpinLesson, isLessonPinned, findPin,
 } from './notes-pins.js';
 import { epochDays, startOfWeek, isoDayNumber, isoDate, dayMonth } from './dateutil.js';
-import { appState } from './main.js';
 import { navigate } from './router.js';
 import { api } from './api.js';
 import { findTeacher, loadZaochTeacherKeys, mergeTeachers, stripKafedra, teacherHref } from './subject.js';
-
-/**
- * Владелец записей – функция: экран расписания передаёт свою, она помнит чужую группу
- * после ухода с маршрута и видит новый id своей. Без неё владелец фиксируется при открытии.
- */
-function fixedOwner() {
-    const owner = noteOwner(appState.viewSubject.get() ?? appState.selectedSubject.get());
-    return () => owner;
-}
 
 /**
  * Открывает нижний шит для пары `lesson` на дате `date`. В `conflicts`
@@ -33,9 +23,10 @@ function fixedOwner() {
  * @param {Date}   opts.date          День календаря, к которому относится пара
  * @param {Array}  opts.conflicts     Все пары на том же временном слоте, включая `lesson`
  * @param {Array}  opts.pins          Текущий список пинов
- * @param {Function} [opts.owner]     Владелец заметок и пинов, см. fixedOwner
+ * @param {Function} opts.owner       Владелец заметок и пинов – функция экрана: помнит чужую
+ *                                    группу после ухода с маршрута и видит новый id своей
  */
-export function openLessonSheet({ lesson, date, conflicts, pins, owner = fixedOwner() }) {
+export function openLessonSheet({ lesson, date, conflicts, pins, owner }) {
     const dayIso = isoDayNumber(date);
     const weekStart = epochDays(startOfWeek(date));
     const existingPin = findPin(pins, weekStart, dayIso, lesson.time);
@@ -126,7 +117,7 @@ export function openLessonSheet({ lesson, date, conflicts, pins, owner = fixedOw
     }
 }
 
-function openNoteDialog({ lesson, date, owner = fixedOwner() }) {
+function openNoteDialog({ lesson, date, owner }) {
     const existing = findNote(owner(), lesson.subject, date);
     // Новая заметка — на эту дату: чаще пишут «сдать реферат», чем то, что
     // повторяется каждую неделю.
@@ -188,7 +179,7 @@ function openNoteDialog({ lesson, date, owner = fixedOwner() }) {
  * Диалог своего события на день `date` — зеркало `DayEventDialog` из
  * ScheduleScreen.kt. `event` — правимое событие, без него — новое.
  */
-export function openDayEventDialog({ date, event = null, owner = fixedOwner() }) {
+export function openDayEventDialog({ date, event = null, owner }) {
     const dialog = el('div.note-dialog');
     const close = openSheet(dialog);
 
