@@ -251,6 +251,33 @@ class ScheduleRepositoryTest {
     }
 
     @Test
+    fun reserveGroupListIsNotDownloadedOnEveryUse() = runBlocking {
+        TestStore().use { store ->
+            store.putGroups("""[{"id":9,"name":"1бАБ1"}]""", at = 1)
+            var lists = 0
+            val madi = MadiApi(HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) }))
+            val reserve = ReserveApi(
+                HttpClient(MockEngine { request ->
+                    val isList = request.url.encodedPath.endsWith("/groups")
+                    if (isList) lists++
+                    respond(if (isList) """[{"id":9,"name":"1бАБ1"},{"id":10,"name":"2бАБ1"}]""" else """{"days":[]}""",
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }),
+                "https://reserve.test",
+            )
+            val repo = ScheduleRepository(madi, store.dataStore, reserve)
+            val own = Group(9, "1бАБ1")
+            repo.saveSelectedGroup(own)
+
+            assertEquals(2, repo.getGroups().size)
+            assertEquals(2, repo.getGroups().size)
+            runCatching { repo.refreshExamSchedule(own) }
+
+            assertEquals(1, lists)
+        }
+    }
+
+    @Test
     fun cacheIsWrittenForSelectedGroupOnPlainRefresh() = runBlocking {
         TestStore().use { store ->
             val repo = newRepo(store)

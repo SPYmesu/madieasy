@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.datetime.LocalDate
+import kotlin.concurrent.Volatile
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.ReserveApi
@@ -42,6 +43,7 @@ class ScheduleRepository(
         private val CACHED_GROUPS_AT = longPreferencesKey("cached_groups_at")
         // Столько же, сколько сервер держит список групп в своём кэше.
         private const val GROUPS_TTL_MILLIS = 12L * 60 * 60 * 1000
+        private const val RESERVE_GROUPS_TTL_MILLIS = 30L * 60 * 1000
         private val CACHED_WEEK_TYPE = stringPreferencesKey("cached_week_type")
         // Московский день записи типа недели: тип относится к той неделе, а не к сегодняшней.
         private val CACHED_WEEK_TYPE_DAY = longPreferencesKey("cached_week_type_day")
@@ -96,6 +98,14 @@ class ScheduleRepository(
         return dataStore.data.first().decode<List<Group>>(CACHED_GROUPS)
     }
 
+    // Список резервного сервера и когда получен. Сохранённый от МАДИ он не заменяет, но без него
+    // тот, у кого МАДИ не открывается, качал бы список при каждом обращении.
+    @Volatile
+    private var reserveGroups: Pair<Long, List<Group>>? = null
+
+    private fun recentReserveGroups(): List<Group>? =
+        reserveGroups?.takeIf { nowMillis() - it.first < RESERVE_GROUPS_TTL_MILLIS }?.second
+
     suspend fun refreshGroups(): List<Group> {
         var fromMadi = false
         val groups = reserve.madiOrReserve({ groups() }) {
@@ -109,6 +119,7 @@ class ScheduleRepository(
             if (fromMadi || it[CACHED_GROUPS_AT] == null) it[CACHED_GROUPS] = repoJson.encodeToString(groups)
             if (fromMadi) it[CACHED_GROUPS_AT] = nowMillis()
         }
+        reserveGroups = if (fromMadi) null else nowMillis() to groups
         return groups
     }
 
@@ -121,6 +132,7 @@ class ScheduleRepository(
     suspend fun getGroups(): List<Group> {
         val cached = getCachedGroups()
         if (!cached.isNullOrEmpty() && groupsCacheAgeMillis() < GROUPS_TTL_MILLIS) return cached
+        recentReserveGroups()?.let { return it }
         return try {
             refreshGroups()
         } catch (e: Exception) {
@@ -187,7 +199,7 @@ class ScheduleRepository(
      */
     private suspend fun renewed(own: Group, recheck: Boolean = false): Group? {
         val trusted = !recheck && groupsCacheAgeMillis() < GROUPS_TTL_MILLIS && own in getCachedGroups().orEmpty()
-        if (!trusted) runCatching { refreshGroups() }
+        if (!trusted && (recheck || recentReserveGroups() == null)) runCatching { refreshGroups() }
         // Именно сохранённый: ответ резервного сервера мог быть старым, а расписание оттуда придёт по имени.
         val groups = getCachedGroups().orEmpty()
         // Список старый или не от МАДИ – выбранный id бывает новее, а группы в нём могло ещё не быть.
