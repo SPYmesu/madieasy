@@ -277,7 +277,7 @@ async function main() {
         // Такой группы нет – своя остаётся. Справочник молчит – свою помним в заглушке, до его ответа.
         if (!found || found !== chosen) appState.selectedSubject.set(found
             ? { kind: 'group', id: found.id, name: found.name }
-            : { kind: 'group', id: groupId, name: '#' + groupId, linkName: groupName, previous: chosen?.previous ?? chosen });
+            : { kind: 'group', id: groupId, name: '#' + groupId, linkName: groupName, previous: chosen && 'previous' in chosen ? chosen.previous : chosen });
     }
     // Навигация не ответила: маршрут короткой ссылки – в `?from=&to=`, как у старых ссылок,
     // чтобы перезагрузка его открыла (путь `/link/…` уже снят).

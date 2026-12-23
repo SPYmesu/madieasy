@@ -1134,7 +1134,8 @@ export async function renderSchedule() {
             else if (cachedSchedule && !examsError && !keepExams) {
                 // Поверх сохранённого сейчас: другая вкладка могла записать и пары новее, и другую группу.
                 store.updateJson(CACHE_KEYS.schedule, (saved = cachedSchedule) => (saved.groupId === cachedSchedule.groupId
-                    && saved.groupName === cachedSchedule.groupName ? { ...saved, examState, examsAt } : saved)).catch(() => {});
+                    && saved.groupName === cachedSchedule.groupName && !keepsKnownExams(saved.examState, examState, isoDate(today))
+                    ? { ...saved, examState, examsAt } : saved)).catch(() => {});
             }
             // Id из ссылки, которого нет в справочнике и с пустым расписанием, не показываем –
             // возвращаем свою группу. Справочник не ответил – имя спросим ещё раз.
