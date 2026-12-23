@@ -243,15 +243,11 @@ export async function renderTeacherSchedule(params) {
     }
 
     async function ensureExams() {
-        if (state.mode !== 'exams' || state.exams || !hasFullTime) return;
+        if (state.mode !== 'exams' || !hasFullTime) return;
+        // Не ответили в прошлый раз – спрашиваем снова, хотя сами экзамены уже есть.
+        if (!state.exams || state.retakes === null) loadRetakes();
+        if (state.exams) return;
         state.loading = true; render();
-        // Пересдачи с нашего сервера. Не ответил (503): «недоступны», а не «пересдач нет».
-        const seq = ++state.retakesSeq;
-        api.retakes({ teacher: fullTimeName }).then(list => list || [], () => null).then(list => {
-            if (seq !== state.retakesSeq) return;
-            state.retakes = state.loadedRetakes = list ?? state.loadedRetakes;
-            render();
-        });
         try {
             state.exams = await api.teacherExams(fullTimeId, fullTimeName);
         } catch (e) {
@@ -259,6 +255,16 @@ export async function renderTeacherSchedule(params) {
         } finally {
             state.loading = false; render();
         }
+    }
+
+    function loadRetakes() {
+        // Пересдачи с нашего сервера. Не ответил (503): «недоступны», а не «пересдач нет».
+        const seq = ++state.retakesSeq;
+        api.retakes({ teacher: fullTimeName }).then(list => list || [], () => null).then(list => {
+            if (seq !== state.retakesSeq) return;
+            state.retakes = state.loadedRetakes = list ?? state.loadedRetakes;
+            render();
+        });
     }
 
     // Пара внутри карточки дня — зеркало mobile TeacherLessonRow.
