@@ -72,44 +72,48 @@ test('перенос, прерванный закрытием страницы, 
     local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
     // Заметки уже переехали, события и пины – нет.
     local.set('app.lessonNotes', JSON.stringify([{ owner: 'g:9', subject: 'A' }]));
-    local.set('app.ownerMoves', JSON.stringify([{ from: 'g:1', to: 'g:9' }]));
+    local.set('app.ownerMoves', JSON.stringify([{ from: 'g:1', to: 'g:9', at: Date.now() }]));
     const m = await import('../js/notes-pins.js?resumed');
     await m.bootNotesPins();
     assert.deepEqual([...m.notesAtom.get(), ...m.eventsAtom.get()].map(x => x.owner), ['g:9', 'g:9']);
-    assert.equal(local.has('app.ownerMoves'), false);
 });
 
-test('список некуда записать – пометка о переносе остаётся', async () => {
-    local.clear();
-    local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
-    local.set('app.ownerMoves', JSON.stringify([{ from: 'g:1', to: 'g:9' }]));
-    const { setItem } = localStorage;
-    localStorage.setItem = () => { throw new Error('quota'); };
-    const m = await import('../js/notes-pins.js?full');
-    await m.bootNotesPins();
-    localStorage.setItem = setItem;
-    assert.deepEqual(m.eventsAtom.get().map(x => x.owner), ['g:9']);
-    assert.equal(local.has('app.ownerMoves'), true);
+test('перенос, который не записался, повторяет следующий запуск', async () => {
+    for (const early of [true, false]) {
+        local.clear();
+        local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
+        const { setItem } = localStorage;
+        // Не помещаются только сами списки.
+        localStorage.setItem = (k, v) => { if (k.startsWith('app.dayEvents')) throw new Error('quota'); setItem(k, v); };
+        const m = await import(`../js/notes-pins.js?full${early}`);
+        if (!early) await m.bootNotesPins();
+        await m.moveOwner('g:1', 'g:9');
+        localStorage.setItem = setItem;
+
+        await (await import(`../js/notes-pins.js?full2${early}`)).bootNotesPins();
+        assert.deepEqual(JSON.parse(local.get('app.dayEvents.0')).map(x => x.owner), ['g:9']);
+    }
     local.clear();
 });
 
-test('перенос до конца загрузки: после сбоя записи пометка остаётся, следующий запуск его повторяет', async () => {
+test('победила версия из облака с прежним id – перенос применяется снова, но не дольше месяца', async () => {
     local.clear();
+    await (await import('../js/notes-pins.js?won1')).moveOwner('g:1', 'g:9');
     local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 1 }]));
-    const { setItem } = localStorage;
-    // Не помещаются только сами списки.
-    localStorage.setItem = (k, v) => { if (k.startsWith('app.dayEvents')) throw new Error('quota'); setItem(k, v); };
-    const m = await import('../js/notes-pins.js?early');
-    await m.moveOwner('g:1', 'g:9');
-    localStorage.setItem = setItem;
-    assert.equal(local.has('app.ownerMoves'), true);
+    const won = await import('../js/notes-pins.js?won2');
+    await won.bootNotesPins();
+    assert.deepEqual(won.eventsAtom.get().map(x => x.owner), ['g:9']);
 
-    const next = await import('../js/notes-pins.js?early2');
-    await next.bootNotesPins();
-    assert.equal(local.has('app.ownerMoves'), false);
-    const again = await import('../js/notes-pins.js?early3');
-    await again.bootNotesPins();
-    assert.deepEqual(again.eventsAtom.get().map(x => x.owner), ['g:9']);
+    const now = Date.now;
+    Date.now = () => now() + 31 * 86_400_000;
+    try {
+        // МАДИ мог отдать прежний id другой группе.
+        local.delete('app.dayEvents.n');
+        local.set('app.dayEvents', JSON.stringify([{ owner: 'g:1', id: 2 }]));
+        const old = await import('../js/notes-pins.js?won3');
+        await old.bootNotesPins();
+        assert.deepEqual(old.eventsAtom.get().map(x => x.owner), ['g:1']);
+    } finally { Date.now = now; }
     local.clear();
 });
 

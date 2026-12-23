@@ -10,7 +10,7 @@ import { epochDays, startOfWeek, isoDayNumber, isoDate, madiNow } from './dateut
 const NOTES_KEY = 'app.lessonNotes';
 const PINS_KEY  = 'app.lessonPins';
 const EVENTS_KEY = 'app.dayEvents';
-// Незавершённые переносы на новый id группы: [{ from, to }].
+// Переносы на новый id группы за последний месяц: [{ from, to, at }].
 const MOVES_KEY = 'app.ownerMoves';
 
 // Реактивные атомы — на них подписан экран расписания, чтобы при
@@ -27,7 +27,7 @@ export function bootNotesPins() {
         notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
         pinsAtom.set(await pruneOldPins(await store.getJson(PINS_KEY, []) || []));
         eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
-        // Перенос прошлой сессии, который не успел закончиться.
+        // Перенос прошлых сессий, который не закончился или проиграл облаку.
         await runMoves();
     })();
 }
@@ -75,32 +75,33 @@ export async function claimLegacyNotes(owner) {
 /** Группа получила новый id: её заметки, события и пины переходят к нему. */
 export async function moveOwner(from, to) {
     // Пометка – до смены выбора: закроют страницу посередине, перенос закончит следующий запуск.
-    store.setMark(MOVES_KEY, [...(store.getMark(MOVES_KEY) || []), { from, to }]);
+    const known = recentMoves().filter(m => m.from !== from || m.to !== to);
+    store.setMark(MOVES_KEY, [...known, { from, to, at: Date.now() }]);
     await bootNotesPins();
-    await runMoves([{ from, to }]);
+    await runMoves();
 }
 
-// Перенесённые списки, которые ещё не легли ни в облако, ни на устройство.
-const unsaved = new Map();
+const recentMoves = () => (store.getMark(MOVES_KEY) || []).filter(m => Date.now() - m.at < 30 * 86_400_000);
 
-async function runMoves(moves = store.getMark(MOVES_KEY) || []) {
+/**
+ * Переносы применяются на каждом старте месяц подряд, а не до первого успеха: запись могла не
+ * поместиться, а перенесённый без связи список – уступить облачному, где владелец ещё прежний.
+ * Переносить нечего – ничего не пишем.
+ */
+async function runMoves() {
+    const moves = recentMoves();
     if (!moves.length) return;
     // Сначала все атомы, потом запись: экран не ждёт облака.
+    const saves = [];
     for (const [key, atom] of [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]]) {
         const list = atom.get() || [];
         const ownerOf = x => moves.reduce((owner, m) => owner === m.from ? m.to : owner, x.owner);
         if (!list.some(x => ownerOf(x) !== x.owner)) continue;
         const moved = list.map(x => ({ ...x, owner: ownerOf(x) }));
         atom.set(moved);
-        unsaved.set(key, atom);
+        saves.push(store.setJson(key, moved));
     }
-    await Promise.all([...unsaved].map(async ([key, atom]) => {
-        if (await store.setJson(key, atom.get()) !== false) unsaved.delete(key);
-    }));
-    // Не поместились и сейчас – пометка остаётся, следующий запуск перенесёт ещё раз.
-    if (unsaved.size) return;
-    const left = (store.getMark(MOVES_KEY) || []).filter(m => !moves.some(d => d.from === m.from && d.to === m.to));
-    store.setMark(MOVES_KEY, left.length ? left : null);
+    await Promise.all(saves);
 }
 
 /**
