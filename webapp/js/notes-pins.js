@@ -55,6 +55,7 @@ async function setNotes(list) {
 
 /** Кладёт `note` вместо `replacing` (её могли перевести из «каждую неделю» в разовую). */
 export async function saveNote(note, replacing) {
+    keepOwner(note.owner);
     await bootNotesPins();
     const list = (notesAtom.get() || []).filter(n => !sameSlot(n, note) && !(replacing && sameSlot(n, replacing)));
     await setNotes([...list, note]);
@@ -92,6 +93,16 @@ function setMoves(moves) {
 }
 
 /**
+ * Под `owner` пишут сейчас – значит, прежний id уже у другой группы, и перенос с него забрал бы
+ * новую запись. Вызывать до ожиданий: перенос, начатый позже, касается и этой записи.
+ */
+function keepOwner(owner) {
+    const moves = recentMoves();
+    const valid = moves.filter(m => m.from !== owner);
+    if (valid.length < moves.length) setMoves(valid);
+}
+
+/**
  * Переносы применяются на каждом старте месяц подряд, а не до первого успеха: запись могла не
  * поместиться, а перенесённый без связи список – уступить облачному, где владелец ещё прежний.
  * Переносить нечего – ничего не пишем.
@@ -118,9 +129,7 @@ async function runMoves() {
  */
 export function followGroup(before, group) {
     // Прежний id снова выдан, и его открыли: перенос с него забрал бы записи этой группы.
-    const moves = recentMoves();
-    const valid = moves.filter(m => m.from !== `g:${group.id}`);
-    if (valid.length < moves.length) setMoves(valid);
+    keepOwner(`g:${group.id}`);
     if (before?.kind === 'group' && before.name === group.name && before.id !== group.id) {
         moveOwner(`g:${before.id}`, `g:${group.id}`).catch(() => {});
     }
@@ -159,6 +168,8 @@ async function setEvents(list) {
 
 /** Новое событие или правка прежнего с тем же `id`. */
 export async function saveEvent(event) {
+    // Событие из открытого диалога могло уже переехать – тогда прежний id не в ходу.
+    if ((eventsAtom.get() || []).every(e => e.id !== event.id || e.owner === event.owner)) keepOwner(event.owner);
     await bootNotesPins();
     const list = eventsAtom.get() || [];
     // Пока диалог открыт, группа могла получить новый id: владелец – тот, что записан сейчас.
@@ -185,6 +196,7 @@ export function pinsFor(owner) {
 
 /** Закрепляет пару на конкретной (неделя, день, временной слот) в расписании `owner`. */
 export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner }) {
+    keepOwner(owner);
     await bootNotesPins();
     const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, owner));
     list.push({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner });

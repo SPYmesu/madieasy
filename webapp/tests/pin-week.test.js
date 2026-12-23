@@ -174,6 +174,33 @@ test('прежний id выдали другой группе: её запис�
     local.clear();
 });
 
+test('список групп не ответил, а запись к группе с прежним id сделали – следующий запуск её не уносит', async () => {
+    const saves = {
+        notes: m => m.saveNote({ owner: 'g:1', subject: 'A', dayOfWeek: 1, date: '' }),
+        events: m => m.saveEvent({ owner: 'g:1', id: 7 }),
+        pins: m => m.pinLesson({ weekStartEpochDays: 100_000, dayOfWeekIso: 1, timeSlot: 's', pinnedSubject: 'A', owner: 'g:1' }),
+    };
+    for (const [kind, save] of Object.entries(saves)) {
+        local.clear();
+        const m = await import(`../js/notes-pins.js?unanswered1${kind}`);
+        await m.moveOwner('g:1', 'g:9');
+        await save(m);
+        const next = await import(`../js/notes-pins.js?unanswered2${kind}`);
+        await next.bootNotesPins();
+        assert.deepEqual(next[`${kind}Atom`].get().map(x => x.owner), ['g:1'], kind);
+    }
+    local.clear();
+});
+
+test('запись, начатая до смены id и ждавшая загрузки, переезжает вместе с группой', async () => {
+    local.clear();
+    const m = await import('../js/notes-pins.js?waiting');
+    const saving = m.saveNote({ owner: 'g:1', subject: 'A', dayOfWeek: 1, date: '' });
+    await Promise.all([saving, m.moveOwner('g:1', 'g:9')]);
+    assert.deepEqual(m.notesAtom.get().map(n => n.owner), ['g:9']);
+    local.clear();
+});
+
 test('followGroup сообщает, что перенос негде запомнить', async () => {
     local.clear();
     const m = await import('../js/notes-pins.js?told');
