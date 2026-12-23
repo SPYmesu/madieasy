@@ -143,8 +143,9 @@ class NotificationServiceTest {
         service.tick(moscow(9, 25))
         assertEquals(1, sendCalls(telegram))
 
-        // Выключил и включил с другими настройками: срабатывание 09:25 было до них.
-        store.users = listOf(userId to state.copy(settings = state.settings.copy(firstLessonMinutes = 31)))
+        // Выключил и включил с другими настройками. Срабатывание прежнее, 09:25: в обычное окно
+        // этого тика оно не входит, только в окно долга.
+        store.users = listOf(userId to state.copy(settings = state.settings.copy(afterGapMinutes = 11)))
         service.tick(moscow(9, 27))
         assertEquals(1, sendCalls(telegram))
     }
