@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ColorScheme
@@ -109,9 +108,7 @@ private fun BridgeWebScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            // Страница кончается над клавиатурой: поле у нижнего края остаётся на виду.
-            .imePadding(),
+            .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         MadiWebView(
             url = url,
