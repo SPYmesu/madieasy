@@ -65,7 +65,7 @@ const scope = (() => {
 // Документы (ключ setJson/remove или сырой ключ set), записанные без облака:
 // ключ → { bases: отпечатки версий, которые в облаке могли остаться от нас, – та, поверх
 // которой шла запись, и те, что мы пытались отправить; json: нарезан ли; doc: отпечаток
-// того, что должно лежать в зеркале }.
+// того, что должно лежать в зеркале; prev: отметка версии, которая лежит там до этой записи }.
 // Хранятся в localStorage: досылка идёт в следующей сессии с живым облаком.
 const DIRTY_KEY = `${scope}app.cloudDirty`;
 
@@ -76,24 +76,23 @@ function dirtyDocs() {
     } catch { return {}; }
 }
 
-function saveDirty(docs) {
-    try { localStorage.setItem(DIRTY_KEY, JSON.stringify(docs)); } catch {}
-}
-
-function markDirty(key, bases, json, doc) {
+/** Ставит отметку `mark`, без неё – снимает. false – не поместилась, прежняя осталась. */
+function setDirty(key, mark) {
     // Без облака в принципе зеркалу не с чем расходиться.
-    if (!hasCloud || cloud == null) return;
+    if (!hasCloud || cloud == null) return true;
     const docs = dirtyDocs();
-    const known = docs[key]?.bases || [];
-    docs[key] = { bases: [...new Set([...known, ...bases])], json, doc };
-    saveDirty(docs);
+    if (!mark && !(key in docs)) return true;
+    if (mark) docs[key] = mark; else delete docs[key];
+    try { localStorage.setItem(DIRTY_KEY, JSON.stringify(docs)); return true; } catch { return false; }
 }
 
-function clearDirty(key) {
-    const docs = dirtyDocs();
-    if (!(key in docs)) return;
-    delete docs[key];
-    saveDirty(docs);
+/**
+ * Отметка версии, которая на самом деле лежит в зеркале: последней записи или, если страницу
+ * закрыли раньше, чем она туда попала, – предыдущей.
+ */
+function mirroredMark(key, local) {
+    const mark = dirtyDocs()[key];
+    return local === undefined ? undefined : [mark, mark?.prev].find(m => m?.doc === fingerprint(local));
 }
 
 /** Отпечаток документа для сравнения версий; '' – документа нет. */
@@ -267,12 +266,13 @@ async function mirror(key, doc, json) {
 /** Запись документа: в облако и зеркало, без облака – в зеркало с отметкой. false – никуда не легла. */
 async function putDoc(key, doc, json) {
     // Зеркало до записи – последняя версия облака, которую видело это устройство.
-    const bases = [fingerprint(await readDoc(localSide, key))];
+    const local = await readDoc(localSide, key);
+    const bases = [fingerprint(local)];
     if (cloudUsable()) {
         try {
             await writeDoc(cloudSide, key, doc, json);
             await mirror(key, doc, json);
-            clearDirty(key);
+            setDirty(key, null);
             return true;
         } catch (e) {
             markCloudDead(e);
@@ -281,11 +281,16 @@ async function putDoc(key, doc, json) {
         }
     }
     const before = dirtyDocs()[key];
-    markDirty(key, bases, json, fingerprint(doc));
+    const prev = mirroredMark(key, local);
+    const mark = {
+        bases: [...new Set([...(before?.bases || []), ...bases])], json, doc: fingerprint(doc),
+        prev: prev && { ...prev, prev: undefined },
+    };
+    // Без отметки зеркало не трогаем: следующий запуск заменил бы эту версию облачной.
+    if (!setDirty(key, mark)) return false;
     if (await mirror(key, doc, json)) return true;
     // В зеркале прежняя версия, а новая могла дойти до облака: досылка затёрла бы её старой.
-    clearDirty(key);
-    if (before) markDirty(key, before.bases, before.json, before.doc);
+    setDirty(key, before);
     return false;
 }
 
@@ -315,9 +320,11 @@ async function getDoc(key, json) {
  * в переполненный localStorage она могла не записаться.
  */
 async function sendDirty(key) {
-    const mark = dirtyDocs()[key];
-    if (!mark) return undefined;
+    if (!(key in dirtyDocs())) return undefined;
+    const { json } = dirtyDocs()[key];
     const local = await readDoc(localSide, key);
+    // Нет – в зеркале не то, что записывали: досылать нечего.
+    const mark = mirroredMark(key, local);
     try {
         const remote = await readDoc(cloudSide, key);
         // Порванный документ узнаём по заголовку. Чужой не трогаем: его допишет
@@ -326,19 +333,15 @@ async function sendDirty(key) {
             ? parseHead(await cloudSide.get(`${key}.n`))?.print
             : fingerprint(remote);
         // Пустое облако своё не затирает: getDoc в этом случае тоже верит зеркалу.
-        const ours = !print || mark.bases.includes(print);
-        // В зеркале не то, что записывали: страницу закрыли между отметкой и зеркалом. Досылать
-        // нечего, а в облако та запись могла и дойти.
-        const mirrored = local !== undefined && fingerprint(local) === mark.doc;
-        if (mirrored && ours) {
-            markDirty(key, [mark.doc], mark.json, mark.doc);
+        if (mark && (!print || mark.bases.includes(print))) {
+            setDirty(key, { ...mark, bases: [...new Set([...mark.bases, mark.doc])], prev: undefined });
             // До записи: брошенные куски могли занять все ключи, и досылка не прошла бы никогда.
             await sweepOnce();
             await writeDoc(cloudSide, key, local, mark.json);
-            clearDirty(key);
+            setDirty(key, null);
         } else if (remote !== undefined) {
-            await mirror(key, remote, mark.json);
-            clearDirty(key);
+            await mirror(key, remote, json);
+            setDirty(key, null);
             return remote;
         }
     } catch (e) {
@@ -395,7 +398,7 @@ export const store = {
      */
     async localJson(key) {
         const doc = await readDoc(localSide, key);
-        if (doc == null) return doc === null && dirtyDocs()[key]?.doc === '' ? null : undefined;
+        if (doc == null) return doc === null && mirroredMark(key, doc) ? null : undefined;
         try { return JSON.parse(doc) ?? undefined; } catch { return undefined; }
     },
 

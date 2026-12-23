@@ -296,6 +296,53 @@ test('страницу закрыли до записи зеркала – пр�
     assert.equal(cloudData.get('back.0'), JSON.stringify({ v: 2 }));
 });
 
+/** Офлайн сохранено `v: 'b'` поверх облачного `v: 'a'`, следующая запись оборвалась до зеркала. */
+async function interruptedNext(name, reached) {
+    local = new Map();
+    cloudFails = false;
+    await (await session(`${name}1`)).store.setJson(name, { v: 'a' });
+    cloudFails = true;
+    await (await session(`${name}2`)).store.setJson(name, { v: 'b' });
+    const mirror = new Map([...local].filter(([k]) => k.startsWith(name)));
+    cloudFails = false;
+    const next = (await session(`${name}3`)).store;
+    if (reached) {
+        const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+        const { setItem } = cs;
+        cs.setItem = (k, v, cb) => { cloudData.set(k, v); cb('timeout'); };
+        await next.setJson(name, { v: 'c' });
+        cs.setItem = setItem;
+    } else {
+        cloudFails = true;
+        await next.setJson(name, { v: 'c' });
+        cloudFails = false;
+    }
+    for (const [k, v] of mirror) local.set(k, v);
+    return (await session(`${name}4`)).store.getJson(name);
+}
+
+test('следующая запись оборвалась до зеркала – прежняя офлайн-правка досылается', async () => {
+    assert.deepEqual(await interruptedNext('chain', false), { v: 'b' });
+    assert.equal(cloudData.get('chain.0'), JSON.stringify({ v: 'b' }));
+});
+
+test('следующая запись дошла до облака и оборвалась до зеркала – прежняя её не откатывает', async () => {
+    assert.deepEqual(await interruptedNext('landed', true), { v: 'c' });
+    assert.equal(cloudData.get('landed.0'), JSON.stringify({ v: 'c' }));
+});
+
+test('отметка о досылке не поместилась – запись не подтверждается и зеркало прежнее', async () => {
+    local = new Map();
+    await (await session('nomark1')).store.setJson('nomark', { v: 'a' });
+    cloudFails = true;
+    const { setItem } = globalThis.localStorage;
+    globalThis.localStorage.setItem = (k, v) => { if (k === 'app.cloudDirty') throw new Error('quota'); setItem(k, v); };
+    assert.equal(await (await session('nomark2')).store.setJson('nomark', { v: 'b' }), false);
+    globalThis.localStorage.setItem = setItem;
+    assert.equal(local.get('nomark.0'), JSON.stringify({ v: 'a' }));
+    cloudFails = false;
+});
+
 test('короткий документ не поместился в localStorage – прежний остаётся целым', async () => {
     local = new Map();
     cloudFails = true;
