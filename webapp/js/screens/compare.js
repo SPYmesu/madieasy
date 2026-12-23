@@ -77,7 +77,8 @@ export async function renderCompare() {
             if (state.sides[index] === side) state.error = describeError(e);
         } finally {
             side.loading = false;
-            render();
+            // Сторону уже сняли – человек, может быть, печатает в поиске: поле не пересоздаём.
+            if (state.sides[index] === side) render();
         }
     }
 
@@ -113,6 +114,7 @@ export async function renderCompare() {
         if (picking >= 0) {
             if (state.error) body.appendChild(el('div.error-banner', null, state.error));
             const search = textField({
+                value: state.query,
                 placeholder: t('compareSearchHint'),
                 onInput: v => { state.query = v; renderList(); },
             });
