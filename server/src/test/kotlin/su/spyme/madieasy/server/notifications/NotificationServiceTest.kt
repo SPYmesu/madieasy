@@ -57,7 +57,11 @@ class NotificationServiceTest {
             return 1
         }
         override fun put(userId: Long, state: NotificationState) = 1
-        override fun updateGroup(userId: Long, oldId: Int, group: Group) = 1
+        override fun updateGroup(userId: Long, old: Group, group: Group): Int {
+            val state = get(userId)?.takeIf { it.group == old } ?: return 0
+            changed = state.copy(group = group)
+            return 1
+        }
         override fun cleanupSent() = 0
     }
 
@@ -154,6 +158,23 @@ class NotificationServiceTest {
             val store = MemoryStore(listOf(userId to state.copy(group = Group(group.id, name))))
             service(store, telegram, cache, scheduleKnown = false).tick(moscow(9, 25))
             assertEquals(expected, sendCalls(telegram), name)
+        }
+    }
+
+    @Test
+    fun `группу под новым id находим по имени, но выбранную во время тика не затираем`() = runBlocking {
+        val moved = Group(group.id + 1, group.name)
+        val taken = Group(group.id, "Z9_NEW")
+        for ((chosen, expected) in listOf(null to moved, taken to taken)) {
+            val telegram = FakeTelegram()
+            val cache = CacheService(SimpleMeterRegistry())
+            cache.seed("groups", listOf(taken, moved))
+            cache.seed("schedule:${moved.id}:${moved.name}", schedule)
+            val store = MemoryStore(listOf(userId to state))
+            store.changed = chosen?.let { state.copy(group = it) }
+            service(store, telegram, cache, scheduleKnown = false).tick(moscow(9, 25))
+            assertEquals(expected, store.get(userId)?.group)
+            assertEquals(if (chosen == null) 1 else 0, sendCalls(telegram))
         }
     }
 

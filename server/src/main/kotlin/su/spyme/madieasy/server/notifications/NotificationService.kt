@@ -110,7 +110,7 @@ class NotificationService(
                 var schedule = if (reassigned) WeekSchedule(days = emptyList()) else madi.getSchedule(state.group.id)
                 if (schedule.days.isEmpty()) {
                     madi.getGroups().firstOrNull { it.name == state.group.name && it.id != state.group.id }?.let { fresh ->
-                        io { store.updateGroup(userId, state.group.id, fresh) }
+                        io { store.updateGroup(userId, state.group, fresh) }
                         state = state.copy(group = fresh)
                         schedule = madi.getSchedule(fresh.id)
                     }
