@@ -38,6 +38,10 @@ export function groupFromLink(groups, id, name) {
     return named.find(g => g.id === id) || named[0] || groups.find(g => g.id === id) || null;
 }
 
+// Справочник назвал не ту группу, которую просила ссылка: загруженное по ней – не про эту группу.
+export const linkMissed = (subject, found) =>
+    found.id !== subject.id || (!!subject.linkName && subject.linkName !== found.name);
+
 // Очные (api.groups(): {id,name}) + заочные имена → единый список выбора.
 export function mergeGroupChoices(fullTime, extramural) {
     const known = new Set(fullTime.map(g => g.name));

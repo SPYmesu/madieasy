@@ -11,7 +11,7 @@ import { rememberSubject } from './notes-pins.js';
 import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
-import { groupFromLink, loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
+import { groupFromLink, linkMissed, loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
 import { parseShareLink, findLinkedTeacher } from './share-link.js';
 import {
     platformName, isVkMobile, isAppWebView, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
@@ -420,8 +420,7 @@ function healPlaceholderGroup(fromUrl) {
             if (found.id !== subj.id || found.name !== subj.name) {
                 appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
             }
-            // Под id из ссылки – другая группа, и на экране её пары.
-            if (unnamed && found.id !== subj.id && ['/', '/schedule'].includes(parseHash().path)) navigate('#/schedule', { replace: true });
+            if (unnamed && linkMissed(subj, found) && ['/', '/schedule'].includes(parseHash().path)) navigate('#/schedule', { replace: true });
             return;
         }
         // Известную группу не сбрасываем: при сбое МАДИ список бывает неполным.

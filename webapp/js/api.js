@@ -60,8 +60,9 @@ export const api = {
     // Расписание и группы
     groups:          ()        => request('/api/groups'),
     // Группа – целиком: прежний id МАДИ отдаёт другой группе, и нынешний сервер находит по имени.
-    schedule:        ({ id, name }) => request(`/api/groups/${id}/schedule`, { query: { name } }),
-    exams:           ({ id, name }) => request(`/api/groups/${id}/exams`, { query: { name } }),
+    // linkName – имя из ссылки, пока его не проверил справочник.
+    schedule:        ({ id, name, linkName }) => request(`/api/groups/${id}/schedule`, { query: { name: linkName || name } }),
+    exams:           ({ id, name, linkName }) => request(`/api/groups/${id}/exams`, { query: { name: linkName || name } }),
     // selection — выбор учебного графика: по нему сервер пропускает праздники
     // и выгружает до конца теории.
     scheduleIcsUrl:  (gid, n, selection) => `/api/groups/${gid}/schedule.ics?` +

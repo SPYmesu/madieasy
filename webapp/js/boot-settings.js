@@ -53,7 +53,7 @@ function removeSubject(subject) {
 /** Субъект → очная группа {id,name} либо null (для производного атома). */
 function deriveGroup(subject) {
     return subject && subject.kind === 'group' && Number.isFinite(subject.id)
-        ? { id: subject.id, name: subject.name } : null;
+        ? { id: subject.id, name: subject.name, ...(subject.linkName && { linkName: subject.linkName }) } : null;
 }
 
 /** Читает сохранённые настройки в атомы `appState` и дальше сохраняет каждое изменение. */
