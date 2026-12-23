@@ -8,6 +8,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
@@ -256,18 +257,9 @@ class ScheduleViewModel(
             // следующий курс (year transition).
             _allGroups.value = repository.getCachedGroups().orEmpty()
 
-            // Новый id той же группы находится посреди её загрузки, а коллектор ниже до конца
-            // загрузки занят. Записи уже у нового id – без этого они пропали бы с экрана.
-            launch {
-                repository.selectedSubjectFlow().collect { subject ->
-                    val shown = _selectedSubject.value
-                    if (subject is ScheduleSubject.FullTimeGroup && shown is ScheduleSubject.FullTimeGroup &&
-                        shown.name == subject.name
-                    ) _selectedSubject.value = subject
-                }
-            }
-
-            repository.selectedSubjectFlow().collect { subject ->
+            // Latest: новый выбор не ждёт, пока догрузится прежний. Так же приходит и новый id той же
+            // группы, найденный посреди её загрузки.
+            repository.selectedSubjectFlow().collectLatest { subject ->
                 // Обновление прежнего субъекта не должно записать его пары поверх нового.
                 if (refreshJob?.isActive == true) {
                     refreshJob?.cancel()
@@ -298,6 +290,8 @@ class ScheduleViewModel(
         _teacherExams.value = emptyList()
         _staleSince.value = null
         subjectLoadedAt = null
+        // Прерванная загрузка прежнего субъекта флаг за собой не сняла.
+        _isLoading.value = false
         when (subject) {
             is ScheduleSubject.FullTimeGroup -> {
                 // То же имя – та же группа под новым id, её пары на экране верные.
