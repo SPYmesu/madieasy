@@ -18,6 +18,7 @@ const OWNERS_KEY = 'app.recordOwners';
 export const notesAtom = atom([]);
 export const pinsAtom  = atom([]);
 export const eventsAtom = atom([]);
+const LISTS = [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]];
 
 let booting = null;
 
@@ -27,8 +28,23 @@ export function bootNotesPins() {
         notesAtom.set(await store.getJson(NOTES_KEY, []) || []);
         pinsAtom.set(pruneOldPins(await store.getJson(PINS_KEY, []) || []));
         eventsAtom.set(await store.getJson(EVENTS_KEY, []) || []);
+        for (const [key, atom] of LISTS) store.watchJson(key, list => atom.set((list || []).map(renamed)));
         await renameOwners();
     })();
+}
+
+/**
+ * Правит список: на экране – сразу, в хранилище – поверх последней сохранённой версии, иначе
+ * пропала бы запись, сделанная в другой вкладке.
+ */
+function edit(key, atom, change) {
+    atom.set(change(atom.get() || []));
+    return store.updateJson(key, saved => {
+        // Копии на устройстве нет – остаётся то, что на экране.
+        const list = saved ? change(saved.map(renamed)) : atom.get();
+        if (JSON.stringify(list) !== JSON.stringify(atom.get())) atom.set(list);
+        return list;
+    });
 }
 
 /**
@@ -72,12 +88,9 @@ export function rememberSubject(subject) {
 async function renameOwners() {
     // Сначала все атомы, потом запись: экран не ждёт облака.
     const saves = [];
-    for (const [key, atom] of [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]]) {
-        const before = atom.get() || [];
-        const list = before.map(renamed);
-        if (list.every((x, i) => x.owner === before[i].owner)) continue;
-        atom.set(list);
-        saves.push(store.setJson(key, list));
+    for (const [key, atom] of LISTS) {
+        if ((atom.get() || []).every(x => ownerNow(x.owner) === x.owner)) continue;
+        saves.push(edit(key, atom, list => list.map(renamed)));
     }
     await Promise.all(saves);
 }
@@ -87,24 +100,19 @@ async function renameOwners() {
 const sameSlot = (a, b) => (a.owner || '') === (b.owner || '') && a.subject === b.subject
     && a.dayOfWeek === b.dayOfWeek && (a.date || '') === (b.date || '');
 
-async function setNotes(list) {
-    notesAtom.set(list);
-    await store.setJson(NOTES_KEY, list);
-}
-
 /** Кладёт `note` вместо `replacing` (её могли перевести из «каждую неделю» в разовую). */
 export async function saveNote(note, replacing) {
     await bootNotesPins();
     const saved = renamed(note);
     const old = replacing && renamed(replacing);
-    const list = (notesAtom.get() || []).filter(n => !sameSlot(n, saved) && !(old && sameSlot(n, old)));
-    await setNotes([...list, saved]);
+    await edit(NOTES_KEY, notesAtom,
+        list => [...list.filter(n => !sameSlot(n, saved) && !(old && sameSlot(n, old))), saved]);
 }
 
 export async function deleteNote(note) {
     await bootNotesPins();
     const old = renamed(note);
-    await setNotes((notesAtom.get() || []).filter(n => !sameSlot(n, old)));
+    await edit(NOTES_KEY, notesAtom, list => list.filter(n => !sameSlot(n, old)));
 }
 
 /** Заметка к паре в день `date` — зеркало `noteFor`: разовая важнее еженедельной. */
@@ -132,20 +140,15 @@ export function eventStartMinutes(event) {
     return +m[1] * 60 + +m[2];
 }
 
-async function setEvents(list) {
-    eventsAtom.set(list);
-    await store.setJson(EVENTS_KEY, list);
-}
-
 /** Новое событие или правка прежнего с тем же `id`. */
 export async function saveEvent(event) {
     await bootNotesPins();
-    await setEvents([...(eventsAtom.get() || []).filter(e => e.id !== event.id), renamed(event)]);
+    await edit(EVENTS_KEY, eventsAtom, list => [...list.filter(e => e.id !== event.id), renamed(event)]);
 }
 
 export async function deleteEvent(event) {
     await bootNotesPins();
-    await setEvents((eventsAtom.get() || []).filter(e => e.id !== event.id));
+    await edit(EVENTS_KEY, eventsAtom, list => list.filter(e => e.id !== event.id));
 }
 
 // Пин принадлежит расписанию, как заметка (`noteOwner`): иначе после смены
@@ -164,21 +167,16 @@ export function pinsFor(owner) {
 export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner }) {
     await bootNotesPins();
     const pin = renamed({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner });
-    const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, pin.owner));
-    list.push(pin);
-    const pruned = pruneOldPins(list);
-    pinsAtom.set(pruned);
-    await store.setJson(PINS_KEY, pruned);
+    await edit(PINS_KEY, pinsAtom, list => pruneOldPins(
+        [...list.filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, pin.owner)), pin]));
 }
 
 export async function unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, openedFor) {
     await bootNotesPins();
     const owner = ownerNow(openedFor);
     // Вместе с прежними пинами слота на недели того же типа: иначе следующий из них сразу его займёт.
-    const list = (pinsAtom.get() || []).filter(p => !(p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === timeSlot
-        && (p.owner || '') === owner && ((p.weekStartEpochDays - weekStartEpochDays) / 7) % 2 === 0));
-    pinsAtom.set(list);
-    await store.setJson(PINS_KEY, list);
+    await edit(PINS_KEY, pinsAtom, list => list.filter(p => !(p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === timeSlot
+        && (p.owner || '') === owner && ((p.weekStartEpochDays - weekStartEpochDays) / 7) % 2 === 0)));
 }
 
 function pruneOldPins(pins) {

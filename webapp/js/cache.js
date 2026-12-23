@@ -513,6 +513,24 @@ export const store = {
     },
 
     /**
+     * Правит значение setJson: `change` получает последнее сохранённое на устройстве, в том числе
+     * другой вкладкой, и возвращает новое. undefined – копии здесь нет.
+     */
+    updateJson(key, change) {
+        return put(key, doc => JSON.stringify(change(parseDoc(doc))) ?? 'null', true);
+    },
+
+    /** Зовёт `onValue`, когда значение setJson записала другая вкладка. */
+    watchJson(key, onValue) {
+        globalThis.addEventListener?.('storage', async e => {
+            // Короткий документ меняет только `.0`, длинный – только заголовок.
+            if (e.key !== `${scope}${key}.0` && e.key !== `${scope}${key}.n`) return;
+            const value = await this.localJson(key);
+            if (value !== undefined) onValue(value);
+        });
+    },
+
+    /**
      * Считает занятость облачного хранилища: общее количество ключей и
      * суммарный размер в байтах. Best-effort — если что-то пошло не
      * так, возвращает `null`. Нужно, чтобы заранее предупредить

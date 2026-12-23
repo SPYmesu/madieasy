@@ -166,3 +166,46 @@ test('прежний ключ негде запомнить – в этой се
     });
     assert.deepEqual(ownersOf(m), Array(3).fill(['g:1бИТС1']));
 });
+
+test('две вкладки: записи обеих сохраняются, удалённое в одной не возвращает другая', async () => {
+    local.clear();
+    const note = (subject) => ({ owner: 'g:1бИТС1', subject, dayOfWeek: 1, date: '', text: subject });
+    const event = (id) => ({ owner: 'g:1бИТС1', id, date: '2026-12-23', time: '10:00', text: 'x' });
+    const slot = (timeSlot) => ({ weekStartEpochDays: 100_000, dayOfWeekIso: 1, timeSlot, pinnedSubject: 'A', owner: 'g:1бИТС1' });
+    const [a, b] = [await start(), await start()];
+    await Promise.all([a.bootNotesPins(), b.bootNotesPins()]);
+    await a.saveNote(note('A'));
+    await b.saveNote(note('B'));
+    await a.saveEvent(event(1));
+    await b.saveEvent(event(2));
+    await a.pinLesson(slot('10:00'));
+    await b.pinLesson(slot('12:00'));
+
+    const seen = async () => {
+        const m = await start();
+        await m.bootNotesPins();
+        return [m.notesAtom.get().map(n => n.subject), m.eventsAtom.get().map(e => e.id), m.pinsAtom.get().map(p => p.timeSlot)];
+    };
+    assert.deepEqual(await seen(), [['A', 'B'], [1, 2], ['10:00', '12:00']]);
+
+    // Вкладка b помнит и то, что a сейчас удалит.
+    await a.deleteNote(note('B'));
+    await a.deleteEvent(event(2));
+    await a.unpinLesson(100_000, 1, '12:00', 'g:1бИТС1');
+    await b.saveNote(note('C'));
+    await b.saveEvent(event(3));
+    await b.pinLesson(slot('14:00'));
+    assert.deepEqual(await seen(), [['A', 'C'], [1, 3], ['10:00', '14:00']]);
+});
+
+test('открытая вкладка показывает записанное в другой', async () => {
+    local.clear();
+    const listeners = [];
+    globalThis.addEventListener = (type, fn) => { if (type === 'storage') listeners.push(fn); };
+    const [a, b] = [await start(), await start()];
+    await a.bootNotesPins();
+    delete globalThis.addEventListener;
+    await b.saveNote({ owner: 'g:1бИТС1', subject: 'B', dayOfWeek: 1, date: '', text: 'b' });
+    await Promise.all(listeners.map(fn => fn({ key: 'app.lessonNotes.0' })));
+    assert.deepEqual(a.notesAtom.get().map(n => n.subject), ['B']);
+});
