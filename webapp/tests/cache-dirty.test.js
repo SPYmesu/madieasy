@@ -9,6 +9,9 @@ let local = new Map();
 let writesLeft = Infinity;
 const refuse = () => cloudFails || writesLeft-- <= 0;
 globalThis.location = { search: '' };
+// В новых Node есть настоящий Web Locks: тесты вмешиваются в операцию посередине, и вкладки ждали бы
+// друг друга. С блокировкой – только внутри withLocks.
+Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
 globalThis.localStorage = {
     getItem: (k) => local.get(k) ?? null,
     setItem: (k, v) => { local.set(k, String(v)); },
@@ -423,11 +426,8 @@ function fakeLocks() {
 }
 
 async function withLocks(run) {
-    const old = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-    Object.defineProperty(globalThis, 'navigator', { value: { locks: fakeLocks() }, configurable: true });
-    try { await run(); } finally {
-        if (old) Object.defineProperty(globalThis, 'navigator', old); else delete globalThis.navigator;
-    }
+    navigator.locks = fakeLocks();
+    try { await run(); } finally { delete navigator.locks; }
 }
 
 test('вкладка сохранила новее, пока другая читала облако, – зеркало не откатывается, офлайн-правка доходит', () => withLocks(async () => {
