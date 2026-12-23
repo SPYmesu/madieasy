@@ -9,7 +9,8 @@ const STORE_KEYS = {
 };
 
 // Выбор на этом устройстве удаляли: переносить его с прежней модели больше нельзя.
-// { subject, id } – удаление ещё не закончено, этот выбор старт не показывает; true – закончено.
+// { subject, id, picked } – удаление `subject` ещё не закончено, старт вместо него показывает
+// выбранное после (`picked`) или ничего; true – закончено.
 const REMOVED_KEY = 'app.subjectRemoved';
 
 /** Пометка `id` отработала, когда `write` легла. Чужую, поставленную позже, не трогает. */
@@ -69,7 +70,7 @@ export async function bootSettings(appState) {
     let subject = saved;
     // Удаление прервали. Выбор тот же – не показываем, но и не удаляем: в облаке к этому мигу
     // мог появиться новый, с другого устройства. Другой выбор сделан уже после удаления.
-    if (subject && removed?.subject && JSON.stringify(subject) === JSON.stringify(removed.subject)) subject = null;
+    if (subject && removed?.subject && JSON.stringify(subject) === JSON.stringify(removed.subject)) subject = removed.picked ?? null;
     // Выбор удалён на этом устройстве – мигрировать нечего, и ждать облако незачем.
     if (!subject && !subjectRemoved) {
         // Параллельно: по очереди медленное облако не уложилось бы в срок старта.
@@ -104,8 +105,11 @@ export async function bootSettings(appState) {
     });
     onChange(appState.selectedSubject, (v, previous) => {
         if (v) {
-            // Новый выбор, хоть бы и тот же самый, отменяет незаконченное удаление, когда записан.
-            finishRemoval(store.getMark(REMOVED_KEY)?.id, store.setJson(STORE_KEYS.selectedSubject, v));
+            // Новый выбор, хоть бы и тот же самый, отменяет незаконченное удаление. В пометку – сразу:
+            // закроют страницу, пока он пишется, и старт иначе не отличил бы его от удалённого.
+            const mark = store.getMark(REMOVED_KEY);
+            if (mark?.id) store.setMark(REMOVED_KEY, { ...mark, picked: v });
+            finishRemoval(mark?.id, store.setJson(STORE_KEYS.selectedSubject, v));
         } else removeSubject(previous);
         // Держим производный атom в синхроне.
         appState.selectedGroup.set(deriveGroup(v));
