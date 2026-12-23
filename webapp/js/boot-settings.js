@@ -121,12 +121,15 @@ export async function bootSettings(appState) {
     const fromStore = new WeakSet();
     // Сохраняем в store на каждое изменение. Подписка отдаёт и текущее, только что
     // прочитанное значение: записать его значило бы затереть облако копией с устройства.
+    // Что меняли после старта, опоздавший ответ не трогает – даже если вернули как было.
+    const touched = new Set();
     const onChange = (atom, save) => {
         let last = atom.get();
         atom.subscribe(v => {
             if (v === last) return;
             const previous = last;
             last = v;
+            touched.add(atom);
             if (!fromStore.has(v)) save(v, previous);
         });
     };
@@ -153,14 +156,13 @@ export async function bootSettings(appState) {
         [STORE_KEYS.selectedSubject]: appState.selectedSubject,
     };
     for (const { key, fromCloud } of late) {
-        const shown = atoms[key].get();
         fromCloud.then(v => {
-            if (atoms[key].get() !== shown) return;
+            if (touched.has(atoms[key])) return;
             if (key === STORE_KEYS.selectedSubject) {
                 settleRemoval(v);
                 if (isRemoved(v)) return;
             }
-            if (v == null || JSON.stringify(v) === JSON.stringify(shown)) return;
+            if (v == null || JSON.stringify(v) === JSON.stringify(atoms[key].get())) return;
             fromStore.add(v);
             atoms[key].set(v);
         }).catch(() => {});

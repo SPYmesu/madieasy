@@ -308,6 +308,21 @@ test('облако опоздало после прерванного удале
     }
 });
 
+test('выбор сделали и сбросили до ответа облака: ответ его не возвращает', async () => {
+    await removedOffline('touched');
+    await store.setJson('app.settings', { language: 'ru' });
+    await store.setJson('app.customColors', { a: 1 });
+    cloudData.set('app.selectedSubject.0', JSON.stringify({ kind: 'group', id: 2, name: '2бИТС1' }));
+    const state = newState();
+    const boot = lateBoot(state);
+    await new Promise(done => setTimeout(done, 200));
+    assert.equal(state.selectedSubject.get(), null);
+    state.selectedSubject.set({ ...group });
+    state.selectedSubject.set(null);
+    await boot;
+    assert.equal(state.selectedSubject.get(), null);
+});
+
 test('выбор удалён офлайн, облако медленное: старт укладывается в свой срок', async () => {
     await removedOffline('slow');
     delay = () => 1400;
