@@ -19,7 +19,7 @@ export const notesAtom = atom([]);
 export const pinsAtom  = atom([]);
 export const eventsAtom = atom([]);
 const LISTS = [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]];
-// Правки, которые ещё не записались: ключ → [Map: запись → { before, after }]. Следующая запись начинает с них.
+// Правки, которых нет в копии на устройстве: ключ → [Map: запись → { before, after }]. Следующая запись начинает с них.
 const unsaved = new Map(LISTS.map(([key]) => [key, []]));
 
 let booting = null;
@@ -42,9 +42,8 @@ function withUnsaved(key, saved) {
     for (const edits of unsaved.get(key)) {
         for (const [id, { before, after }] of edits) {
             // Запись с тех пор сменили, хоть бы и в другой вкладке, – та правка новее.
-            if (JSON.stringify(list.find(x => recordId(x) === id)) !== JSON.stringify(before)) continue;
-            list = list.filter(x => recordId(x) !== id);
-            if (after) list.push(after);
+            if (JSON.stringify(list.filter(x => recordId(x) === id)) !== JSON.stringify(before)) continue;
+            list = [...list.filter(x => recordId(x) !== id), ...after];
         }
     }
     return list;
@@ -54,13 +53,12 @@ function withUnsaved(key, saved) {
 const recordId = x => JSON.stringify(x.id !== undefined ? [x.id]
     : [x.owner || '', x.subject, x.dayOfWeek, x.date || '', x.weekStartEpochDays, x.dayOfWeekIso, x.timeSlot]);
 
-/** Какие записи и как изменились между списками. */
+/** Какие записи и как изменились между списками. На одном месте их бывает и несколько: сошлись прежние владельцы. */
 function changes(before, after) {
     const edits = new Map();
-    const was = new Map(before.map(x => [recordId(x), x]));
-    const now = new Map(after.map(x => [recordId(x), x]));
-    for (const id of new Set([...was.keys(), ...now.keys()])) {
-        if (JSON.stringify(was.get(id)) !== JSON.stringify(now.get(id))) edits.set(id, { before: was.get(id), after: now.get(id) });
+    for (const id of new Set([...before, ...after].map(recordId))) {
+        const [was, now] = [before, after].map(list => list.filter(x => recordId(x) === id));
+        if (JSON.stringify(was) !== JSON.stringify(now)) edits.set(id, { before: was, after: now });
     }
     return edits;
 }
@@ -73,6 +71,7 @@ async function edit(key, atom, change) {
     const shown = atom.get() || [];
     atom.set(change(shown));
     let applied = [];
+    const forget = () => unsaved.set(key, unsaved.get(key).filter(edits => !applied.includes(edits)));
     const stored = await store.updateJson(key, saved => {
         // Копии на устройстве нет – остаётся то, что на экране.
         const base = saved ? withUnsaved(key, saved) : shown;
@@ -82,8 +81,9 @@ async function edit(key, atom, change) {
         unsaved.set(key, applied);
         if (JSON.stringify(list) !== JSON.stringify(atom.get())) atom.set(list);
         return list;
-    });
-    if (stored !== false) unsaved.set(key, unsaved.get(key).filter(edits => !applied.includes(edits)));
+    // Легла на устройство – дальше решает его копия: повтор вернул бы удалённое другой вкладкой.
+    }, placed => { if (placed) forget(); });
+    if (stored !== false) forget();
 }
 
 /**

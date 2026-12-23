@@ -267,3 +267,14 @@ test('незаписанная правка не перебивает более
     await m.saveNote(note('Y', 'y'));
     assert.deepEqual(texts(m), ['v2', 'y']);
 });
+
+test('две записи на одном месте: незаписанное удаление всё равно применяется', async () => {
+    local.clear();
+    const at = (text) => ({ owner: 'g:1бИТС1', subject: 'X', dayOfWeek: 1, date: '', text });
+    put('app.lessonNotes', [at('из пустого владельца'), at('из id')]);
+    const m = await start();
+    await m.bootNotesPins();
+    await full(/^app\.lessonNotes/, () => m.deleteNote(at('')));
+    await m.saveNote({ ...at('y'), subject: 'Y' });
+    assert.deepEqual(m.notesAtom.get().map(n => n.text), ['y']);
+});

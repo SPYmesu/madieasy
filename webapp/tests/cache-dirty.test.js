@@ -771,3 +771,22 @@ test('две быстрые правки заметок: первая не по�
     assert.deepEqual(seen(), ['A', 'C', 'D']);
     assert.deepEqual(JSON.parse(cloudData.get('app.lessonNotes.0')).map(n => n.subject), ['A', 'C', 'D']);
 });
+
+test('заметка ещё едет в облако, а другая вкладка её удалила – она не возвращается', async () => {
+    const { saveNote, notesAtom } = await import('../js/notes-pins.js');
+    const note = (subject) => ({ owner: 'g:1бИТС1', subject, dayOfWeek: 2, date: '', text: subject });
+    const seen = () => notesAtom.get().filter(n => n.dayOfWeek === 2).map(n => n.subject);
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { setItem } = cs;
+    cs.setItem = (...args) => setTimeout(() => setItem(...args), 40);
+    try {
+        const saving = saveNote(note('X'));
+        await tick();
+        // Правка другой вкладки: её отметка и копия без X.
+        const other = (await session('tab-del')).store;
+        const removing = other.updateJson('app.lessonNotes', list => list.filter(n => n.subject !== 'X'));
+        await tick();
+        await Promise.all([saveNote(note('Y')), saving, removing]);
+    } finally { cs.setItem = setItem; }
+    assert.deepEqual(seen(), ['Y']);
+});

@@ -279,10 +279,15 @@ const brief = (key, fn) => queued(`${key}#`, fn);
 /**
  * Запись документа: сразу в зеркало с отметкой, потом в облако, и отметка снимается. Зеркало не ждёт
  * очереди к облаку: страницу закроют, пока медленное отвечает, – правку дошлёт следующий запуск.
- * `make(local)` получает последнюю сохранённую на устройстве версию. false – никуда не легла.
+ * `make(local)` получает последнюю сохранённую на устройстве версию. `onStaged(placed)` – легла ли
+ * новая на устройство, ещё до облака. false – никуда не легла.
  */
-async function put(key, make, json) {
-    const { doc, print, placed, before } = await brief(key, () => stage(key, make, json));
+async function put(key, make, json, onStaged) {
+    const { doc, print, placed, before } = await brief(key, async () => {
+        const staged = await stage(key, make, json);
+        onStaged?.(staged.placed);
+        return staged;
+    });
     if (!hasCloud || cloud == null) return placed;
     return queued(key, () => deliver(key, doc, print, json, placed, before));
 }
@@ -514,10 +519,10 @@ export const store = {
 
     /**
      * Правит значение setJson: `change` получает последнее сохранённое на устройстве, в том числе
-     * другой вкладкой, и возвращает новое. undefined – копии здесь нет.
+     * другой вкладкой, и возвращает новое. undefined – копии здесь нет. `onStaged` – как у `put`.
      */
-    updateJson(key, change) {
-        return put(key, doc => JSON.stringify(change(parseDoc(doc))) ?? 'null', true);
+    updateJson(key, change, onStaged) {
+        return put(key, doc => JSON.stringify(change(parseDoc(doc))) ?? 'null', true, onStaged);
     },
 
     /** Зовёт `onValue`, когда значение setJson записала другая вкладка. */
