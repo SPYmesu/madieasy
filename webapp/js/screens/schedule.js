@@ -28,6 +28,7 @@ import { event as analyticsEvent } from '../analytics.js';
 import { winterEnabled, attachSnow, garlandEl } from '../winter.js';
 import {
     loadZaochLessons, ZAOCH_GROUP_SECTIONS, ZAOCH_TEACHER_SECTIONS,
+    groupFromLink,
 } from '../subject.js';
 
 // Группа, под которую собраны кэши календаря и учебного плана. План и
@@ -1005,8 +1006,15 @@ export async function renderSchedule() {
 
     /** Имя группы из ссылки по справочнику, чужой – и календарь. */
     function applyLinkName(groups) {
-        const found = !disposed && (groups || []).find(g => g.id === subject.id);
+        const found = !disposed && groupFromLink(groups || [], subject.id, subject.linkName);
         if (!found?.name) return;
+        // Под id из ссылки – другая группа, и на экране её пары: открываем заново.
+        if (found.id !== subject.id) {
+            if (appState.selectedSubject.get() !== subject) return;
+            appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
+            navigate('#/schedule', { replace: true });
+            return;
+        }
         if (unnamed()) {
             // Свою могла уже назвать проверка при старте (main.js).
             if (!viewOnly && appState.selectedSubject.get() === subject) {

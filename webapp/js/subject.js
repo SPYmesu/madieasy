@@ -31,6 +31,13 @@ export function normalizeTeacherKey(name) {
     return surname + '|' + initials;
 }
 
+// Группа из ссылки по справочнику: сначала по имени – id в старой ссылке мог достаться другой группе.
+// Имени в справочнике нет – верим id.
+export function groupFromLink(groups, id, name) {
+    const named = groups.filter(g => g.name === name);
+    return named.find(g => g.id === id) || named[0] || groups.find(g => g.id === id) || null;
+}
+
 // Очные (api.groups(): {id,name}) + заочные имена → единый список выбора.
 export function mergeGroupChoices(fullTime, extramural) {
     const known = new Set(fullTime.map(g => g.name));

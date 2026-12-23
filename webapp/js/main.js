@@ -11,7 +11,7 @@ import { rememberSubject } from './notes-pins.js';
 import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
-import { loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
+import { groupFromLink, loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
 import { parseShareLink, findLinkedTeacher } from './share-link.js';
 import {
     platformName, isVkMobile, isAppWebView, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
@@ -258,9 +258,10 @@ async function main() {
     // Явно, до смены выбора: подписка отдаёт текущее значение только в микрозадаче.
     rememberSubject(chosen);
     appState.selectedSubject.subscribe(s => rememberSubject(s));
-    if (groupFromUrl && !(chosen?.kind === 'group' && chosen.name === groupName)) {
-        appState.selectedSubject.set({ kind: 'group', id: groupId, name: '#' + groupId });
-    }
+    // Справочник – параллельно с пробой навигации: экраны сразу открываются с нужной группой.
+    const linkedGroup = groupFromUrl && !(chosen?.kind === 'group' && chosen.name === groupName)
+        ? withTimeout('linkedGroup', 3000, api.groups()).then(all => groupFromLink(all, groupId, groupName)).catch(() => null)
+        : undefined;
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
     // аудиторий, экран /nav), когда backend отдал каталог корпусов.
@@ -268,6 +269,12 @@ async function main() {
     const navTo = shared?.kind === 'nav' ? shared.to : legacy.get('to');
     appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
     if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
+    if (linkedGroup) {
+        const found = await linkedGroup;
+        appState.selectedSubject.set(found
+            ? { kind: 'group', id: found.id, name: found.name }
+            : { kind: 'group', id: groupId, name: '#' + groupId, linkName: groupName });
+    }
     // Навигация не ответила: маршрут короткой ссылки – в `?from=&to=`, как у старых ссылок,
     // чтобы перезагрузка его открыла (путь `/link/…` уже снят).
     if (shared?.kind === 'nav' && !appState.navAvailable.get()) {
@@ -407,12 +414,14 @@ function healPlaceholderGroup(fromUrl) {
         if (appState.selectedSubject.get() !== subj) return;
         // Имя известно – группа та, что под ним: её id мог смениться и достаться другой.
         const unnamed = subj.name.startsWith('#');
-        const same = groups.filter(g => (unnamed ? g.id === subj.id : g.name === subj.name));
-        const found = same.find(g => g.id === subj.id) || same[0];
+        const same = groups.filter(g => g.name === subj.name);
+        const found = unnamed ? groupFromLink(groups, subj.id, subj.linkName) : same.find(g => g.id === subj.id) || same[0];
         if (found?.name) {
             if (found.id !== subj.id || found.name !== subj.name) {
                 appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
             }
+            // Под id из ссылки – другая группа, и на экране её пары.
+            if (unnamed && found.id !== subj.id && ['/', '/schedule'].includes(parseHash().path)) navigate('#/schedule', { replace: true });
             return;
         }
         // Известную группу не сбрасываем: при сбое МАДИ список бывает неполным.
