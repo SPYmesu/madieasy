@@ -171,27 +171,48 @@ test('тот же выбор, сделанный заново после уда�
     assert.deepEqual(next.selectedSubject.get(), group);
 });
 
+/** Старт, который не дождался облака и взял копию с устройства; возвращается, когда ответ пришёл. */
+async function lateBoot(state) {
+    delay = () => 300;
+    const timers = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...a) => timers(fn, ms === 4000 ? 50 : ms, ...a);
+    try { await bootSettings(state); } finally { globalThis.setTimeout = timers; }
+    await new Promise(done => setTimeout(done, 4000));
+    delay = () => 0;
+}
+
 test('опоздавший ответ облака применяется, но обратно не пишется', async () => {
     reset();
     await store.setJson('app.settings', { language: 'ru' });
     // Копия на устройстве старее облака.
     cloudData.set('app.settings.0', JSON.stringify({ language: 'en' }));
-    delay = () => 1400;
     const cs = globalThis.window.Telegram.WebApp.CloudStorage;
     const { setItem } = cs;
     const written = [];
     cs.setItem = (k, v, cb) => { written.push(k); setItem(k, v, cb); };
     const state = newState();
-    const timers = globalThis.setTimeout;
-    try {
-        // Срок старта наступает раньше ответа.
-        globalThis.setTimeout = (fn, ms, ...a) => timers(fn, ms === 4000 ? 100 : ms, ...a);
-        await bootSettings(state);
-        globalThis.setTimeout = timers;
-        await new Promise(done => setTimeout(done, 3000));
-    } finally { globalThis.setTimeout = timers; cs.setItem = setItem; delay = () => 0; }
+    try { await lateBoot(state); } finally { cs.setItem = setItem; }
     assert.deepEqual(state.settings.get(), { language: 'en' });
     assert.deepEqual(written.filter(k => k.startsWith('app.settings')), []);
+});
+
+test('облако опоздало после прерванного удаления: свой выбор записан, чужой новый – показан', async () => {
+    const picked = { kind: 'group', id: 3, name: '3бИТС1' };
+    const other = { kind: 'group', id: 2, name: '2бИТС1' };
+    for (const [inCloud, expected] of [[group, picked], [other, other]]) {
+        await interruptedRemoval();
+        // Копии настроек и цветов на устройстве: иначе старт ждал бы облако ради них.
+        await store.setJson('app.settings', { language: 'ru' });
+        await store.setJson('app.customColors', { a: 1 });
+        local.set('app.subjectRemoved', JSON.stringify({ ...JSON.parse(local.get('app.subjectRemoved')), picked }));
+        cloudData.set('app.selectedSubject.0', JSON.stringify(inCloud));
+        const state = newState();
+        await lateBoot(state);
+        assert.deepEqual(state.selectedSubject.get(), expected);
+        assert.deepEqual(state.selectedGroup.get(), { id: expected.id, name: expected.name });
+        assert.deepEqual(JSON.parse(cloudData.get('app.selectedSubject.0')), expected);
+        assert.equal(local.get('app.subjectRemoved'), 'true');
+    }
 });
 
 test('выбор удалён офлайн, облако медленное: старт укладывается в свой срок', async () => {

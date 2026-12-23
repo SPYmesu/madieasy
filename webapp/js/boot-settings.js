@@ -62,7 +62,7 @@ export async function bootSettings(appState) {
             new Promise(done => setTimeout(async () => {
                 const local = await store.localJson(key);
                 if (local === undefined) return;
-                late.push({ key, local, fromCloud });
+                late.push({ key, fromCloud });
                 done(local);
             }, 4000)),
         ]);
@@ -81,14 +81,16 @@ export async function bootSettings(appState) {
     let subject = saved;
     // Удаление прервали. Выбор тот же – не показываем, но и не удаляем: в облаке к этому мигу
     // мог появиться новый, с другого устройства. Другой выбор сделан уже после удаления.
-    if (subject && removed?.subject && JSON.stringify(subject) === JSON.stringify(removed.subject)) {
-        subject = removed.picked ?? null;
-        // Записать его тогда не успели. Облако ещё не ответило – там может быть выбор новее, не пишем.
-        if (subject && !late.some(l => l.key === STORE_KEYS.selectedSubject)) saveSubject(subject, removed);
-    } else if (subject && removed?.subject && !late.some(l => l.key === STORE_KEYS.selectedSubject)) {
-        // В облаке другой выбор, значит, удаление или замена состоялись.
-        store.setMark(REMOVED_KEY, true);
-    }
+    const isRemoved = v => v != null && removed?.subject && JSON.stringify(v) === JSON.stringify(removed.subject);
+    // `stored` – что лежит в хранилище на самом деле, а не копия, взятая вместо медленного облака.
+    const settleRemoval = stored => {
+        if (!removed?.id || stored == null) return;
+        if (!isRemoved(stored)) store.setMark(REMOVED_KEY, true);
+        // Выбранное после удаления записать тогда не успели.
+        else if (removed.picked) saveSubject(removed.picked, removed);
+    };
+    if (isRemoved(subject)) subject = removed.picked ?? null;
+    if (!late.some(l => l.key === STORE_KEYS.selectedSubject)) settleRemoval(saved);
     // Выбор удалён на этом устройстве – мигрировать нечего, и ждать облако незачем.
     if (!subject && !subjectRemoved) {
         // Параллельно: по очереди медленное облако не уложилось бы в срок старта.
@@ -140,9 +142,15 @@ export async function bootSettings(appState) {
         [STORE_KEYS.customColors]: appState.customColors,
         [STORE_KEYS.selectedSubject]: appState.selectedSubject,
     };
-    for (const { key, local, fromCloud } of late) {
+    for (const { key, fromCloud } of late) {
+        const shown = atoms[key].get();
         fromCloud.then(v => {
-            if (v == null || atoms[key].get() !== local || JSON.stringify(v) === JSON.stringify(local)) return;
+            if (v == null || atoms[key].get() !== shown) return;
+            if (key === STORE_KEYS.selectedSubject) {
+                settleRemoval(v);
+                if (isRemoved(v)) return;
+            }
+            if (JSON.stringify(v) === JSON.stringify(shown)) return;
             fromStore.add(v);
             atoms[key].set(v);
         }).catch(() => {});
