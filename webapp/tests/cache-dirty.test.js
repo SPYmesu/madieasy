@@ -16,6 +16,8 @@ globalThis.localStorage = {
     getItem: (k) => local.get(k) ?? null,
     setItem: (k, v) => { local.set(k, String(v)); },
     removeItem: (k) => { local.delete(k); },
+    get length() { return local.size; },
+    key: (i) => [...local.keys()][i] ?? null,
 };
 globalThis.window = {
     Telegram: {
@@ -339,7 +341,7 @@ test('отметка о досылке не поместилась – запи�
     await (await session('nomark1')).store.setJson('nomark', { v: 'a' });
     cloudFails = true;
     const { setItem } = globalThis.localStorage;
-    globalThis.localStorage.setItem = (k, v) => { if (k === 'app.cloudDirty') throw new Error('quota'); setItem(k, v); };
+    globalThis.localStorage.setItem = (k, v) => { if (k === 'app.cloudDirty.nomark') throw new Error('quota'); setItem(k, v); };
     assert.equal(await (await session('nomark2')).store.setJson('nomark', { v: 'b' }), false);
     globalThis.localStorage.setItem = setItem;
     assert.equal(local.get('nomark.0'), JSON.stringify({ v: 'a' }));
@@ -400,12 +402,12 @@ test('победило облако, а другая вкладка тем вр�
     // Заголовок – последняя запись зеркала.
     globalThis.localStorage.setItem = (k, v) => {
         setItem(k, v);
-        if (k === 'beaten.n') setItem('app.cloudDirty', JSON.stringify({ beaten: theirs }));
+        if (k === 'beaten.n') setItem('app.cloudDirty.beaten', JSON.stringify(theirs));
     };
     await (await session('beaten3')).store.flushDirty();
     globalThis.localStorage.setItem = setItem;
     assert.equal(local.get('beaten.0'), JSON.stringify({ v: 'remote' }));
-    assert.deepEqual(JSON.parse(local.get('app.cloudDirty')).beaten, theirs);
+    assert.deepEqual(JSON.parse(local.get('app.cloudDirty.beaten')), theirs);
     local = new Map();
 });
 
@@ -471,11 +473,11 @@ test('сохранение не снимает отметку, которую д
     const theirs = { bases: ['z'], json: true, doc: 'z' };
     const cs = globalThis.window.Telegram.WebApp.CloudStorage;
     const { setItem } = cs;
-    cs.setItem = (k, v, cb) => { local.set('app.cloudDirty', JSON.stringify({ saving: theirs })); setItem(k, v, cb); };
+    cs.setItem = (k, v, cb) => { local.set('app.cloudDirty.saving', JSON.stringify(theirs)); setItem(k, v, cb); };
     await store.setJson('saving', { v: 1 });
     cs.setItem = setItem;
     // Записанная сейчас версия – не чужая: правка другой вкладки дошлётся поверх неё.
-    assert.deepEqual(JSON.parse(local.get('app.cloudDirty')).saving, { ...theirs, bases: ['z', '7:' + print7('{"v":1}')] });
+    assert.deepEqual(JSON.parse(local.get('app.cloudDirty.saving')), { ...theirs, bases: ['z', '7:' + print7('{"v":1}')] });
     local = new Map();
 });
 
@@ -734,7 +736,7 @@ test('правка во время медленного чтения облак�
     assert.deepEqual(await reading, { v: 'new' });
     assert.equal(await saving, true);
     assert.equal(cloudData.get('slowread.0'), JSON.stringify({ v: 'new' }));
-    assert.equal('slowread' in JSON.parse(local.get('app.cloudDirty')), false);
+    assert.equal(local.has('app.cloudDirty.slowread'), false);
 });
 
 test('облако приняло, а на устройстве не поместилось – старой копии не остаётся', async () => {
@@ -789,4 +791,24 @@ test('заметка ещё едет в облако, а другая вклад
         await Promise.all([saveNote(note('Y')), saving, removing]);
     } finally { cs.setItem = setItem; }
     assert.deepEqual(seen(), ['Y']);
+});
+
+test('две вкладки пишут без облака разные документы – доходят оба', async () => {
+    cloudData.clear();
+    local = new Map();
+    cloudFails = true;
+    await (await session('pair1')).store.setJson('second', [2]);
+    // Вторая вкладка записала своё, когда первая уже решила, что класть в отметку.
+    const theirs = [...local];
+    local.clear();
+    const { setItem } = globalThis.localStorage;
+    globalThis.localStorage.setItem = (k, v) => {
+        if (k.startsWith('app.cloudDirty')) for (const [x, y] of theirs.splice(0)) setItem(x, y);
+        setItem(k, v);
+    };
+    await (await session('pair2')).store.setJson('first', [1]);
+    globalThis.localStorage.setItem = setItem;
+    cloudFails = false;
+    await (await session('pair3')).store.flushDirty();
+    assert.deepEqual([cloudData.get('first.0'), cloudData.get('second.0')], ['[1]', '[2]']);
 });
