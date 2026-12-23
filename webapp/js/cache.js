@@ -23,7 +23,7 @@
  * через JSON, а не отдельные «заведомо большие» ключи.
  */
 
-import { hasCloud, cloud, userId } from './platform.js';
+import { hasCloud, cloud, userId, platformName } from './platform.js';
 
 /** Кэши, которые читают несколько экранов. */
 export const CACHE_KEYS = {
@@ -49,15 +49,16 @@ function cloudUsable() {
 // ponytail: копию из прежних версий забирает первый вошедший после обновления: чья она, не записано.
 const OWNER_KEY = 'app.mirrorOwner';
 const scope = (() => {
-    const id = userId();
+    // Номера у Telegram и VK свои и могут совпасть.
+    const id = userId() == null ? null : `${platformName}${userId()}`;
     try {
         const owner = localStorage.getItem(OWNER_KEY);
         if (owner == null) {
-            if (id != null) localStorage.setItem(OWNER_KEY, String(id));
+            if (id != null) localStorage.setItem(OWNER_KEY, id);
             return '';
         }
         // Запуск без облака или без аккаунта в чужую копию тоже не пишет: её потом дослали бы.
-        return owner === String(id) ? '' : id == null ? 'anon.' : `u${id}.`;
+        return owner === id ? '' : `${id ?? 'anon'}.`;
     } catch { return ''; }
 })();
 
