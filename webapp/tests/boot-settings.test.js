@@ -120,7 +120,8 @@ test('после прерванного удаления выбор с друг�
     await bootSettings(state);
     await settle();
     assert.deepEqual(state.selectedSubject.get(), other);
-    assert.deepEqual(await store.getJson('app.selectedSubject'), other);
+    // Напрямую: store при пустом облаке ответил бы из зеркала.
+    assert.deepEqual(JSON.parse(cloudData.get('app.selectedSubject.0')), other);
 });
 
 test('новый выбор записать не успели: удалённый до него не возвращается', async () => {
