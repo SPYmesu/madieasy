@@ -2,7 +2,7 @@ import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '.
 import { api, ApiError, errorText } from '../api.js';
 import { t, currentStrings, formatDuration } from '../i18n.js';
 import { appState } from '../main.js';
-import { navigate } from '../router.js';
+import { navigate, parseHash } from '../router.js';
 import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
     currentMinutes, weekTypeForDate, cachedWeekType, findDaySchedule, shouldShowLesson,
@@ -912,9 +912,13 @@ export async function renderSchedule() {
     const examsStale = e => e && state.examState?.exams?.length
         ? { since: examsAt || Date.now(), offline: e !== KEPT && !(e instanceof ApiError) } : null;
 
+    // Номер загрузки: опоздавший ответ (или сбой) прежней не затирает свежую.
+    let loadSeq = 0;
+
     // Загрузка данных субъекта (заочка/препод): пары по датам + при
     // наличии очного источника — недельная сетка и экзамены преподавателя.
     async function loadSubjectData() {
+        const seq = ++loadSeq;
         state.loading = true;
         state.error = null;
         refillPagerSlots();
@@ -925,6 +929,7 @@ export async function renderSchedule() {
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
             ]);
+            if (seq !== loadSeq) return;
             // Как у очной группы: сбой не стирает известное, а без типа недели считаем сами –
             // иначе показались бы пары обоих типов сразу.
             if (weekCalendar?.length) state.weekCalendar = weekCalendar;
@@ -933,7 +938,9 @@ export async function renderSchedule() {
             else if (weekType.type && weekType.type !== 'UNKNOWN') state.weekType = weekType.type;
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
             if (subject.kind === 'extramural') {
-                state.zaochLessons = await loadZaochLessons(api, ZAOCH_GROUP_SECTIONS, subject.name);
+                const lessons = await loadZaochLessons(api, ZAOCH_GROUP_SECTIONS, subject.name);
+                if (seq !== loadSeq) return;
+                state.zaochLessons = lessons;
             } else {
                 // Источники независимы: сбой одного не прячет остальные. Без экзаменов расписание
                 // не устаревшее, а вот прежние экзамены на экране – да.
@@ -948,6 +955,7 @@ export async function renderSchedule() {
                         return null;
                     }) : null,
                 ]);
+                if (seq !== loadSeq) return;
                 if (zaoch) state.zaochLessons = zaoch;
                 // Удачный пустой ответ очищает сетку, сбой – оставляет прежнюю.
                 if (week !== undefined) state.teacherWeek = week;
@@ -957,12 +965,15 @@ export async function renderSchedule() {
             state.stale = null;
             loadedAt = Date.now();
         } catch (e) {
+            if (seq !== loadSeq) return;
             // Как у очной группы: загруженное остаётся с плашкой, пусто – ошибка с «Повторить».
             state.error = errorText(e);
             if (subjectDataReady()) state.stale = { since: loadedAt || Date.now(), offline: !(e instanceof ApiError) };
         } finally {
-            state.loading = false;
-            refresh();
+            if (seq === loadSeq) {
+                state.loading = false;
+                refresh();
+            }
         }
     }
 
@@ -1011,6 +1022,9 @@ export async function renderSchedule() {
         if (linkMissed(subject, found)) {
             if (appState.selectedSubject.get() !== subject) return;
             appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
+            // Уходящий экран живёт ещё на время анимации: с нового обратно не тянем.
+            if (!['/', '/schedule'].includes(parseHash().path)) return;
+            appState.openDate.set(new Date(pivot));
             navigate('#/schedule', { replace: true });
             return;
         }
@@ -1021,6 +1035,8 @@ export async function renderSchedule() {
             }
             subject.name = selectedGroup.name = found.name;
             titleEl.textContent = found.name;
+            // Расписание могло прийти раньше имени – без имени его не сохраняли.
+            if (loadedAt && !state.stale) cacheSchedule();
             refresh();
             autoSetup().catch(() => {});
         }
@@ -1035,6 +1051,7 @@ export async function renderSchedule() {
 
     async function loadAll(force = false) {
         if (nonGroup) return loadSubjectData();
+        const seq = ++loadSeq;
         state.loading = true;
         state.error = null;
         refillPagerSlots();
@@ -1054,7 +1071,7 @@ export async function renderSchedule() {
         // Кэш хранит расписание своей группы – у чужой его нет.
         const cachedSchedule = viewOnly ? null : await cachedScheduleOf(selectedGroup);
         const hasUsableCache = (cachedSchedule?.schedule?.days || []).length > 0;
-        if (hasUsableCache) {
+        if (hasUsableCache && seq === loadSeq) {
             state.schedule = cachedSchedule.schedule;
             state.weekCalendar = cachedSchedule.weekCalendar || [];
             state.weekType = cachedWeekType(cachedSchedule, today);
@@ -1086,9 +1103,11 @@ export async function renderSchedule() {
             // Пока шёл запрос, экран сняли (сменили группу) — не пишем его кэш
             // поверх кэша новой группы и не трогаем её выбор ниже.
             if (disposed) return;
+            if (seq !== loadSeq) return force ? undefined : autoSetup();
             // Пусто и без справочника не отличить «нет такой группы» от сбоя МАДИ – это сбой.
             if (viewOnly && groupsError && !(schedule?.days || []).length) throw groupsError;
-            const picked = freshOrCachedSchedule(schedule, cachedSchedule);
+            // У чужой группы кэша нет, но на экране может быть загруженное в этот заход.
+            const picked = freshOrCachedSchedule(schedule, cachedSchedule ?? { schedule: state.schedule, cachedAt: loadedAt });
             state.schedule = picked.schedule;
             // Порядок важен и повторяет ScheduleViewModel.refreshFromNetwork:
             // UNKNOWN от эндпоинта не затирает уже известное (например, из
@@ -1108,9 +1127,13 @@ export async function renderSchedule() {
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
             if (!examsError && !keepExams) examsAt = Date.now();
             state.stale = picked.stale || examsStale(examsError || (keepExams && KEPT));
-            loadedAt = Date.now();
+            if (!picked.stale) loadedAt = Date.now();
             // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
+            // Свежие экзамены в нём всё же обновляем.
             if (!picked.stale) cacheSchedule();
+            else if (cachedSchedule && !examsError && !keepExams) {
+                store.setJson(CACHE_KEYS.schedule, { ...cachedSchedule, examState, examsAt }).catch(() => {});
+            }
             // Id из ссылки, которого нет в справочнике и с пустым расписанием, не показываем –
             // возвращаем свою группу. Справочник не ответил – имя спросим ещё раз.
             if (viewOnly && unnamed() && !groupsError && !(state.schedule?.days || []).length) {
@@ -1121,8 +1144,9 @@ export async function renderSchedule() {
             // Сеть отвалилась, но кэш уже нарисован — вместо экрана ошибки
             // оставляем его и подписываем плашкой, от какого он числа.
             // ApiError — сервер ответил, но МАДИ нет; иначе не дошёл запрос.
-            // У чужой группы кэша нет, но на экране может быть загруженное в этот заход.
-            if (hasUsableCache || (viewOnly && state.schedule)) {
+            if (seq !== loadSeq) {
+                // Экраном распоряжается более новая загрузка.
+            } else if ((state.schedule?.days || []).length) {
                 const since = cachedSchedule?.cachedAt || loadedAt || Date.now();
                 state.stale = {
                     since: state.examState?.exams?.length ? Math.min(since, examsAt || since) : since,
@@ -1132,10 +1156,12 @@ export async function renderSchedule() {
                 state.error = errorText(e);
             }
         } finally {
-            state.loading = false;
-            recomputeYearTransition();
-            noteLoad();
-            refresh();
+            if (seq === loadSeq) {
+                state.loading = false;
+                recomputeYearTransition();
+                noteLoad();
+                refresh();
+            }
         }
         if (disposed) return;
 

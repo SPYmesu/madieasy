@@ -64,8 +64,9 @@ export const appState = {
     openDate:        atom(null),
     // Чужая группа из ссылки бота, открытая на время: `{ kind: 'group', id, name, view: true }`.
     // Расписание показывает её вместо выбранного субъекта, но свой выбор, кэш и записи своей
-    // группы не трогает: заметки, события и пины к чужой паре ложатся под id чужой группы и
-    // видны снова, когда её откроют. Сбрасывается при уходе с расписания. Не сохраняется.
+    // группы не трогает: заметки, события и пины к чужой паре ложатся под имя чужой группы и
+    // видны снова, когда её откроют. Заочная группа из ссылки – `{ kind: 'extramural', name, view: true }`.
+    // Сбрасывается при уходе с расписания. Не сохраняется.
     viewSubject:     atom(null),
 };
 
@@ -416,11 +417,14 @@ function healPlaceholderGroup(fromUrl) {
         const unnamed = subj.name.startsWith('#');
         const same = groups.filter(g => g.name === subj.name);
         const found = unnamed ? groupFromLink(groups, subj.id, subj.linkName) : same.find(g => g.id === subj.id) || same[0];
+        // Своя группа на экране: поверх чужой из ссылки ничего не перестраиваем.
+        const shown = ['/', '/schedule'].includes(parseHash().path) && !appState.viewSubject.get();
         if (found?.name) {
+            // Открытое расписание перестроит себя само (applyLinkName): оно знает выбранный день.
+            if (unnamed && shown && linkMissed(subj, found)) return;
             if (found.id !== subj.id || found.name !== subj.name) {
                 appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
             }
-            if (unnamed && linkMissed(subj, found) && ['/', '/schedule'].includes(parseHash().path)) navigate('#/schedule', { replace: true });
             return;
         }
         // Известную группу не сбрасываем: при сбое МАДИ список бывает неполным.
@@ -428,7 +432,7 @@ function healPlaceholderGroup(fromUrl) {
         // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
         // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
         // Путь – как его видит роутер: в Telegram хэш занят `#tgWebAppData=…`, это тоже корень.
-        if (['/', '/schedule'].includes(parseHash().path)) navigate('#/groups');
+        if (shown) navigate('#/groups');
     }).catch(() => {});
 }
 
