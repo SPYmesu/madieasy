@@ -56,13 +56,16 @@ async function setNotes(list) {
 /** Кладёт `note` вместо `replacing` (её могли перевести из «каждую неделю» в разовую). */
 export async function saveNote(note, replacing) {
     await bootNotesPins();
-    const list = (notesAtom.get() || []).filter(n => !sameSlot(n, note) && !(replacing && sameSlot(n, replacing)));
-    await setNotes([...list, note]);
+    const moved = withCurrentOwner(note);
+    const old = replacing && withCurrentOwner(replacing);
+    const list = (notesAtom.get() || []).filter(n => !sameSlot(n, moved) && !(old && sameSlot(n, old)));
+    await setNotes([...list, moved]);
 }
 
 export async function deleteNote(note) {
     await bootNotesPins();
-    await setNotes((notesAtom.get() || []).filter(n => !sameSlot(n, note)));
+    const moved = withCurrentOwner(note);
+    await setNotes((notesAtom.get() || []).filter(n => !sameSlot(n, moved)));
 }
 
 /** Заметки без владельца — из версий до привязки к группе — отдаёт `owner`. */
@@ -86,6 +89,10 @@ let unsavedMoves = null;
 
 const recentMoves = () => (unsavedMoves ?? store.getMark(MOVES_KEY) ?? []).filter(m => Date.now() - m.at < 30 * 86_400_000);
 
+/** Владелец с учётом переносов: пока диалог открыт, группа могла получить новый id. */
+const currentOwner = owner => recentMoves().reduce((o, m) => (o === m.from ? m.to : o), owner);
+const withCurrentOwner = x => ({ ...x, owner: currentOwner(x.owner) });
+
 function setMoves(moves) {
     store.setMark(MOVES_KEY, moves);
     unsavedMoves = JSON.stringify(store.getMark(MOVES_KEY)) === JSON.stringify(moves) ? null : moves;
@@ -97,15 +104,12 @@ function setMoves(moves) {
  * Переносить нечего – ничего не пишем.
  */
 async function runMoves() {
-    const moves = recentMoves();
-    if (!moves.length) return;
     // Сначала все атомы, потом запись: экран не ждёт облака.
     const saves = [];
     for (const [key, atom] of [[NOTES_KEY, notesAtom], [EVENTS_KEY, eventsAtom], [PINS_KEY, pinsAtom]]) {
         const list = atom.get() || [];
-        const ownerOf = x => moves.reduce((owner, m) => owner === m.from ? m.to : owner, x.owner);
-        if (!list.some(x => ownerOf(x) !== x.owner)) continue;
-        const moved = list.map(x => ({ ...x, owner: ownerOf(x) }));
+        if (!list.some(x => currentOwner(x.owner) !== x.owner)) continue;
+        const moved = list.map(withCurrentOwner);
         atom.set(moved);
         saves.push(store.setJson(key, moved));
     }
@@ -159,8 +163,7 @@ async function setEvents(list) {
 export async function saveEvent(event) {
     await bootNotesPins();
     const list = eventsAtom.get() || [];
-    // Пока диалог открыт, группа могла получить новый id: владелец – тот, что записан сейчас.
-    const owner = list.find(e => e.id === event.id)?.owner ?? event.owner;
+    const owner = currentOwner(list.find(e => e.id === event.id)?.owner ?? event.owner);
     await setEvents([...list.filter(e => e.id !== event.id), { ...event, owner }]);
 }
 
@@ -182,8 +185,9 @@ export function pinsFor(owner) {
 }
 
 /** Закрепляет пару на конкретной (неделя, день, временной слот) в расписании `owner`. */
-export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner }) {
+export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner: openedFor }) {
     await bootNotesPins();
+    const owner = currentOwner(openedFor);
     const list = (pinsAtom.get() || []).filter(p => !samePin(p, weekStartEpochDays, dayOfWeekIso, timeSlot, owner));
     list.push({ weekStartEpochDays, dayOfWeekIso, timeSlot, pinnedSubject, owner });
     const pruned = await pruneOldPins(list);
@@ -191,8 +195,9 @@ export async function pinLesson({ weekStartEpochDays, dayOfWeekIso, timeSlot, pi
     await store.setJson(PINS_KEY, pruned);
 }
 
-export async function unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, owner) {
+export async function unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, openedFor) {
     await bootNotesPins();
+    const owner = currentOwner(openedFor);
     // Вместе с прежними пинами слота на недели того же типа: иначе следующий из них сразу его займёт.
     const list = (pinsAtom.get() || []).filter(p => !(p.dayOfWeekIso === dayOfWeekIso && p.timeSlot === timeSlot
         && (p.owner || '') === owner && ((p.weekStartEpochDays - weekStartEpochDays) / 7) % 2 === 0));

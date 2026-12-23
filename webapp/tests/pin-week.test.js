@@ -159,6 +159,25 @@ test('перенос отменили, пока грузились записи,
     local.clear();
 });
 
+test('запись из диалога, открытого до смены id группы, достаётся новому id', async () => {
+    local.clear();
+    const m = await import('../js/notes-pins.js?opened');
+    const note = { owner: 'g:1', subject: 'A', dayOfWeek: 1, date: '', text: 'было' };
+    await m.saveNote(note);
+    await m.pinLesson({ weekStartEpochDays: 100_000, dayOfWeekIso: 1, timeSlot: 's', pinnedSubject: 'A', owner: 'g:1' });
+    await m.moveOwner('g:1', 'g:9');
+
+    await m.saveNote({ ...note, text: 'стало', date: '2026-12-23' }, note);
+    assert.deepEqual(m.notesAtom.get().map(n => [n.owner, n.text]), [['g:9', 'стало']]);
+    await m.deleteNote({ ...note, date: '2026-12-23' });
+    assert.deepEqual(m.notesAtom.get(), []);
+    await m.saveEvent({ owner: 'g:1', id: 1 });
+    assert.deepEqual(m.eventsAtom.get().map(e => e.owner), ['g:9']);
+    await m.unpinLesson(100_000, 1, 's', 'g:1');
+    assert.deepEqual(m.pinsAtom.get(), []);
+    local.clear();
+});
+
 test('правка события из открытого диалога не возвращает его прежнему id группы', async () => {
     const m = await import('../js/notes-pins.js');
     await m.bootNotesPins();
