@@ -112,9 +112,11 @@ class BotCommands(private val service: RollcallService, private val bot: Telegra
 
         when (command.name) {
             "rollcall", "перекличка", "п" -> {
-                val lesson = service.currentLesson(chat)
                 reporting(chatId, thread) {
-                    service.start(chat, thread, userId, command.args.take(MAX_TEXT), lesson)
+                    val r = service.start(chat, thread, userId, command.args.take(MAX_TEXT), null)
+                    // Тема первой переклички – для запусков из приложения, пока там не выбрали другую.
+                    service.io { updateSettings(chatId) { it.copy(threadId = it.threadId ?: thread) } }
+                    service.linkToCurrentLesson(chat, r)
                     service.delete(chatId, messageId)
                 }
             }
@@ -146,13 +148,13 @@ class BotCommands(private val service: RollcallService, private val bot: Telegra
         }
     }
 
-    /** Темы Telegram не перечисляет, поэтому запоминаем те, где пишут команды; последняя – для перекличек из приложения. */
+    /** Темы Telegram не перечисляет, поэтому для выбора в приложении запоминаем те, где пишут команды. */
     private suspend fun rememberThread(chatId: Long, thread: Long, message: JsonObject) {
+        if (thread == 0L) return
         val name = message.obj("reply_to_message")?.obj("forum_topic_created")?.str("name")
         service.io {
             updateSettings(chatId) { s ->
-                val topics = if (thread == 0L) s.topics else s.topics + (thread to (name ?: s.topics[thread] ?: "Тема $thread"))
-                s.copy(threadId = thread, topics = topics)
+                s.copy(topics = s.topics + (thread to (name ?: s.topics[thread] ?: "Тема $thread")))
             }
         }
     }

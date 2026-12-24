@@ -10,7 +10,7 @@ import { icons } from '../icons.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { dateFromIso, dayMonth, hhmm, madiNow } from '../dateutil.js';
 import {
-    rollcallApi, rollcallAvailable, rollcallChats, rollcallHistory, loadRollcallChats, loadRollcallHistory, putRollcallChat,
+    rollcallApi, rollcallAvailable, rollcallHistory, loadRollcallChats, loadRollcallHistory, putRollcallChat,
 } from '../rollcall.js';
 import { switchRow } from './settings.js';
 
@@ -98,7 +98,8 @@ function loadingScreen(titleText, load) {
 }
 
 async function chatById(id) {
-    const chat = rollcallChats.get().find(c => c.id === id) || (await loadRollcallChats()).find(c => c.id === id);
+    // Всегда с сервера: настройки мог сменить другой админ или команда в беседе.
+    const chat = (await loadRollcallChats()).find(c => c.id === id);
     if (!chat) throw Object.assign(new Error('no chat'), { status: 403 });
     return chat;
 }
@@ -117,16 +118,18 @@ export async function renderRollcallChats() {
 export async function renderRollcallChat(params) {
     const id = Number(params.chat);
     return loadingScreen(t('rollcallMenu'), async (body) => {
+        // Живёт дольше перерисовок: ошибка должна пережить возврат тумблера на место.
+        const status = el('div.rollcall-error', { role: 'alert' });
         const draw = (chat) => {
             const s = chat.settings;
             const save = async (patch) => {
                 const fresh = await rollcallApi.saveSettings(id, patch);
                 putRollcallChat(fresh);
+                status.textContent = '';
                 draw(fresh);
             };
             // Тумблер при ошибке возвращаем на место: экран перерисовываем из прежних настроек.
             const toggle = (key) => (on) => save({ [key]: on }).catch(e => { draw(chat); status.textContent = rollcallErrorText(e); });
-            const status = el('div.rollcall-error', { role: 'alert' });
             const topics = Object.entries(s.topics);
             body.replaceChildren(
                 title(chat.title),
@@ -150,7 +153,7 @@ export async function renderRollcallChat(params) {
                 ),
                 ...(topics.length ? [
                     title(t('rollcallTopic')),
-                    segmented([[0, t('rollcallTopicMain')], ...topics.map(([k, v]) => [Number(k), v])], s.threadId,
+                    segmented([[0, t('rollcallTopicMain')], ...topics.map(([k, v]) => [Number(k), v])], s.threadId ?? 0,
                         (v) => save({ threadId: v }).catch(e => { status.textContent = rollcallErrorText(e); })),
                 ] : []),
                 title(t('rollcallTexts')),
@@ -163,7 +166,7 @@ export async function renderRollcallChat(params) {
                         return row(text, null, () => editSheet({
                             label: t('rollcallButton'), hint: t('rollcallButtonHint'), value: text,
                             // Прежний стандартный текст не сохраняем: у прошедшей пары он звучит иначе.
-                            save: (v) => save({ buttons: { ...s.buttons, [a]: v === chat.defaultButtons[a] ? '' : v } }),
+                            save: (v) => save({ buttons: { [a]: v === chat.defaultButtons[a] ? '' : v } }),
                         }));
                     }),
                 ),

@@ -33,8 +33,8 @@ data class GroupRef(val name: String, val id: Int? = null)
 @Serializable
 data class ChatSettings(
     val group: GroupRef? = null,
-    /** Тема, куда приходит перекличка, запущенная из приложения; 0 – общая. */
-    val threadId: Long = 0,
+    /** Тема, куда приходит перекличка, запущенная из приложения; 0 – общая, `null` – ещё не выбрана. */
+    val threadId: Long? = null,
     /** Темы, где боту писали команды: списка тем у Telegram нет. */
     val topics: Map<Long, String> = emptyMap(),
     /** Минут до автозавершения, 0 – выключено. */
@@ -186,6 +186,7 @@ class RollcallStore(private val url: String, user: String, password: String, pri
                     result_chat_id    BIGINT NOT NULL,
                     result_message_id BIGINT,
                     reminded          INT NOT NULL DEFAULT 1000,
+                    closed            BOOLEAN NOT NULL DEFAULT false,
                     FOREIGN KEY (platform, chat_id) REFERENCES bot_chats ON UPDATE CASCADE ON DELETE CASCADE
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS rollcalls_active
@@ -445,6 +446,24 @@ class RollcallStore(private val url: String, user: String, password: String, pri
         c.exec("UPDATE rollcalls SET finished_at = ? WHERE platform = ? AND id = ? AND finished_at IS NULL", now, platform, id) > 0
     }
 
+    /** Завершённые, чьи сообщения ещё не убраны: Telegram не ответил или процесс перезапустился. */
+    fun unclosedRollcalls(since: Instant): List<Long> = tx { c ->
+        c.query("SELECT id FROM rollcalls WHERE platform = ? AND NOT closed AND finished_at >= ?", platform, since) { it.getLong("id") }
+    }
+
+    /** true – первым отметил именно этот вызов. */
+    fun markClosed(id: Long): Boolean = tx { c ->
+        c.exec("UPDATE rollcalls SET closed = true WHERE platform = ? AND id = ? AND NOT closed", platform, id) > 0
+    }
+
+    /** Привязывает перекличку к паре, если этого ещё не сделали. */
+    fun setLesson(id: Long, lesson: LessonRef) = tx { c ->
+        c.exec(
+            "UPDATE rollcalls SET lesson_date = ?, lesson_time = ?, lesson_subject = ? WHERE platform = ? AND id = ? AND lesson_date IS NULL",
+            lesson.date, lesson.time, lesson.subject, platform, id,
+        )
+    }
+
     /** true – о [minutes] минутах до конца ещё не напоминали; более ранние напоминания после этого не нужны. */
     fun markReminded(id: Long, minutes: Int): Boolean = tx { c ->
         c.exec("UPDATE rollcalls SET reminded = ? WHERE platform = ? AND id = ? AND finished_at IS NULL AND reminded > ?", minutes, platform, id, minutes) > 0
@@ -469,6 +488,10 @@ class RollcallStore(private val url: String, user: String, password: String, pri
     /** true – за [day] ещё не отправляли. */
     fun markSent(chatId: Long, kind: String, day: LocalDate): Boolean = tx { c ->
         c.exec("INSERT INTO bot_sent (platform, chat_id, kind, day) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", platform, chatId, kind, day) > 0
+    }
+
+    fun wasSent(chatId: Long, kind: String, day: LocalDate): Boolean = tx { c ->
+        c.query("SELECT 1 FROM bot_sent WHERE platform = ? AND chat_id = ? AND kind = ? AND day = ?", platform, chatId, kind, day) { true }.isNotEmpty()
     }
 
     fun unmarkSent(chatId: Long, kind: String, day: LocalDate) = tx { c ->

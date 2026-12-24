@@ -1,5 +1,7 @@
 package su.spyme.madieasy.server.bot
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.DayStatus
@@ -17,8 +19,11 @@ import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
 
-/** День группы: сообщение Telegram, есть ли занятия и ссылка на него в приложении. */
-class GroupDay(val html: String, val busy: Boolean, val lessons: List<LessonRef>, val startParam: String)
+/**
+ * День группы: сообщение Telegram, есть ли занятия и ссылка на него в приложении.
+ * [certain] `false` – график не загрузился, и день показан обычным, хотя может быть праздником.
+ */
+class GroupDay(val html: String, val busy: Boolean, val lessons: List<LessonRef>, val startParam: String, val certain: Boolean = true)
 
 /** Группы и их дни для команд бота – очные из МАДИ, заочные из статики скрапера. */
 class GroupSchedules(private val madi: MadiService, private val zaoch: () -> ZaochPages) {
@@ -43,10 +48,15 @@ class GroupSchedules(private val madi: MadiService, private val zaoch: () -> Zao
             return GroupDay(formatZaochMessage(ref.name, date, lessons), day.isNotEmpty(), day, datedStartParam(date, zaochStartParam(ref.name)))
         }
         val group: Group = runCatching { madi.currentGroup(ref.id, ref.name) }.getOrNull() ?: return null
-        val schedule = runCatching { madi.getSchedule(group) }.getOrNull()
-        val status = DayStatusResolver.resolve(date, runCatching { madi.getGroupCalendar(group.name) }.getOrNull())
+        // Разом: МАДИ бывает отвечает по полминуты на запрос.
+        val (schedule, calendar, weekCalendar) = coroutineScope {
+            val s = async { runCatching { madi.getSchedule(group) }.getOrNull() }
+            val c = async { runCatching { madi.getGroupCalendar(group.name) } }
+            val w = async { runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList()) }
+            Triple(s.await(), c.await(), w.await())
+        }
+        val status = DayStatusResolver.resolve(date, calendar.getOrNull())
         val exams = if (status == DayStatus.ExamSession) runCatching { madi.getExamSchedule(group) }.getOrNull() else null
-        val weekCalendar = runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList())
         val weekType = weekTypeForDate(today, date, madi.weekTypeOrFallback(), weekCalendar)
         if (schedule == null && status != DayStatus.ExamSession) return null
 
@@ -61,6 +71,7 @@ class GroupSchedules(private val madi: MadiService, private val zaoch: () -> Zao
         return GroupDay(
             formatScheduleMessage(group, date, weekType, schedule, status, exams),
             lessons.isNotEmpty() || allDay, lessons, datedStartParam(date, "group-${group.id}"),
+            certain = calendar.isSuccess,
         )
     }
 }

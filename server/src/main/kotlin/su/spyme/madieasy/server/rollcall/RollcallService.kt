@@ -3,9 +3,12 @@ package su.spyme.madieasy.server.rollcall
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
@@ -42,6 +45,7 @@ import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -129,6 +133,8 @@ class RollcallService(
 
     internal suspend fun <T> io(block: RollcallStore.() -> T): T = withContext(Dispatchers.IO) { store.block() }
 
+    private val upSince = clock()
+
     fun now(): Instant = clock()
     fun today(): LocalDate = clock().toLocalDateTime(MOSCOW).date
 
@@ -181,9 +187,13 @@ class RollcallService(
         say(chatId, threadId, html).messageId?.let { id -> io { deleteLater(chatId, id, now() + BRIEF) } }
     }
 
-    suspend fun delete(chatId: Long, messageId: Long?) {
-        if (messageId != null) bot.call("deleteMessage", buildJsonObject { put("chat_id", chatId); put("message_id", messageId) })
-    }
+    /** false – Telegram не ответил, стоит повторить. */
+    suspend fun delete(chatId: Long, messageId: Long?): Boolean = messageId == null ||
+        bot.call("deleteMessage", buildJsonObject { put("chat_id", chatId); put("message_id", messageId) }).outcome.settled
+
+    /** Повторять незачем: принято или отказано навсегда. */
+    private val TelegramBot.SendResult.settled: Boolean
+        get() = this != TelegramBot.SendResult.FAILED && this != TelegramBot.SendResult.UNCLEAR
 
     // ---- Перекличка ----
 
@@ -201,15 +211,20 @@ class RollcallService(
     }
 
     /**
-     * Пара беседы, которая идёт сейчас. Несколько разных сразу (подгруппы) – не угадываем.
-     * МАДИ не ответил вовремя – перекличка начнётся без привязки: ждать его староста на паре не может.
+     * Перекличка командой во время пары относится к этой паре. Расписание ищем уже после запуска:
+     * МАДИ бывает отвечает по полминуты, ждать его староста на паре не может.
+     * Несколько разных пар сразу (подгруппы) – не угадываем.
      */
-    suspend fun currentLesson(chat: Chat): LessonRef? {
-        val group = chat.settings.group ?: return null
-        val now = now()
-        return withTimeoutOrNull(LESSON_BUDGET) { runCatching { days.day(group, today(), today()) }.getOrNull() }?.lessons.orEmpty()
-            .filter { l -> l.span()?.let { now in (it.first - EARLY)..it.second } == true }
-            .distinct().singleOrNull()
+    fun linkToCurrentLesson(chat: Chat, r: Rollcall) = scope.launch {
+        val group = chat.settings.group ?: return@launch
+        guarded("пара переклички ${r.id}") {
+            val date = r.startedAt.toLocalDateTime(MOSCOW).date
+            val lesson = days.day(group, date, date)?.lessons.orEmpty()
+                .filter { l -> l.span()?.let { r.startedAt in (it.first - EARLY)..it.second } == true }
+                .distinct().singleOrNull() ?: return@guarded
+            io { setLesson(r.id, lesson) }
+            render(r.id)
+        }
     }
 
     /**
@@ -250,8 +265,8 @@ class RollcallService(
             delete(userId, resultId)
             throw e
         }
-        // Пока сообщения уходили, кто-то уже мог нажать кнопку: показать это было ещё негде.
-        renderSoon(r.id)
+        // Пока сообщения уходили, перекличку могли завершить, а ответ – нажать: показать это было ещё негде.
+        if (io { rollcall(r.id) }?.finishedAt != null) close(r.id) else renderSoon(r.id)
         return r
     }
 
@@ -279,34 +294,54 @@ class RollcallService(
         }
     }
 
-    internal suspend fun render(id: Long) {
-        val r = io { rollcall(id) } ?: return
+    /** Правки одной переклички идут по очереди: зависшая старая иначе перезаписала бы итог. */
+    private val renderLocks = ConcurrentHashMap<Long, Mutex>()
+
+    private suspend fun render(id: Long) = renderLocks.getOrPut(id) { Mutex() }.withLock { renderLocked(id) }
+
+    /** true – всё показано или показывать уже негде; false – Telegram не принял, стоит повторить. */
+    private suspend fun renderLocked(id: Long): Boolean {
+        val r = io { rollcall(id) } ?: return true
         val entries = io { entries(id) }
-        val settings = io { chat(r.chatId) }?.settings ?: return
-        if (r.finishedAt == null && r.messageId != null) bot.call("editMessageReplyMarkup", buildJsonObject {
-            put("chat_id", r.chatId)
-            put("message_id", r.messageId)
-            put("reply_markup", keyboard(r, settings, entries))
-        })
-        if (r.resultMessageId != null) bot.call("editMessageText", buildJsonObject {
+        if (r.finishedAt == null && r.messageId != null) io { chat(r.chatId) }?.let { chat ->
+            bot.call("editMessageReplyMarkup", buildJsonObject {
+                put("chat_id", r.chatId)
+                put("message_id", r.messageId)
+                put("reply_markup", keyboard(r, chat.settings, entries))
+            })
+        }
+        if (r.resultMessageId == null) return true
+        return bot.call("editMessageText", buildJsonObject {
             put("chat_id", r.resultChatId)
             put("message_id", r.resultMessageId)
             put("text", resultText(r, entries))
             put("parse_mode", "HTML")
-        })
+        }).outcome.settled
     }
 
     /** false – перекличка уже завершена. */
     suspend fun finish(r: Rollcall): Boolean {
         if (!io { finish(r.id, now()) }) return false
-        delete(r.chatId, r.messageId)
-        delete(r.chatId, r.tagMessageId)
-        val entries = io { entries(r.id) }
-        val fact = entries.maxByOrNull { it.clicks }?.takeIf { it.clicks > CLICKS_FOR_FUN_FACT }
-            ?.let { "\n\nИнтересный факт: ${escape(it.name)} – нажатий на кнопки: ${it.clicks}!" }.orEmpty()
-        say(r.chatId, r.threadId, "🙋 Перекличка завершена$fact")
-        render(r.id)
+        close(r.id)
         return true
+    }
+
+    /**
+     * Убирает завершённую перекличку из беседы и показывает итог. Telegram не принял – повторит
+     * [tick]; объявление уходит последним и один раз. Сообщения ещё отправляются ([start]) –
+     * закроет он сам, когда узнает их id.
+     */
+    private suspend fun close(id: Long) {
+        renderLocks.getOrPut(id) { Mutex() }.withLock {
+            val r = io { rollcall(id) } ?: return
+            if (r.messageId == null) return
+            val done = listOf(delete(r.chatId, r.messageId), delete(r.chatId, r.tagMessageId), renderLocked(id)).all { it }
+            if (!done || !io { markClosed(id) }) return
+            val fact = io { entries(id) }.maxByOrNull { it.clicks }?.takeIf { it.clicks > CLICKS_FOR_FUN_FACT }
+                ?.let { "\n\nИнтересный факт: ${escape(it.name)} – нажатий на кнопки: ${it.clicks}!" }.orEmpty()
+            say(r.chatId, r.threadId, "🙋 Перекличка завершена$fact")
+        }
+        renderLocks.remove(id)
     }
 
     /** Упоминает тех, кто не ответил; сообщение само исчезнет. */
@@ -322,26 +357,37 @@ class RollcallService(
 
     // ---- По расписанию ----
 
-    fun startTicking() = scope.launch {
-        while (isActive) {
-            runCatching { tick() }.onFailure { if (it is CancellationException) throw it else log.warn("Тик переклички упал: ${it.message}") }
-            delay(TICK)
+    fun startTicking() {
+        fun every(block: suspend () -> Unit) = scope.launch {
+            while (isActive) {
+                guarded("тик") { block() }
+                delay(TICK)
+            }
         }
+        every { tick() }
+        // Отдельно: утреннее расписание ждёт МАДИ, а напоминания и завершение ждать не должны.
+        every { tickMorning() }
     }
 
     internal suspend fun tick() {
         val now = now()
         guarded("удаление сообщений") { for ((chat, message) in io { takeDeletions(now) }) delete(chat, message) }
         for (r in guarded("список перекличек") { io { activeRollcalls() } }.orEmpty()) guarded("перекличка ${r.id}") { check(r, now) }
+        for (id in guarded("список завершённых") { io { unclosedRollcalls(since = now - CLOSE_RETRY) } }.orEmpty()) guarded("завершение $id") { close(id) }
         val time = now.toLocalDateTime(MOSCOW).time
-        val morning = time in MORNING_FROM..MORNING_UNTIL
-        val birthdays = time in BIRTHDAYS_FROM..BIRTHDAYS_UNTIL
-        if (morning || birthdays) for (chat in io { chats() }) guarded("беседа ${chat.id}") {
-            if (birthdays && chat.settings.birthdays) congratulate(chat)
-            if (morning && chat.settings.morning) sendMorning(chat)
+        if (time in BIRTHDAYS_FROM..BIRTHDAYS_UNTIL) for (chat in io { chats() }) guarded("дни рождения ${chat.id}") {
+            if (chat.settings.birthdays) congratulate(chat)
         }
         if (time.minute == 0) guarded("сроки хранения") {
             io { cleanup(historyFrom(today()).atStartOfDayIn(MOSCOW), now - LEFT_CHAT_KEPT, today().minus(7, DateTimeUnit.DAY)) }
+        }
+    }
+
+    internal suspend fun tickMorning() {
+        if (now().toLocalDateTime(MOSCOW).time !in MORNING_FROM..MORNING_UNTIL) return
+        val waiting = io { chats().filter { it.settings.morning && !wasSent(it.id, "morning", today()) } }
+        for (part in waiting.chunked(MORNING_PARALLEL)) coroutineScope {
+            for (chat in part) launch { guarded("утро ${chat.id}") { withTimeoutOrNull(MORNING_BUDGET) { sendMorning(chat) } } }
         }
     }
 
@@ -361,11 +407,13 @@ class RollcallService(
             if (now - r.startedAt > STUCK) io { deleteRollcall(r.id) }
             return
         }
-        if (r.endsAt?.let { now >= it } == true || io { entries(r.id) }.none { it.answer == null }) {
+        // После простоя Telegram ещё досылает ответы, нажатые вовремя: сразу не завершаем.
+        val expired = r.endsAt?.let { now >= it && now - upSince >= RESTART_GRACE } == true
+        if (expired || io { entries(r.id) }.none { it.answer == null }) {
             finish(r)
             return
         }
-        val endsAt = r.endsAt ?: return
+        val endsAt = r.endsAt?.takeIf { it > now } ?: return
         val stage = REMINDERS.firstOrNull { endsAt - now <= it.minutes && it.minutes < endsAt - r.startedAt } ?: return
         if (io { markReminded(r.id, stage) }) remindSilent(r, stage)
     }
@@ -387,8 +435,8 @@ class RollcallService(
     private suspend fun sendMorning(chat: Chat) {
         val group = chat.settings.group ?: return
         val today = today()
-        // Не загрузилось – попробуем на следующем тике, время до конца окна есть.
-        val day = days.day(group, today, today) ?: return
+        // Не загрузилось или неизвестно, не праздник ли сегодня, – попробуем на следующем тике.
+        val day = days.day(group, today, today)?.takeIf { it.certain } ?: return
         if (day.busy) once(chat.id, "morning", today) { sendDay(chat.id, chat.settings.morningThreadId, day.html, day.startParam) }
     }
 
@@ -412,7 +460,10 @@ class RollcallService(
     private companion object {
         val ADMIN_STATUSES = setOf("creator", "administrator")
         val ADMIN_TTL = 5.minutes
-        val LESSON_BUDGET = 3.seconds
+        val RESTART_GRACE = 2.minutes
+        val CLOSE_RETRY = 1.hours
+        val MORNING_BUDGET = 3.minutes
+        const val MORNING_PARALLEL = 4
         val BRIEF = 2.minutes
         val TICK = 30.seconds
         val STUCK = 5.minutes

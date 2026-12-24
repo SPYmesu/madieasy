@@ -421,6 +421,7 @@ export async function renderSchedule() {
                     ),
                     el('div.lesson-subject', null, exam.subject),
                     exam.teacher ? el('div.lesson-teacher', null, exam.teacher) : null,
+                    rollcallRow({ time: hhmm(new Date(exam.dateTime)), subject: exam.subject }, date),
                 ));
             }
             return list;

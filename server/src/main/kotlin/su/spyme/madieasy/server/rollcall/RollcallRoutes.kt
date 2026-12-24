@@ -22,7 +22,7 @@ import su.spyme.madieasy.server.notifications.verifiedUser
 @Serializable
 data class ChatDto(val id: Long, val title: String, val settings: ChatSettings, val defaultButtons: Map<Answer, String>)
 
-/** Только изменённые поля; группа – именем, как его ввели. */
+/** Только изменённые поля, у [buttons] – только изменённые кнопки; группа – именем, как его ввели. */
 @Serializable
 data class SettingsPatch(
     val group: String? = null,
@@ -122,7 +122,7 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
                             threadId = p.threadId?.takeIf { it == 0L || it in s.topics } ?: s.threadId,
                             timer = p.timer ?: s.timer,
                             message = p.message?.trim() ?: s.message,
-                            buttons = p.buttons?.mapValues { it.value.trim() }?.filterValues { it.isNotEmpty() } ?: s.buttons,
+                            buttons = (s.buttons + p.buttons.orEmpty()).mapValues { it.value.trim() }.filterValues { it.isNotEmpty() },
                             birthdays = p.birthdays ?: s.birthdays,
                             morning = p.morning ?: s.morning,
                         )
@@ -170,7 +170,7 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
                     val lesson = call.receive<LessonRef>()
                     if (lesson.subject.isBlank() || lesson.subject.length > 300 || lesson.time.length > 30) return@post call.refuse("bad_lesson")
                     val r = try {
-                        service.start(chat, chat.settings.threadId, user, null, lesson)
+                        service.start(chat, chat.settings.threadId ?: 0, user, null, lesson)
                     } catch (e: RollcallError) {
                         return@post call.refuse(e.code)
                     }

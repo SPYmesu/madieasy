@@ -19,11 +19,13 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.Clock
@@ -37,6 +39,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
@@ -94,13 +97,19 @@ class RollcallTest {
     /** Куда Telegram не даёт писать. */
     private val closed: MutableSet<Long> = ConcurrentHashMap.newKeySet()
     private val messageIds = AtomicLong(100)
+    /** Методы, на которых Telegram сейчас отвечает 500. */
+    private val broken: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Выполняется, пока Telegram обрабатывает запрос: так ловим гонки. */
+    @Volatile private var during: suspend (method: String, text: String) -> Unit = { _, _ -> }
 
     private val telegram = HttpClient(MockEngine { request ->
         val method = request.url.encodedPath.substringAfterLast('/')
         val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
         val chat = body["chat_id"]?.jsonPrimitive?.long
         val id = messageIds.incrementAndGet()
+        during(method, body["text"]?.jsonPrimitive?.content.orEmpty())
         val json = when {
+            method in broken -> """{"ok":false,"error_code":500,"description":"Internal"}"""
             method.startsWith("send") && chat in closed -> """{"ok":false,"error_code":403,"description":"Forbidden"}"""
             method == "getChatMember" ->
                 """{"ok":true,"result":{"status":"${if (body["user_id"]!!.jsonPrimitive.long in admins) "administrator" else "member"}"}}"""
@@ -122,6 +131,8 @@ class RollcallTest {
 
     private val cache = CacheService(SimpleMeterRegistry()).apply {
         seed("groups", listOf(Group(5, "2бАС1"), Group(6, "2бАС2")))
+        // График ответил, что для группы его нет: обычные учебные дни.
+        seed("groupCalendar:2бАС1", emptyList<CalendarSelection>())
         fun lesson(time: String, name: String) = Lesson(time, name, LessonType.LECTURE, Frequency.WEEKLY, "101", "Тестов Т.Т.")
         seed("schedule:5:2бАС1", WeekSchedule(listOf(DaySchedule("Понедельник", listOf(lesson(physics.time, physics.subject), lesson("16:00 - 17:30", "Химия"))))))
     }
@@ -164,6 +175,10 @@ class RollcallTest {
         sent.clear()
     }
 
+    private suspend fun until(what: String, condition: () -> Boolean) = withTimeout(10.seconds) {
+        while (!condition()) delay(20)
+    }.also { assertTrue(condition(), what) }
+
     private suspend fun lastText(chat: Long) = sent.last { it.method == "sendMessage" && it.long("chat_id") == chat }.text
 
     @Test
@@ -172,8 +187,8 @@ class RollcallTest {
         group(ELDER, "/setgroup 2бас1")
         group(ELDER, ".п")
         val r = assertNotNull(store.activeRollcall(CHAT, 0))
-        // Идёт «Физика», и перекличка сама к ней привязалась.
-        assertEquals(physics, r.lesson)
+        // Идёт «Физика», и перекличка сама к ней привязывается, уже после запуска.
+        until("не привязалась к паре") { store.rollcall(r.id)!!.lesson == physics }
         assertTrue(sent.any { it.method == "sendMessage" && it.long("chat_id") == ELDER }, "итог старосте не ушёл")
 
         commands.callback(json("""{"id":"q","from":{"id":11},"message":{"chat":{"id":$CHAT}},"data":"rc:${r.id}:HERE"}"""))
@@ -202,6 +217,88 @@ class RollcallTest {
         commands = BotCommands(service, bot, slow)
         withTimeout(10.seconds) { group(ELDER, ".п") }
         assertNull(assertNotNull(store.activeRollcall(CHAT, 0)).lesson)
+    }
+
+    @Test
+    fun `Telegram не ответил при завершении – итог и уборка повторяются, объявление одно`() = runBlocking {
+        ready()
+        group(ELDER, ".п")
+        val r = store.activeRollcall(CHAT, 0)!!
+        broken += listOf("deleteMessage", "editMessageText")
+        assertTrue(service.finish(r))
+        fun announced() = sent.count { it.text.startsWith("🙋 Перекличка завершена") }
+        assertEquals(0, announced())
+        broken.clear(); restart(); service.tick(); service.tick()
+        assertEquals(1, announced())
+        assertTrue(sent.any { it.method == "deleteMessage" && it.long("message_id") == r.messageId })
+        assertTrue("Перекличка завершена" in sent.last { it.method == "editMessageText" }.text)
+    }
+
+    @Test
+    fun `завершили, пока перекличка запускалась, – кнопки не остаются в беседе`() = runBlocking {
+        ready()
+        during = { method, text ->
+            if (method == "sendMessage" && text.startsWith(ChatSettings.DEFAULT_MESSAGE)) {
+                during = { _, _ -> }
+                service.finish(store.activeRollcall(CHAT, 0)!!)
+            }
+        }
+        group(ELDER, ".п")
+        val r = store.history(CHAT).single().rollcall
+        val deleted = sent.filter { it.method == "deleteMessage" }.map { it.long("message_id") }
+        assertTrue(r.messageId != null && r.messageId in deleted && r.tagMessageId in deleted)
+        assertEquals(1, sent.count { it.text.startsWith("🙋 Перекличка завершена") })
+    }
+
+    @Test
+    fun `зависшая правка не затирает итог`() = runBlocking {
+        ready()
+        group(ELDER, ".п")
+        val r = store.activeRollcall(CHAT, 0)!!
+        val hung = CompletableDeferred<Unit>()
+        during = { method, _ -> if (method == "editMessageReplyMarkup") { during = { _, _ -> }; hung.complete(Unit); delay(500) } }
+        service.answer(r.id, CHAT, 11, Answer.HERE)
+        hung.await()
+        service.answer(r.id, CHAT, 12, Answer.HERE)
+        service.finish(r)
+        val last = sent.last { it.method == "editMessageText" }.text
+        assertTrue("На паре: 2" in last && "Перекличка завершена" in last, last)
+    }
+
+    @Test
+    fun `после простоя перекличка ждёт ответы, нажатые вовремя`() = runBlocking {
+        ready()
+        group(ELDER, ".п")
+        val id = store.activeRollcall(CHAT, 0)!!.id
+        now += 61.minutes; restart(); service.tick()
+        assertEquals("Спасибо, ответ передан старосте", service.answer(id, CHAT, 11, Answer.HERE))
+        now += 2.minutes; service.tick()
+        assertNull(store.activeRollcall(CHAT, 0))
+        assertEquals(1, store.history(CHAT).single().here)
+    }
+
+    @Test
+    fun `тему для приложения команды в других темах не меняют`() = runBlocking {
+        ready()
+        group(ELDER, ".все", thread = 7)
+        assertNull(store.chat(CHAT)!!.settings.threadId)
+        group(ELDER, ".п", thread = 8)
+        group(ELDER, ".все", thread = 7)
+        group(ELDER, ".п", thread = 7)
+        assertEquals(8, store.chat(CHAT)!!.settings.threadId)
+    }
+
+    @Test
+    fun `неизвестно, не праздник ли, – утром молчим и пробуем снова`() = runBlocking {
+        ready()
+        group(ELDER, "/setgroup 2бАС1")
+        group(ELDER, "/morning on")
+        cache.invalidate("groupCalendar:2бАС1")
+        now = at(7, 31); service.tickMorning()
+        assertEquals(0, sent.count { it.method == "sendRichMessage" })
+        cache.seed("groupCalendar:2бАС1", emptyList<CalendarSelection>())
+        now = at(8, 0); service.tickMorning(); service.tickMorning()
+        assertEquals(1, sent.count { it.method == "sendRichMessage" })
     }
 
     @Test
@@ -298,11 +395,11 @@ class RollcallTest {
         group(ELDER, "/morning on")
         sent.clear()
         now = at(7, 0); service.tick(); service.tick()
-        now = at(7, 31); service.tick(); restart(); service.tick()
+        now = at(7, 31); service.tick(); service.tickMorning(); restart(); service.tick(); service.tickMorning()
         assertEquals(1, sent.count { "С днём рождения" in it.text && "Именинник Иван" in it.text })
         assertEquals(1, sent.count { it.method == "sendRichMessage" })
         // Вторник без пар: молчим.
-        now = at(7, 31, LocalDate(2026, 10, 13)); service.tick()
+        now = at(7, 31, LocalDate(2026, 10, 13)); service.tickMorning()
         assertEquals(1, sent.count { it.method == "sendRichMessage" })
     }
 
@@ -419,6 +516,9 @@ class RollcallTest {
         suspend fun patch(path: String, body: String) = ask(HttpMethod.Patch, "/$CHAT$path", signed(ELDER), body)
         assertEquals(HttpStatusCode.OK, patch("", """{"group":"2бас1","timer":0,"morning":true}""").status)
         patch("", """{"birthdays":false}""")
+        // Кнопки правят по одной: чужую правку соседней не затираем.
+        patch("", """{"buttons":{"HERE":"Тут"}}"""); patch("", """{"buttons":{"ABSENT":"Нет","REASON":""}}""")
+        assertEquals(mapOf(Answer.HERE to "Тут", Answer.ABSENT to "Нет"), store.chat(CHAT)!!.settings.buttons)
         with(store.chat(CHAT)!!.settings) {
             assertEquals(GroupRef("2бАС1", 5), group)
             assertEquals(listOf(0, true, false), listOf(timer, morning, birthdays))
