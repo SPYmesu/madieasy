@@ -3,23 +3,31 @@ package su.spyme.madieasy.ui.schedule
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.ReserveApi
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
 import su.spyme.madieasy.data.repository.NoteRepository
@@ -32,6 +40,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScheduleViewModelTest {
@@ -54,27 +63,74 @@ class ScheduleViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    @Test
-    fun viewedGroupOpensWithReadyStorageAndKeepsTheSelection() = runBlocking {
-        val store = ReadyStore()
-        val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
-        val api = MadiApi(client)
-        val schedules = ScheduleRepository(api, store)
-        val own = Group(1, "1бАБ1")
-        val other = Group(2, "2бВВ2")
-        schedules.saveSelectedGroup(own)
+    private val own = Group(1, "1бАБ1")
+    // В сравнении остался прежний id группы, в свежем списке у неё уже новый.
+    private val other = Group(2, "2бВВ2")
 
-        val viewModel = ScheduleViewModel(
+    private suspend fun readyStore() = ReadyStore().apply {
+        updateData { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[stringPreferencesKey("cached_groups")] = """[{"id":1,"name":"1бАБ1"},{"id":5,"name":"2бВВ2"}]"""
+                this[longPreferencesKey("cached_groups_at")] = System.currentTimeMillis()
+            }
+        }
+    }
+
+    private fun viewOf(other: Group, store: ReadyStore, client: HttpClient, schedules: ScheduleRepository): ScheduleViewModel {
+        val api = MadiApi(client)
+        return ScheduleViewModel(
             schedules, CalendarRepository(api, store), SettingsRepository(store), CurriculumRepository(api, store),
             PinRepository(store), NoteRepository(store), ZaochRepository(client, "https://z9.test"), TeacherRepository(api),
             viewed = other,
         )
+    }
 
-        assertEquals(ScheduleSubject.FullTimeGroup(other.id, other.name), viewModel.selectedSubject.value)
+    // Недогруженное не должно проснуться после resetMain.
+    private suspend fun ScheduleViewModel.stop() = viewModelScope.coroutineContext.job.cancelAndJoin()
+
+    @Test
+    fun viewedGroupOpensWithReadyStorageAndKeepsTheSelection() = runBlocking {
+        val store = readyStore()
+        val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        val schedules = ScheduleRepository(MadiApi(client), store)
+        schedules.saveSelectedGroup(own)
+
+        val viewModel = viewOf(other, store, client, schedules)
+
+        assertEquals(ScheduleSubject.FullTimeGroup(5, other.name), viewModel.selectedSubject.value)
         assertEquals(own, schedules.getSelectedGroup())
-
-        // Недогруженное не должно проснуться после resetMain.
-        viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+        viewModel.stop()
         client.close()
+    }
+
+    @Test
+    fun failedRefreshKeepsTheViewedSchedule() = runBlocking {
+        val store = readyStore()
+        val madi = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        var down = false
+        val reserveClient = HttpClient(MockEngine { request ->
+            if (down || !request.url.encodedPath.endsWith("/schedule")) respondError(HttpStatusCode.BadGateway)
+            else respond(
+                """{"days":[{"dayOfWeek":"Понедельник","lessons":[],"allDay":[{"title":"Z9","frequency":"WEEKLY"}]}]}""",
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        })
+        val schedules = ScheduleRepository(MadiApi(madi), store, ReserveApi(reserveClient, "https://reserve.test") { 0L })
+        schedules.saveSelectedGroup(own)
+        val viewModel = viewOf(other, store, madi, schedules)
+
+        withTimeout(10_000) {
+            val shown = viewModel.schedule.first { it != null }
+            viewModel.isLoading.first { !it }
+            down = true
+            viewModel.refresh()
+            viewModel.staleSince.first { it != null }
+            assertEquals(shown, viewModel.schedule.value)
+            assertNull(viewModel.error.value)
+        }
+        assertNull(schedules.getCachedSchedule())
+        viewModel.stop()
+        madi.close()
+        reserveClient.close()
     }
 }

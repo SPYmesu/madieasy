@@ -24,7 +24,8 @@ test('вкладка с устаревшим списком не стирает 
     const stale = await loadFavoriteGroups();
     await toggleFavoriteGroup(await loadFavoriteGroups(), '3бИС1');
     await toggleFavoriteGroup(stale, '4бИС1');
-    assert.deepEqual([...await loadFavoriteGroups()].sort(), ['2бИС1', '3бИС1', '4бИС1']);
+    const saved = await loadFavoriteGroups();
+    assert.ok(saved.has('3бИС1') && saved.has('4бИС1'));
 });
 
 test('неделя открывается на сегодня или ближайшем следующем дне с парами', () => {

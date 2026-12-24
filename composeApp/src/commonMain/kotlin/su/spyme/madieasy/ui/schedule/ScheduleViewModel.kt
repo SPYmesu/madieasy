@@ -7,11 +7,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +37,7 @@ import su.spyme.madieasy.data.notification.NotificationPlanner
 import su.spyme.madieasy.refreshWidget
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
+import su.spyme.madieasy.data.repository.EmptyScheduleException
 import su.spyme.madieasy.data.repository.NoteRepository
 import su.spyme.madieasy.data.repository.PinRepository
 import su.spyme.madieasy.data.repository.ScheduleRepository
@@ -206,10 +207,22 @@ class ScheduleViewModel(
     // без графика в сессию и каникулы показались бы обычные пары.
     private fun viewedCalendar(group: Group): Flow<AcademicCalendar?> = calendarAttempt
         .map {
-            val saved = if (repository.getSelectedGroup()?.name == group.name) calendarRepository.getCachedCalendar()?.calendar else null
+            // По метке автонастройки, а не по выбору: сразу после смены группы в кэше ещё график прежней.
+            val saved = if (settingsRepository.getAutoSetupGroup() == group.name) calendarRepository.getCachedCalendar()?.calendar else null
             saved ?: runCatching { calendarRepository.findCalendar(group.name) }.getOrNull()
         }
         .transformWhile { emit(it); it == null }
+
+    // Группа просмотра под нынешним id: по нему записаны её заметки и пины, а прежний МАДИ мог отдать другой.
+    private fun viewedSubject(group: Group): Flow<ScheduleSubject> = repository.selectedSubjectFlow()
+        .map { selected -> (selected as? ScheduleSubject.FullTimeGroup)?.takeIf { it.name == group.name } }
+        .distinctUntilChanged()
+        .map { own ->
+            own ?: ScheduleSubject.FullTimeGroup(
+                runCatching { repository.getGroups() }.getOrNull()?.firstOrNull { it.name == group.name }?.id ?: group.id,
+                group.name,
+            )
+        }
 
     private val _allGroups = MutableStateFlow<List<Group>>(emptyList())
 
@@ -274,8 +287,10 @@ class ScheduleViewModel(
         }
     }
 
-    // Когда загружены пары заочной группы или преподавателя на экране.
+    // Когда загружены пары заочной группы, преподавателя или группы просмотра на экране.
     private var subjectLoadedAt: Long? = null
+    // Экзамены группы просмотра: сохранённых у неё нет, при сбое держим показанные.
+    private var examsLoadedAt: Long? = null
 
     private fun subjectLoaded() {
         subjectLoadedAt = Clock.System.now().toEpochMilliseconds()
@@ -578,7 +593,11 @@ class ScheduleViewModel(
 
         var scheduleError: Exception? = null
         try {
-            _schedule.value = repository.refreshSchedule(group)
+            val fresh = repository.refreshSchedule(group)
+            // Пустой ответ – заглушка МАДИ. Свою группу от неё бережёт репозиторий, группу просмотра – здесь.
+            if (viewed != null && fresh.days.isEmpty() && _schedule.value?.days?.isNotEmpty() == true) throw EmptyScheduleException()
+            _schedule.value = fresh
+            if (viewed != null) subjectLoaded()
             _staleSince.value = null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -588,13 +607,14 @@ class ScheduleViewModel(
         var examsSince: Long? = null
         try {
             _examState.value = repository.refreshExamSchedule(group)
+            examsLoadedAt = Clock.System.now().toEpochMilliseconds()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             // Сразу после смены группы в _examState ещё сессия прежней.
             val cached = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
-            _examState.value = cached?.state
+            if (viewed == null || cached != null) _examState.value = cached?.state
             // Прежние экзамены на экране – предупреждаем, даже если сами пары свежие.
-            if ((cached?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) examsSince = cached.cachedAt
+            if ((_examState.value as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) examsSince = cached?.cachedAt ?: examsLoadedAt
             examsSince?.let { _staleSince.value = it }
         }
 
@@ -606,6 +626,9 @@ class ScheduleViewModel(
                 _schedule.value = cached.schedule
                 // Экзамены на экране бывают старше пар: плашка – по самому старому, как в webapp.
                 _staleSince.value = minOf(cached.cachedAt, examsSince ?: Long.MAX_VALUE)
+            } else if (viewed != null && _schedule.value?.days?.isNotEmpty() == true) {
+                // Группа просмотра не меняется: показанное – её, оставляем с плашкой.
+                _staleSince.value = minOf(subjectLoadedAt ?: Clock.System.now().toEpochMilliseconds(), examsSince ?: Long.MAX_VALUE)
             } else {
                 _schedule.value = null
                 _error.value = scheduleError.message
@@ -696,8 +719,7 @@ class ScheduleViewModel(
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
             // Latest: новый выбор не ждёт, пока догрузится прежний. Так же приходит и новый id той же
             // группы, найденный посреди её загрузки.
-            val subjects = if (viewed == null) repository.selectedSubjectFlow()
-                else flowOf(ScheduleSubject.FullTimeGroup(viewed.id, viewed.name))
+            val subjects = if (viewed == null) repository.selectedSubjectFlow() else viewedSubject(viewed)
             subjects.collectLatest { subject ->
                 // Обновление прежнего субъекта не должно записать его пары поверх нового.
                 if (refreshJob?.isActive == true) {

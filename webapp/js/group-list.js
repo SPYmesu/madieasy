@@ -28,9 +28,17 @@ export function groupCards({ groups, favorites, searching, onSelect }) {
     const top = searching ? [] : groups.filter(g => favorites.has(g.name));
     const rest = top.length ? groups.filter(g => !favorites.has(g.name)) : groups;
     const card = (g, highlighted) => {
+        let latest;
         const star = iconButton({
             label: t('favoriteGroup'),
-            onClick: () => { toggleFavoriteGroup(favorites, g.name); paint(); },
+            onClick: async () => {
+                const saving = latest = toggleFavoriteGroup(favorites, g.name).catch(() => false);
+                paint();
+                // Не сохранилось – возвращаем звезду к записанному, если её с тех пор не нажали снова.
+                if (await saving !== false || saving !== latest) return;
+                if ((await loadFavoriteGroups()).has(g.name)) favorites.add(g.name); else favorites.delete(g.name);
+                paint();
+            },
         });
         const paint = () => {
             const on = favorites.has(g.name);

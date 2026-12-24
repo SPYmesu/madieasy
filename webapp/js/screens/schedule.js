@@ -280,7 +280,8 @@ async function renderScheduleOf(viewed) {
                 ),
             );
         }
-        if (isGroup && !viewOnly && !state.academicCalendar) {
+        // График настраивают только на своём экране расписания, не в просмотре из сравнения.
+        if (isGroup && !viewOnly && !viewed && !state.academicCalendar) {
             bannerHostEl.appendChild(
                 el('div.banner.banner-info.clickable', {
                     onClick: () => navigate('#/settings/calendar/setup'),
@@ -334,7 +335,7 @@ async function renderScheduleOf(viewed) {
     }
 
     function recomputeYearTransition() {
-        if (viewOnly) return;
+        if (viewOnly || viewed) return;
         state.yearTransitionPrompt = detectYearTransition({
             today,
             currentGroup: selectedGroup,
@@ -1062,14 +1063,18 @@ async function renderScheduleOf(viewed) {
             if (loadedAt && !state.stale) cacheSchedule();
             refresh();
             autoSetup().catch(() => {});
+            findViewCalendar();
         }
-        if (viewOnly && !state.academicCalendar) {
-            findCalendar(found.name).then(c => {
-                if (!c || disposed) return;
-                state.academicCalendar = c.calendar;
-                refresh();
-            }).catch(() => {});
-        }
+    }
+
+    /** Календарь чужой группы – по её имени: справочник мог не ответить, а прежний id – достаться другой. */
+    function findViewCalendar() {
+        if (!viewOnly || unnamed() || state.academicCalendar) return;
+        findCalendar(subject.name).then(c => {
+            if (!c || disposed) return;
+            state.academicCalendar = c.calendar;
+            refresh();
+        }).catch(() => {});
     }
 
     async function loadAll(force = false) {
@@ -1085,6 +1090,7 @@ async function renderScheduleOf(viewed) {
         ]);
         // В кэше календарь своей группы; чужой ищется ниже, когда известно её имя.
         if (!viewOnly) state.academicCalendar = cached?.calendar || null;
+        findViewCalendar();
         state.yearTransitionSeen = seen || null;
 
         // Расписание из кэша показываем сразу, не дожидаясь сети, и

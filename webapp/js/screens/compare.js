@@ -37,6 +37,8 @@ export async function renderCompare() {
         // Пары числителя и знаменателя в одном слоте раньше не различались,
         // и показывалась первая попавшаяся. Начинаем с текущей недели.
         weekType: restored?.weekType ?? 'UNKNOWN',
+        // Куда было прокручено сравнение, когда ушли смотреть группу.
+        scrollY: restored?.scrollY ?? null,
     };
     const body = el('div');
     // Окно листается одно на всех: ушли с экрана – запоздавшая загрузка его не прокручивает.
@@ -65,7 +67,16 @@ export async function renderCompare() {
         try {
             state.currentWeekType = await currentWeekType();
             if (!restored) state.weekType = state.currentWeekType;
-            [state.groups, state.favorites] = await Promise.all([api.groups(), loadFavoriteGroups()]);
+            const lists = Promise.all([api.groups(), loadFavoriteGroups()])
+                .then(([groups, favorites]) => { state.groups = groups; state.favorites = favorites; });
+            if (state.sides.every(s => s.schedule)) {
+                // Вернулись к загруженному сравнению: список нужен лишь для смены группы – не ждём его
+                // и его сбой не показываем. Пауза – чтобы роутер успел поставить экран: прокрутка ниже.
+                lists.catch(() => {});
+                await new Promise(ok => setTimeout(ok));
+            } else {
+                await lists;
+            }
             for (const side of state.sides) {
                 if (side.group && !side.schedule) side.schedule = await scheduleFor(side.group);
             }
@@ -100,7 +111,8 @@ export async function renderCompare() {
         state.sides[index] = { group: null, schedule: null };
         state.query = '';
         state.error = null;
-        render();
+        // Список не загрузился, пока сравнение обходилось без него.
+        if (state.groups.length === 0) loadInitial(); else render();
     }
 
     /** Нажатие на имя группы: открыть её расписание или выбрать другую. */
@@ -111,7 +123,7 @@ export async function renderCompare() {
             el('div.center-sheet-title', null, group.name),
             el('button.lesson-sheet-action', { type: 'button', onClick: () => {
                 close();
-                kept = { own: own?.name, sides: state.sides, weekType: state.weekType };
+                kept = { own: own?.name, sides: state.sides, weekType: state.weekType, scrollY: window.scrollY };
                 openGroupView(group);
             } }, t('openGroupSchedule')),
             el('button.lesson-sheet-action', { type: 'button', onClick: () => { close(); clearSide(index); } }, t('changeGroup')),
@@ -131,7 +143,7 @@ export async function renderCompare() {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
         }
-        if (state.error && state.groups.length === 0) {
+        if (state.error && state.groups.length === 0 && pickingSide() >= 0) {
             body.appendChild(emptyState({
                 title: t('loadingError'),
                 subtitle: state.error,
@@ -214,7 +226,10 @@ export async function renderCompare() {
         const start = state.weekType === state.currentWeekType
             ? startDayPosition(shown.map(([idx]) => idx), dayIndex(todayLocal())) : 0;
         const startBlock = shown[start]?.[1];
-        if (startBlock && onScreen()) {
+        if (state.scrollY != null && onScreen()) {
+            window.scrollTo(0, state.scrollY);
+            state.scrollY = null;
+        } else if (startBlock && onScreen()) {
             // Шапка закреплена поверх списка: без отступа она накрыла бы начало дня.
             startBlock.style.scrollMarginTop = `${parseFloat(getComputedStyle(head).top) + head.offsetHeight}px`;
             startBlock.scrollIntoView();
