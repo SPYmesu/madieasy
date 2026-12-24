@@ -34,3 +34,36 @@ test('неделя открывается на сегодня или ближа�
     assert.equal(startDayPosition([0, 2, 4], 6), 0);
     assert.equal(startDayPosition([], 1), 0);
 });
+
+test('несохранённая звёздочка возвращается, но не перебивает более новое нажатие', async () => {
+    // Ровно то, что нужно карточке от DOM.
+    class Node { constructor() { this.attrs = {}; this.on = {}; this.classList = { toggle() {} }; } setAttribute(k, v) { this.attrs[k] = v; }
+        addEventListener(k, f) { this.on[k] = f; } appendChild(n) { (this.kids ??= []).push(n); } replaceChildren() {} }
+    globalThis.Node = Node;
+    globalThis.document = { createElement: () => new Node(), createElementNS: () => new Node(), createTextNode: () => new Node() };
+    const { groupCards } = await import('../js/group-list.js');
+    const favorites = new Set();
+    const [row] = groupCards({ groups: [{ name: '5бИС1' }], favorites, searching: false, onSelect() {} });
+    const star = row.kids[1];
+    const save = localStorage.setItem;
+    const full = () => { throw new Error('QuotaExceededError'); };
+
+    localStorage.setItem = full;
+    await star.on.click();
+    assert.equal(star.attrs['aria-pressed'], 'false');
+
+    const failed = star.on.click();
+    // Неудачная запись уже перечитывает список – в этот момент нажимают ещё дважды, и место нашлось.
+    const read = localStorage.getItem;
+    let again;
+    let fails = 0;
+    localStorage.setItem = () => { fails++; full(); };
+    localStorage.getItem = k => {
+        if (fails && !again) { localStorage.setItem = save; localStorage.getItem = read; star.on.click(); again = star.on.click(); }
+        return read(k);
+    };
+    await failed; await again;
+    localStorage.getItem = read; localStorage.setItem = save;
+    assert.equal(star.attrs['aria-pressed'], 'true');
+    assert.ok((await loadFavoriteGroups()).has('5бИС1'));
+});

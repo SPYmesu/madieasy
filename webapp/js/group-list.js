@@ -35,8 +35,10 @@ export function groupCards({ groups, favorites, searching, onSelect }) {
                 const saving = latest = toggleFavoriteGroup(favorites, g.name).catch(() => false);
                 paint();
                 // Не сохранилось – возвращаем звезду к записанному, если её с тех пор не нажали снова.
-                if (await saving !== false || saving !== latest) return;
-                if ((await loadFavoriteGroups()).has(g.name)) favorites.add(g.name); else favorites.delete(g.name);
+                if (await saving !== false) return;
+                const stored = await loadFavoriteGroups();
+                if (saving !== latest) return;
+                if (stored.has(g.name)) favorites.add(g.name); else favorites.delete(g.name);
                 paint();
             },
         });
