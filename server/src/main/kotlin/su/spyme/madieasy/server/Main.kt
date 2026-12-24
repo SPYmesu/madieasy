@@ -41,6 +41,15 @@ import su.spyme.madieasy.server.service.RoomIndex
 
 private val log = LoggerFactory.getLogger("Main")
 
+/** После перезагрузки хоста Postgres поднимается позже сервера: без повтора функция осталась бы выключенной до рестарта. */
+private fun migrated(what: String, migrate: () -> Unit): Boolean {
+    repeat(10) { attempt ->
+        if (attempt > 0) Thread.sleep(2_000)
+        runCatching(migrate).onSuccess { return true }.onFailure { log.warn("Postgres $what недоступен: ${it.message}") }
+    }
+    return false
+}
+
 fun main() {
     val config = ServerConfig.fromEnv()
     log.info("Стартую MadiEasy на ${config.host}:${config.port}")
@@ -84,21 +93,13 @@ fun main() {
 
     // Настройки уведомлений живут рядом с ботом; копии пересылают их туда.
     val notifications = if (config.databaseUrl != null && config.botToken != null) {
-        NotificationStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { store ->
-            runCatching { store.migrate() }
-                .onFailure { log.warn("Postgres уведомлений недоступен: ${it.message}") }
-                .isSuccess
-        }
+        NotificationStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { migrated("уведомлений") { it.migrate() } }
     } else null
     log.info("Уведомления: ${if (notifications != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")
 
     // Переклички – в той же базе, что уведомления.
     val rollcalls = if (config.databaseUrl != null && config.botToken != null) {
-        RollcallStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { store ->
-            runCatching { store.migrate() }
-                .onFailure { log.warn("Postgres перекличек недоступен: ${it.message}") }
-                .isSuccess
-        }
+        RollcallStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { migrated("перекличек") { it.migrate() } }
     } else null
     log.info("Переклички: ${if (rollcalls != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")
 

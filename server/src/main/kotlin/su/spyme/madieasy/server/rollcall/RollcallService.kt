@@ -193,6 +193,11 @@ class RollcallService(
     suspend fun delete(chatId: Long, messageId: Long?): Boolean = messageId == null ||
         bot.call("deleteMessage", buildJsonObject { put("chat_id", chatId); put("message_id", messageId) }).outcome.settled
 
+    /** Удаляет, а если Telegram не ответил – оставляет это [tick]. */
+    private suspend fun discard(chatId: Long, messageId: Long?) {
+        if (messageId != null && !delete(chatId, messageId)) guarded("отложенное удаление") { io { deleteLater(chatId, messageId, now()) } }
+    }
+
     /** Повторять незачем: принято или отказано навсегда. */
     private val TelegramBot.SendResult.settled: Boolean
         get() = this != TelegramBot.SendResult.FAILED && this != TelegramBot.SendResult.UNCLEAR
@@ -254,8 +259,9 @@ class RollcallService(
         var messageId: Long? = null
         try {
             val entries = io { entries(r.id) }
-            resultId = say(userId, 0, resultText(r, entries)).messageId
-                ?: throw RollcallError("no_private", "Не получилось прислать вам итог. Напишите боту в личку и попробуйте снова")
+            val result = say(userId, 0, resultText(r, entries))
+            resultId = result.messageId ?: throw if (!result.outcome.settled) NO_TELEGRAM()
+                else RollcallError("no_private", "Не получилось прислать вам итог. Напишите боту в личку и попробуйте снова")
             tagId = say(chat.id, threadId, tagAll(students.map { it.userId to it.name })).messageId ?: throw SEND_FAILED()
             val note = endsAt?.let { "\n\n⏳ Перекличка завершится через ${chat.settings.timer} мин." }.orEmpty()
             messageId = say(chat.id, threadId, escape(question) + note, keyboard(r, chat.settings, entries)).messageId ?: throw SEND_FAILED()
@@ -265,9 +271,9 @@ class RollcallService(
             // Наполовину запущенная перекличка держала бы тему занятой. База не ответила – её уберёт
             // [check], а сообщения убираем в любом случае: их id больше никто не знает.
             guarded("отмена переклички ${r.id}") { io { deleteRollcall(r.id) } }
-            delete(chat.id, messageId)
-            delete(chat.id, tagId)
-            delete(userId, resultId)
+            discard(chat.id, messageId)
+            discard(chat.id, tagId)
+            discard(userId, resultId)
             throw e
         }
         // Пока сообщения уходили, перекличку могли завершить, а ответ – нажать: показать это было ещё негде.

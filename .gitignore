@@ -34,3 +34,6 @@ local.properties
 # Планы этажей не входят в репозиторий, их подкладывает деплой
 /webapp/assets/floors/
 /webapp/promo/floors/
+
+# Перенос студентов из прежнего бота – персональные данные
+*import.sql

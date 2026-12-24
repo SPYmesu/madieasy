@@ -169,14 +169,18 @@ class BotCommands(private val service: RollcallService, private val bot: Telegra
     private suspend fun addStudent(chatId: Long, thread: Long, message: JsonObject, args: String) {
         // В теме каждое сообщение – ответ на её создание; это не ответ студенту.
         val target = message.obj("reply_to_message")?.takeIf { it.obj("forum_topic_created") == null }?.obj("from")
-        val birthdate = parseBirthdate(args.substringBefore(' '), service.today())
-        val name = validName(args.substringAfter(' ', ""))
+        // Дата не обязательна: «.студент Иванов Иван». Начинается с цифры – значит, её хотели указать.
+        val dated = args.firstOrNull()?.isDigit() == true
+        val birthdate = if (dated) parseBirthdate(args.substringBefore(' '), service.today()) else null
+        val name = validName(if (dated) args.substringAfter(' ', "") else args)
         val reply = when {
             target == null -> "Отправьте эту команду ответом на сообщение студента."
             target.flag("is_bot") -> "Нужно ответить на сообщение студента, а не бота."
-            birthdate == null || name == null -> "Нужны дата рождения, фамилия и имя: <code>.студент 01.12.2007 Иванов Иван</code>"
+            name == null || dated && birthdate == null ->
+                "Нужны фамилия и имя, дата рождения – по желанию: <code>.студент 01.12.2007 Иванов Иван</code>"
             else -> {
-                val added = service.io { saveStudent(chatId, Student(target.long("id")!!, name, birthdate)) }
+                val id = target.long("id")!!
+                val added = service.io { saveStudent(chatId, Student(id, name, birthdate ?: students(chatId).firstOrNull { it.userId == id }?.birthdate)) }
                 (if (added) "Студент добавлен: " else "Студент обновлён: ") + escape(name)
             }
         }
@@ -246,7 +250,12 @@ class BotCommands(private val service: RollcallService, private val bot: Telegra
         val rollcallId = data.getOrNull(1)?.toLongOrNull()
         val answer = Answer.entries.firstOrNull { it.name == data.getOrNull(2) }
         val text = if (data[0] == "rc" && rollcallId != null && answer != null && userId != null && chatId != null) {
-            service.answer(rollcallId, chatId, userId, answer)
+            // Молча погасшая кнопка выглядит как принятый ответ, а вебхук Telegram не повторит.
+            runCatching { service.answer(rollcallId, chatId, userId, answer) }.getOrElse {
+                if (it is CancellationException) throw it
+                log.warn("Ответ на перекличку $rollcallId не сохранён: ${it.message}")
+                "Не получилось сохранить ответ, нажмите ещё раз"
+            }
         } else null
         bot.call("answerCallbackQuery", buildJsonObject {
             put("callback_query_id", id)
@@ -310,7 +319,7 @@ class BotCommands(private val service: RollcallService, private val bot: Telegra
             .перекличкавсё (.пв) – завершить
             .игнор – позвать тех, кто не ответил
             .позвать (.все) – позвать всех
-            .студент (.с) <code>01.12.2007 Иванов Иван</code> – добавить студента, ответом на его сообщение
+            .студент (.с) <code>01.12.2007 Иванов Иван</code> – добавить студента, ответом на его сообщение; дата не обязательна
             /morning <code>on</code> – расписание в беседу каждое утро
             /settings – настройки, студенты и история
 

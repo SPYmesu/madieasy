@@ -301,6 +301,38 @@ class RollcallTest {
     }
 
     @Test
+    fun `запуск сорвался вместе с Telegram – отправленное убирается позже`() = runBlocking {
+        ready()
+        during = { method, text -> if (method == "sendMessage" && text.startsWith(ChatSettings.DEFAULT_MESSAGE)) broken += listOf("sendMessage", "deleteMessage") }
+        group(ELDER, ".п")
+        assertTrue(store.history(CHAT).isEmpty())
+        during = { _, _ -> }; broken.clear()
+        val shown = sent.filter { it.method == "sendMessage" }.map { it.messageId }
+        assertEquals(2, shown.size)
+        service.tick()
+        assertEquals(shown.toSet(), sent.filter { it.method == "deleteMessage" }.map { it.long("message_id") }.toSet())
+    }
+
+    @Test
+    fun `ответ не сохранился – студент об этом узнаёт`() = runBlocking {
+        val dead = RollcallService(RollcallStore("jdbc:postgresql://127.0.0.1:1/none", "", ""), bot, days, scope) { now }
+        BotCommands(dead, bot, days).callback(json("""{"id":"q","from":{"id":11},"message":{"chat":{"id":$CHAT}},"data":"rc:1:HERE"}"""))
+        assertTrue("нажмите ещё раз" in sent.single { it.method == "answerCallbackQuery" }.text)
+    }
+
+    @Test
+    fun `дата рождения при добавлении не обязательна, прежняя не стирается`() = runBlocking {
+        ready()
+        group(ELDER, ".студент Новый Студент", replyTo = 20)
+        group(ELDER, ".студент Другая Фамилия", replyTo = 11)
+        group(ELDER, ".студент 45.12.2007 Битая Дата", replyTo = 21)
+        assertEquals(
+            listOf(Student(11, "Другая Фамилия", LocalDate(2007, 12, 1)), Student(12, "Фамилия2 Имя2", LocalDate(2007, 12, 1)), Student(20, "Новый Студент")),
+            store.students(CHAT),
+        )
+    }
+
+    @Test
     fun `правка удалённого студента его не возвращает`() = runBlocking {
         ready()
         store.deleteStudent(CHAT, 11)

@@ -12,7 +12,7 @@ import { openLink, requestBotWriteAccess } from '../platform.js';
 import { notificationsAvailable, loadNotificationSettings, saveNotificationSettings } from '../notifications.js';
 import { openBugReportDialog } from '../bug-report.js';
 import { isTabRoot, centerInfo, openCenterActionSheet } from '../tab-bar.js';
-import { rollcallChats } from '../rollcall.js';
+import { rollcallChats, loadRollcallChats } from '../rollcall.js';
 import { subjectDisplayName } from '../subject.js';
 import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
 import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth, madiNow } from '../dateutil.js';
@@ -85,7 +85,8 @@ export async function renderSettings() {
         : t('curriculumNotConfigured');
     const center = centerInfo();
 
-    // Только старостам: список бесед мог прийти и после открытия меню.
+    // Только старостам: список бесед мог прийти и после открытия меню, а права – смениться.
+    loadRollcallChats().catch(() => {});
     const rollcallBox = el('div');
     const unsubRollcall = rollcallChats.subscribe(chats => rollcallBox.replaceChildren(...(chats.length ? [
         menuTitle(t('rollcallSection')),

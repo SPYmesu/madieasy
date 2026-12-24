@@ -39,6 +39,15 @@ export async function loadRollcallChats() {
     return chats;
 }
 
+/** Загрузка при старте: разовый сбой не должен прятать раздел на весь сеанс. */
+export async function bootRollcallChats(load = loadRollcallChats, delays = [5000, 30000]) {
+    for (const delay of [0, ...delays]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        try { return await load(); } catch { /* следующая попытка */ }
+    }
+    return [];
+}
+
 export function putRollcallChat(chat) {
     rollcallChats.update(list => list.map(c => (c.id === chat.id ? chat : c)));
 }

@@ -36,7 +36,7 @@ import { renderKnowledge, renderKnowledgeEntry, kbHashFromQuery } from './screen
 import {
     renderRollcallChats, renderRollcallChat, renderRollcallStudents, renderRollcallHistory, renderRollcallDetail,
 } from './screens/rollcall.js';
-import { loadRollcallChats } from './rollcall.js';
+import { bootRollcallChats } from './rollcall.js';
 import { startNotificationSync } from './notifications.js';
 import { initTabBar } from './tab-bar.js';
 
@@ -400,7 +400,7 @@ async function main() {
     // Включённые уведомления бота переезжают вместе со сменой группы.
     startNotificationSync();
     // Управляет ли человек беседами: от этого зависят пункт меню и кнопки у пар.
-    loadRollcallChats().catch(() => {});
+    bootRollcallChats();
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
     // Чужая группа из ссылки живёт, пока открыто расписание; ушёл – вернётся своя.

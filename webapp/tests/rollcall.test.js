@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 globalThis.location = { search: '' };
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.window = {};
-const { lessonRollcall, chatOfSubject, rollcallAvailable, loadRollcallChats } = await import('../js/rollcall.js');
+const { lessonRollcall, chatOfSubject, rollcallAvailable, loadRollcallChats, bootRollcallChats } = await import('../js/rollcall.js');
 
 const today = new Date(2026, 9, 12);
 const lesson = { time: '12:20 - 13:50', subject: 'Физика' };
@@ -35,6 +35,13 @@ test('беседа находится по имени группы, препод
     assert.equal(chatOfSubject(chats, { kind: 'group', id: 5, name: '2бАС1' })?.id, -2);
     assert.equal(chatOfSubject(chats, { kind: 'group', id: 6, name: '2бАС2' }), null);
     assert.equal(chatOfSubject(chats, { kind: 'teacher', name: '2бАС1' }), null);
+});
+
+test('сбой при старте повторяется, а не прячет раздел', async () => {
+    let calls = 0;
+    const load = async () => { if (++calls < 3) throw new Error('503'); return [{ id: -1 }]; };
+    assert.deepEqual(await bootRollcallChats(load, [1, 1]), [{ id: -1 }]);
+    assert.equal(calls, 3);
 });
 
 test('вне соцсети раздел закрыт и сервер не спрашивают', async () => {
