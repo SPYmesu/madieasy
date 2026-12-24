@@ -334,8 +334,15 @@ class RollcallService(
         val card = if (r.finishedAt != null || r.messageId == null) null else io { chat(r.chatId) }?.let { chat ->
             bot.edit(r.chatId, r.messageId, questionText(r), keyboard(r, chat.settings, entries))
         }
-        // Админом могли перестать быть посреди переклички: тогда имена и ответы из личного итога убираем.
-        val result = r.resultMessageId?.let { bot.edit(r.resultChatId, it, if (isAdmin(r.chatId, r.resultChatId) == false) REVOKED else resultText(r, entries)) }
+        // Админом могли перестать быть посреди переклички: имена и ответы – только при подтверждённых правах.
+        // Проверить не вышло – итог остаётся прежним, правку повторим.
+        val result = r.resultMessageId?.let {
+            when (isAdmin(r.chatId, r.resultChatId)) {
+                true -> bot.edit(r.resultChatId, it, resultText(r, entries))
+                false -> bot.edit(r.resultChatId, it, REVOKED)
+                null -> SendResult.FAILED
+            }
+        }
         return listOfNotNull(card, result)
     }
 

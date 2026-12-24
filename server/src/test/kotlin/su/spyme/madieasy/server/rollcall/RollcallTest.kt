@@ -328,6 +328,12 @@ class RollcallTest {
         fun edits() = sent.filter { it.method == "editMessageText" && it.long("chat_id") == ELDER }
         until("итог не обновился") { edits().any { "больше не админ" in it.text } }
         assertFalse("Фамилия1" in edits().last().text)
+        // И при сбое проверки прав имена не возвращаются.
+        sent.clear(); broken += "getChatMember"; now += 6.minutes
+        service.answer(r.id, CHAT, 12, Answer.HERE)
+        until("карточка не обновилась") { sent.any { it.method == "editMessageText" && it.long("chat_id") == CHAT } }
+        delay(200)
+        assertTrue(edits().isEmpty())
     }
 
     @Test
