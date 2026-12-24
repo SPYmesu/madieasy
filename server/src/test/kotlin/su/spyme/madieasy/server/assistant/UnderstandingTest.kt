@@ -128,6 +128,10 @@ class UnderstandingTest {
         "во сколько следующая пара" to Meaning(Intent.NEXT),
         "кто ведёт следующую пару" to Meaning(Intent.NEXT),
         "где следующая лаба" to Meaning(Intent.WHEN, type = LessonType.LAB),
+        "окна у Кашина в среду" to Meaning(Intent.TEACHER, day(2), teacher = "Кашин"),
+        "экзамен у Кашина" to Meaning(Intent.EXAMS, teacher = "Кашин"),
+        "где Кашин А. С." to Meaning(Intent.TEACHER, teacher = "Кашин а.с"),
+        "сколько до физики" to Meaning(Intent.WHEN, subject = PHYSICS),
         "что в среду через неделю" to Meaning(Intent.DAY, day(9)),
         "сколько пар физики на этой неделе" to Meaning(Intent.COUNT, subject = PHYSICS, week = true),
         "сколько лекций завтра" to Meaning(Intent.COUNT, day(1), type = LessonType.LECTURE),
@@ -206,6 +210,13 @@ class UnderstandingTest {
         assertEquals(Intent.TEACHER_OF to PHYSICS, next("а физика?", after(Intent.TEACHER_OF, subject = MATAN)).let { it.intent to it.subject })
         assertEquals(Intent.DAY to day(4), next("а в пятницу?", after(Intent.WEEK, today)).let { it.intent to it.date })
         assertEquals(Intent.WEEK to day(7), next("а через неделю", after(Intent.WEEK, today)).let { it.intent to it.date })
+        // Та же группа вопросов о другой группе и другом преподавателе.
+        assertEquals(Triple(Intent.DAY, day(1), "2бАС2"), next("а у 2бас2?", after(Intent.DAY, day(1))).let { Triple(it.intent, it.date, it.group?.name) })
+        assertEquals(Triple(Intent.DAY, null, "2бАС2"), next("расписание 2бас2", after(Intent.WINDOWS, day(1))).let { Triple(it.intent, it.date, it.group?.name) })
+        val teacher = after(Intent.TEACHER, day(2), teacher = "Кашин")
+        assertEquals("Субботин" to day(2), next("а Субботин?", teacher).let { it.teacher to it.date })
+        for (text in listOf("а до скольки?", "а где?", "сколько пар?")) assertEquals(Triple(Intent.TEACHER, "Кашин", day(2)), next(text, teacher).let { Triple(it.intent, it.teacher, it.date) }, text)
+        assertEquals(Intent.END to null, next("до скольки сегодня", teacher).let { it.intent to it.teacher })
         // Неделя – не её понедельник.
         val week = after(Intent.WEEK, today)
         assertEquals(Triple(Intent.END, today, true), next("до скольки?", week).let { Triple(it.intent, it.date, it.week) })

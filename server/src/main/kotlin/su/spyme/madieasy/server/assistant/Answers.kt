@@ -77,7 +77,7 @@ internal class Answers(
 
     suspend fun answer(m: Meaning, group: GroupRef?, groupHint: String, dialog: Dialog?, text: String): Reply {
         val now = Now()
-        val base = Dialog(now.instant, m.intent!!, m.date, m.subject, m.type, m.teacher, m.group, m.pair, week = m.week)
+        val base = Dialog(now.instant, m.intent!!, if (m.week) now.week(m) else m.date, m.subject, m.type, m.teacher, m.group, m.pair, week = m.week)
         when (m.intent) {
             Intent.WEEK_TYPE -> return weekType(m, now, base)
             Intent.BELLS -> return Reply(bells().withIndex().joinToString("\n", "<b>Звонки</b>\n") { (i, b) -> "${i + 1} пара: ${dash(b)}" }, base)
@@ -135,6 +135,9 @@ internal class Answers(
     private inner class Schedule(private val table: Timetable, private val m: Meaning, private val now: Now, private val base: Dialog) {
 
         private val name = escape(table.group.name)
+
+        /** Пара, о которой ответ: «а где?» и «а кто ведёт?» – про неё. */
+        private var shown: Shown? = null
 
         private fun weekDates(): List<LocalDate> = now.week(m).let { from -> (0..6).map { from.plus(it, DateTimeUnit.DAY) } }
 
@@ -207,7 +210,7 @@ internal class Answers(
         private suspend fun onDay(date: LocalDate, text: (GroupDay) -> String): Reply {
             val day = table.day(date) ?: return notLoaded()
             session(day)?.let { return Reply(it, base.copy(date = date), startParam = day.startParam) }
-            return Reply(if (day.items.isEmpty()) "${on(date).cap()} пар нет: ${reason(day)}." else text(day), base.copy(date = date), startParam = day.startParam)
+            return Reply(if (day.items.isEmpty()) "${on(date).cap()} пар нет: ${reason(day)}." else text(day), base.copy(date = date, shown = shown), startParam = day.startParam)
         }
 
         private suspend fun start(): Reply {
@@ -282,12 +285,14 @@ internal class Answers(
             // «Последняя лекция», «первая лаба» – среди таких же; «третья пара» – среди всех.
             val slots = slots(if (m.pair == LAST_PAIR || m.pair == 1) day.items.filter(::fits) else day.items)
             if (slots.isEmpty()) return "${on(day.date).cap()} таких пар нет: $what."
+            shown = (if (m.pair == LAST_PAIR) slots.last() else slots.first()).shown()
             if (what.isNotEmpty() && m.pair == 1) return "${on(day.date).cap()} первая такая пара:\n\n" + slots.first().joinToString("\n") { line(it) }
             if (m.pair == LAST_PAIR) return "Последняя пара ${on(day.date)}:\n\n" + slots.last().joinToString("\n") { line(it) }
             val n = m.pair!!
             val bell = bells().getOrNull(n - 1)?.let(::lessonMinutes) ?: return "Столько пар в день не бывает: их ${bells().size}."
             // Время пары у части занятий сдвинуто – считаем по пересечению со звонком.
             val slot = slots.filter { overlap(span(it[0]), bell) > 0 }.maxByOrNull { overlap(span(it[0]), bell) }
+            shown = if (slot != null) slot.shown() else shown.takeIf { n == 1 }
             if (slot == null && n == 1) return "Первая пара ${on(day.date)} не с ${hhmm(bell.first)}, а позже:\n\n" + slots.first().joinToString("\n") { line(it) }
             return if (slot != null) "$n-я пара ${on(day.date)}:\n\n" + slot.joinToString("\n") { line(it) }
             else "$n-й пары (${hhmm(bell.first)}) ${on(day.date)} нет. Пары: " + slots.joinToString(", ") { "${it[0].time.take(5)} ${escape(it[0].subject)}" } + "."
@@ -359,7 +364,7 @@ internal class Answers(
             if (m.unknownSubject != null && asked == null && all != null) {
                 return Reply("Экзамена «${escape(m.unknownSubject)}» в расписании $name нет." + (if (all.isEmpty()) "" else "\n\nЕсть: ${all.joinToString(", ") { escape(it.subject) }}."), base)
             }
-            val exams = all?.filter { it.date >= now.today && (asked == null || it.subject == asked) && (if (m.week) it.date in weekDates() else m.date == null || it.date == m.date) }
+            val exams = all?.filter { it.date >= now.today && (asked == null || it.subject == asked) && byTeacher(it) && (if (m.week) it.date in weekDates() else m.date == null || it.date == m.date) }
             val text = when {
                 !exams.isNullOrEmpty() -> exams.joinToString("\n\n") { "<b>${RU.dayMonth(it.date)}</b>\n${line(it)}" }
                 exams != null -> "Впереди таких экзаменов в расписании нет."
@@ -367,6 +372,12 @@ internal class Answers(
                 else -> table.examsFrom()?.let { RU.examsAvailableFrom.replace("{date}", RU.dayMonth(it)) } ?: "Расписания экзаменов пока нет."
             }
             return Reply(listOfNotNull(session, text).joinToString("\n\n"), base)
+        }
+
+        /** «Экзамен у Кашина» – свой экзамен, который он принимает. */
+        private fun byTeacher(l: DayLesson): Boolean {
+            fun surname(s: String) = s.substringBefore(' ').lowercase().replace('ё', 'е')
+            return m.teacher == null || names(l.teacher).any { surname(it) in (m.teacherAlso + m.teacher).map(::surname) }
         }
 
         private suspend fun freeDays(): Reply {
@@ -406,17 +417,17 @@ internal class Answers(
 
     private fun names(raw: String) = raw.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
 
-    private class TeacherLessons(val items: List<Pair<DayLesson, List<String>>>, val savedAt: Instant?, val examsUnknown: Boolean = false)
+    private class TeacherLessons(val items: List<Pair<DayLesson, List<String>>>, val savedAt: Instant?, val notes: Set<String> = emptySet())
 
-    private suspend fun teacher(m: Meaning, group: GroupRef?, now: Now, base: Dialog): Reply {
+    private suspend fun teacher(m: Meaning, group: GroupRef?, now: Now, asked: Dialog): Reply {
         val own = group?.let { schedules.load(it, now.today) }?.lessons.orEmpty().map { it.teacher }
         val all = teachers()
         val found = (listOf(m.teacher!!) + m.teacherAlso).flatMap { matchTeachers(all, it, own) }.distinct()
-        if (found.isEmpty()) return Reply("Преподавателя «${escape(m.teacher)}» в расписании нет.", base)
+        if (found.isEmpty()) return Reply("Преподавателя «${escape(m.teacher)}» в расписании нет.", asked)
         if (found.size > 1) {
             val shorts = found.map { t -> t.fullTimeName ?: initials(t.displayName) }.distinct()
-            return if (shorts.size < 2) Reply("Полных тёзок с такими инициалами несколько, откройте нужного в приложении: ${found.joinToString("; ") { escape(it.displayName) }}.", base)
-            else Reply("Кто именно?", base, options = shorts.take(6).map { who ->
+            return if (shorts.size < 2) Reply("Полных тёзок с такими инициалами несколько, откройте нужного в приложении: ${found.joinToString("; ") { escape(it.displayName) }}.", asked)
+            else Reply("Кто именно?", asked, options = shorts.take(6).map { who ->
                 val whole = who + when {
                     m.week -> if (now.week(m) > now.today) " след неделя" else " неделя"
                     else -> m.date?.let { d -> " ${d.dayOfMonth}.${d.monthNumber}.${d.year}" } ?: ""
@@ -427,30 +438,32 @@ internal class Answers(
         }
         val teacher = found.single()
         val name = escape(teacher.displayName)
+        // Дальше разговор о найденном: «Кашина А.В.» могло быть и падежом, и другой фамилией.
+        val base = asked.copy(teacher = teacher.fullTimeName ?: teacher.displayName)
+        val notes = LinkedHashSet<String>()
+        fun html(text: String, savedAt: Instant?) = notes.fold(savedAt?.let { withSaved(text, false, it) } ?: text) { all, note -> withNote(all, false, note) }
         if (m.week) {
             val from = now.week(m)
             var saved: Instant? = null
-            var examsUnknown = false
             val rows = (0..6).mapNotNull { n ->
                 val day = teacherDay(teacher, from.plus(n, DateTimeUnit.DAY), now) ?: return Reply("Расписание преподавателя сейчас не загружается, попробуйте позже.", base)
                 saved = saved ?: day.savedAt
-                examsUnknown = examsUnknown || day.examsUnknown
+                notes += day.notes
                 day.items.ifEmpty { null }?.joinToString("\n", "<b>${shortDay(from.plus(n, DateTimeUnit.DAY))}</b>\n") { (l, groups) ->
                     "${dash(l.time)} ${escape(l.subject)}${kind(l)}${room(l)}" + if (groups.isEmpty()) "" else " · ${escape(groups.joinToString(", "))}"
                 }
             }
-            val html = "<b>$name</b>, ${RU.dayMonth(from)} – ${RU.dayMonth(from.plus(6, DateTimeUnit.DAY))}\n\n" +
-                (if (rows.isEmpty()) "Пар нет." else rows.joinToString("\n\n")) + if (examsUnknown) EXAMS_UNKNOWN else ""
-            return Reply(saved?.let { withSaved(html, false, it) } ?: html, base)
+            val text = "<b>$name</b>, ${RU.dayMonth(from)} – ${RU.dayMonth(from.plus(6, DateTimeUnit.DAY))}\n\n" +
+                if (rows.isEmpty()) "Пар нет." else rows.joinToString("\n\n")
+            return Reply(html(text, saved), base)
         }
         // День не назван – сегодня, а если там всё прошло, ближайший с парами.
         val from = m.after?.date?.plus(1, DateTimeUnit.DAY) ?: now.today
         var savedAt: Instant? = null
-        var examsUnknown = false
         for (date in m.date?.let(::listOf) ?: (0..14).map { from.plus(it, DateTimeUnit.DAY) }) {
             val day = teacherDay(teacher, date, now) ?: return Reply("Расписание преподавателя сейчас не загружается, попробуйте позже.", base)
             savedAt = day.savedAt
-            examsUnknown = examsUnknown || day.examsUnknown
+            notes += day.notes
             val left = day.items.filter { m.date != null || date > now.today || span(it.first).second > now.minute }
             if (left.isEmpty()) continue
             val rows = left.joinToString("\n") { (l, groups) ->
@@ -458,11 +471,9 @@ internal class Answers(
                 (if (running) "Сейчас: " else "") + "${dash(l.time)} · <b>${if (l.room.isBlank()) "аудитория не указана" else "ауд. " + escape(l.room)}</b>\n" +
                     "${escape(l.subject)}${kind(l)}" + if (groups.isEmpty()) "" else " · ${escape(groups.joinToString(", "))}"
             }
-            val html = "<b>$name</b>, ${onDate(date, now.today)}\n\n$rows" + if (day.examsUnknown) EXAMS_UNKNOWN else ""
-            return Reply(day.savedAt?.let { withSaved(html, false, it) } ?: html, base.copy(shown = Shown(date, left.last().first.time)))
+            return Reply(html("<b>$name</b>, ${onDate(date, now.today)}\n\n$rows", day.savedAt), base.copy(shown = Shown(date, left.last().first.time)))
         }
-        val html = "<b>$name</b>: " + (if (m.date != null) "${onDate(m.date, now.today)} пар нет." else "в ближайшие две недели пар нет.") + if (examsUnknown) EXAMS_UNKNOWN else ""
-        return Reply(savedAt?.let { withSaved(html, false, it) } ?: html, base)
+        return Reply(html("<b>$name</b>: " + if (m.date != null) "${onDate(m.date, now.today)} пар нет." else "в ближайшие две недели пар нет.", savedAt), base)
     }
 
     private fun initials(full: String) = full.split(' ').let { p -> p[0] + " " + p.drop(1).take(2).joinToString("") { "${it.take(1)}." } }
@@ -489,9 +500,11 @@ internal class Answers(
         } else (live ?: return null).days.filter { dayName in it.dayOfWeek.lowercase() }.flatMap { it.lessons }.filter { it.frequency.occursIn(weekType) }
             .map { DayLesson(date, it.time, it.subject, it.type, t.displayName, it.room) to it.groups }
         // Недельная сетка МАДИ не знает о каникулах и сессии – сверяемся с графиком групп.
-        val running = merge(weekly).filter { (_, groups) ->
-            groups.isEmpty() || groups.any { statusOf(it, date) == DayStatus.Regular }
-        }
+        val merged = merge(weekly)
+        val statuses = merged.flatMap { it.second }.distinct().associateWith { statusOf(it, date) }
+        val running = merged.filter { (_, groups) -> groups.isEmpty() || groups.any { (statuses[it] ?: DayStatus.Regular) == DayStatus.Regular } }
+        // График не загрузился ни у одной из групп пары – она может и не состояться.
+        val uncertain = running.any { (_, groups) -> groups.any { statuses[it] == null } && groups.none { statuses[it] == DayStatus.Regular } }
         val taught = if (night != null) night.groups.filterValues { week -> week.days.any { d -> d.lessons.any { l -> names(l.teacher).any { normalizeTeacherKey(it) == key } } } }.keys.map { it.name }
         else live?.days.orEmpty().flatMap { d -> d.lessons.flatMap { it.groups } }.distinct()
         val examState = if (id < 0) null else runCatching { madi.getTeacherExams(id) }.getOrNull()
@@ -499,11 +512,17 @@ internal class Answers(
             .filter { it.date == date }.map { DayLesson(date, it.dateTime.time.toString(), it.subject, LessonType.EXAM, "", it.room) to emptyList<String>() }
         val loadedAt = if (night != null) night.builtAt else runCatching { madi.teacherLoadedAt(id) }.getOrNull()
         return TeacherLessons(merge(running + exams + extramural), loadedAt?.takeIf { now.instant - it > 1.hours },
-            // Экзамен бывает и в день недели без пар, поэтому смотрим на все группы преподавателя.
-            examsUnknown = examState == null && taught.any { statusOf(it, date) == DayStatus.ExamSession })
+            setOfNotNull(
+                UNCERTAIN.takeIf { uncertain },
+                // Экзамен бывает и в день недели без пар, поэтому смотрим на все группы преподавателя.
+                (if (examState == null) "Расписание его экзаменов сейчас не загружается: они могут быть." else "Расписания его экзаменов ещё нет: они могут появиться.")
+                    .takeIf { examState !is ExamScheduleState.Ready && taught.any { statusOf(it, date) == DayStatus.ExamSession } },
+            ))
     }
 
-    private suspend fun statusOf(group: String, date: LocalDate) = DayStatusResolver.resolve(date, runCatching { madi.getGroupCalendar(group) }.getOrNull())
+    /** null – график группы не загрузился. */
+    private suspend fun statusOf(group: String, date: LocalDate): DayStatus? =
+        runCatching { madi.getGroupCalendar(group) }.fold({ DayStatusResolver.resolve(date, it) }, { null })
 
     /** Поток – одна пара с несколькими группами. */
     private fun merge(items: List<Pair<DayLesson, List<String>>>) =
@@ -566,7 +585,6 @@ internal class Answers(
         /** Сколько байт вопроса помещается в кнопку: столько даёт Telegram, приложению больше и не нужно. */
         private const val MAX_OPTION = 60
 
-        private const val EXAMS_UNKNOWN = "\n\nРасписание его экзаменов сейчас не загружается: они могут быть."
         private const val UNCERTAIN = "График учебного процесса не загрузился: в праздник, каникулы или сессию этих пар может не быть."
 
         /** Ответы, которые от дня не зависят. */

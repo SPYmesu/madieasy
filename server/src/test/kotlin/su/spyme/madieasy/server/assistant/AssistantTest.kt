@@ -162,7 +162,9 @@ class AssistantTest : AssistantFixture() {
         assertEquals(2, options.size)
         for (o in options) {
             assertTrue(o.ask.toByteArray().size <= 60, o.ask)
-            assertContains(a.ask(o.ask).plain, "${o.text} , 19 октября", message = o.ask)
+            val answer = a.ask(o.ask)
+            assertContains(answer.plain, "${o.text} , 19 октября", message = o.ask)
+            assertContains(a.ask("а во вторник?", answer.dialog).plain, o.text)
         }
     }
 
@@ -172,7 +174,10 @@ class AssistantTest : AssistantFixture() {
         val a = assistant()
         for (q in listOf("расписание на неделю", "сколько пар на неделе", "дни без пар на неделе")) assertFalse("12 октября" in a.ask(q).plain, q)
         assertContains(a.ask("сколько пар на неделе").plain, "Ср, 21 октября: 1 пара")
-        assertContains(a.ask("где Кашин на неделе").plain, "Ср, 21 октября")
+        val teacher = a.ask("где Кашин на неделе")
+        assertContains(teacher.plain, "Ср, 21 октября")
+        assertContains(a.ask("а потом?", a.ask("сколько пар на неделе").dialog).plain, "26 октября")
+        assertContains(a.ask("а потом?", teacher.dialog).plain, "26 октября")
     }
 
     @Test
@@ -192,6 +197,8 @@ class AssistantTest : AssistantFixture() {
         val a = assistant()
         assertEquals("до скольки 2бАС1 в пятницу", a.ask("до скольки 2бас в пятницу").options.first().ask)
         assertContains(a.ask(a.ask("до скольки 2бас в пятницу").options.first().ask).plain, "до 15:25")
+        val third = a.ask("третья пара сегодня").dialog
+        a.ask("а кто ведёт?", third).plain.let { assertContains(it, "Кашин"); assertFalse("Строганов" in it, it) }
         // Длинный вопрос в кнопку не влезает – остаётся день.
         assertEquals("расписание 2бАС1 16.10.2026", a.ask("покажи пожалуйста расписание группы 2бас на пятницу").options.first().ask)
     }
@@ -222,6 +229,7 @@ class AssistantTest : AssistantFixture() {
         val warning = "График учебного процесса не загрузился"
         val a = assistant(calendar = false)
         for (q in listOf("что завтра", "некст", "до скольки сегодня")) assertContains(a.ask(q).plain, warning, message = q)
+        assertContains(a.ask("где Кашин").plain, warning)
         assertFalse(warning in a.ask("какие предметы").plain)
         assertFalse(warning in assistant().ask("что завтра").plain)
     }

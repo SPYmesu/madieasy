@@ -110,6 +110,8 @@ private val GROUP_LIKE = Regex("""\d[а-я]{1,3}[а-я]*\d*[а-я]?\d*""")
 private val NUMBER_WORDS = mapOf("два" to 2, "две" to 2, "три" to 3, "четыре" to 4, "пять" to 5)
 
 private val SPLIT_AFTER_TOMORROW = Regex("""(?<!\p{L})после\s+завтра(?!\p{L})""")
+/** «Иванов И. А.»: отдельные «и», «а», «с» иначе сошли бы за союзы и предлоги. */
+private val SPLIT_INITIALS = Regex("""(?<=\s)(\p{L})\.\s+(\p{L})\.?(?!\p{L})""")
 private val SPLIT_BEFORE_YESTERDAY = Regex("""(?<!\p{L})поза\s+вчера(?!\p{L})""")
 
 /** Вопросы, на которые можно ответить за целую неделю. */
@@ -122,6 +124,10 @@ private val DATED = setOf(
     Intent.DAY, Intent.WEEK, Intent.START, Intent.END, Intent.WINDOWS, Intent.COUNT, Intent.PAIR,
     Intent.WHEN, Intent.ROOM, Intent.TEACHER_OF, Intent.TEACHER, Intent.WEATHER,
 )
+
+/** Вопросы о группе: «а у 2бАС2?» после них – про то же самое. */
+private val OF_GROUP = DATED - setOf(Intent.TEACHER, Intent.WEATHER) +
+    setOf(Intent.NEXT, Intent.NOW, Intent.LEFT, Intent.VACATION, Intent.EXAMS, Intent.FREE_DAYS, Intent.SUBJECTS)
 
 /**
  * Разбор вопроса правилами: раскладка, сленг, опечатки, дата, группа, преподаватель, предмет, номер
@@ -155,7 +161,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         if (clean.none { it.isLetterOrDigit() }) return Meaning(Intent.HELP, complete = true)
         goesOn = clean.startsWith("а ") || clean.startsWith("и ")
         // Послезавтра часто пишут раздельно, а «после» само по себе – продолжение разговора.
-        readTokens(takeDates(clean.replace(SPLIT_AFTER_TOMORROW, "послезавтра").replace(SPLIT_BEFORE_YESTERDAY, "позавчера")))
+        readTokens(takeDates(clean.replace(SPLIT_INITIALS, "$1.$2.").replace(SPLIT_AFTER_TOMORROW, "послезавтра").replace(SPLIT_BEFORE_YESTERDAY, "позавчера")))
         return meaning()
     }
 
@@ -407,8 +413,9 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         has(Word.VACATION) -> Intent.VACATION
         has(Word.WEEK_TYPE) || (has(Word.WHICH) && has(Word.WEEK) && !named && !has(Word.PAIR, Word.SCHEDULE, Word.SUBJECTS)) -> Intent.WEEK_TYPE
         has(Word.EXAM) -> Intent.EXAMS
-        has(Word.WINDOW) -> Intent.WINDOWS
+        // Окна преподавателя видны из его пар, а свои – ни при чём.
         surname != null -> Intent.TEACHER
+        has(Word.WINDOW) -> Intent.WINDOWS
         (has(Word.WITHOUT) && has(Word.PAIR)) || (has(Word.FREE) && date == null) -> Intent.FREE_DAYS
         has(Word.SUBJECTS) && date == null && !has(Word.WEEK) -> Intent.SUBJECTS
         // Про пару с номером – её время, место и преподаватель разом. «Во сколько первая» и «когда кончится последняя» – про весь день.
@@ -420,7 +427,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         has(Word.END) && has(Word.NOW) && date == null -> Intent.LEFT
         has(Word.END) || together(Word.UNTIL, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.END
         has(Word.START) || together(Word.IN, Word.HOW_MANY) || together(Word.SINCE, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.START
-        has(Word.HOW_MANY) && has(Word.UNTIL) -> Intent.NEXT
+        has(Word.HOW_MANY) && has(Word.UNTIL) -> if (named) Intent.WHEN else Intent.NEXT
         has(Word.HOW_MANY) && (has(Word.PAIR) || named) && (!named || date != null || wholeWeek) -> Intent.COUNT
         has(Word.WHERE, Word.ROOM) -> Intent.ROOM
         has(Word.WHO) -> Intent.TEACHER_OF
@@ -457,10 +464,18 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
                 else -> m.copy(intent = Intent.NEXT, after = d.shown, complete = unknown == 0)
             }
             onlyDate && d.intent in DATED -> same(m.date)
+            // «а у 2бАС2?» и «а Строганов?» – тот же вопрос на тот же день о другой группе или преподавателе.
+            goesOn && group != null && m.intent == Intent.DAY && m.date == null && d.intent in OF_GROUP && words.all { it in setOf(Word.FILLER, Word.IN) } ->
+                same(d.date.takeIf { d.intent in DATED }).copy(teacher = null, week = d.week)
+            goesOn && m.teacher != null && m.intent == Intent.TEACHER && d.intent == Intent.TEACHER && m.date == null && !m.week -> m.copy(date = d.date, week = d.week)
+            // «а до скольки?» после «где Кашин завтра» – про Кашина, а не про свою группу.
+            d.intent == Intent.TEACHER && d.teacher != null && !named && (m.date == null || goesOn) && !has(Word.NOW) && group == null &&
+                m.intent in setOf(Intent.ROOM, Intent.START, Intent.END, Intent.COUNT, Intent.WINDOWS, Intent.PAIR) ->
+                m.copy(intent = Intent.TEACHER, teacher = d.teacher, date = m.date ?: d.date ?: d.shown?.date?.takeIf { !d.week }, week = m.week || (d.week && m.date == null))
             // «а на следующей неделе?» после «сколько пар на этой».
             m.intent == Intent.WEEK && d.week && m.group == d.group && !has(Word.SCHEDULE, Word.PAIR, Word.WHAT) -> same(m.date).copy(week = true)
             // «а где?», «а кто ведёт?» – про только что показанное.
-            m.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) && !named && m.date == null && !has(Word.NOW) ->
+            m.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) && !named && m.date == null && !has(Word.NOW) && d.intent != Intent.TEACHER ->
                 if (d.shown != null) m.copy(about = d.shown, date = d.date) else m.copy(date = d.date.takeIf { !d.week && d.intent != Intent.WEEK })
             // «а физика?» после «кто ведёт матан?».
             m.intent == Intent.WHEN && named && m.date == null && !has(Word.WHEN, Word.NEXT, Word.NEAREST) && !m.week && d.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) ->
