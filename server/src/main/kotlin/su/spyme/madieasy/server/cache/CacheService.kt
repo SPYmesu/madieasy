@@ -69,6 +69,8 @@ class CacheService(
         val expiresAtMillis: Long,
         val empty: EmptySpan?,
         val serializer: KSerializer<*>?,
+        /** Когда МАДИ отдал само значение; у протухшей записи, которую держим при сбое, – прежнее время. */
+        val loadedAt: Long?,
         val json: JsonElement? = null,
     )
 
@@ -80,7 +82,7 @@ class CacheService(
     }
 
     @Serializable
-    private class Saved(val expiresAt: Long, val value: JsonElement, val empty: EmptySpan? = null)
+    private class Saved(val expiresAt: Long, val value: JsonElement, val empty: EmptySpan? = null, val loadedAt: Long? = null)
 
     private val log = LoggerFactory.getLogger(CacheService::class.java)
 
@@ -227,7 +229,7 @@ class CacheService(
                 // попытка — через STALE_RETRY: иначе каждый запрос ждал бы таймаут МАДИ заново.
                 registry.counter("cache_stale_served_total", "prefix", prefix).increment()
                 synchronized(store) {
-                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.empty, serializer)
+                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.empty, serializer, stale.loadedAt)
                 }
                 @Suppress("UNCHECKED_CAST")
                 return@withLock stale.value as T
@@ -235,10 +237,11 @@ class CacheService(
             upstreamDownUntil = 0L
             // Срок – от первого пустого ответа, а не от последнего удачного: запись могли долго не спрашивать.
             val empty = if (isEmpty(loaded)) EmptySpan(stale?.empty?.first ?: now(), now()) else null
+            val keep = empty != null && stale != null && !empty.confirmed
             @Suppress("UNCHECKED_CAST")
-            val value = if (empty != null && stale != null && !empty.confirmed) stale.value as T else loaded
+            val value = if (keep) stale!!.value as T else loaded
             val expiresAt = now() + (if (empty != null) minOf(ttl, EMPTY_TTL) else ttl).inWholeMilliseconds
-            synchronized(store) { store[key] = Entry(value, expiresAt, empty, serializer) }
+            synchronized(store) { store[key] = Entry(value, expiresAt, empty, serializer, if (keep) stale!!.loadedAt else now()) }
             value
         }
     }
@@ -255,13 +258,16 @@ class CacheService(
             store.remove(key)
             return null
         }
-        return Entry(value, entry.expiresAtMillis, entry.empty, serializer).also { store[key] = it }
+        return Entry(value, entry.expiresAtMillis, entry.empty, serializer, entry.loadedAt).also { store[key] = it }
     }
 
     /** Последнее известное значение по ключу, даже протухшее; null – нет. */
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> peek(key: String, serializer: KSerializer<T>): T? =
         synchronized(store) { current(key, serializer)?.value as T? }
+
+    /** Когда МАДИ отдал значение, лежащее по ключу; null – записи нет или время неизвестно. */
+    fun loadedAt(key: String): Long? = synchronized(store) { store[key]?.loadedAt }
 
     /** По ключу ничего нет, и МАДИ это подтвердил: пустые ответы шли дольше EMPTY_GRACE. */
     fun isEmptyConfirmed(key: String): Boolean = synchronized(store) { store[key]?.empty?.confirmed == true }
@@ -282,7 +288,7 @@ class CacheService(
             val value = e.json ?: (e.serializer as KSerializer<Any>?)?.let { s ->
                 runCatching { json.encodeToJsonElement(s, e.value!!) }.getOrNull()
             }
-            value?.let { key to Saved(e.expiresAtMillis, it, e.empty) }
+            value?.let { key to Saved(e.expiresAtMillis, it, e.empty, e.loadedAt) }
         }.toMap()
         runCatching {
             val tmp = File(file.path + ".tmp")
@@ -296,7 +302,7 @@ class CacheService(
         runCatching { json.decodeFromString<Map<String, Saved>>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
             .onSuccess { saved ->
                 synchronized(store) {
-                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.value) }
+                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.loadedAt, s.value) }
                 }
                 log.info("Кэш: поднял ${saved.size} записей из $file")
             }

@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.Instant
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.serialization.Serializable
@@ -126,6 +127,9 @@ class MadiService(
 
     /** Пустое расписание группы подтвердилось: МАДИ его снял, а не отдаёт страницу техработ. */
     fun isScheduleRemoved(group: Group): Boolean = cache.isEmptyConfirmed(groupKey("schedule", group))
+
+    /** Когда МАДИ отдал расписание, которое сейчас вернёт [getSchedule]. */
+    fun scheduleLoadedAt(group: Group): Instant? = cache.loadedAt(groupKey("schedule", group))?.let(Instant::fromEpochMilliseconds)
 
     suspend fun getExamSchedule(group: Group): ExamScheduleState {
         return cache.getOrLoad(groupKey("exams", group), 30.minutes, serializer()) {
@@ -313,6 +317,10 @@ class MadiService(
             }
         }
     }
+
+    /** Когда МАДИ отдал расписание, которое сейчас вернёт [getTeacherSchedule]. */
+    suspend fun teacherLoadedAt(prId: Int): Instant? = teacherDirectory().term
+        .let { cache.loadedAt("teacherSchedule:$prId:${it.yearId}:${it.semNo}") }?.let(Instant::fromEpochMilliseconds)
 
     suspend fun getTeacherExams(prId: Int): ExamScheduleState {
         val directory = teacherDirectory()

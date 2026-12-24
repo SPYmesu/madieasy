@@ -2,12 +2,22 @@ package su.spyme.madieasy.server.bot
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+import su.spyme.madieasy.data.model.AcademicCalendar
 import su.spyme.madieasy.data.model.DayStatus
 import su.spyme.madieasy.data.model.DayStatusResolver
 import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.LessonType
+import su.spyme.madieasy.data.model.WeekCalendarEntry
+import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.data.model.allDayOn
 import su.spyme.madieasy.data.model.lessonsOn
 import su.spyme.madieasy.data.model.normalizeRoom
@@ -16,62 +26,180 @@ import su.spyme.madieasy.data.model.weekTypeForDate
 import su.spyme.madieasy.server.rollcall.GroupRef
 import su.spyme.madieasy.server.rollcall.LessonRef
 import su.spyme.madieasy.server.service.MadiService
+import su.spyme.madieasy.server.service.ScheduleSnapshot
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
+import kotlin.time.Duration.Companion.hours
+
+/** Занятие в определённый день: пара, экзамен или занятие заочников (у них вид неизвестен – [LessonType.OTHER]). */
+data class DayLesson(
+    val date: LocalDate,
+    val time: String,
+    val subject: String,
+    val type: LessonType,
+    val teacher: String,
+    val room: String,
+)
 
 /**
- * День группы: сообщение Telegram, есть ли занятия и ссылка на него в приложении.
+ * День группы: сообщение Telegram, занятия и ссылка на него в приложении.
  * [certain] `false` – график не загрузился, и день показан обычным, хотя может быть праздником.
  */
-class GroupDay(val html: String, val busy: Boolean, val lessons: List<LessonRef>, val startParam: String, val certain: Boolean = true)
+class GroupDay(
+    val date: LocalDate,
+    val html: String,
+    val status: DayStatus,
+    val items: List<DayLesson>,
+    /** Занятия на весь день без времени: «День самостоятельной работы». */
+    val allDay: List<String>,
+    val startParam: String,
+    val certain: Boolean = true,
+) {
+    val busy: Boolean get() = items.isNotEmpty() || allDay.isNotEmpty()
+    val lessons: List<LessonRef> get() = items.map { LessonRef(it.date, it.time, it.subject) }
+}
 
-/** Группы и их дни для команд бота – очные из МАДИ, заочные из статики скрапера. */
-class GroupSchedules(private val madi: MadiService, private val zaoch: () -> ZaochPages) {
+/** Расписание одной группы, загруженное один раз: дни из него берутся без новых запросов к МАДИ. */
+abstract class Timetable(val group: GroupRef) {
+    /** Занятия без привязки к дате – по ним узнаём предметы и преподавателей группы. */
+    abstract val lessons: List<DayLesson>
 
-    /**
-     * Группы под [query]: точное имя (регистр, пробелы и раскладка не важны) – одна, иначе все похожие.
-     * МАДИ недоступен и списка нет в кэше – исключение.
-     */
+    /** МАДИ не отвечает, а расписание сохранено тогда; null – свежее. */
+    open val savedAt: Instant? = null
+    open val calendar: AcademicCalendar? = null
+
+    /** `null` – этот день сейчас не показать. */
+    abstract suspend fun day(date: LocalDate): GroupDay?
+    abstract fun weekType(date: LocalDate): WeekType
+
+    /** Дни, где могут быть занятия, по порядку от [from]. */
+    abstract fun ahead(from: LocalDate): List<LocalDate>
+
+    /** Экзамены: null – не загрузились или МАДИ их ещё не выложил, с какого числа выложит – [examsFrom]. */
+    abstract suspend fun exams(): List<DayLesson>?
+    open suspend fun examsFrom(): LocalDate? = null
+}
+
+/** Дальше сессии с каникулами искать ближайшую пару незачем. */
+private const val AHEAD_DAYS = 60
+
+/** Группы и их дни для бота – очные из МАДИ, заочные из статики скрапера. */
+class GroupSchedules(
+    private val madi: MadiService,
+    /** Ночной снимок расписаний: из него отвечаем, когда МАДИ лежит, а группу здесь ещё не спрашивали. */
+    private val snapshot: () -> ScheduleSnapshot? = { null },
+    private val now: () -> Instant = { Clock.System.now() },
+    private val zaoch: () -> ZaochPages,
+) {
+    /** Все группы. МАДИ недоступен, а списка нет ни в кэше, ни в снимке – исключение. */
+    suspend fun all(): List<GroupRef> {
+        val groups = runCatching { madi.getGroups() }.getOrElse { e -> snapshot()?.groups?.keys ?: throw e }
+        return groups.map { GroupRef(it.name, it.id) } + zaoch().groups.keys.map { GroupRef(it) }
+    }
+
+    /** Заочные занятия по группам. */
+    fun extramural(): Map<String, List<ZaochLesson>> = zaoch().groups
+
+    /** Группы под [query]: точное имя (регистр, пробелы и раскладка не важны) – одна, иначе все похожие. */
     suspend fun find(query: String): List<GroupRef> {
-        val all = madi.getGroups().map { GroupRef(it.name, it.id) } + zaoch().groups.keys.map { GroupRef(it) }
-        val similar = all.filter { searchMatches(it.name, query) }
+        val similar = all().filter { searchMatches(it.name, query) }
         // Подходящее имя той же длины, что запрос, – это он и есть, только в другой раскладке.
         val exact = similar.filter { normalizeRoom(it.name).length == query.count { c -> !c.isWhitespace() && c != '.' && c != '-' } }
         return exact.ifEmpty { similar }.distinctBy { it.name }
     }
 
     /** `null` – группы больше нет или расписание сейчас не загрузить. */
-    suspend fun day(ref: GroupRef, date: LocalDate, today: LocalDate): GroupDay? {
-        if (ref.id == null) {
-            val lessons = zaoch().groups[ref.name] ?: return null
-            val day = lessons.filter { it.date == date }.map { LessonRef(date, it.time, it.subject) }
-            return GroupDay(formatZaochMessage(ref.name, date, lessons), day.isNotEmpty(), day, datedStartParam(date, zaochStartParam(ref.name)))
-        }
-        val group: Group = runCatching { madi.currentGroup(ref.id, ref.name) }.getOrNull() ?: return null
+    suspend fun day(ref: GroupRef, date: LocalDate, today: LocalDate): GroupDay? = load(ref, today)?.day(date)
+
+    /** `null` – группы больше нет или расписание не загрузить и в снимке её нет. */
+    suspend fun load(ref: GroupRef, today: LocalDate): Timetable? {
+        if (ref.id == null) return zaoch().groups[ref.name]?.let { Extramural(ref, it, today) }
+        val found = runCatching { madi.currentGroup(ref.id, ref.name) }
+        val group = if (found.isSuccess) found.getOrNull() ?: return null
+        else snapshot()?.groups?.keys?.firstOrNull { it.name == ref.name } ?: return null
         // Разом: МАДИ бывает отвечает по полминуты на запрос.
-        val (schedule, calendar, weekCalendar) = coroutineScope {
+        val (loaded, calendar, weekCalendar) = coroutineScope {
             val s = async { runCatching { madi.getSchedule(group) }.getOrNull() }
             val c = async { runCatching { madi.getGroupCalendar(group.name) } }
             val w = async { runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList()) }
             Triple(s.await(), c.await(), w.await())
         }
-        val status = DayStatusResolver.resolve(date, calendar.getOrNull())
-        val exams = if (status == DayStatus.ExamSession) runCatching { madi.getExamSchedule(group) }.getOrNull() else null
-        val weekType = weekTypeForDate(today, date, madi.weekTypeOrFallback(), weekCalendar)
-        if (schedule == null && status != DayStatus.ExamSession) return null
-
-        val lessons = when {
-            date.dayOfWeek == DayOfWeek.SUNDAY -> emptyList()
-            status == DayStatus.ExamSession -> (exams as? ExamScheduleState.Ready)?.exams.orEmpty()
-                .filter { it.date == date }.map { LessonRef(date, it.dateTime.time.toString(), it.subject) }
-            status == DayStatus.Regular -> schedule?.lessonsOn(date, weekType).orEmpty().map { LessonRef(date, it.time, it.subject) }
-            else -> emptyList()
-        }
-        val allDay = status == DayStatus.Regular && schedule?.allDayOn(date, weekType).orEmpty().isNotEmpty()
-        return GroupDay(
-            formatScheduleMessage(group, date, weekType, schedule, status, exams),
-            lessons.isNotEmpty() || allDay, lessons, datedStartParam(date, "group-${group.id}"),
-            certain = calendar.isSuccess && (status != DayStatus.ExamSession || exams != null),
+        val night = if (loaded == null) snapshot() else null
+        val schedule = loaded ?: night?.groups?.get(group)
+        val loadedAt = if (loaded != null) madi.scheduleLoadedAt(group) else night?.builtAt
+        return FullTime(
+            group, schedule,
+            // Запись кэша живёт полчаса; заметно старше – значит, МАДИ не отвечает.
+            savedAt = loadedAt?.takeIf { schedule != null && now() - it > 1.hours },
+            calendar.getOrNull(), calendar.isSuccess, today, madi.weekTypeOrFallback(), weekCalendar,
         )
+    }
+
+    private inner class FullTime(
+        private val madiGroup: Group,
+        private val schedule: WeekSchedule?,
+        override val savedAt: Instant?,
+        override val calendar: AcademicCalendar?,
+        private val certain: Boolean,
+        private val today: LocalDate,
+        private val currentWeek: WeekType,
+        private val weekCalendar: List<WeekCalendarEntry>,
+    ) : Timetable(GroupRef(madiGroup.name, madiGroup.id)) {
+
+        override val lessons = schedule?.days.orEmpty().flatMap { d ->
+            d.lessons.map { DayLesson(today, it.time, it.subject, it.type, it.teacher, it.room) }
+        }
+
+        override fun ahead(from: LocalDate) = (0..AHEAD_DAYS).map { from.plus(it, DateTimeUnit.DAY) }
+
+        override fun weekType(date: LocalDate) = weekTypeForDate(today, date, currentWeek, weekCalendar)
+
+        // Кэш MadiService держит экзамены полчаса, своя копия не нужна.
+        private suspend fun examState() = runCatching { madi.getExamSchedule(madiGroup) }.getOrNull()
+
+        override suspend fun exams() = (examState() as? ExamScheduleState.Ready)?.lessons()
+
+        override suspend fun examsFrom() = (examState() as? ExamScheduleState.NotYet)?.availableFrom
+
+        private fun ExamScheduleState.Ready.lessons() = exams.sortedBy { it.dateTime }
+            .map { DayLesson(it.date, it.dateTime.time.toString(), it.subject, LessonType.EXAM, it.teacher, it.room) }
+
+        override suspend fun day(date: LocalDate): GroupDay? {
+            val status = DayStatusResolver.resolve(date, calendar)
+            val exams = if (status == DayStatus.ExamSession) examState() else null
+            if (schedule == null && status != DayStatus.ExamSession) return null
+            val weekType = weekType(date)
+            val items = when {
+                date.dayOfWeek == DayOfWeek.SUNDAY -> emptyList()
+                status == DayStatus.ExamSession -> (exams as? ExamScheduleState.Ready)?.lessons().orEmpty().filter { it.date == date }
+                status == DayStatus.Regular -> schedule?.lessonsOn(date, weekType).orEmpty()
+                    .map { DayLesson(date, it.time, it.subject, it.type, it.teacher, it.room) }
+                else -> emptyList()
+            }
+            val allDay = if (status == DayStatus.Regular) schedule?.allDayOn(date, weekType).orEmpty().map { it.title } else emptyList()
+            return GroupDay(
+                date, formatScheduleMessage(madiGroup, date, weekType, schedule, status, exams), status,
+                items, allDay, datedStartParam(date, "group-${madiGroup.id}"),
+                certain && (status != DayStatus.ExamSession || exams != null),
+            )
+        }
+    }
+
+    private inner class Extramural(ref: GroupRef, private val dated: List<ZaochLesson>, private val today: LocalDate) : Timetable(ref) {
+        override val lessons = dated.sortedWith(compareBy({ it.date }, { it.time })).map {
+            DayLesson(it.date, it.time, it.subject, if (it.isExam) LessonType.EXAM else LessonType.OTHER, it.who, it.room)
+        }
+
+        override suspend fun day(date: LocalDate) = GroupDay(
+            date, formatZaochMessage(group.name, date, dated), if (date.dayOfWeek == DayOfWeek.SUNDAY) DayStatus.Weekend else DayStatus.Regular,
+            lessons.filter { it.date == date }, emptyList(), datedStartParam(date, zaochStartParam(group.name)),
+        )
+
+        override fun ahead(from: LocalDate) = lessons.map { it.date }.filter { it >= from }.distinct()
+
+        // Числитель и знаменатель у заочников не важны: занятия идут по датам.
+        override fun weekType(date: LocalDate) = WeekType.UNKNOWN
+
+        override suspend fun exams() = lessons.filter { it.type == LessonType.EXAM && it.date >= today }
     }
 }

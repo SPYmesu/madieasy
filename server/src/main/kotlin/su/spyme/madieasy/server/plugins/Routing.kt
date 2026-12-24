@@ -157,7 +157,7 @@ fun Application.configureRouting(
         navigation?.let { navigationRoutes(it, SITE_URL) }
         newsRoutes(news)
         ratingsRoutes(ratings)
-        val groupDays = GroupSchedules(service, zaoch)
+        val groupDays = GroupSchedules(service, snapshot = { rooms.snapshot }, zaoch = zaoch)
         // Переклички ведёт только экземпляр с ботом и базой, остальные пересылают запросы ему.
         fun commandsOf(chat: ChatBot, store: RollcallStore): BotCommands {
             val commands = BotCommands(RollcallService(store, chat, groupDays, this@configureRouting), chat, groupDays)
