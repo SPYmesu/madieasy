@@ -63,6 +63,8 @@ val PRIVACY_POLICY_RU = """
 
 Выбор группы и уведомления. Если вы выбрали группу командой бота или включили уведомления о парах, на сервере хранятся ваш идентификатор в мессенджере, группа и настройки уведомлений. Бот также помнит идентификаторы тех, кто писал ему в личные сообщения: без этого он не может показать старосте его раздел. Выбор группы и эта отметка удаляются, когда вы блокируете бота, настройки уведомлений – когда вы их выключаете.
 
+Вопросы боту. Бот отвечает на вопросы, которые вы пишете ему в личные сообщения, через упоминание в беседе или в строке ввода после его имени. Вопрос обрабатывается на сервере разработчика, сторонним сервисам и нейросетям не передаётся, его текст не сохраняется; в статистику попадает только вид вопроса, например «расписание на день», без связи с вами. Чтобы понять продолжение («а потом?»), бот держит в оперативной памяти и 15 минут учитывает, о чём был последний ответ: вид вопроса, день, предмет, преподавателя, группу. Прогноз погоды сервер берёт у Open-Meteo одним общим запросом о погоде у здания МАДИ: данных о вас и вашего вопроса в нём нет.
+
 7. Разрешения
 В зависимости от формы использования Сервис может запрашивать следующие разрешения:
 • Доступ к интернету — для загрузки расписания с сервера МАДИ (все формы)
@@ -149,6 +151,8 @@ This data appears only if an administrator has added the bot to the group chat a
 Retention: the roll call history is deleted on August 1, after the academic year ends. The list of students and the settings are kept while the bot is a member of the chat and are deleted 30 days after it is removed.
 
 Group choice and notifications. If you chose a group with a bot command or turned on class notifications, the server stores your messenger identifier, the group and the notification settings. The bot also remembers the identifiers of people who have sent it private messages: without this it cannot show group leaders their section. The group choice and this record are deleted when you block the bot, the notification settings when you turn them off.
+
+Questions to the bot. The bot answers questions you send it in private messages, by mentioning it in a chat or in the input field after its name. The question is processed on the developer's server, is not passed to third-party services or neural networks, and its text is not stored; statistics only include the kind of question, for example "schedule for a day", with no link to you. To understand a follow-up ("and then?"), the bot keeps in memory and takes into account for 15 minutes what its last answer was about: the kind of question, day, subject, teacher and group. The server gets the weather forecast from Open-Meteo with a single shared request about the weather at the MADI building: it contains no data about you or your question.
 
 7. Permissions
 Depending on the form of use, the Service may request the following permissions:
