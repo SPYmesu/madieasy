@@ -2,7 +2,7 @@ import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '.
 import { api, ApiError, errorText } from '../api.js';
 import { t, currentStrings, formatDuration } from '../i18n.js';
 import { appState } from '../main.js';
-import { navigate, parseHash } from '../router.js';
+import { navigate, parseHash, back } from '../router.js';
 import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
     currentMinutes, weekTypeForDate, cachedWeekType, findDaySchedule, shouldShowLesson,
@@ -47,7 +47,28 @@ const isRtl = () => document.documentElement.dir === 'rtl';
 const WEEK_SWIPE_PX = 48;
 
 
-export async function renderSchedule() {
+export const renderSchedule = () => renderScheduleOf(null);
+
+/**
+ * Расписание группы из сравнения, открытое на время: своей группы не меняет. После перезагрузки
+ * страницы стек вкладки вернул бы его снова – тогда показываем своё расписание.
+ */
+export async function renderGroupView({ id, name }) {
+    if (!groupViewOpened) {
+        navigate('#/schedule', { replace: true });
+        return el('div');
+    }
+    return renderScheduleOf({ kind: 'group', id: Number(id), name, view: true });
+}
+
+let groupViewOpened = false;
+export function openGroupView(group) {
+    groupViewOpened = true;
+    navigate('#/settings/compare/group?' + new URLSearchParams({ id: group.id, name: group.name }));
+}
+
+/** `viewed` – группа временного просмотра из сравнения; у неё в шапке стрелка и подпись. */
+async function renderScheduleOf(viewed) {
     // Меняется в тикере после полуночи — экран может висеть открытым сутками.
     let today = todayLocal();
     // Экран снят роутером: запоздавшие ответы loadAll больше ничего не пишут.
@@ -74,7 +95,7 @@ export async function renderSchedule() {
         teacherExams: [],
     };
 
-    const subject = appState.viewSubject.get() ?? appState.selectedSubject.get();
+    const subject = viewed ?? appState.viewSubject.get() ?? appState.selectedSubject.get();
     if (!subject) {
         navigate('#/groups');
         return el('div');
@@ -1271,7 +1292,7 @@ export async function renderSchedule() {
         ? el('div', null, titleEl)
         : el('div', null,
             titleEl,
-            el('div.topbar-title-sub', null, weekTypeTextEl),
+            el('div.topbar-title-sub', null, weekTypeTextEl, viewed ? ` · ${t('temporaryView')}` : null),
         );
     const homeBtn = iconButton({
         label: t('today'),
@@ -1320,6 +1341,7 @@ export async function renderSchedule() {
     const screen = scaffold({
         topBar: topBar({
             title: titleNode,
+            onBack: viewed ? back : null,
             actions: [calendarBtn, homeBtn, refreshBtn],
         }),
         children: [tabsRowEl, bannerHostEl, pagerHost],

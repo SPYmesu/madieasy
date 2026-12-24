@@ -22,6 +22,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
@@ -104,6 +105,8 @@ fun ScheduleScreen(
     onOpenRoute: (from: String, to: String) -> Unit = { _, _ -> },
     navAvailable: Boolean = false,
     winterDecor: Boolean = true,
+    // Задан – это временный просмотр чужой группы: в шапке стрелка и подпись.
+    onBack: (() -> Unit)? = null,
 ) {
     val s = LocalStrings.current
     TrackScreenView("Schedule")
@@ -321,17 +324,24 @@ fun ScheduleScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         // Числитель/знаменатель — только у очной группы.
-                        if (!nonGroupSubject && displayedWeekType != WeekType.UNKNOWN) {
+                        val week = when (displayedWeekType) {
+                            WeekType.NUMERATOR -> s.numerator
+                            WeekType.DENOMINATOR -> s.denominator
+                            WeekType.UNKNOWN -> null
+                        }.takeUnless { nonGroupSubject }
+                        val subtitle = listOfNotNull(week, if (onBack != null) s.text("temporaryView") else null)
+                        if (subtitle.isNotEmpty()) {
                             Text(
-                                text = when (displayedWeekType) {
-                                    WeekType.NUMERATOR -> s.numerator
-                                    WeekType.DENOMINATOR -> s.denominator
-                                    WeekType.UNKNOWN -> ""
-                                },
+                                text = subtitle.joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                },
+                navigationIcon = {
+                    if (onBack != null) IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -427,7 +437,8 @@ fun ScheduleScreen(
                 CalendarSetupBanner(text = s.text(key).replace("{date}", date), action = s.retry, onClick = viewModel::refresh)
             }
 
-            if (calendar == null) {
+            // График настраивают только своей группе.
+            if (calendar == null && onBack == null) {
                 CalendarSetupBanner(text = s.calendarSetupBanner, action = s.calendarSetupConfigure, onClick = onSetupCalendar)
             }
 

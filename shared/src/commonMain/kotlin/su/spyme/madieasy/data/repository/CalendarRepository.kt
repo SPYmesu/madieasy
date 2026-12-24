@@ -30,8 +30,8 @@ class CalendarRepository(
     suspend fun getSelectors(levelId: Int): CalendarSelectors =
         reserve.madiOrReserve({ calendarSelectors(levelId) }) { CalendarParser.parseSelectors(api.getCalendarSelectorsHtml(levelId)) }
 
-    suspend fun loadCalendar(selection: CalendarSelection): AcademicCalendar? {
-        val calendar = reserve.madiOrReserve({ calendar(selection) }) {
+    private suspend fun requestCalendar(selection: CalendarSelection): AcademicCalendar? =
+        reserve.madiOrReserve({ calendar(selection) }) {
             CalendarParser.parseCalendar(
                 api.getCalendarHtml(
                     levelId = selection.levelId,
@@ -41,7 +41,10 @@ class CalendarRepository(
                     courseNo = selection.courseNo
                 )
             )
-        } ?: return null
+        }
+
+    suspend fun loadCalendar(selection: CalendarSelection): AcademicCalendar? {
+        val calendar = requestCalendar(selection) ?: return null
         val cached = CachedCalendar(
             selection = selection,
             calendar = calendar,
@@ -72,6 +75,13 @@ class CalendarRepository(
      */
     suspend fun tryAutoSetup(groupName: String): Boolean =
         findGroupCalendar(groupName, ::getSelectors) { runCatching { loadCalendar(it) }.getOrNull() } != null
+
+    /** График группы [groupName] для временного просмотра: сохранённый график своей группы не меняет. */
+    suspend fun findCalendar(groupName: String): AcademicCalendar? {
+        var found: AcademicCalendar? = null
+        findGroupCalendar(groupName, ::getSelectors) { runCatching { requestCalendar(it) }.getOrNull().also { c -> found = c } }
+        return found
+    }
 }
 
 /**

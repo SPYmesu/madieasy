@@ -23,12 +23,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.isoDayNumber
+import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.WEEKDAY_NAMES
 import su.spyme.madieasy.data.model.WeekType
@@ -43,6 +47,7 @@ import su.spyme.madieasy.ui.strings.resolveErrorText
 @Composable
 fun CompareScreen(
     viewModel: CompareViewModel,
+    onOpenGroup: (Group) -> Unit,
     onBack: (() -> Unit)?
 ) {
     val s = LocalStrings.current
@@ -127,7 +132,7 @@ fun CompareScreen(
                     onSelect = { viewModel.setWeekType(order[it]) },
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
                 )
-                // Имена групп плашками своих цветов: тап по имени меняет эту сторону.
+                // Имена групп плашками своих цветов: тап по имени – открыть её расписание или сменить группу.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -136,19 +141,32 @@ fun CompareScreen(
                 ) {
                     listOf(0 to leftGroup, 1 to rightGroup).forEach { (side, group) ->
                         val (bg, fg) = sideColors(side)
-                        Text(
-                            text = group?.name.orEmpty(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(bg)
-                                .clickable { viewModel.clearSide(side) }
-                                .padding(vertical = 6.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = fg,
-                            textAlign = TextAlign.Center,
-                        )
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Box(Modifier.weight(1f)) {
+                            Text(
+                                text = group?.name.orEmpty(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(bg)
+                                    .clickable { menuOpen = true }
+                                    .padding(vertical = 6.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fg,
+                                textAlign = TextAlign.Center,
+                            )
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(s.text("openGroupSchedule")) },
+                                    onClick = { menuOpen = false; group?.let(onOpenGroup) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(s.changeGroup) },
+                                    onClick = { menuOpen = false; viewModel.clearSide(side) },
+                                )
+                            }
+                        }
                     }
                 }
 

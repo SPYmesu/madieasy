@@ -24,6 +24,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.navigation.NavBackStackEntry
+import su.spyme.madieasy.data.model.Group
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.currentBackStackEntryAsState
 import su.spyme.madieasy.data.model.CenterAction
@@ -115,6 +117,7 @@ import su.spyme.madieasy.ui.navigation.CalendarSetupRoute
 import su.spyme.madieasy.ui.navigation.CurriculumRoute
 import su.spyme.madieasy.ui.navigation.CurriculumSetupRoute
 import su.spyme.madieasy.ui.navigation.ExamScheduleRoute
+import su.spyme.madieasy.ui.navigation.GroupViewRoute
 import su.spyme.madieasy.ui.navigation.GroupSelectionRoute
 import su.spyme.madieasy.ui.navigation.NavigationRoute
 import su.spyme.madieasy.ui.navigation.NavigationScreen
@@ -141,6 +144,9 @@ import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.stringsFor
 import su.spyme.madieasy.ui.theme.MadiEasyTheme
 import su.spyme.madieasy.ui.strings.dayMonth
+
+/** Временный просмотр группы открывали в этом запуске: после перезапуска показываем свою. */
+private var groupViewOpened = false
 
 @Composable
 fun App() {
@@ -328,8 +334,49 @@ fun App() {
                     if (currentTab == tab && navController.previousBackStackEntry?.destination?.hasRoute<ScheduleRoute>() == true) null
                     else { { navController.popBackStack() } }
 
+                // Своё расписание и временный просмотр группы из сравнения (со стрелкой «назад»).
+                @Composable
+                fun SchedulePage(entry: NavBackStackEntry, viewModel: ScheduleViewModel, onBack: (() -> Unit)? = null) {
+                    ScheduleScreen(
+                        viewModel = viewModel,
+                        winterDecor = settings.winterDecor,
+                        onSetupCalendar = {
+                            navController.navigate(CalendarSetupRoute)
+                        },
+                        onFindTeacher = { teacherName ->
+                            appScope.launch {
+                                // Тот же объединённый список, что в поиске: у заочной
+                                // пары имя полное и с кафедрой, в очном списке его нет.
+                                val fullTime = runCatching { AppDependencies.teacherRepository.getTeachers() }.getOrDefault(emptyList())
+                                val extramural = runCatching { AppDependencies.zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
+                                val teacher = findTeacher(mergeTeachers(fullTime, extramural), teacherName)
+                                // Пока список грузился, пользователь мог уйти с экрана расписания.
+                                if (navController.currentBackStackEntry?.id != entry.id) return@launch
+                                if (teacher != null) {
+                                    navController.navigate(
+                                        TeacherScheduleRoute(
+                                            displayName = teacher.displayName,
+                                            fullTimeId = teacher.fullTimeId ?: -1,
+                                            fullTimeName = teacher.fullTimeName ?: "",
+                                            extramuralKey = teacher.extramuralKey ?: ""
+                                        )
+                                    )
+                                } else {
+                                    navController.navigate(TeacherSearchRoute(query = stripKafedra(teacherName)))
+                                }
+                            }
+                        },
+                        onOpenMaterials = { kafedra -> navController.navigate(MaterialsRoute(kafedra)) },
+                        onOpenRoute = { from, to ->
+                            navController.navigate(NavigationRoute(from = from, to = to))
+                        },
+                        navAvailable = navAvailable,
+                        onBack = onBack,
+                    )
+                }
+
                 // Зимой в расписании идёт снег; он ложится и на нижнее меню, поэтому слой здесь, а не в экране.
-                val onSchedule = backEntry?.destination?.hasRoute<ScheduleRoute>() == true
+                val onSchedule = backEntry?.destination?.let { it.hasRoute<ScheduleRoute>() || it.hasRoute<GroupViewRoute>() } == true
                 val winter = onSchedule && settings.winterDecor &&
                     isWinterSeason(Clock.System.now().toLocalDateTime(MadiTimeZone).date)
                 val density = LocalDensity.current.density
@@ -392,41 +439,7 @@ fun App() {
                     }
 
                     composable<ScheduleRoute> { entry ->
-                        ScheduleScreen(
-                            viewModel = scheduleViewModel,
-                            winterDecor = settings.winterDecor,
-                            onSetupCalendar = {
-                                navController.navigate(CalendarSetupRoute)
-                            },
-                            onFindTeacher = { teacherName ->
-                                appScope.launch {
-                                    // Тот же объединённый список, что в поиске: у заочной
-                                    // пары имя полное и с кафедрой, в очном списке его нет.
-                                    val fullTime = runCatching { AppDependencies.teacherRepository.getTeachers() }.getOrDefault(emptyList())
-                                    val extramural = runCatching { AppDependencies.zaochRepository.getTeacherKeys() }.getOrDefault(emptyList())
-                                    val teacher = findTeacher(mergeTeachers(fullTime, extramural), teacherName)
-                                    // Пока список грузился, пользователь мог уйти с экрана расписания.
-                                    if (navController.currentBackStackEntry?.id != entry.id) return@launch
-                                    if (teacher != null) {
-                                        navController.navigate(
-                                            TeacherScheduleRoute(
-                                                displayName = teacher.displayName,
-                                                fullTimeId = teacher.fullTimeId ?: -1,
-                                                fullTimeName = teacher.fullTimeName ?: "",
-                                                extramuralKey = teacher.extramuralKey ?: ""
-                                            )
-                                        )
-                                    } else {
-                                        navController.navigate(TeacherSearchRoute(query = stripKafedra(teacherName)))
-                                    }
-                                }
-                            },
-                            onOpenMaterials = { kafedra -> navController.navigate(MaterialsRoute(kafedra)) },
-                            onOpenRoute = { from, to ->
-                                navController.navigate(NavigationRoute(from = from, to = to))
-                            },
-                            navAvailable = navAvailable
-                        )
+                        SchedulePage(entry, scheduleViewModel)
                     }
 
                     composable<SettingsRoute> {
@@ -531,8 +544,35 @@ fun App() {
                         }
                         CompareScreen(
                             viewModel = compareVm,
+                            onOpenGroup = {
+                                groupViewOpened = true
+                                navController.navigate(GroupViewRoute(it.id, it.name)) { launchSingleTop = true }
+                            },
                             onBack = backOrRoot(AppTab.CENTER)
                         )
+                    }
+
+                    composable<GroupViewRoute> { entry ->
+                        // После выгрузки приложения система возвращает стек экранов, но просмотр был временным.
+                        if (!groupViewOpened) {
+                            LaunchedEffect(Unit) { navController.popBackStack(ScheduleRoute, inclusive = false) }
+                            return@composable
+                        }
+                        val route = entry.toRoute<GroupViewRoute>()
+                        val viewedVm = viewModel {
+                            ScheduleViewModel(
+                                AppDependencies.scheduleRepository,
+                                AppDependencies.calendarRepository,
+                                AppDependencies.settingsRepository,
+                                AppDependencies.curriculumRepository,
+                                AppDependencies.pinRepository,
+                                AppDependencies.noteRepository,
+                                AppDependencies.zaochRepository,
+                                AppDependencies.teacherRepository,
+                                viewed = Group(route.id, route.name),
+                            )
+                        }
+                        SchedulePage(entry, viewedVm, onBack = { navController.popBackStack() })
                     }
 
                     composable<AppearanceRoute> {

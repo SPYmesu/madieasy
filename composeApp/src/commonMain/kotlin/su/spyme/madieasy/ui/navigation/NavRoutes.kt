@@ -35,6 +35,10 @@ object CustomThemeEditorRoute
 @Serializable
 object CompareScheduleRoute
 
+/** Расписание группы из сравнения, открытое на время: выбранную группу не меняет. */
+@Serializable
+data class GroupViewRoute(val id: Int, val name: String)
+
 @Serializable
 object RoomSearchRoute
 

@@ -1,4 +1,4 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems } from '../components.js';
+import { el, topBar, scaffold, openSheet, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems } from '../components.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { isTabRoot } from '../tab-bar.js';
@@ -7,12 +7,20 @@ import { appState } from '../main.js';
 import { searchMatches } from '../subject.js';
 import { cachedScheduleOf } from '../cache.js';
 import { findDaySchedule, shouldShowLesson, currentWeekType, startDayPosition, dayIndex, todayLocal } from '../dateutil.js';
+import { openGroupView } from './schedule.js';
 import { groupCards, loadFavoriteGroups } from '../group-list.js';
 import { icons } from '../icons.js';
 
 const DAY_INDEXES = [0, 1, 2, 3, 4, 5]; // Mon..Sat
 
+// Выбор, с которым ушли смотреть расписание группы: «назад» возвращает в то же сравнение.
+let kept = null;
+
 export async function renderCompare() {
+    const own = appState.selectedGroup.get() || null;
+    // Своя группа с тех пор сменилась – сравнение начинаем заново.
+    const restored = kept?.own === own?.name ? kept : null;
+    kept = null;
     // Обе стороны равноправны: слева по умолчанию своя группа, но если
     // выбран преподаватель или заочка, её просто нет — тогда человек
     // выбирает обе руками, а не смотрит на пустой экран.
@@ -22,13 +30,13 @@ export async function renderCompare() {
         loading: true,
         error: null,
         query: '',
-        sides: [
-            { group: appState.selectedGroup.get() || null, schedule: null },
+        sides: restored?.sides ?? [
+            { group: own, schedule: null },
             { group: null, schedule: null },
         ],
         // Пары числителя и знаменателя в одном слоте раньше не различались,
         // и показывалась первая попавшаяся. Начинаем с текущей недели.
-        weekType: 'UNKNOWN',
+        weekType: restored?.weekType ?? 'UNKNOWN',
     };
     const body = el('div');
 
@@ -52,11 +60,12 @@ export async function renderCompare() {
     async function loadInitial() {
         state.loading = true; state.error = null; render();
         try {
-            state.weekType = await currentWeekType();
-            state.currentWeekType = state.weekType;
+            state.currentWeekType = await currentWeekType();
+            if (!restored) state.weekType = state.currentWeekType;
             [state.groups, state.favorites] = await Promise.all([api.groups(), loadFavoriteGroups()]);
-            const mine = state.sides[0].group;
-            if (mine) state.sides[0].schedule = await scheduleFor(mine);
+            for (const side of state.sides) {
+                if (side.group && !side.schedule) side.schedule = await scheduleFor(side.group);
+            }
         } catch (e) {
             state.error = describeError(e);
         } finally {
@@ -89,6 +98,22 @@ export async function renderCompare() {
         state.query = '';
         state.error = null;
         render();
+    }
+
+    /** Нажатие на имя группы: открыть её расписание или выбрать другую. */
+    function openSideMenu(index) {
+        const { group } = state.sides[index];
+        const sheet = el('div.bottom-sheet.lesson-sheet', null,
+            el('div.bottom-sheet-handle'),
+            el('div.center-sheet-title', null, group.name),
+            el('button.lesson-sheet-action', { type: 'button', onClick: () => {
+                close();
+                kept = { own: own?.name, sides: state.sides, weekType: state.weekType };
+                openGroupView(group);
+            } }, t('openGroupSchedule')),
+            el('button.lesson-sheet-action', { type: 'button', onClick: () => { close(); clearSide(index); } }, t('changeGroup')),
+        );
+        const close = openSheet(sheet);
     }
 
     // Кнопку сброса объявляем до первого render(): topBar собирает свои
@@ -146,8 +171,8 @@ export async function renderCompare() {
             el('div.compare-time'),
             ...state.sides.map((side, i) => el(`button.compare-head-cell.side-${i}`, {
                 type: 'button',
-                onClick: () => clearSide(i),
-                title: t('changeGroup'),
+                onClick: () => openSideMenu(i),
+                'aria-haspopup': 'dialog',
             }, side.group.name)),
         ));
         body.appendChild(head);

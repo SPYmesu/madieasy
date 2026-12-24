@@ -75,3 +75,14 @@ test('своя кнопка на «Новости» — корень своей 
     assert.equal(s.back(), '#/news');
     assert.equal(s.select('menu'), '#/settings');
 });
+
+test('из временного просмотра «назад» ведёт в сравнение, вкладка «Расписание» – к своему', () => {
+    const s = make();
+    s.select('menu');
+    s.push('#/settings/compare');
+    s.push('#/settings/compare/group?id=2&name=2');
+    assert.equal(s.tab, 'menu');
+    assert.equal(s.select('schedule'), '#/schedule');
+    s.select('menu');
+    assert.equal(s.back(), '#/settings/compare');
+});
