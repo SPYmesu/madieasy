@@ -136,7 +136,7 @@ fun ScheduleScreen(
     // Чьи записи показывать, пока не ясно, – ничьи, и добавлять их некуда.
     val ownerConfirmed by viewModel.ownerConfirmed.collectAsState()
     val noteOwner = if (ownerConfirmed) selectedSubject?.noteOwner.orEmpty() else ""
-    // В просмотре открытая правка живёт, пока владелец прежний: под новым id уже другие записи.
+    // В просмотре открытая правка и карточка пары живут, пока владелец прежний: под новым id уже другие записи.
     // Записи своей группы переезжают на новый id сами, и её правку не закрываем.
     val editedOwner = if (onBack != null) noteOwner else null
 
@@ -195,7 +195,7 @@ fun ScheduleScreen(
     }
 
     // Состояние нижнего шита (детали пары).
-    var sheetLesson by remember { mutableStateOf<Lesson?>(null) }
+    var sheetLesson by remember(editedOwner) { mutableStateOf<Lesson?>(null) }
     var sheetConflicts by remember { mutableStateOf<List<Lesson>>(emptyList()) }
     var sheetDate by remember { mutableStateOf<LocalDate?>(null) }
 

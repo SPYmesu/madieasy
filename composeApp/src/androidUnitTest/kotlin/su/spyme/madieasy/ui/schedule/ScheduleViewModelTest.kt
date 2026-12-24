@@ -249,6 +249,40 @@ class ScheduleViewModelTest {
     }
 
     @Test
+    fun keptExamsAreMarkedStaleWhenTheScheduleCameFromCache() = runBlocking {
+        val store = readyStore()
+        val madi = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        val days = """{"days":[{"dayOfWeek":"Понедельник","lessons":[],"allDay":[{"title":"Z9","frequency":"WEEKLY"}]}]}"""
+        // Группу раньше выбирали: пары в общем кэше есть, экзаменов нет.
+        store.updateData { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[stringPreferencesKey("cached_schedule")] = """{"group":{"id":5,"name":"2бВВ2"},"schedule":$days,"cachedAt":1}"""
+            }
+        }
+        val known: ExamScheduleState = ExamScheduleState.Ready(listOf(Exam("Z9", LocalDateTime(2999, 1, 1, 9, 0), "", "")))
+        var examsDown = false
+        val reserveClient = HttpClient(MockEngine { request ->
+            val path = request.url.encodedPath
+            val body = if (path.endsWith("/schedule")) days else if (path.endsWith("/exams") && !examsDown) Json.encodeToString(known) else null
+            if (body == null) respondError(HttpStatusCode.BadGateway)
+            else respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        val schedules = ScheduleRepository(MadiApi(madi), store, ReserveApi(reserveClient, "https://reserve.test") { 0L })
+        schedules.saveSelectedGroup(own)
+        val viewModel = viewOf(other, store, madi, schedules)
+        withTimeout(10_000) {
+            viewModel.examState.first { it == known }
+            examsDown = true
+            viewModel.refresh()
+            viewModel.staleSince.first { it != null }
+        }
+        assertEquals(known, viewModel.examState.value)
+        viewModel.stop()
+        madi.close()
+        reserveClient.close()
+    }
+
+    @Test
     fun ownCalendarChangesShowUpInTheOpenView() = runBlocking {
         val store = readyStore()
         val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })

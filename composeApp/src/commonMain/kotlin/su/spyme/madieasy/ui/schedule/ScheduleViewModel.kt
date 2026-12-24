@@ -461,6 +461,7 @@ class ScheduleViewModel(
             if (cachedExams?.groupId != group.id) {
                 try {
                     _examState.value = repository.refreshExamSchedule(group)
+                    examsLoadedAt = Clock.System.now().toEpochMilliseconds()
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     // На экране остались прежние экзамены.
