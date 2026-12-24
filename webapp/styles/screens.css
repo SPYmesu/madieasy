@@ -65,6 +65,17 @@
     align-items: center;
     min-height: 56px;
 }
+/* Звёздочка лежит поверх карточки: кнопку в кнопку вкладывать нельзя. */
+.group-row { position: relative; }
+.group-row .group-card { padding-inline-end: 56px; }
+.group-row .icon-btn {
+    position: absolute;
+    inset-inline-end: 24px;
+    top: calc(50% - 20px);
+    color: var(--md-on-surface-variant);
+}
+.group-row .icon-btn.starred { color: var(--md-tertiary); }
+.group-card.favorite { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
 .group-name {
     font-size: 15px;
     font-weight: 400;

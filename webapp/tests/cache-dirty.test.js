@@ -812,3 +812,29 @@ test('две вкладки пишут без облака разные доку
     await (await session('pair3')).store.flushDirty();
     assert.deepEqual([cloudData.get('first.0'), cloudData.get('second.0')], ['[1]', '[2]']);
 });
+
+test('облако отказало на избранных группах – личные записи по-прежнему уходят в облако', async () => {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem, setItem } = cs;
+    const favorite = k => k.startsWith('app.favoriteGroups');
+    for (const broken of ['getItem', 'setItem']) {
+        cloudData.clear();
+        local = new Map();
+        const { store } = await session(`favorites-${broken}`);
+        let refusals = 0;
+        if (broken === 'getItem') cs.getItem = (k, cb) => (favorite(k) ? (refusals++, cb('fail')) : getItem(k, cb));
+        else cs.setItem = (k, v, cb) => (favorite(k) ? (refusals++, cb('fail')) : setItem(k, v, cb));
+        try {
+            assert.deepEqual(await store.getJson('app.favoriteGroups', []), []);
+            await store.setJson('app.favoriteGroups', ['1бАБ1']);
+            await store.setJson('app.lessonNotes', ['заметка']);
+            assert.equal(cloudData.get('app.lessonNotes.0'), '["заметка"]', broken);
+            assert.equal(store.cloudLost(), false);
+            // Само избранное до следующего запуска живёт на устройстве и облако больше не ждёт.
+            assert.deepEqual(await store.getJson('app.favoriteGroups', []), ['1бАБ1']);
+            assert.equal(refusals, 1);
+        } finally { Object.assign(cs, { getItem, setItem }); }
+        await (await session(`favorites-${broken}-next`)).store.flushDirty();
+        assert.equal(cloudData.get('app.favoriteGroups.0'), '["1бАБ1"]');
+    }
+});
