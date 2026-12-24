@@ -164,6 +164,8 @@ body {
 /* ===== UTILITIES ===== */
 .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
 .section { padding: 100px 0; }
+/* Фоны чередуются сами, своего у раздела нет: порядок можно менять */
+.section:nth-of-type(even):not(.cta-section) { background: var(--bg-alt); }
 .section-title {
     font-size: clamp(1.8rem, 4vw, 2.5rem); font-weight: 800;
     text-align: center; margin-bottom: 16px;
@@ -239,7 +241,7 @@ body {
 
 .store-buttons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 12px; max-width: 490px; }
 
-.features-section { background: var(--bg-alt); padding-top: 36px; border-top: 1px solid var(--border); }
+.features-section { padding-top: 36px; border-top: 1px solid var(--border); }
 .features-section .section-title { margin-bottom: 32px; letter-spacing: -.035em; }
 .features-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
 .feature-card {
@@ -321,7 +323,6 @@ body {
 }
 
 /* ===== PLATFORMS SECTION ===== */
-.platforms-section { background: var(--bg-alt); }
 .platforms-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; align-items: stretch; }
 .platform-item {
     background: var(--surface);
@@ -401,7 +402,6 @@ body {
 .platform-link:hover svg { transform: translateX(2px); }
 
 /* ===== COMPARISON SECTION ===== */
-.comparison-section { background: var(--bg); }
 .comparison-table-wrap {
     margin-top: 32px;
     overflow-x: auto;
@@ -849,7 +849,6 @@ body {
 }
 
 /* ===== ROUTE SECTION ===== */
-.route-section { background: var(--bg-alt); }
 .split { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 64px; align-items: center; }
 .split.rev { grid-template-columns: 0.9fr 1.1fr; }
 .split-mock { display: flex; justify-content: center; }
@@ -878,7 +877,6 @@ body {
 .fact b { display: block; color: var(--text); font-size: 1.05rem; }
 
 /* ===== BOT SECTION ===== */
-.bot-section { background: var(--bg); }
 .bot-links { display: flex; gap: 12px; margin-top: 28px; }
 .bot-links .btn-store { padding-inline: 22px; }
 .chat { flex: 1; min-height: 0; padding: 12px 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; background: color-mix(in srgb, var(--md-primary) 9%, var(--md-background)); }
@@ -889,7 +887,6 @@ body {
 .msg-btns span { padding: 8px; border-radius: 10px; text-align: center; font-size: 13px; font-weight: 500; background: color-mix(in srgb, var(--md-primary) 24%, var(--md-surface)); }
 
 /* ===== THEMES SECTION ===== */
-.themes-section { background: var(--bg); }
 .modes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
 .mode {
     padding: 8px 16px; border-radius: 50px; font-size: 0.85rem; font-weight: 600;
@@ -943,7 +940,6 @@ body {
 .langs span { padding: 6px 14px; border-radius: 50px; background: var(--surface-card); border: 1px solid var(--border); font-size: 0.85rem; font-weight: 600; }
 
 /* ===== WIDGET ===== */
-.widget-section { background: var(--bg-alt); }
 .widget-stage {
     border-radius: 28px; padding: 48px 32px; display: flex; justify-content: center; align-items: flex-start; gap: 28px; flex-wrap: wrap;
     background: radial-gradient(circle at 20% 20%, #7CB8E4 0%, transparent 50%), radial-gradient(circle at 80% 80%, #4CAF50 0%, transparent 45%), linear-gradient(135deg, #2D6BA8, #1A2332);
@@ -966,7 +962,6 @@ body {
 /* ===== PLATFORMS (4) ===== */
 
 /* ===== IPHONE ===== */
-.iphone-section { background: var(--bg-alt); }
 .ios-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; counter-reset: s; }
 .ios-step { text-align: center; counter-increment: s; }
 .ios-shot {
@@ -1013,7 +1008,7 @@ body {
 .ios-cta { text-align: center; margin-top: 28px; }
 
 /* ===== SCREENS ===== */
-.screens-section { background: var(--bg); overflow: hidden; }
+.screens-section { overflow: hidden; }
 .screens-row { display: flex; gap: 28px; justify-content: center; flex-wrap: wrap; }
 .screens-row figure { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .screens-row figcaption { font-size: 0.9rem; font-weight: 600; color: var(--text-secondary); }
