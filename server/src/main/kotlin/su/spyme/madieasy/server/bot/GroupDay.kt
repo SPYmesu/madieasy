@@ -64,6 +64,9 @@ abstract class Timetable(val group: GroupRef) {
     /** Занятия без привязки к дате – по ним узнаём предметы и преподавателей группы. */
     abstract val lessons: List<DayLesson>
 
+    /** `false` – расписания пар нет ни у МАДИ, ни в снимке: говорить «пар нет» нельзя. */
+    open val loaded: Boolean = true
+
     /** МАДИ не отвечает, а расписание сохранено тогда; null – свежее. */
     open val savedAt: Instant? = null
     open val calendar: AcademicCalendar? = null
@@ -127,9 +130,11 @@ class GroupSchedules(
             val w = async { runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList()) }
             Triple(s.await(), c.await(), w.await())
         }
-        val night = if (loaded == null) snapshot() else null
-        val schedule = loaded ?: night?.groups?.get(group)
-        val loadedAt = if (loaded != null) madi.scheduleLoadedAt(group) else night?.builtAt
+        // Пустое и не подтверждённое – страница техработ, а не «пар нет»: настоящее расписание пустым не бывает.
+        val live = loaded?.takeIf { it.days.isNotEmpty() || madi.isScheduleRemoved(group) }
+        val night = if (live == null) snapshot() else null
+        val schedule = live ?: night?.groups?.get(group)?.takeIf { it.days.isNotEmpty() }
+        val loadedAt = if (live != null) madi.scheduleLoadedAt(group) else night?.builtAt
         return FullTime(
             group, schedule,
             // Запись кэша живёт полчаса; заметно старше – значит, МАДИ не отвечает.
@@ -148,6 +153,8 @@ class GroupSchedules(
         private val currentWeek: WeekType,
         private val weekCalendar: List<WeekCalendarEntry>,
     ) : Timetable(GroupRef(madiGroup.name, madiGroup.id)) {
+
+        override val loaded get() = schedule != null
 
         override val lessons = schedule?.days.orEmpty().flatMap { d ->
             d.lessons.map { DayLesson(today, it.time, it.subject, it.type, it.teacher, it.room) }

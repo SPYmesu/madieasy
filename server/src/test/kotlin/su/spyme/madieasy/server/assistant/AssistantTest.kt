@@ -3,6 +3,7 @@ package su.spyme.madieasy.server.assistant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.server.rollcall.GroupRef
 import java.io.File
 import kotlin.test.Test
@@ -28,7 +29,7 @@ class AssistantTest : AssistantFixture() {
             "сколько до конца пары" to "До конца пары 1 ч 5 мин , она до 13:05", "до скольки сегодня" to "до 17:05",
             "во сколько завтра пары" to "Завтра пары с 08:15", "окна сегодня" to "13:05–15:35, 2 ч 30 мин", "окна завтра" to "Завтра окон нет",
             "сколько пар сегодня" to "Сегодня 2 пары", "третья пара сегодня" to "Физика", "вторая пара сегодня" to "2-й пары (09:55) сегодня нет",
-            "первая пара завтра" to "лабораторная", "где физика" to "ауд. 214 – Физика", "кто ведёт матан" to "Строганов В.Ю.",
+            "первая пара завтра" to "лабораторная", "где первая пара" to "не с 08:15, а позже: 11:35–13:05", "где четвёртая пара" to "4-й пары", "где физика" to "ауд. 214 – Физика", "кто ведёт матан" to "Строганов В.Ю.",
             "когда лаба" to "Завтра 08:15–09:45", "матан завтра" to "Завтра нет: Математический анализ. Ближайшее занятие", "когда химия" to "Предмета «химия»",
             "числитель или знаменатель" to "Сейчас числитель , с 19 октября – знаменатель", "звонки" to "3 пара: 11:35–13:05",
             "когда каникулы" to "с 25 января по 7 февраля , до них 105 дней", "экзы" to "Сессия по графику: 28 декабря – 24 января",
@@ -96,6 +97,43 @@ class AssistantTest : AssistantFixture() {
         for (q in listOf("что завтра", "некст", "до скольки сегодня")) assertContains(a.ask(q).plain, warning, message = q)
         assertFalse(warning in a.ask("какие предметы").plain)
         assertFalse(warning in assistant().ask("что завтра").plain)
+    }
+
+    @Test
+    fun `страница техработ вместо расписания – отвечает снимком, а не «пар нет»`() {
+        val a = assistant(live = WeekSchedule(emptyList()))
+        assertContains(a.ask("что завтра").plain, "115л")
+        assertContains(a.ask("некст").plain, "сохранено 12 октября в 03:30")
+    }
+
+    @Test
+    fun `расписания нет нигде – так и говорит, а каникулы знает по графику`() {
+        val a = assistant(night = null, live = WeekSchedule(emptyList()))
+        for (q in listOf("что завтра", "некст", "какие предметы", "когда физика", "до скольки сегодня", "окна завтра", "кто ведёт матан", "неделя")) {
+            assertContains(a.ask(q).plain, "сейчас не загружается", message = q)
+        }
+        assertContains(a.ask("когда каникулы").plain, "с 25 января")
+    }
+
+    @Test
+    fun `предметы чужой группы – из её расписания`() {
+        val a = assistant()
+        assertContains(a.ask("когда матан у 2бас1", group = null).plain, "15:35–17:05")
+        assertContains(a.ask("когда матан у 2бас1", group = GroupRef("2бАС2", 2)).plain, "15:35–17:05")
+    }
+
+    @Test
+    fun `пока вектора базы не готовы, случайное совпадение слов – не ответ`() {
+        // Модель есть, но база ещё не посчитана: оценки BM25 в другой шкале.
+        val a = assistant(embedder = Silent, indexed = false)
+        val r = a.ask("обучении слонов танцам")
+        assertFalse("личном кабинете" in r.plain, r.plain)
+        assertEquals("kb:7", r.options.last().ask)
+    }
+
+    private object Silent : Embedder {
+        override fun query(text: String) = FloatArray(2)
+        override fun document(text: String) = FloatArray(2)
     }
 
     @Test

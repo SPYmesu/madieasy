@@ -22,7 +22,7 @@ class UnderstandingTest {
     private val as1 = GroupRef("2бАС1", 1)
     private val known = Known(
         listOf(as1, GroupRef("2бАС2", 2), GroupRef("1бЗСн", 3), GroupRef("3бИТСн1", 4)),
-        listOf("Кашин А.В.", "Кашина О.И.", "Строганов В.Ю.", "Зая П.П.", "Московский Р.Р."),
+        listOf("Кашин А.В.", "Кашина О.И.", "Строганов В.Ю.", "Зая П.П.", "Московский Р.Р.", "Неделькин А.А.", "Субботин П.А."),
         listOf(PHYSICS, MATAN, "Элективные дисциплины по физической культуре и спорту", "Иностранный язык", "Теоретическая механика", "Пропедевтический курс физики"),
     )
 
@@ -102,6 +102,24 @@ class UnderstandingTest {
         "экзамен по физике" to Meaning(Intent.EXAMS, subject = PHYSICS),
         "следующая лаба" to Meaning(Intent.WHEN, type = LessonType.LAB),
         "потом" to Meaning(Intent.NEXT),
+        // Номер пары важнее «где», «кто» и «во сколько».
+        "где третья пара" to Meaning(Intent.PAIR, pair = 3),
+        "во сколько третья пара завтра" to Meaning(Intent.PAIR, day(1), pair = 3),
+        "кто ведёт последнюю пару" to Meaning(Intent.PAIR, pair = LAST_PAIR),
+        "во сколько первая пара завтра" to Meaning(Intent.START, day(1), pair = 1),
+        // «Какой» и «неделя» рядом – ещё не вопрос о числителе.
+        "какие пары на этой неделе" to Meaning(Intent.WEEK),
+        "какое расписание на следующей неделе" to Meaning(Intent.WEEK, day(7)),
+        "какая неделя" to Meaning(Intent.WEEK_TYPE),
+        "через сколько пара" to Meaning(Intent.NEXT),
+        "через сколько следующая пара" to Meaning(Intent.NEXT),
+        "через сколько конец пары" to Meaning(Intent.LEFT),
+        "какие предметы завтра" to Meaning(Intent.DAY, day(1)),
+        // Фамилии, начинающиеся со слов расписания.
+        "где Неделькин" to Meaning(Intent.TEACHER, teacher = "Неделькин"),
+        "где Субботин в субботу" to Meaning(Intent.TEACHER, day(5), teacher = "Субботин"),
+        "пары у Субботина" to Meaning(Intent.TEACHER, teacher = "Субботин"),
+        "пары на неделе" to Meaning(Intent.WEEK),
     )
 
     @Test
@@ -150,6 +168,8 @@ class UnderstandingTest {
         assertEquals("Кашин" to day(3), next("а в четверг", after(Intent.TEACHER, day(2), teacher = "Кашин")).let { it.teacher to it.date })
         assertEquals(Intent.END to day(4), next("до скольки?", after(Intent.DAY, day(4))).let { it.intent to it.date })
         assertEquals(Intent.TEACHER_OF to PHYSICS, next("а физика?", after(Intent.TEACHER_OF, subject = MATAN)).let { it.intent to it.subject })
+        assertEquals(Intent.DAY to day(4), next("а в пятницу?", after(Intent.WEEK, today)).let { it.intent to it.date })
+        assertEquals(Intent.WEEK to day(7), next("а через неделю", after(Intent.WEEK, today)).let { it.intent to it.date })
         // Полный вопрос прошлого не наследует.
         assertEquals(Intent.DAY to null, next("что завтра", after(Intent.WHEN, subject = PHYSICS)).let { it.intent to it.subject })
     }

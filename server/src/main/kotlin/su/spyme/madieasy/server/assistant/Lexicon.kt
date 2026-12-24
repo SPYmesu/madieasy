@@ -60,7 +60,7 @@ internal object Lexicon {
         Word.WINDOW to "окно окна окон окном окошк* перерыв*",
         Word.EXAM to "экз экзы экза экзамен* сессия сессии сессию сесия сессией",
         Word.VACATION to "каникул* каникул каны",
-        Word.BELL to "звонок звонк*",
+        Word.BELL to "звонок звонка звонков звонк*",
         Word.FREE to "свободн* выходн*",
         Word.SUBJECTS to "предметы предметов дисциплины дисциплин",
         Word.WEEK_TYPE to "числител* знаменател* числ знам чётн* нечётн*",
@@ -99,7 +99,12 @@ internal object Lexicon {
         "оценка", "оценки", "дождаться", "начальник", "начальника", "начать",
     )
 
-    fun find(token: String): Word? = exact[token] ?: stems.firstOrNull { token.startsWith(it.first) && token !in notTypos }?.second
+    fun find(token: String): Word? = exact[token] ?: stem(token)?.second
+
+    /** Основа, по которой узнали слово, если это не точная форма: у «Неделькина» – «недел». */
+    fun stemOf(token: String): String? = if (token in exact) null else stem(token)?.first
+
+    private fun stem(token: String) = stems.firstOrNull { token.startsWith(it.first) && token !in notTypos }
 
     /** Слово с опечаткой: одна правка, в длинном – две. Короткие не трогаем: там правка – уже другое слово. */
     fun guess(token: String): Word? {

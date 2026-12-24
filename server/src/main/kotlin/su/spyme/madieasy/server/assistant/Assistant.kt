@@ -78,7 +78,11 @@ class Assistant(
         }
         if (THANKS.matches(text)) return Reply("Пожалуйста!", ask.dialog)
         val dialog = ask.dialog?.takeIf { now() - it.at in ZERO..DIALOG_LIFETIME }
-        val meaning = understand(text, known(dialog?.group ?: ask.group), today(), dialog)
+        val group = dialog?.group ?: ask.group
+        val meaning = understand(text, known(group), today(), dialog).let { m ->
+            // Спросили про другую группу – и предметы ищем её.
+            if (m.group == null || m.group.name == group?.name) m else understand(text, known(m.group), today(), dialog)
+        }
         if (meaning.intent != null && meaning.complete) return answer(ask, meaning, dialog, "rules")
 
         val matches = knowledge.ranked(text)
@@ -89,12 +93,12 @@ class Assistant(
             return answer(ask, meaning.copy(intent = guess.first), dialog, "model")
         }
         if (embedder == null && meaning.intent != null && best == null) return answer(ask, meaning, dialog, "rules")
-        if (best != null && best.score >= KB_SURE && embedder != null) {
+        if (best != null && best.semantic && best.score >= KB_SURE) {
             count(ask, "KB", "model")
             return answers.entry(best.entry, dialog)
         }
         count(ask, "NONE", "none")
-        return unsure(guess?.takeIf { it.second >= MAYBE }?.first ?: meaning.intent, matches.filter { embedder == null || it.score >= KB_MAYBE })
+        return unsure(guess?.takeIf { it.second >= MAYBE }?.first ?: meaning.intent, matches.filter { !it.semantic || it.score >= KB_MAYBE })
             .let { (html, options) -> Reply(html, dialog, options = options) }
     }
 

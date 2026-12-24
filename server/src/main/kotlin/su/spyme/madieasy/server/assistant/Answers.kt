@@ -83,8 +83,13 @@ internal class Answers(
         }
         m.unknownGroup?.let { return unknownGroup(it, dialog) }
         if (group == null) return Reply("Не знаю вашу группу. $groupHint", dialog, needsGroup = true)
-        val table = schedules.load(group, now.today)
-            ?: return Reply("Расписание группы ${escape(group.name)} сейчас не загружается, попробуйте позже.", dialog)
+        val notLoaded = Reply("Расписание группы ${escape(group.name)} сейчас не загружается, попробуйте позже.", dialog)
+        val table = schedules.load(group, now.today) ?: return notLoaded
+        // Без расписания пар остаются график и экзамены: в сессию день из них и состоит.
+        if (!table.loaded && m.intent !in setOf(Intent.VACATION, Intent.EXAMS)) {
+            val byLessons = m.unknownSubject != null || m.intent in setOf(Intent.SUBJECTS, Intent.WHEN, Intent.TEACHER_OF)
+            if (byLessons || table.day(m.date ?: now.today) == null) return notLoaded
+        }
         if (m.unknownSubject != null || (m.subject == null && m.intent == Intent.WHEN && m.type == null)) return noSubject(m.unknownSubject, table, dialog)
         val r = Schedule(table, m, now, base).reply()
         var html = r.html
@@ -231,6 +236,7 @@ internal class Answers(
             val bell = bells().getOrNull(n - 1)?.let(::lessonMinutes) ?: return "Столько пар в день не бывает: их ${bells().size}."
             // Время пары у части занятий сдвинуто – считаем по пересечению со звонком.
             val slot = slots.filter { overlap(span(it[0]), bell) > 0 }.maxByOrNull { overlap(span(it[0]), bell) }
+            if (slot == null && n == 1) return "Первая пара ${on(day.date)} не с ${hhmm(bell.first)}, а позже:\n\n" + slots.first().joinToString("\n") { line(it) }
             return if (slot != null) "$n-я пара ${on(day.date)}:\n\n" + slot.joinToString("\n") { line(it) }
             else "$n-й пары (${hhmm(bell.first)}) ${on(day.date)} нет. Пары: " + slots.joinToString(", ") { "${it[0].time.take(5)} ${escape(it[0].subject)}" } + "."
         }
@@ -382,14 +388,16 @@ internal class Answers(
         val weekType = weekTypeForDate(now.today, date, madi.weekTypeOrFallback(), runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList()))
         val dayName = WEEKDAY_NAMES.getOrNull(date.dayOfWeek.isoDayNumber - 1) ?: return TeacherLessons(merge(extramural), null)
         val live = if (id < 0) null else runCatching { madi.getTeacherSchedule(id) }.getOrNull()
-        val night = if (live == null) snapshot() ?: return null else null
-        val weekly = live?.days?.filter { dayName in it.dayOfWeek.lowercase() }?.flatMap { it.lessons }?.filter { it.frequency.occursIn(weekType) }
-            ?.map { DayLesson(date, it.time, it.subject, it.type, t.displayName, it.room) to it.groups }
-            ?: night!!.groups.flatMap { (group, week) ->
-                week.days.filter { dayName in it.dayOfWeek.lowercase() }.flatMap { it.lessons }
-                    .filter { l -> l.frequency.occursIn(weekType) && names(l.teacher).any { normalizeTeacherKey(it) == key } }
-                    .map { DayLesson(date, it.time, it.subject, it.type, it.teacher, it.room) to listOf(group.name) }
-            }
+        // Пустое расписание бывает и у страницы техработ: если в снимке пары у человека есть, верим снимку.
+        val night = if (live == null || live.days.isEmpty()) {
+            snapshot()?.takeIf { s -> live == null || s.groups.values.any { w -> w.days.any { d -> d.lessons.any { l -> names(l.teacher).any { normalizeTeacherKey(it) == key } } } } }
+        } else null
+        val weekly = if (night != null) night.groups.flatMap { (group, week) ->
+            week.days.filter { dayName in it.dayOfWeek.lowercase() }.flatMap { it.lessons }
+                .filter { l -> l.frequency.occursIn(weekType) && names(l.teacher).any { normalizeTeacherKey(it) == key } }
+                .map { DayLesson(date, it.time, it.subject, it.type, it.teacher, it.room) to listOf(group.name) }
+        } else (live ?: return null).days.filter { dayName in it.dayOfWeek.lowercase() }.flatMap { it.lessons }.filter { it.frequency.occursIn(weekType) }
+            .map { DayLesson(date, it.time, it.subject, it.type, t.displayName, it.room) to it.groups }
         // Недельная сетка МАДИ не знает о каникулах и сессии – сверяемся с графиком групп.
         val running = merge(weekly).filter { (_, groups) ->
             groups.isEmpty() || groups.any { g ->
@@ -398,7 +406,7 @@ internal class Answers(
         }
         val exams = if (id < 0) emptyList() else (runCatching { madi.getTeacherExams(id) }.getOrNull() as? ExamScheduleState.Ready)?.exams.orEmpty()
             .filter { it.date == date }.map { DayLesson(date, it.dateTime.time.toString(), it.subject, LessonType.EXAM, "", it.room) to emptyList<String>() }
-        val loadedAt = if (live != null) runCatching { madi.teacherLoadedAt(id) }.getOrNull() else night?.builtAt
+        val loadedAt = if (night != null) night.builtAt else runCatching { madi.teacherLoadedAt(id) }.getOrNull()
         return TeacherLessons(merge(running + exams + extramural), loadedAt?.takeIf { now.instant - it > 1.hours })
     }
 

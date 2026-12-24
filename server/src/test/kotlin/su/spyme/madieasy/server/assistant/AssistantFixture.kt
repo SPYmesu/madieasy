@@ -62,7 +62,7 @@ open class AssistantFixture {
             DaySchedule("Пятница", listOf(lesson("13:55 - 15:25", "История", LessonType.LECTURE, "", ""))),
         ),
     )
-    private val snapshot = ScheduleSnapshot(mapOf(group to week, Group(2, "2бАС2") to WeekSchedule(listOf(DaySchedule("Понедельник", listOf(physics))))), at(3, 30))
+    val snapshot = ScheduleSnapshot(mapOf(group to week, Group(2, "2бАС2") to WeekSchedule(listOf(DaySchedule("Понедельник", listOf(physics))))), at(3, 30))
 
     val registry = SimpleMeterRegistry()
     private val cache = CacheService(registry) { now.toEpochMilliseconds() }
@@ -74,10 +74,10 @@ open class AssistantFixture {
     val weatherCalls = mutableListOf<String>()
     var weatherBody: String? = null
 
-    fun assistant(madiKnows: Boolean = true, embedder: Embedder? = null, calendar: Boolean = true): Assistant {
+    fun assistant(madiKnows: Boolean = true, embedder: Embedder? = null, calendar: Boolean = true, night: ScheduleSnapshot? = snapshot, live: WeekSchedule = week, indexed: Boolean = true): Assistant {
         if (madiKnows) {
             cache.seed("groups", snapshot.groups.keys.toList())
-            cache.seed("schedule:1:2бАС1", week)
+            cache.seed("schedule:1:2бАС1", live)
         }
         cache.seed("weekCalendar", listOf(
             WeekCalendarEntry(12, 10, 18, 10, WeekType.NUMERATOR), WeekCalendarEntry(19, 10, 25, 10, WeekType.DENOMINATOR),
@@ -94,11 +94,11 @@ open class AssistantFixture {
             ))),
         ))
         val madi = offlineMadi(cache)
-        val schedules = GroupSchedules(madi, { snapshot }, { now }) { ZaochPages(emptyMap(), Instant.DISTANT_PAST) }
+        val schedules = GroupSchedules(madi, { night }, { now }) { ZaochPages(emptyMap(), Instant.DISTANT_PAST) }
         val weather = Weather(HttpClient(MockEngine { r ->
             weatherCalls += r.url.toString()
             weatherBody?.let { respond(it) } ?: respondError(HttpStatusCode.BadGateway)
         })) { now }
-        return Assistant(schedules, madi, KnowledgeService(kbDir).apply { embedder?.let(::index) }, weather, registry, embedder, { snapshot }) { now }
+        return Assistant(schedules, madi, KnowledgeService(kbDir).apply { embedder?.takeIf { indexed }?.let(::index) }, weather, registry, embedder, { night }) { now }
     }
 }

@@ -37,8 +37,11 @@ class KnowledgeService(dir: File?) {
 
     private val log = LoggerFactory.getLogger(KnowledgeService::class.java)
 
-    /** Запись, итоговая оценка для порядка и близость самого вопроса к вопросу записи (без модели – 0). */
-    class Match(val entry: KbEntry, val score: Double, val closeness: Double)
+    /**
+     * Запись, итоговая оценка для порядка и близость самого вопроса к вопросу записи. Не [semantic] –
+     * вектора ещё не готовы: [score] – баллы BM25 в другой шкале, [closeness] – 0.
+     */
+    class Match(val entry: KbEntry, val score: Double, val closeness: Double, val semantic: Boolean)
 
     /** Вектора вопроса и вопроса с ответом на каждую запись [docs]. */
     private class Vectors(val embedder: Embedder, val question: List<FloatArray>, val whole: List<FloatArray>)
@@ -125,7 +128,7 @@ class KnowledgeService(dir: File?) {
         return pool.indices.filter { n -> (words[n] > 0 && words[n] >= best / 3) || meaning[n] >= closeEnough }
             .map { n ->
                 val score = if (q == null) words[n] else meaning[n] + WORDS_WEIGHT * minOf(words[n] / WORDS_SCALE, 1.5)
-                Match(docs[pool[n]].entry, score, question[n])
+                Match(docs[pool[n]].entry, score, question[n], semantic = q != null)
             }
             .sortedByDescending { it.score }
     }

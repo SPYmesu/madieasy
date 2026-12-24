@@ -208,6 +208,8 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
 
     private fun readToken(tokens: List<String>, i: Int) {
         val t = tokens[i]
+        // «Неделькин» и «Субботин» – не «неделя» и «суббота»: фамилия заметно длиннее общей основы.
+        Lexicon.stemOf(t)?.let { stem -> surnameOf(t)?.takeIf { it.length >= stem.length + 2 }?.let { surname = it; return } }
         Lexicon.find(t)?.let { words += it; return }
         val nextToPair = listOfNotNull(tokens.getOrNull(i + 1), tokens.getOrNull(i - 1)).any { Lexicon.find(it) == Word.PAIR }
         val number = t.toIntOrNull()
@@ -324,27 +326,29 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
 
     private fun intent(date: LocalDate?, named: Boolean, pair: Int?, nextWeek: Boolean): Intent? = when {
         has(Word.WEATHER) -> Intent.WEATHER
-        has(Word.LEFT) || (has(Word.HOW_MANY) && together(Word.HOW_MANY, Word.UNTIL) && has(Word.END, Word.BELL)) -> Intent.LEFT
+        has(Word.LEFT) || ((together(Word.HOW_MANY, Word.UNTIL) || together(Word.THROUGH, Word.HOW_MANY)) && has(Word.END, Word.BELL)) -> Intent.LEFT
         has(Word.BELL) -> Intent.BELLS
         has(Word.VACATION) -> Intent.VACATION
-        has(Word.WEEK_TYPE) || (has(Word.WHICH) && has(Word.WEEK)) -> Intent.WEEK_TYPE
+        has(Word.WEEK_TYPE) || (has(Word.WHICH) && has(Word.WEEK) && !named && !has(Word.PAIR, Word.SCHEDULE, Word.SUBJECTS)) -> Intent.WEEK_TYPE
         has(Word.EXAM) -> Intent.EXAMS
         has(Word.WINDOW) -> Intent.WINDOWS
         surname != null -> Intent.TEACHER
         (has(Word.WITHOUT) && has(Word.PAIR)) || (has(Word.FREE) && date == null) -> Intent.FREE_DAYS
-        has(Word.SUBJECTS) -> Intent.SUBJECTS
+        has(Word.SUBJECTS) && date == null && !has(Word.WEEK) -> Intent.SUBJECTS
+        // Про пару с номером – её время, место и преподаватель разом. «Во сколько первая» и «когда кончится последняя» – про весь день.
+        pair != null && !(pair == LAST_PAIR && has(Word.END)) && !(pair == 1 && (has(Word.START) || together(Word.IN, Word.HOW_MANY))) -> Intent.PAIR
+        together(Word.THROUGH, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.NEXT
         has(Word.END) || together(Word.UNTIL, Word.HOW_MANY) -> Intent.END
         has(Word.START) || together(Word.IN, Word.HOW_MANY) || together(Word.SINCE, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.START
         has(Word.HOW_MANY) && has(Word.UNTIL) -> Intent.NEXT
         has(Word.HOW_MANY) && has(Word.PAIR) -> Intent.COUNT
         has(Word.WHERE, Word.ROOM) -> Intent.ROOM
         has(Word.WHO) -> Intent.TEACHER_OF
-        pair != null -> Intent.PAIR
         named -> Intent.WHEN
         has(Word.WEEK) || nextWeek -> Intent.WEEK
         has(Word.NEXT) && date == null -> Intent.NEXT
         has(Word.NOW) && date == null -> Intent.NOW
-        date != null || has(Word.SCHEDULE) || has(Word.PAIR) -> Intent.DAY
+        date != null || has(Word.SCHEDULE) || has(Word.PAIR) || has(Word.SUBJECTS) -> Intent.DAY
         group != null || unknownGroup != null -> Intent.DAY
         has(Word.HELP) || (words.isNotEmpty() && words.all { it == Word.FILLER } && dialog == null) -> Intent.HELP
         else -> null
@@ -358,7 +362,9 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         )
         // Сказан только день или сдвиг: «а в пятницу?», «а накануне?».
         val onlyDate = m.date != null && m.intent in setOf(Intent.DAY, Intent.WEEK) && m.group == d.group &&
-            !has(Word.SCHEDULE, Word.PAIR, Word.WHAT) && (m.intent == Intent.DAY || d.intent == Intent.WEEK)
+            !has(Word.SCHEDULE, Word.PAIR, Word.WHAT) &&
+            // После недели «а через неделю» – снова неделя, а «а в пятницу?» – уже один день.
+            (if (d.intent == Intent.WEEK) m.intent == Intent.WEEK || (shiftDays ?: 1) % 7 == 0 else m.intent == Intent.DAY)
         return when {
             has(Word.LATER) && m.intent in setOf(null, Intent.DAY) && m.date == null && !named -> when {
                 d.intent == Intent.WEEK -> same(d.date?.plus(7, DateTimeUnit.DAY))
