@@ -27,7 +27,7 @@ import { AUTO_SETUP_GROUP_KEY, findCalendar, tryAutoSetupCalendar, tryAutoSetupC
 import { syncNotifications } from '../notifications.js';
 import { event as analyticsEvent } from '../analytics.js';
 import {
-    rollcallChats, rollcallHistory, loadRollcallHistory, chatOfSubject, lessonRollcall, hasActiveRollcall,
+    rollcallChats, rollcallHistory, loadRollcallHistory, chatOfSubject, lessonRollcall, rollcallHistoryStale,
 } from '../rollcall.js';
 import { lessonRollcallRow } from './rollcall.js';
 import { winterEnabled, attachSnow, garlandEl } from '../winter.js';
@@ -1422,9 +1422,9 @@ async function renderScheduleOf(viewed) {
         if (isSameDate(pivot, today)) {
             slotCenter.replaceChildren(renderPageContent(pivot));
         }
-        // Пока перекличка идёт, счётчики под парой меняются.
+        // Пока перекличка идёт, счётчики под парой меняются; не загрузившуюся историю пробуем снова.
         const chat = chatOfSubject(rollcallChats.get(), subject);
-        if (chat && hasActiveRollcall(rollcallHistory.get()[chat.id])) reloadRollcalls();
+        if (chat && rollcallHistoryStale(chat.id)) reloadRollcalls();
     }, 30_000);
 
     bootNotesPins().then(() => refillPagerSlots());

@@ -266,7 +266,10 @@ export async function ready() {
  */
 export function userId() {
     if (isTelegram) return TG()?.initDataUnsafe?.user?.id ?? null;
-    if (isMax) return MAX().initDataUnsafe?.user?.id ?? null;
+    if (isMax) {
+        // Из исходной строки: MAX Bridge раскодирует её целиком до разбора, и «&» в имени обрывает данные.
+        try { return JSON.parse(new URLSearchParams(MAX().initData).get('user')).id ?? null; } catch { return null; }
+    }
     if (isVk) return vkLaunchParams?.vk_user_id ?? null;
     return null;
 }

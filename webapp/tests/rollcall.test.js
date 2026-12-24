@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 globalThis.location = { search: '' };
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.window = {};
-const { lessonRollcall, chatOfSubject, rollcallAvailable, loadRollcallChats, bootRollcallChats } = await import('../js/rollcall.js');
+const {
+    lessonRollcall, chatOfSubject, rollcallAvailable, loadRollcallChats, bootRollcallChats,
+    rollcallApi, rollcallHistory, loadRollcallHistory, startRollcall, settingsSaver, rollcallHistoryStale,
+} = await import('../js/rollcall.js');
 
 const today = new Date(2026, 9, 12);
 const lesson = { time: '12:20 - 13:50', subject: 'Физика' };
@@ -48,4 +51,65 @@ test('вне соцсети раздел закрыт и сервер не сп�
     globalThis.fetch = () => { throw new Error('запроса быть не должно'); };
     assert.equal(rollcallAvailable(), false);
     assert.deepEqual(await loadRollcallChats(), []);
+});
+
+const deferred = () => {
+    let resolve, reject;
+    const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+    return { promise, resolve, reject };
+};
+const failure = (status) => Object.assign(new Error(String(status)), { status });
+
+test('опоздавший ответ не затирает более новую историю', async () => {
+    const old = deferred(), fresh = deferred();
+    const answers = [old, fresh];
+    rollcallApi.history = () => answers.shift().promise;
+    const first = loadRollcallHistory(-10), second = loadRollcallHistory(-10);
+    fresh.resolve([{ id: 1 }]);
+    await second;
+    old.resolve([]);
+    assert.deepEqual(await first, [{ id: 1 }]);
+    assert.deepEqual(rollcallHistory.get()[-10], [{ id: 1 }]);
+});
+
+test('запущенная перекличка видна и без ответа истории', async () => {
+    const old = deferred();
+    rollcallApi.history = () => old.promise;
+    const first = loadRollcallHistory(-11);
+    rollcallApi.start = async () => ({ id: 2, finishedAt: null });
+    rollcallApi.history = async () => { throw failure(502); };
+    await startRollcall(-11, {});
+    old.resolve([]);
+    await first;
+    assert.deepEqual(rollcallHistory.get()[-11], [{ id: 2, finishedAt: null }]);
+});
+
+test('не загрузившаяся история повторяется, отказ в доступе – нет', async () => {
+    for (const [chat, status, again] of [[-12, 502, true], [-13, undefined, true], [-14, 403, false], [-15, 404, false]]) {
+        rollcallApi.history = async () => { throw failure(status); };
+        await assert.rejects(loadRollcallHistory(chat));
+        assert.equal(rollcallHistoryStale(chat), again);
+    }
+    rollcallApi.history = async () => [{ id: 3, finishedAt: '2026-10-12T10:00:00Z' }];
+    await loadRollcallHistory(-12);
+    assert.equal(rollcallHistoryStale(-12), false);
+});
+
+test('ошибка одного сохранения не отменяет другое, запросы идут по очереди', async () => {
+    for (const failed of ['birthdays', 'morning']) {
+        const sent = [], drawn = [];
+        let server = { birthdays: false, morning: false };
+        rollcallApi.saveSettings = async (id, patch) => {
+            sent.push(patch);
+            if (failed in patch) throw failure(502);
+            server = { ...server, ...patch };
+            return { id, settings: server };
+        };
+        const save = settingsSaver({ id: -16, settings: server }, c => drawn.push(c.settings));
+        const first = save({ birthdays: true }), second = save({ morning: true });
+        assert.equal(sent.length, 0);
+        const results = await Promise.allSettled([first, second]);
+        assert.deepEqual(results.map(r => r.status === 'rejected'), [failed === 'birthdays', failed === 'morning']);
+        assert.deepEqual(drawn, [{ birthdays: failed !== 'birthdays', morning: failed !== 'morning' }]);
+    }
 });

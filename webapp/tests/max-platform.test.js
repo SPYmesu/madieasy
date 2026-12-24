@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // Настоящий MAX Bridge на данных запуска из фрагмента адреса, как их передаёт клиент.
-const launch = 'user=' + encodeURIComponent('{"id":42,"first_name":"Z9"}') + '&start_param=d20261024-group-1234&auth_date=1&hash=0';
+const launch = 'user=' + encodeURIComponent('{"id":42,"first_name":"Z9 & Z9"}') + '&start_param=d20261024-group-1234&auth_date=1&hash=0';
 const session = new Map();
 globalThis.location = {
     search: '', pathname: '/', hostname: 'madieasy.spyme.su', origin: 'https://madieasy.spyme.su', href: 'https://madieasy.spyme.su/',

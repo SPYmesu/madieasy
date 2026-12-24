@@ -10,7 +10,7 @@ import { icons } from '../icons.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { dateFromIso, dayMonth, hhmm, madiNow } from '../dateutil.js';
 import {
-    rollcallApi, rollcallAvailable, rollcallHistory, loadRollcallChats, loadRollcallHistory, putRollcallChat,
+    rollcallApi, rollcallAvailable, loadRollcallChats, loadRollcallHistory, settingsSaver, startRollcall,
 } from '../rollcall.js';
 import { switchRow } from './settings.js';
 
@@ -120,16 +120,14 @@ export async function renderRollcallChat(params) {
     return loadingScreen(t('rollcallMenu'), async (body) => {
         // Живёт дольше перерисовок: ошибка должна пережить возврат тумблера на место.
         const status = el('div.rollcall-error', { role: 'alert' });
+        let send;
+        const save = (patch) => {
+            status.textContent = '';
+            return send(patch);
+        };
         const draw = (chat) => {
             const s = chat.settings;
-            const save = async (patch) => {
-                const fresh = await rollcallApi.saveSettings(id, patch);
-                putRollcallChat(fresh);
-                status.textContent = '';
-                draw(fresh);
-            };
-            // Тумблер при ошибке возвращаем на место: экран перерисовываем из прежних настроек.
-            const toggle = (key) => (on) => save({ [key]: on }).catch(e => { draw(chat); status.textContent = rollcallErrorText(e); });
+            const toggle = (key) => (on) => save({ [key]: on }).catch(e => { status.textContent = rollcallErrorText(e); });
             const topics = Object.entries(s.topics);
             body.replaceChildren(
                 title(chat.title),
@@ -172,7 +170,9 @@ export async function renderRollcallChat(params) {
                 ),
             );
         };
-        draw(await chatById(id));
+        const chat = await chatById(id);
+        send = settingsSaver(chat, draw);
+        draw(chat);
     });
 }
 
@@ -302,9 +302,8 @@ export function lessonRollcallRow({ chat, state, lesson, date }) {
             text: t('rollcallStartText', { chat: chat.title, lesson: `${lesson.subject}, ${dayMonth(dateFromIso(date))}, ${lesson.time}` }),
             action: t('rollcallStart'),
             run: async () => {
-                await rollcallApi.start(chat.id, { date, time: lesson.time, subject: lesson.subject });
+                await startRollcall(chat.id, { date, time: lesson.time, subject: lesson.subject });
                 analyticsEvent('rollcall_started', 'Schedule');
-                await loadRollcallHistory(chat.id).catch(() => rollcallHistory.get());
             },
         })),
     }, t('rollcallStart'));

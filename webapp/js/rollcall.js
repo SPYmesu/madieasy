@@ -52,10 +52,54 @@ export function putRollcallChat(chat) {
     rollcallChats.update(list => list.map(c => (c.id === chat.id ? chat : c)));
 }
 
+/**
+ * Сохранения настроек по очереди: сервер применяет их в порядке нажатий. Экран рисуется,
+ * когда очередь пуста, по последнему подтверждённому состоянию: это и результат, и откат.
+ */
+export function settingsSaver(chat, draw) {
+    let confirmed = chat, queue = Promise.resolve(), pending = 0;
+    return (patch) => {
+        pending++;
+        const done = queue.then(async () => {
+            confirmed = await rollcallApi.saveSettings(chat.id, patch);
+            putRollcallChat(confirmed);
+        }).finally(() => { if (!--pending) draw(confirmed); });
+        queue = done.catch(() => {});
+        return done;
+    };
+}
+
+// Номера запросов и последний записанный по беседе: опоздавший ответ не затирает более новый.
+let requests = 0;
+const applied = {};
+/** Беседы с постоянным отказом (подпись устарела, нет прав или беседы): повтор не поможет. */
+const refused = new Set();
+
+function putHistory(chatId, request, list) {
+    if (request < applied[chatId]) return;
+    applied[chatId] = request;
+    rollcallHistory.update(all => ({ ...all, [chatId]: list(all[chatId]) }));
+}
+
 export async function loadRollcallHistory(chatId) {
-    const list = await rollcallApi.history(chatId);
-    rollcallHistory.update(all => ({ ...all, [chatId]: list }));
-    return list;
+    const request = ++requests;
+    let list;
+    try {
+        list = await rollcallApi.history(chatId);
+    } catch (e) {
+        if ([401, 403, 404].includes(e?.status)) refused.add(chatId);
+        throw e;
+    }
+    refused.delete(chatId);
+    putHistory(chatId, request, () => list);
+    return rollcallHistory.get()[chatId];
+}
+
+/** Перекличка видна сразу по ответу на запуск, история её лишь уточняет. */
+export async function startRollcall(chatId, lesson) {
+    const started = await rollcallApi.start(chatId, lesson);
+    putHistory(chatId, ++requests, (list = []) => [started, ...list.filter(r => r.id !== started.id)]);
+    await loadRollcallHistory(chatId).catch(() => {});
 }
 
 /** Беседа группы, чьё расписание на экране; у преподавателя её не бывает. */
@@ -89,3 +133,9 @@ function startMinute(time) {
 
 /** Есть ли незавершённая перекличка: её счётчики на экране ещё меняются. */
 export const hasActiveRollcall = (history) => (history || []).some(r => !r.finishedAt);
+
+/** Перечитать ли историю по тикеру: её ещё нет (сбой загрузки) или идёт перекличка. */
+export function rollcallHistoryStale(chatId) {
+    const history = rollcallHistory.get()[chatId];
+    return !refused.has(chatId) && (!history || hasActiveRollcall(history));
+}
