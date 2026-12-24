@@ -157,6 +157,14 @@ export function findDaySchedule(weekSchedule, dayIdx) {
     return weekSchedule.days.find(d => d.dayOfWeek && d.dayOfWeek.toLowerCase().includes(target)) || null;
 }
 
+/**
+ * С какого из показанных дней ([days] — индексы от понедельника по порядку) открыть неделю:
+ * сегодня или ближайший следующий с парами; до конца недели пар нет — с начала. Зеркало startDayPosition в Compose.
+ */
+export function startDayPosition(days, today) {
+    return Math.max(0, days.findIndex(d => d >= today));
+}
+
 /** Индекс дня 0..5 по русскому названию из парсера, или -1. */
 export function dayIndexOfName(name) {
     const lower = (name || '').toLowerCase();

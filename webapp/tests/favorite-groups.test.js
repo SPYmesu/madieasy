@@ -9,6 +9,7 @@ globalThis.localStorage = {
 };
 globalThis.window = {};
 const { loadFavoriteGroups, toggleFavoriteGroup } = await import('../js/group-list.js');
+const { startDayPosition } = await import('../js/dateutil.js');
 
 test('звёздочка добавляет и убирает только свою группу', async () => {
     const shown = await loadFavoriteGroups();
@@ -24,4 +25,11 @@ test('вкладка с устаревшим списком не стирает 
     await toggleFavoriteGroup(await loadFavoriteGroups(), '3бИС1');
     await toggleFavoriteGroup(stale, '4бИС1');
     assert.deepEqual([...await loadFavoriteGroups()].sort(), ['2бИС1', '3бИС1', '4бИС1']);
+});
+
+test('неделя открывается на сегодня или ближайшем следующем дне с парами', () => {
+    assert.equal(startDayPosition([0, 2, 4], 2), 1);
+    assert.equal(startDayPosition([0, 2, 4], 3), 2);
+    assert.equal(startDayPosition([0, 2, 4], 6), 0);
+    assert.equal(startDayPosition([], 1), 0);
 });

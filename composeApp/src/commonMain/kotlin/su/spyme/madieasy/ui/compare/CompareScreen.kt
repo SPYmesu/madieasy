@@ -11,6 +11,7 @@ import su.spyme.madieasy.ui.components.Segment
 import su.spyme.madieasy.ui.components.weekSegments
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,13 +23,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.datetime.isoDayNumber
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.WEEKDAY_NAMES
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.madiToday
 import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.analytics.TrackScreenView
 import su.spyme.madieasy.ui.groups.GroupList
@@ -148,36 +152,46 @@ fun CompareScreen(
                     }
                 }
 
+                // Ищем день в данных по русскому названию (так их отдаёт
+                // парсер), а показываем — локализованное.
+                val days = WEEKDAY_NAMES.mapIndexed { index, dayName ->
+                    index to listOf(leftSchedule, rightSchedule).map { schedule ->
+                        schedule?.days?.find { it.dayOfWeek.lowercase().contains(dayName) }
+                            ?.lessons.orEmpty().filter { it.frequency.occursIn(weekType) }
+                    }
+                }.filter { (_, sides) -> sides.any { it.isNotEmpty() } }
+                // Текущая неделя открывается на сегодняшнем дне, другая – с начала.
+                val listState = rememberSaveable(weekType, leftSchedule, rightSchedule, saver = LazyListState.Saver) {
+                    LazyListState(
+                        if (weekType == current) startDayPosition(days.map { it.first }, madiToday().dayOfWeek.isoDayNumber - 1) else 0
+                    )
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    state = listState,
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Ищем день в данных по русскому названию (так их отдаёт
-                    // парсер), а показываем — локализованное.
-                    WEEKDAY_NAMES.forEachIndexed { index, dayName ->
-                        val (leftLessons, rightLessons) = listOf(leftSchedule, rightSchedule).map { schedule ->
-                            schedule?.days?.find { it.dayOfWeek.lowercase().contains(dayName) }
-                                ?.lessons.orEmpty().filter { it.frequency.occursIn(weekType) }
-                        }
-
-                        if (leftLessons.isNotEmpty() || rightLessons.isNotEmpty()) {
-                            item(key = dayName) {
-                                ComparisonDayCard(
-                                    dayName = s.daysFull[index],
-                                    leftLessons = leftLessons,
-                                    rightLessons = rightLessons,
-                                    bothLabel = s.text("bothGroups"),
-                                    noLessonLabel = s.text("noLesson"),
-                                )
-                            }
-                        }
+                    items(days, key = { it.first }) { (index, sides) ->
+                        ComparisonDayCard(
+                            dayName = s.daysFull[index],
+                            leftLessons = sides[0],
+                            rightLessons = sides[1],
+                            bothLabel = s.text("bothGroups"),
+                            noLessonLabel = s.text("noLesson"),
+                        )
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * С какого из показанных дней ([days] – индексы от понедельника по порядку) открыть неделю:
+ * сегодня или ближайший следующий с парами; до конца недели пар нет – с начала.
+ */
+internal fun startDayPosition(days: List<Int>, today: Int): Int = days.indexOfFirst { it >= today }.coerceAtLeast(0)
 
 /** Ширина колонки времени слева — по ней выровнены имена групп в шапке. */
 private val TIME_COLUMN = 52.dp

@@ -6,7 +6,7 @@ import { back } from '../router.js';
 import { appState } from '../main.js';
 import { searchMatches } from '../subject.js';
 import { cachedScheduleOf } from '../cache.js';
-import { findDaySchedule, shouldShowLesson, currentWeekType } from '../dateutil.js';
+import { findDaySchedule, shouldShowLesson, currentWeekType, startDayPosition, dayIndex, todayLocal } from '../dateutil.js';
 import { groupCards, loadFavoriteGroups } from '../group-list.js';
 import { icons } from '../icons.js';
 
@@ -138,11 +138,10 @@ export async function renderCompare() {
         }
 
         const s = currentStrings();
-        body.appendChild(weekTabs());
 
-        // Вид сравнения: две колонки под закреплённой шапкой с именами
+        // Вид сравнения: две колонки под закреплённой шапкой с неделей и именами
         // групп своих цветов — иначе непонятно, где чьё расписание.
-        body.appendChild(el('div.compare-row.compare-head',
+        const head = el('div.compare-sticky', null, weekTabs(), el('div.compare-row.compare-head',
             null,
             el('div.compare-time'),
             ...state.sides.map((side, i) => el(`button.compare-head-cell.side-${i}`, {
@@ -151,8 +150,10 @@ export async function renderCompare() {
                 title: t('changeGroup'),
             }, side.group.name)),
         ));
+        body.appendChild(head);
         if (state.error) body.appendChild(el('div.error-banner', null, state.error));
 
+        const shown = []; // [индекс дня, карточка]
         for (const idx of DAY_INDEXES) {
             const days = state.sides.map(side => findDaySchedule(side.schedule, idx));
             const lessons = days.map(d => (d?.lessons || []).filter(l => shouldShowLesson(l, state.weekType)));
@@ -175,6 +176,17 @@ export async function renderCompare() {
                 ));
             }
             body.appendChild(dayBlock);
+            shown.push([idx, dayBlock]);
+        }
+
+        // Текущая неделя открывается на сегодняшнем дне, другая — с начала.
+        const start = state.weekType === state.currentWeekType
+            ? startDayPosition(shown.map(([idx]) => idx), dayIndex(todayLocal())) : 0;
+        const startBlock = shown[start]?.[1];
+        if (startBlock) {
+            // Шапка закреплена поверх списка: без отступа она накрыла бы начало дня.
+            startBlock.style.scrollMarginTop = `${parseFloat(getComputedStyle(head).top) + head.offsetHeight}px`;
+            startBlock.scrollIntoView();
         }
     }
 
@@ -196,7 +208,7 @@ export async function renderCompare() {
 
     loadInitial();
 
-    return scaffold({
+    const screen = scaffold({
         topBar: topBar({
             title: t('compareTitle'),
             onBack: isTabRoot() ? null : back,
@@ -204,6 +216,8 @@ export async function renderCompare() {
         }),
         children: [body],
     });
+    screen.classList.add('compare-screen');
+    return screen;
 }
 
 // В одном слоте бывает несколько пар — у подгрупп. Практика и лабораторная
