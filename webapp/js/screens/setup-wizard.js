@@ -71,9 +71,10 @@ export async function renderSelectionScreen({ cacheKey, field, setupHref, fetch,
         try {
             const data = await fetch(cached.selection);
             const now = await store.getJson(cacheKey, null);
-            // Пока грузилось, мастер или автонастройка записали другую выборку – прежней её не затираем.
+            // Пока грузилось, мастер или автонастройка могли записать другую выборку – прежней её не затираем.
+            // Та же выборка бывает и у новой группы, поэтому остальное берём из записанного.
             if (JSON.stringify(now?.selection) === JSON.stringify(cached.selection)) {
-                cached = { ...cached, [field]: data, cachedAt: Date.now() };
+                cached = { ...now, [field]: data, cachedAt: Date.now() };
                 await store.setJson(cacheKey, cached);
             } else cached = now;
         } catch { /* не вышло — оставляем прежние данные */ }
