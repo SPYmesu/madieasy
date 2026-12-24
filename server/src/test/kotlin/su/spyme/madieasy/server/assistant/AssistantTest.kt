@@ -1,5 +1,10 @@
 package su.spyme.madieasy.server.assistant
 
+import su.spyme.madieasy.data.model.DaySchedule
+import su.spyme.madieasy.data.model.Frequency
+import su.spyme.madieasy.data.model.Lesson
+import su.spyme.madieasy.data.model.LessonType
+import su.spyme.madieasy.server.service.ScheduleSnapshot
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import su.spyme.madieasy.data.model.Group
@@ -110,6 +115,11 @@ class AssistantTest : AssistantFixture() {
             assertContains(answer, "не загружается", message = q)
             assertFalse("экзамена в этот день нет" in answer, answer)
         }
+        now = december(27)
+        for (q in listOf("сколько пар на следующей неделе", "где пара завтра", "кто ведёт завтра", "когда физика завтра", "когда физика", "некст")) {
+            assertContains(a.ask(q).plain, "сессия, расписание экзаменов сейчас не загружается", message = q)
+        }
+        now = december(29)
         assertContains(a.ask("где Кашин сегодня").plain, "Расписание его экзаменов сейчас не загружается")
     }
 
@@ -124,6 +134,36 @@ class AssistantTest : AssistantFixture() {
         assertFalse("Химия" in a.ask("экзамен по физике").plain)
         assertContains(a.ask("экзамен по философии").plain, "Экзамена «философии» в расписании 2бАС1 нет. Есть: Химия, Физика.")
         assertContains(a.ask("некст").plain, "завтра")
+    }
+
+    @Test
+    fun `считает только то, о чём спросили`() {
+        val a = assistant()
+        assertContains(a.ask("сколько пар физики на этой неделе").plain, "Физика, пары за неделю , 12 октября – 18 октября Пн, 12 октября: 1 пара Вт, 13 октября: 1 пара")
+        assertFalse("Пт" in a.ask("сколько пар физики на этой неделе").plain)
+        assertContains(a.ask("последняя лекция сегодня").plain, "Физика")
+        assertContains(a.ask("сколько лекций завтра").plain, "Завтра таких пар нет: лекция.")
+    }
+
+    @Test
+    fun `после чужой группы полный вопрос – снова о своей, а продолжение – о той же`() {
+        val a = assistant()
+        val other = a.ask("расписание 2бас2").dialog
+        assertContains(a.ask("что завтра", other).plain, "115л")
+        assertFalse("115л" in a.ask("а завтра?", other).plain)
+        assertFalse("115л" in a.ask("что завтра", other, group = null).plain)
+    }
+
+    @Test
+    fun `длинная фамилия помещается в кнопку, и кнопка помнит неделю`() {
+        val long = Lesson("08:15 - 09:45", "Физика", LessonType.LAB, Frequency.WEEKLY, "1", "Константинов А.В.; Константинова О.И.")
+        val a = assistant(night = ScheduleSnapshot(mapOf(group to WeekSchedule(listOf(DaySchedule("Вторник", listOf(long))))), at(3, 30)))
+        val options = a.ask("расписание Константинова на следующей неделе").options
+        assertEquals(2, options.size)
+        for (o in options) {
+            assertTrue(o.ask.toByteArray().size <= 60, o.ask)
+            assertContains(a.ask(o.ask).plain, "${o.text} , 19 октября", message = o.ask)
+        }
     }
 
     @Test

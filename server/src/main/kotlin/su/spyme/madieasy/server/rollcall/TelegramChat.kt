@@ -28,7 +28,8 @@ class TelegramChat(private val bot: TelegramBot) : ChatBot {
     override val platform = "telegram"
     override val title = "Telegram"
     override val username get() = bot.username
-    override val commandsHint = "Команды с точкой работают, если бот – админ беседы."
+    override val commandsHint = "Можно спросить и обычными словами: <i>что завтра</i>, <i>где физика</i>, <i>когда каникулы</i>. В беседе упомяните меня.\n\n" +
+        "Команды с точкой работают, если бот – админ беседы."
 
     override suspend fun isAdmin(chatId: Long, userId: Long): Boolean? {
         val member = bot.call("getChatMember", buildJsonObject { put("chat_id", chatId); put("user_id", userId) })

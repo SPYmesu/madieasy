@@ -61,9 +61,14 @@ class OnnxEmbedder private constructor(private val session: OrtSession, private 
                     setCPUArenaAllocator(false)
                     setMemoryPatternOptimization(false)
                 }
-                val session = OrtEnvironment.getEnvironment().createSession(model.path, options)
-                OnnxEmbedder(session, WordPiece(File(dir, "vocab.txt").readLines()))
-                    .also { it.query("проверка") }
+                val words = WordPiece(File(dir, "vocab.txt").readLines())
+                val session = options.use { OrtEnvironment.getEnvironment().createSession(model.path, it) }
+                try {
+                    OnnxEmbedder(session, words).also { it.query("проверка") }
+                } catch (e: Throwable) {
+                    session.close()
+                    throw e
+                }
             } catch (e: Throwable) {
                 log.warn("Модель помощника не загрузилась: ${e.message}")
                 null

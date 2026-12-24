@@ -118,7 +118,7 @@ class GroupSchedules(
     }
 
     /** Заочные занятия по группам. */
-    fun extramural(): Map<String, List<ZaochLesson>> = zaoch().groups
+    fun extramural(): Map<String, List<ZaochLesson>> = runCatching { zaoch().groups }.getOrDefault(emptyMap())
 
     /** Группы под [query]: точное имя (регистр, пробелы и раскладка не важны) – одна, иначе все похожие. */
     suspend fun find(query: String): List<GroupRef> {

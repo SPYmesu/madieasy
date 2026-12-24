@@ -128,6 +128,11 @@ class UnderstandingTest {
         "во сколько следующая пара" to Meaning(Intent.NEXT),
         "кто ведёт следующую пару" to Meaning(Intent.NEXT),
         "где следующая лаба" to Meaning(Intent.WHEN, type = LessonType.LAB),
+        "что в среду через неделю" to Meaning(Intent.DAY, day(9)),
+        "сколько пар физики на этой неделе" to Meaning(Intent.COUNT, subject = PHYSICS, week = true),
+        "сколько лекций завтра" to Meaning(Intent.COUNT, day(1), type = LessonType.LECTURE),
+        "сколько пар физики" to Meaning(Intent.WHEN, subject = PHYSICS),
+        "когда закончится физика" to Meaning(Intent.WHEN, subject = PHYSICS),
         // Целая неделя – не один её день.
         "сколько пар на этой неделе" to Meaning(Intent.COUNT, week = true),
         "экзамены на следующей неделе" to Meaning(Intent.EXAMS, day(7), week = true),
@@ -201,6 +206,12 @@ class UnderstandingTest {
         assertEquals(Intent.TEACHER_OF to PHYSICS, next("а физика?", after(Intent.TEACHER_OF, subject = MATAN)).let { it.intent to it.subject })
         assertEquals(Intent.DAY to day(4), next("а в пятницу?", after(Intent.WEEK, today)).let { it.intent to it.date })
         assertEquals(Intent.WEEK to day(7), next("а через неделю", after(Intent.WEEK, today)).let { it.intent to it.date })
+        // Неделя – не её понедельник.
+        val week = after(Intent.WEEK, today)
+        assertEquals(Triple(Intent.END, today, true), next("до скольки?", week).let { Triple(it.intent, it.date, it.week) })
+        assertEquals(Intent.ROOM to null, next("а где?", week).let { it.intent to it.date })
+        assertEquals(Intent.PAIR to null, next("вторая пара", week).let { it.intent to it.date })
+        assertEquals(Intent.DAY to day(9), next("а в среду через неделю", week).let { it.intent to it.date })
         // «Сейчас» – про сейчас, о чём бы ни говорили.
         for (text in listOf("где сейчас пара", "кто сейчас ведёт пару")) assertEquals(null to null, next(text, after(Intent.DAY, day(1), Shown(day(1), "08:15 - 09:45"))).let { it.date to it.about }, text)
         // Сдвиг в полном вопросе – от сегодня, а не от того, о чём говорили.

@@ -80,8 +80,13 @@ class Assistant(
         val dialog = ask.dialog?.takeIf { now() - it.at in ZERO..DIALOG_LIFETIME }
         val group = dialog?.group ?: ask.group
         val meaning = understand(text, known(group), today(), dialog).let { m ->
-            // Спросили про другую группу – и предметы ищем её.
-            if (m.group == null || m.group.name == group?.name) m else understand(text, known(m.group), today(), dialog)
+            when {
+                // Полный вопрос после «расписание 2бАС2» – снова о своей группе, если она известна.
+                m.standalone && ask.group != null && ask.group.name != group?.name -> understand(text, known(ask.group), today(), dialog?.copy(group = null))
+                m.group == null || m.group.name == group?.name -> m
+                // Спросили про другую группу – и предметы ищем её.
+                else -> understand(text, known(m.group), today(), dialog)
+            }
         }
         if (meaning.intent != null && meaning.complete) return answer(ask, meaning, dialog, "rules")
 
@@ -121,7 +126,7 @@ class Assistant(
 
     /** Самый похожий на [text] пример и близость к нему. */
     internal fun guess(text: String, meaning: Meaning): Pair<Intent, Double>? {
-        val v = runCatching { embedder?.query(text) }.onFailure { log.warn("Модель помощника не ответила: ${it.javaClass.simpleName}") }.getOrNull() ?: return null
+        val (v, examples) = runCatching { embedder?.query(text)?.let { it to examples } }.onFailure { log.warn("Модель помощника не ответила: ${it.javaClass.simpleName}") }.getOrNull() ?: return null
         return examples.groupBy({ it.first }, { (v dot it.second).toDouble() })
             // Правила поняли часть слов – их мнение прибавляет уверенности, но не решает.
             .map { (intent, near) -> intent to near.max() + if (intent == meaning.intent) RULE_BONUS else 0.0 }

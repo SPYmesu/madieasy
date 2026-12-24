@@ -95,6 +95,8 @@ data class Meaning(
     val week: Boolean = false,
     /** Правила поняли каждое слово. */
     val complete: Boolean = false,
+    /** Самостоятельный вопрос посреди разговора о чужой группе: он снова о своей. */
+    val standalone: Boolean = false,
 )
 
 const val LAST_PAIR = 0
@@ -133,6 +135,13 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
     private val words = ArrayList<Word>()
     private var date: LocalDate? = null
     private var shiftDays: Int? = null
+    private val weekday get() = WEEKDAY_WORDS.indexOfFirst { it in words }
+
+    /** Начали с «а» или «и»: «а в пятницу что?» – разговор продолжается. */
+    private var goesOn = false
+
+    /** Сдвиг на целые недели: «через неделю», но не «в среду через неделю». */
+    private val wholeWeeks get() = weekday < 0 && (shiftDays ?: 1) % 7 == 0
     private var subjects: Set<String>? = null
     private var subjectWord: String? = null
     private var surname: String? = null
@@ -144,6 +153,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
     fun parse(text: String): Meaning {
         val clean = fixLayout(text.lowercase().replace('ё', 'е').trim())
         if (clean.none { it.isLetterOrDigit() }) return Meaning(Intent.HELP, complete = true)
+        goesOn = clean.startsWith("а ") || clean.startsWith("и ")
         // Послезавтра часто пишут раздельно, а «после» само по себе – продолжение разговора.
         readTokens(takeDates(clean.replace(SPLIT_AFTER_TOMORROW, "послезавтра").replace(SPLIT_BEFORE_YESTERDAY, "позавчера")))
         return meaning()
@@ -335,7 +345,6 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
     private fun together(first: Word, second: Word) = words.zipWithNext().any { it.first == first && it.second == second }
 
     private fun meaning(): Meaning {
-        val weekday = WEEKDAY_WORDS.indexOfFirst { it in words }
         val type = when {
             has(Word.LAB) -> LessonType.LAB
             has(Word.LECTURE) -> LessonType.LECTURE
@@ -349,7 +358,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         // «а через неделю», «а накануне» – от показанного дня; в вопросе со своими словами – от сегодня.
         val bare = unknown == 0 && surname == null && subject == null && subjectWord == null && group == null && unknownGroup == null &&
             words.all { it in setOf(Word.FILLER, Word.IN, Word.EVE, Word.NEXT, Word.DAY) }
-        val shownDay = dialog?.takeIf { bare }?.let { d -> (d.date ?: d.shown?.date)?.takeIf { !(d.week || d.intent == Intent.WEEK) || (shift ?: 1) % 7 == 0 } }
+        val shownDay = dialog?.takeIf { bare }?.let { d -> (d.date ?: d.shown?.date)?.takeIf { !(d.week || d.intent == Intent.WEEK) || wholeWeeks } }
         val spoken = when {
             date != null -> date
             has(Word.TODAY) -> today
@@ -358,6 +367,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
             has(Word.YESTERDAY) -> today.minus(1, DateTimeUnit.DAY)
             has(Word.BEFORE_YESTERDAY) -> today.minus(2, DateTimeUnit.DAY)
             has(Word.EVE) -> (shownDay ?: today).minus(1, DateTimeUnit.DAY)
+            weekday >= 0 && shift != null && shift % 7 == 0 -> monday(today.plus(shift, DateTimeUnit.DAY)).plus(weekday, DateTimeUnit.DAY)
             shift != null -> (shownDay ?: today).plus(shift, DateTimeUnit.DAY)
             weekday >= 0 && has(Word.NEXT) -> monday(today).plus(7 + weekday, DateTimeUnit.DAY)
             weekday >= 0 -> today.plus((weekday + 1 - today.dayOfWeek.isoDayNumber + 7) % 7, DateTimeUnit.DAY)
@@ -381,7 +391,11 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
             subjectWord.takeIf { subject == null }, pair, week = wholeWeek && direct in WEEKLY, complete = unknown == 0 && (direct != null || surname != null || group != null),
         )
         return if (dialog == null) base.copy(intent = if (has(Word.LATER) && direct == null) Intent.NEXT else base.intent, complete = unknown == 0 && (has(Word.LATER) || base.complete))
-        else continued(base, dialog, named)
+        else {
+            val m = continued(base, dialog, named)
+            val follows = m !== base || group != null || goesOn || (bare && spoken != null)
+            if (follows) m else m.copy(standalone = true)
+        }
     }
 
     private fun intent(date: LocalDate?, named: Boolean, pair: Int?, wholeWeek: Boolean): Intent? = when {
@@ -404,10 +418,10 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         has(Word.NEXT, Word.NEAREST) && date == null && !wholeWeek && has(Word.START, Word.END, Word.WHERE, Word.ROOM, Word.WHO, Word.HOW_MANY) &&
             !has(Word.DAY) -> if (named) Intent.WHEN else Intent.NEXT
         has(Word.END) && has(Word.NOW) && date == null -> Intent.LEFT
-        has(Word.END) || together(Word.UNTIL, Word.HOW_MANY) -> Intent.END
+        has(Word.END) || together(Word.UNTIL, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.END
         has(Word.START) || together(Word.IN, Word.HOW_MANY) || together(Word.SINCE, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.START
         has(Word.HOW_MANY) && has(Word.UNTIL) -> Intent.NEXT
-        has(Word.HOW_MANY) && has(Word.PAIR) -> Intent.COUNT
+        has(Word.HOW_MANY) && (has(Word.PAIR) || named) && (!named || date != null || wholeWeek) -> Intent.COUNT
         has(Word.WHERE, Word.ROOM) -> Intent.ROOM
         has(Word.WHO) -> Intent.TEACHER_OF
         named -> Intent.WHEN
@@ -425,13 +439,13 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         fun same(date: LocalDate?) = m.copy(
             intent = d.intent, date = date, subject = m.subject ?: d.subject.takeIf { m.unknownSubject == null }, type = m.type ?: d.type,
             teacher = m.teacher ?: d.teacher, pair = m.pair ?: d.pair, complete = unknown == 0,
-            week = m.week || (d.week && (shiftDays ?: 1) % 7 == 0),
+            week = m.week || (d.week && wholeWeeks),
         )
         // Сказан только день или сдвиг: «а в пятницу?», «а накануне?».
         val onlyDate = m.date != null && m.intent in setOf(Intent.DAY, Intent.WEEK) && m.group == d.group &&
             !has(Word.SCHEDULE, Word.PAIR, Word.WHAT) &&
             // После недели «а через неделю» – снова неделя, а «а в пятницу?» – уже один день.
-            (if (d.intent == Intent.WEEK) m.intent == Intent.WEEK || (shiftDays ?: 1) % 7 == 0 else m.intent == Intent.DAY)
+            (if (d.intent == Intent.WEEK) m.intent == Intent.WEEK || wholeWeeks else m.intent == Intent.DAY)
         return when {
             has(Word.LATER) && m.intent in setOf(null, Intent.DAY) && m.date == null && !named -> when {
                 d.intent == Intent.WEEK || d.week -> same((d.date ?: today).plus(7, DateTimeUnit.DAY)).copy(week = d.week)
@@ -447,10 +461,14 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
             m.intent == Intent.WEEK && d.week && m.group == d.group && !has(Word.SCHEDULE, Word.PAIR, Word.WHAT) -> same(m.date).copy(week = true)
             // «а где?», «а кто ведёт?» – про только что показанное.
             m.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) && !named && m.date == null && !has(Word.NOW) ->
-                if (d.shown != null) m.copy(about = d.shown, date = d.date) else m.copy(date = d.date)
+                if (d.shown != null) m.copy(about = d.shown, date = d.date) else m.copy(date = d.date.takeIf { !d.week && d.intent != Intent.WEEK })
             // «а физика?» после «кто ведёт матан?».
             m.intent == Intent.WHEN && named && m.date == null && !has(Word.WHEN, Word.NEXT, Word.NEAREST) && !m.week && d.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) ->
                 m.copy(intent = d.intent)
+            // «до скольки?» после недели – по дням той же недели, а не о её понедельнике.
+            m.date == null && !m.week && (d.week || d.intent == Intent.WEEK) && m.intent in setOf(Intent.START, Intent.END, Intent.COUNT, Intent.WINDOWS) ->
+                m.copy(date = d.date, week = true)
+            m.date == null && !m.week && (d.week || d.intent == Intent.WEEK) && m.intent == Intent.PAIR -> m
             // «до скольки?» после «что в пятницу?».
             m.date == null && !m.week && m.intent in setOf(Intent.START, Intent.END, Intent.COUNT, Intent.WINDOWS, Intent.PAIR) -> m.copy(date = d.date ?: d.shown?.date)
             else -> m

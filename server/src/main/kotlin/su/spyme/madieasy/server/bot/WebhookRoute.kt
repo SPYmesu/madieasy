@@ -58,6 +58,7 @@ import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
 import java.security.MessageDigest
 import java.util.Base64
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -252,11 +253,17 @@ private suspend fun handleInlineQuery(
 
     // «зав» – расписание своей группы. Ответ личный, групповые карточки идут после него. Долго ждать его
     // нельзя, запрос протухнет: не успел – догрузится в фоне и прогреет кэш к следующему нажатию.
+    val started = TimeSource.Monotonic.markNow()
     val userId = (query["from"] as? JsonObject)?.get("id")?.let { (it as? JsonPrimitive)?.content?.toLongOrNull() }
-    val pending = assistant?.let { background.async { runCatching { it.inline(q, userId) }.getOrNull() } }
     val groups = runCatching { service.getGroups() }.getOrDefault(emptyList())
     val (matches, extramural) = findGroups(name, groups, zaoch, MAX_INLINE_GROUPS)
-    val answer = withTimeoutOrNull(SESSION_INFO_BUDGET) { pending?.await() }
+    // Группу с номером уже нашли – это точно не вопрос.
+    val pending = assistant?.takeIf { (matches.isEmpty() && extramural.isEmpty()) || name.none(Char::isDigit) }
+        ?.let { background.async { runCatching { it.inline(q, userId) }.getOrNull() } }
+    val days = if (date != null) listOf(date to "d$date") else listOf(today to "today", today.plus(1, DateTimeUnit.DAY) to "tomorrow")
+    val loaded = loadGroupDays(matches, days.map { it.first }, service, background)
+    // Карточки грузились одновременно с ответом, поэтому срок у них общий.
+    val answer = withTimeoutOrNull(maxOf(SESSION_INFO_BUDGET - started.elapsedNow(), 1.milliseconds)) { pending?.await() }
     if (answer != null && matches.isEmpty() && extramural.isEmpty()) {
         registry.counter("bot_inline_query_results_total", "outcome", "assistant").increment()
         bot.answerInlineQuery(queryId, buildJsonArray { answer.article?.let { add(it) } }, cacheTimeSec = 10, personal = true, button = answer.button)
@@ -277,12 +284,9 @@ private suspend fun handleInlineQuery(
     // Реальный сигнал «пользователь выбрал группу» приходит отдельно —
     // в chosen_inline_result, см. ниже.
 
-    val days = if (date != null) listOf(date to "d$date") else listOf(today to "today", today.plus(1, DateTimeUnit.DAY) to "tomorrow")
     val weekType = service.weekTypeOrFallback()
     // Для даты через месяц чередование недель от сегодняшней ошибается на переносах — берём календарь МАДИ.
     val weekCalendar = if (matches.isEmpty()) emptyList() else runCatching { service.getWeekCalendar() }.getOrDefault(emptyList())
-
-    val loaded = loadGroupDays(matches, days.map { it.first }, service, background)
 
     val results = buildJsonArray {
         answer?.article?.let { add(it) }
