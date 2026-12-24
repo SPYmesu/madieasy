@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.LessonPin
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.ReserveApi
@@ -67,11 +68,11 @@ class ScheduleViewModelTest {
     // В сравнении остался прежний id группы, в свежем списке у неё уже новый.
     private val other = Group(2, "2бВВ2")
 
-    private suspend fun readyStore() = ReadyStore().apply {
+    private suspend fun readyStore(groupsAt: Long = System.currentTimeMillis()) = ReadyStore().apply {
         updateData { prefs ->
             prefs.toMutablePreferences().apply {
                 this[stringPreferencesKey("cached_groups")] = """[{"id":1,"name":"1бАБ1"},{"id":5,"name":"2бВВ2"}]"""
-                this[longPreferencesKey("cached_groups_at")] = System.currentTimeMillis()
+                this[longPreferencesKey("cached_groups_at")] = groupsAt
             }
         }
     }
@@ -101,6 +102,26 @@ class ScheduleViewModelTest {
         assertEquals(own, schedules.getSelectedGroup())
         viewModel.stop()
         client.close()
+    }
+
+    @Test
+    fun recordsStayHiddenUntilTheGroupIdIsConfirmed() = runBlocking {
+        // Список групп устарел и не обновился: id 5 из него мог уже достаться другой группе, у которой есть пин.
+        for ((groupsAt, confirmed) in listOf(1L to false, System.currentTimeMillis() to true)) {
+            val store = readyStore(groupsAt)
+            val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+            val schedules = ScheduleRepository(MadiApi(client), store)
+            schedules.saveSelectedGroup(Group(5, "3бГГ3"))
+            PinRepository(store).pinLesson(LessonPin(100000, 1, "09:00", "Z9", "g:5"))
+
+            val viewModel = viewOf(other, store, client, schedules)
+            withTimeout(10_000) { viewModel.error.first { it != null } }
+
+            assertEquals(confirmed, viewModel.ownerConfirmed.value)
+            assertEquals(if (confirmed) 1 else 0, viewModel.lessonPins.value.size)
+            viewModel.stop()
+            client.close()
+        }
     }
 
     @Test

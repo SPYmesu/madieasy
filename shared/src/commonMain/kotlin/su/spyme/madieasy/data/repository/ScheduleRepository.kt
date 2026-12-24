@@ -220,7 +220,7 @@ class ScheduleRepository(
     }
 
     /** Id группы [own] сверен: она есть в свежем списке МАДИ. */
-    private suspend fun isChecked(own: Group): Boolean =
+    suspend fun isChecked(own: Group): Boolean =
         groupsCacheAgeMillis() < GROUPS_TTL_MILLIS && own in getCachedGroups().orEmpty()
 
     /**

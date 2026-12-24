@@ -173,8 +173,19 @@ class ScheduleViewModel(
         viewModelScope.launch { noteRepository.deleteEvent(event) }
     }
 
-    val lessonPins: StateFlow<List<LessonPin>> = combine(pinRepository.pinsFlow, _selectedSubject) { pins, subject ->
-        pins.ownedBy(subject?.noteOwner.orEmpty())
+    // Заметки, события и пины записаны под id группы. В просмотре открываем их, только если id сверен со
+    // свежим списком МАДИ: прежний id мог достаться другой группе, и на экране оказались бы её записи.
+    private val _ownerConfirmed = MutableStateFlow(viewed == null)
+    val ownerConfirmed: StateFlow<Boolean> = _ownerConfirmed
+
+    private suspend fun confirmOwner(subject: ScheduleSubject?) {
+        if (viewed == null) return
+        val group = (subject as? ScheduleSubject.FullTimeGroup)?.let { Group(it.id, it.name) } ?: return
+        _ownerConfirmed.value = repository.getSelectedGroup() == group || repository.isChecked(group)
+    }
+
+    val lessonPins: StateFlow<List<LessonPin>> = combine(pinRepository.pinsFlow, _selectedSubject, _ownerConfirmed) { pins, subject, confirmed ->
+        if (confirmed) pins.ownedBy(subject?.noteOwner.orEmpty()) else emptyList()
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -559,7 +570,10 @@ class ScheduleViewModel(
                 val subject = _selectedSubject.value
                 val group = _selectedGroup.value
                 when {
-                    group != null -> refreshFromNetwork(group, autoSetupCalendar = false)
+                    group != null -> {
+                        refreshFromNetwork(group, autoSetupCalendar = false)
+                        confirmOwner(subject)
+                    }
                     subject is ScheduleSubject.ExtramuralGroup ->
                         loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name, fresh = true)
                     subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject, fresh = true)
@@ -728,6 +742,7 @@ class ScheduleViewModel(
                 }
                 // Весь переход под замком: «Обновить» посреди него взяло бы прежнюю группу.
                 loadMutex.withLock {
+                    confirmOwner(subject)
                     _selectedSubject.value = subject
                     // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
                     if (subject != null && viewed == null) {
@@ -735,6 +750,8 @@ class ScheduleViewModel(
                         pinRepository.claimLegacyPins(subject.noteOwner)
                     }
                     loadSubject(subject)
+                    // Список групп мог обновиться вместе с расписанием.
+                    confirmOwner(subject)
                 }
                 _isReady.value = true
             }

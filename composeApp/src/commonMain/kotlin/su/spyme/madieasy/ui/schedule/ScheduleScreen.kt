@@ -136,7 +136,9 @@ fun ScheduleScreen(
     // Состояние диалога заметки.
     var noteDialogLesson by remember { mutableStateOf<Lesson?>(null) }
     var noteDialogDate by remember { mutableStateOf<LocalDate?>(null) }
-    val noteOwner = selectedSubject?.noteOwner.orEmpty()
+    // Чьи записи показывать, пока не ясно, – ничьи, и добавлять их некуда.
+    val ownerConfirmed by viewModel.ownerConfirmed.collectAsState()
+    val noteOwner = if (ownerConfirmed) selectedSubject?.noteOwner.orEmpty() else ""
 
     noteDialogLesson?.let { lesson ->
         val date = noteDialogDate ?: return@let
@@ -255,17 +257,19 @@ fun ScheduleScreen(
             conflicts = sheetConflicts,
             date = sheetDate!!,
             pins = lessonPins,
-            canPin = !nonGroupSubject,
+            canPin = !nonGroupSubject && ownerConfirmed,
             strings = s,
             onPin = { pin -> viewModel.pinLesson(pin); sheetLesson = null },
             onUnpin = { ws, d, t -> viewModel.unpinLesson(ws, d, t); sheetLesson = null },
             onFindTeacher = { name -> sheetLesson = null; onFindTeacher(name) },
             onOpenMaterials = { kafedra -> sheetLesson = null; onOpenMaterials(kafedra) },
-            onNote = {
-                noteDialogLesson = sheetLesson
-                noteDialogDate = sheetDate
-                sheetLesson = null
-            },
+            onNote = if (ownerConfirmed) {
+                {
+                    noteDialogLesson = sheetLesson
+                    noteDialogDate = sheetDate
+                    sheetLesson = null
+                }
+            } else null,
             onDismiss = { sheetLesson = null }
         )
     }
@@ -461,8 +465,10 @@ fun ScheduleScreen(
                         val isToday = date == today
                         val status = DayStatusResolver.resolve(date, calendar)
                         val events = DayEventsUi(
-                            events = dayEvents.eventsFor(noteOwner, date),
-                            onAdd = { eventDialogEditing = null; eventDialogDate = date },
+                            events = if (ownerConfirmed) dayEvents.eventsFor(noteOwner, date) else emptyList(),
+                            onAdd = if (ownerConfirmed) {
+                                { eventDialogEditing = null; eventDialogDate = date }
+                            } else null,
                             onEdit = { eventDialogEditing = it; eventDialogDate = date },
                             onOpenRoute = if (navAvailable) onOpenRoute else null,
                         )
@@ -1209,7 +1215,7 @@ private fun DayPage(
             }
         }
         events.events.drop(eventsShown).forEach { dayEventItem(it, filteredLessons, events) }
-        item(key = "add_event") { AddEventButton(strings, events.onAdd) }
+        events.onAdd?.let { item(key = "add_event") { AddEventButton(strings, it) } }
     }
 }
 
@@ -1380,7 +1386,8 @@ private fun LessonCard(
 /** Свои события дня и что с ними делать — общее для всех видов страницы. */
 private class DayEventsUi(
     val events: List<DayEvent>,
-    val onAdd: () -> Unit,
+    /** `null` – владелец записей не подтверждён, добавлять некуда. */
+    val onAdd: (() -> Unit)?,
     val onEdit: (DayEvent) -> Unit,
     /** `null` — навигация недоступна, кабинет без стрелки. */
     val onOpenRoute: ((from: String, to: String) -> Unit)?,
@@ -1396,7 +1403,7 @@ private fun WithDayEvents(ui: DayEventsUi, strings: Strings, page: @Composable (
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ui.events.forEach { DayEventCard(it, DEFAULT_NAV_FROM, ui) }
-            AddEventButton(strings, ui.onAdd)
+            ui.onAdd?.let { AddEventButton(strings, it) }
         }
     }
 }
@@ -1734,7 +1741,7 @@ private fun LessonBottomSheet(
     onUnpin: (Int, Int, String) -> Unit,
     onFindTeacher: (String) -> Unit,
     onOpenMaterials: (String) -> Unit,
-    onNote: () -> Unit,
+    onNote: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     // Кафедры предмета с «Материалами кафедр» — с сервера, кнопки появятся по ответу.
@@ -1801,7 +1808,7 @@ private fun LessonBottomSheet(
             }
 
             // Кнопка «Заметка» — открывает диалог редактирования заметки.
-            TextButton(
+            if (onNote != null) TextButton(
                 onClick = onNote,
                 modifier = Modifier.fillMaxWidth()
             ) {
