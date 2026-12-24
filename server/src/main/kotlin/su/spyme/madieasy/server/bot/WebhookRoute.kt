@@ -59,7 +59,7 @@ import kotlin.time.TimeSource
 
 private val log = LoggerFactory.getLogger("WebhookRoute")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
-private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
+internal val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 
 // Слова, по которым в inline-режиме показываем не группы, а промо-карточку.
 // На карточке кнопки на каждую поверхность (Telegram-приложение, RuStore),
@@ -223,18 +223,7 @@ private suspend fun handleInlineQuery(
     // «1бИТСн3 24.10» — расписание на дату, просто «1бИТСн3» — на сегодня и завтра.
     val (name, date) = parseInlineQuery(q, today)
 
-    // На очную группу делаем до 2 карточек (сегодня + завтра); лимит Telegram — 50 результатов.
-    val matches: List<Group> = if (name.isBlank()) emptyList() else {
-        runCatching { service.getGroups() }.getOrDefault(emptyList())
-            .filter { it.name.contains(name, ignoreCase = true) }
-            .take(MAX_INLINE_GROUPS)
-    }
-    // Заочных групп у МАДИ в списке нет — они из статики скрапера, как на страницах /groups.
-    val extramural = if (name.isBlank()) emptyList() else {
-        runCatching { zaoch().groups }.getOrDefault(emptyMap())
-            .filterKeys { it.contains(name, ignoreCase = true) }
-            .toSortedMap().entries.take(MAX_INLINE_GROUPS - matches.size)
-    }
+    val (matches, extramural) = findGroups(name, service, zaoch)
 
     if (matches.isEmpty() && extramural.isEmpty()) {
         registry.counter("bot_inline_query_results_total", "outcome", "no_match").increment()
@@ -268,6 +257,24 @@ private suspend fun handleInlineQuery(
     bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
 }
 
+/** Очные и заочные группы, в имени которых есть [name]; вместе не больше [MAX_INLINE_GROUPS]. */
+internal suspend fun findGroups(
+    name: String,
+    service: MadiService,
+    zaoch: () -> ZaochPages,
+): Pair<List<Group>, List<Map.Entry<String, List<ZaochLesson>>>> {
+    if (name.isBlank()) return emptyList<Group>() to emptyList()
+    // На очную группу делаем до 2 карточек (сегодня + завтра); лимит Telegram — 50 результатов.
+    val matches = runCatching { service.getGroups() }.getOrDefault(emptyList())
+        .filter { it.name.contains(name, ignoreCase = true) }
+        .take(MAX_INLINE_GROUPS)
+    // Заочных групп у МАДИ в списке нет — они из статики скрапера, как на страницах /groups.
+    val extramural = runCatching { zaoch().groups }.getOrDefault(emptyMap())
+        .filterKeys { it.contains(name, ignoreCase = true) }
+        .toSortedMap().entries.take(MAX_INLINE_GROUPS - matches.size)
+    return matches to extramural
+}
+
 internal data class DayCard(val date: LocalDate, val kind: String, val status: DayStatus)
 
 /**
@@ -294,7 +301,7 @@ internal fun fullTimeCards(
 }
 
 /** Пары, график учебного процесса и — если нужны — экзамены очной группы. */
-private class GroupDays(val schedule: WeekSchedule?, val calendar: AcademicCalendar?, val exams: ExamScheduleState?)
+internal class GroupDays(val schedule: WeekSchedule?, val calendar: AcademicCalendar?, val exams: ExamScheduleState?)
 
 /** Сколько inline-запрос ждёт график и экзамены, прежде чем ответить без них. */
 private val SESSION_INFO_BUDGET = 3.seconds
@@ -306,7 +313,7 @@ private val SESSION_INFO_BUDGET = 3.seconds
  * обычную неделю, а загрузка доработает в [background] и прогреет кэш к
  * следующему запросу. Экзамены нужны, только если среди [days] есть сессия.
  */
-private suspend fun loadGroupDays(
+internal suspend fun loadGroupDays(
     groups: List<Group>,
     days: List<LocalDate>,
     service: MadiService,

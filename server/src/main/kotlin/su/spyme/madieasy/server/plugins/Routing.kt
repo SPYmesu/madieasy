@@ -28,6 +28,8 @@ import su.spyme.madieasy.server.api.scheduleRoutes
 import su.spyme.madieasy.server.service.RoomIndex
 import su.spyme.madieasy.server.api.teacherRoutes
 import su.spyme.madieasy.server.bot.botRoutes
+import su.spyme.madieasy.server.bot.maxRoutes
+import su.spyme.madieasy.server.bot.MaxBot
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.kb.knowledgeRoutes
@@ -66,6 +68,7 @@ fun Application.configureRouting(
     httpClient: HttpClient,
     materials: MaterialsService = MaterialsService(null),
     knowledge: KnowledgeService = KnowledgeService(null),
+    maxBot: MaxBot? = null,
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
     val cspLog = LoggerFactory.getLogger("CspReport")
@@ -154,6 +157,7 @@ fun Application.configureRouting(
         if (bot != null) {
             botRoutes(config, bot, service, registry, zaoch)
         }
+        maxRoutes(maxBot, service, registry, config.notificationsUpstream, httpClient, zaoch)
 
         // Короткие ссылки «Поделиться» – главная webapp с превью под ссылку.
         shareLinkRoutes(config.webappDir) { sharePreview(it, service::getTeachers, zaochDir, navigation, knowledge) }

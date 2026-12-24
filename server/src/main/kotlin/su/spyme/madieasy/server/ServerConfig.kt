@@ -58,6 +58,10 @@ data class ServerConfig(
     val materialsDir: File? = null,
     /** Экземпляр с каталогом, куда копия без него пересылает материалы и пересдачи (`MATERIALS_UPSTREAM`). */
     val materialsUpstream: String? = null,
+    /** Токен бота MAX (`MAX_BOT_TOKEN`). Как и [botToken], только у экземпляра с ботом. */
+    val maxBotToken: String? = null,
+    /** Адрес Bot API MAX (`MAX_API_URL`). У нового `platform-api2.max.ru` сертификат Минцифры, JVM ему не доверяет. */
+    val maxApiUrl: String = "https://platform-api.max.ru",
 ) {
     companion object {
         fun fromEnv(): ServerConfig {
@@ -114,6 +118,8 @@ data class ServerConfig(
                 adminChatId = System.getenv("ADMIN_CHAT_ID")?.trim()?.toLongOrNull(),
                 materialsDir = System.getenv("MATERIALS_DIR")?.takeIf { it.isNotBlank() }?.let(::File),
                 materialsUpstream = System.getenv("MATERIALS_UPSTREAM")?.takeIf { it.isNotBlank() }?.trimEnd('/'),
+                maxBotToken = System.getenv("MAX_BOT_TOKEN")?.takeIf { it.isNotBlank() },
+                maxApiUrl = System.getenv("MAX_API_URL")?.takeIf { it.isNotBlank() }?.trimEnd('/') ?: "https://platform-api.max.ru",
             )
         }
     }
