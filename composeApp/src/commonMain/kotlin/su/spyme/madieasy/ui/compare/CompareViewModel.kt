@@ -13,14 +13,25 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.Group
+import su.spyme.madieasy.data.model.GroupChoice
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.repository.FavoriteGroupRepository
 import su.spyme.madieasy.data.repository.ScheduleRepository
 
 class CompareViewModel(
     private val repository: ScheduleRepository,
+    private val favoriteRepository: FavoriteGroupRepository,
     val currentWeekType: WeekType,
 ) : ViewModel() {
+
+    /** Имена избранных групп; `null`, пока не прочитаны. */
+    val favorites: StateFlow<Set<String>?> =
+        favoriteRepository.favoritesFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun toggleFavorite(name: String) {
+        viewModelScope.launch { favoriteRepository.toggle(name) }
+    }
 
     // Пары числителя и знаменателя в одном слоте раньше не различались, и
     // показывалась первая попавшаяся. Начинаем с текущей недели.
@@ -33,8 +44,8 @@ class CompareViewModel(
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
 
-    private val _filteredGroups = MutableStateFlow<List<Group>>(emptyList())
-    val filteredGroups: StateFlow<List<Group>> = _filteredGroups
+    private val _filteredGroups = MutableStateFlow<List<GroupChoice>>(emptyList())
+    val filteredGroups: StateFlow<List<GroupChoice>> = _filteredGroups
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
@@ -90,14 +101,15 @@ class CompareViewModel(
                 val q = rawQuery.trim()
                 groups.filter {
                     it.name !in taken && searchMatches(it.name, q)
-                }
+                }.map { GroupChoice(it.name, it.id) }
             }.collect { _filteredGroups.value = it }
         }
     }
 
     fun onSearchQueryChanged(query: String) { _searchQuery.value = query }
 
-    fun selectGroup(side: Int, group: Group) {
+    fun selectGroup(side: Int, choice: GroupChoice) {
+        val group = Group(choice.fullTimeId ?: return, choice.name)
         stopLoading(side)
         val (shown, result) = if (side == 0) _leftGroup to _leftSchedule else _rightGroup to _rightSchedule
         shown.value = group

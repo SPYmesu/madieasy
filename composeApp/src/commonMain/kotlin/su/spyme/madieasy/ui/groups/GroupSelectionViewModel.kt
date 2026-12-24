@@ -12,6 +12,7 @@ import su.spyme.madieasy.data.model.searchMatches
 import su.spyme.madieasy.data.model.GroupChoice
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.mergeGroupChoices
+import su.spyme.madieasy.data.repository.FavoriteGroupRepository
 import su.spyme.madieasy.data.repository.ScheduleRepository
 import su.spyme.madieasy.data.repository.TeacherRepository
 import su.spyme.madieasy.data.repository.loadAllTeachers
@@ -28,7 +29,16 @@ class GroupSelectionViewModel(
     private val repository: ScheduleRepository,
     private val zaochRepository: ZaochRepository,
     private val teacherRepository: TeacherRepository,
+    private val favoriteRepository: FavoriteGroupRepository,
 ) : ViewModel() {
+
+    /** Имена избранных групп; `null`, пока не прочитаны. */
+    val favorites: StateFlow<Set<String>?> =
+        favoriteRepository.favoritesFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun toggleFavorite(name: String) {
+        viewModelScope.launch { favoriteRepository.toggle(name) }
+    }
 
     private val _role = MutableStateFlow(SubjectRole.STUDENT)
     val role: StateFlow<SubjectRole> = _role

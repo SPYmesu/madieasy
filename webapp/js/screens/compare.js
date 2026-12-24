@@ -7,6 +7,7 @@ import { appState } from '../main.js';
 import { searchMatches } from '../subject.js';
 import { cachedScheduleOf } from '../cache.js';
 import { findDaySchedule, shouldShowLesson, currentWeekType } from '../dateutil.js';
+import { groupCards, loadFavoriteGroups } from '../group-list.js';
 import { icons } from '../icons.js';
 
 const DAY_INDEXES = [0, 1, 2, 3, 4, 5]; // Mon..Sat
@@ -17,6 +18,7 @@ export async function renderCompare() {
     // выбирает обе руками, а не смотрит на пустой экран.
     const state = {
         groups: [],
+        favorites: new Set(),
         loading: true,
         error: null,
         query: '',
@@ -52,7 +54,7 @@ export async function renderCompare() {
         try {
             state.weekType = await currentWeekType();
             state.currentWeekType = state.weekType;
-            state.groups = await api.groups();
+            [state.groups, state.favorites] = await Promise.all([api.groups(), loadFavoriteGroups()]);
             const mine = state.sides[0].group;
             if (mine) state.sides[0].schedule = await scheduleFor(mine);
         } catch (e) {
@@ -127,10 +129,9 @@ export async function renderCompare() {
                 const q = state.query.trim().toLowerCase();
                 const items = (q ? state.groups.filter(g => searchMatches(g.name, q)) : state.groups)
                     .filter(g => !taken.includes(g.name));
-                for (const g of items) {
-                    list.appendChild(el('button.card.clickable.group-card', { type: 'button', onClick: () => chooseGroup(picking, g) },
-                        el('span.group-name', null, g.name)));
-                }
+                list.append(...groupCards({
+                    groups: items, favorites: state.favorites, searching: !!q, onSelect: g => chooseGroup(picking, g),
+                }));
             };
             renderList();
             return;

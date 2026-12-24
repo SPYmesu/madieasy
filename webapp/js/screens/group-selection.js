@@ -9,6 +9,7 @@ import {
     loadZaochGroupKeys,
     searchMatches,
 } from '../subject.js';
+import { groupCards, loadFavoriteGroups } from '../group-list.js';
 
 // Экран выбора субъекта расписания — зеркало mobile GroupSelectionScreen.
 // Роль СТУДЕНТ: единый список групп (очные + заочные). Роль ПРЕПОДАВАТЕЛЬ:
@@ -23,6 +24,7 @@ export async function renderGroupSelection() {
         role: 'student', // 'student' | 'teacher'
         query: '',
         groups: [],       // GroupChoice[] { name, fullTimeId, isExtramural }
+        favorites: new Set(), // имена избранных групп
         teachers: [],     // { displayName, fullTimeId, fullTimeName, extramuralKey }
         teachersLoaded: false,
         loading: { student: false, teacher: false },
@@ -56,26 +58,16 @@ export async function renderGroupSelection() {
                 listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
                 return;
             }
-            for (const g of items) listEl.appendChild(groupCard(g));
+            listEl.append(...groupCards({ groups: items, favorites: state.favorites, searching: !!q, onSelect: selectGroup }));
         }
     }
 
-    function groupCard(g) {
-        return el('button.card.clickable.group-card', {
-            type: 'button',
-            onClick: () => {
-                try { analyticsEvent('group_selected', 'GroupSelection', { groupName: g.name, extramural: g.isExtramural }); } catch {}
-                appState.selectedSubject.set(g.isExtramural
-                    ? { kind: 'extramural', name: g.name }
-                    : { kind: 'group', id: g.fullTimeId, name: g.name });
-                navigate('#/schedule', { replace: true });
-            },
-        },
-            el('span.group-card-col', null,
-                el('span.group-name', null, g.name),
-                g.isExtramural ? el('span.group-sub', null, t('educationExtramural')) : null,
-            ),
-        );
+    function selectGroup(g) {
+        try { analyticsEvent('group_selected', 'GroupSelection', { groupName: g.name, extramural: g.isExtramural }); } catch {}
+        appState.selectedSubject.set(g.isExtramural
+            ? { kind: 'extramural', name: g.name }
+            : { kind: 'group', id: g.fullTimeId, name: g.name });
+        navigate('#/schedule', { replace: true });
     }
 
     function teacherCard(teacher) {
@@ -120,10 +112,12 @@ export async function renderGroupSelection() {
         state.errors.student = null;
         rerenderShell();
         try {
-            const [fullTime, extramural] = await Promise.all([
+            const [fullTime, extramural, favorites] = await Promise.all([
                 api.groups(),
                 loadZaochGroupKeys(api),
+                loadFavoriteGroups(),
             ]);
+            state.favorites = favorites;
             state.groups = mergeGroupChoices(fullTime, extramural);
         } catch (e) {
             state.errors.student = errorText(e);

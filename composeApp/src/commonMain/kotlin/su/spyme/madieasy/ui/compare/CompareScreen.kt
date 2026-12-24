@@ -21,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +31,7 @@ import su.spyme.madieasy.data.model.WEEKDAY_NAMES
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.analytics.TrackScreenView
+import su.spyme.madieasy.ui.groups.GroupList
 import su.spyme.madieasy.ui.strings.LocalStrings
 import su.spyme.madieasy.ui.strings.resolveErrorText
 
@@ -46,6 +48,7 @@ fun CompareScreen(
     val pickingSide by viewModel.pickingSide.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val filteredGroups by viewModel.filteredGroups.collectAsState()
+    val favorites by viewModel.favorites.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
     val leftSchedule by viewModel.leftSchedule.collectAsState()
@@ -97,25 +100,14 @@ fun CompareScreen(
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true
                 )
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    items(filteredGroups, key = { it.id }) { group ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            onClick = { viewModel.selectGroup(pickingSide, group) },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text(
-                                text = group.name,
-                                modifier = Modifier.padding(16.dp),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
-                    }
+                key(pickingSide) {
+                    GroupList(
+                        groups = filteredGroups,
+                        favorites = favorites,
+                        query = searchQuery,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onSelect = { viewModel.selectGroup(pickingSide, it) },
+                    )
                 }
             } else if (isLoading) {
                 LoadingIndicator()

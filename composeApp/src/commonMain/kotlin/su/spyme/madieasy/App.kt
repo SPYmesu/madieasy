@@ -368,7 +368,8 @@ fun App() {
                             GroupSelectionViewModel(
                                 AppDependencies.scheduleRepository,
                                 AppDependencies.zaochRepository,
-                                AppDependencies.teacherRepository
+                                AppDependencies.teacherRepository,
+                                AppDependencies.favoriteGroupRepository,
                             )
                         }
                         GroupSelectionScreen(
@@ -524,6 +525,7 @@ fun App() {
                         val compareVm = viewModel {
                             CompareViewModel(
                                 AppDependencies.scheduleRepository,
+                                AppDependencies.favoriteGroupRepository,
                                 scheduleViewModel.weekType.value,
                             )
                         }

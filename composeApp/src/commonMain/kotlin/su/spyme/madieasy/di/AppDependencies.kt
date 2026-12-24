@@ -31,6 +31,7 @@ import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.data.network.ReserveApi
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
+import su.spyme.madieasy.data.repository.FavoriteGroupRepository
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.data.repository.NoteRepository
 import su.spyme.madieasy.data.repository.PinRepository
@@ -91,6 +92,7 @@ object AppDependencies {
     // Заочка — статика с прода (не с nav.url, который в дебаге локальный).
     val zaochRepository by lazy { ZaochRepository(httpClient, PROD_BASE_URL) }
 
+    val favoriteGroupRepository by lazy { FavoriteGroupRepository(dataStore) }
     val favoriteTeacherRepository by lazy { FavoriteTeacherRepository(dataStore) }
 
     private val _navAvailable = MutableStateFlow(false)
