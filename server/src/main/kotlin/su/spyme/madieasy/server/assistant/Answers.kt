@@ -501,7 +501,7 @@ internal class Answers(
         val id = t.fullTimeId ?: return TeacherLessons(merge(extramural), null)
         val weekType = weekTypeForDate(now.today, date, madi.weekTypeOrFallback(), runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList()))
         val dayName = WEEKDAY_NAMES.getOrNull(date.dayOfWeek.isoDayNumber - 1) ?: return TeacherLessons(merge(extramural), null)
-        val cached = if (id < 0) null else runCatching { madi.getCachedTeacherSchedule(id) }.getOrNull()
+        val cached = if (id < 0) null else runCatching { madi.getCachedTeacherSchedule(id) }.getOrNull()?.takeUnless { it.undated }
         val live = cached?.value
         // Пустое расписание бывает и у страницы техработ: если в снимке пары у человека есть, верим снимку.
         val night = if (live == null || live.days.isEmpty()) {

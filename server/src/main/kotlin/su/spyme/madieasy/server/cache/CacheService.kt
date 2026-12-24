@@ -80,7 +80,10 @@ class CacheService(
      * Значение и когда МАДИ его отдал – одним снимком записи. [failed] – свежее МАДИ не дал: сбой,
      * пауза после него или страница техработ. Обычное обновление в фоне им не считается.
      */
-    class Cached<T>(val value: T, val loadedAt: Long?, val failed: Boolean)
+    class Cached<T>(val value: T, val loadedAt: Long?, val failed: Boolean) {
+        /** Не свежее, а насколько старое – неизвестно: запись из файла, где времени загрузки ещё не было. */
+        val undated get() = failed && loadedAt == null
+    }
 
     /** Первый и последний из идущих подряд пустых ответов. Сбои между ними ничего не подтверждают. */
     @Serializable
@@ -316,8 +319,7 @@ class CacheService(
         runCatching { json.decodeFromString<Map<String, Saved>>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
             .onSuccess { saved ->
                 synchronized(store) {
-                    // В прежних файлах времени загрузки нет: оно не позже срока годности, для пометки «сохранено» этого хватит.
-                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.loadedAt ?: s.expiresAt, s.value, s.failed) }
+                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.loadedAt, s.value, s.failed) }
                 }
                 log.info("Кэш: поднял ${saved.size} записей из $file")
             }

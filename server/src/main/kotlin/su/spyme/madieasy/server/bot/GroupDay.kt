@@ -150,7 +150,8 @@ class GroupSchedules(
             Triple(s.await(), c.await(), w.await())
         }
         // Пустое и не подтверждённое – страница техработ, а не «пар нет»: настоящее расписание пустым не бывает.
-        val live = loaded?.takeIf { it.value.days.isNotEmpty() || madi.isScheduleRemoved(group) }
+        // Старому без даты верить нельзя, снимок хотя бы датирован.
+        val live = loaded?.takeIf { !it.undated && (it.value.days.isNotEmpty() || madi.isScheduleRemoved(group)) }
         val night = if (live == null) snapshot() else null
         val schedule = live?.value ?: night?.groups?.get(group)?.takeIf { it.days.isNotEmpty() }
         return FullTime(
