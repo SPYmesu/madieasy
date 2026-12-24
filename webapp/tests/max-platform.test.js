@@ -28,6 +28,8 @@ test('запуск из MAX определяется по данным мост�
     assert.equal(platform.startParam(), 'd20261024-group-1234');
     assert.equal(platform.startupRef(), null);
     assert.equal(platform.hasCloud, false);
+    // Подпись уходит серверу как есть: он сверяет её с токеном бота.
+    assert.deepEqual(platform.socialAuth(), { 'X-Max-Init-Data': launch });
 });
 
 test('мостик без данных запуска – обычный браузер', async () => {

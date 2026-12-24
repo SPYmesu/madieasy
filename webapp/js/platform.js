@@ -281,9 +281,10 @@ export function telegramInitData() {
 
 /**
  * Заголовок, по которому сервер узнаёт человека из соцсети, или null – открыто не в ней.
- * У каждой соцсети своя подпись; VK и MAX добавятся сюда вместе с их ботами.
+ * У каждой соцсети своя подпись; VK добавится сюда вместе с его ботом.
  */
 export function socialAuth() {
+    if (isMax) return { 'X-Max-Init-Data': MAX().initData };
     const initData = telegramInitData();
     return initData ? { 'X-Telegram-Init-Data': initData } : null;
 }
