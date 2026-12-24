@@ -7,8 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -204,15 +202,14 @@ class ScheduleViewModel(
                 initialValue = null
             )
 
-    // Сохранённый график – своей группы, для другой ищем по имени. Не нашли – «Обновить» ищет снова:
+    // Сохранённый график – своей группы, иначе ищем по имени. Не нашли – «Обновить» ищет снова:
     // без графика в сессию и каникулы показались бы обычные пары.
-    private fun viewedCalendar(group: Group): Flow<AcademicCalendar?> = flow {
-        if (repository.getSelectedGroup()?.name == group.name) emitAll(calendarRepository.cachedCalendarFlow.map { it?.calendar })
-        else emitAll(
-            calendarAttempt.map { runCatching { calendarRepository.findCalendar(group.name) }.getOrNull() }
-                .transformWhile { emit(it); it == null }
-        )
-    }
+    private fun viewedCalendar(group: Group): Flow<AcademicCalendar?> = calendarAttempt
+        .map {
+            val saved = if (repository.getSelectedGroup()?.name == group.name) calendarRepository.getCachedCalendar()?.calendar else null
+            saved ?: runCatching { calendarRepository.findCalendar(group.name) }.getOrNull()
+        }
+        .transformWhile { emit(it); it == null }
 
     private val _allGroups = MutableStateFlow<List<Group>>(emptyList())
 

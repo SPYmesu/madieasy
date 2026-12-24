@@ -2,7 +2,7 @@ import { el, topBar, scaffold, openSheet, spinner, emptyState, button, textField
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { isTabRoot } from '../tab-bar.js';
-import { back } from '../router.js';
+import { back, currentVisit } from '../router.js';
 import { appState } from '../main.js';
 import { searchMatches } from '../subject.js';
 import { cachedScheduleOf } from '../cache.js';
@@ -39,6 +39,9 @@ export async function renderCompare() {
         weekType: restored?.weekType ?? 'UNKNOWN',
     };
     const body = el('div');
+    // Окно листается одно на всех: ушли с экрана – запоздавшая загрузка его не прокручивает.
+    const visit = currentVisit();
+    const onScreen = () => currentVisit() === visit;
 
     /** Индекс стороны, для которой сейчас выбирают группу, или -1. */
     const pickingSide = () => state.sides.findIndex(s => !s.group);
@@ -140,7 +143,7 @@ export async function renderCompare() {
         const picking = pickingSide();
         if (picking >= 0) {
             // Сравнение могло быть прокручено до сегодня: поиск и избранное остались бы выше экрана.
-            window.scrollTo(0, 0);
+            if (onScreen()) window.scrollTo(0, 0);
             if (state.error) body.appendChild(el('div.error-banner', null, state.error));
             const search = textField({
                 value: state.query,
@@ -211,7 +214,7 @@ export async function renderCompare() {
         const start = state.weekType === state.currentWeekType
             ? startDayPosition(shown.map(([idx]) => idx), dayIndex(todayLocal())) : 0;
         const startBlock = shown[start]?.[1];
-        if (startBlock) {
+        if (startBlock && onScreen()) {
             // Шапка закреплена поверх списка: без отступа она накрыла бы начало дня.
             startBlock.style.scrollMarginTop = `${parseFloat(getComputedStyle(head).top) + head.offsetHeight}px`;
             startBlock.scrollIntoView();

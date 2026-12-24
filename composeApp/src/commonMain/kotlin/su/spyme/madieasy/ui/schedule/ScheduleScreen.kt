@@ -341,7 +341,7 @@ fun ScheduleScreen(
                 },
                 navigationIcon = {
                     if (onBack != null) IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.text("navBack"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
