@@ -270,8 +270,9 @@ class RollcallService(
             // И при отмене: наполовину запущенная перекличка держала бы тему занятой, а сообщения остались бы в беседе.
             withContext(NonCancellable) {
                 withTimeoutOrNull(CLEANUP_BUDGET) {
-                    guarded("отмена переклички ${r.id}") { io { deleteRollcall(r.id) } }
-                    retract(
+                    // Вопрос уже увидели и ответили – перекличка остаётся, её можно завершить как обычно.
+                    if (guarded("отмена переклички ${r.id}") { io { deleteUnanswered(r.id) } } == false) guarded("сообщения переклички ${r.id}") { save() }
+                    else retract(
                         listOfNotNull(messageId?.let { chat.id to it }, resultId?.let { userId to it }) + tagIds.map { chat.id to it },
                     )
                 }

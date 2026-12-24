@@ -436,8 +436,6 @@ class RollcallStore(private val url: String, private val user: String, private v
         )
     }
 
-    fun deleteRollcall(id: Long) = tx { c -> c.exec("DELETE FROM rollcalls WHERE platform = ? AND id = ?", platform, id) }
-
     /** false – кто-то уже ответил, перекличка остаётся. */
     fun deleteUnanswered(id: Long): Boolean = tx { c ->
         // Сначала блокировка: ответ, который сейчас пишется, следующий запрос уже увидит.

@@ -609,6 +609,21 @@ class RollcallTest {
     }
 
     @Test
+    fun `запуск сорвался, но на вопрос уже ответили – ответ не пропадает`() = runBlocking {
+        ready()
+        during = { method, text ->
+            if (method == "sendMessage" && text.startsWith(ChatSettings.DEFAULT_MESSAGE)) {
+                service.answer(store.activeRollcall(CHAT, 0)!!.id, CHAT, 11, Answer.HERE)
+                throw java.io.IOException("обрыв")
+            }
+        }
+        group(ELDER, ".п")
+        val r = assertNotNull(store.activeRollcall(CHAT, 0))
+        assertEquals(Answer.HERE, store.entries(r.id).single { it.userId == 11L }.answer)
+        assertTrue(sent.none { it.method == "deleteMessage" && it.body["message_id"]!!.jsonPrimitive.content == r.resultMessageId })
+    }
+
+    @Test
     fun `ответ на правку счётчиков потерялся – повторяем`() = runBlocking {
         ready()
         group(ELDER, ".п")
