@@ -225,7 +225,7 @@ class RollcallService(
                 .filter { l -> l.span()?.let { r.startedAt in (it.first - EARLY)..it.second } == true }
                 .distinct().singleOrNull() ?: return@guarded
             io { setLesson(r.id, lesson) }
-            if (SendResult.FAILED in render(r.id)) renderSoon(r.id)
+            if (!render(r.id).all { it.settled }) renderSoon(r.id)
         }
     }
 
@@ -301,12 +301,12 @@ class RollcallService(
     private fun renderSoon(id: Long) {
         if (!pendingRender.add(id)) return
         scope.launch {
-            // Повторяем, только если правка точно не прошла, всё реже и ограниченное число раз.
+            // Не прошла или ответ потерялся – повторяем: одинаковая правка безвредна. Всё реже и ограниченное число раз.
             for (pause in RENDER_PAUSES) {
                 delay(pause)
                 pendingRender.remove(id)
-                val outcomes = guarded("перерисовка переклички $id") { render(id) }.orEmpty()
-                if (SendResult.FAILED !in outcomes || !pendingRender.add(id)) return@launch
+                val shown = guarded("перерисовка переклички $id") { render(id).all { it.settled } } == true
+                if (shown || !pendingRender.add(id)) return@launch
             }
             pendingRender.remove(id)
         }

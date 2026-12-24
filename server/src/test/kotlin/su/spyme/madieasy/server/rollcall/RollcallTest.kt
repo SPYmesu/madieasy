@@ -609,14 +609,13 @@ class RollcallTest {
     }
 
     @Test
-    fun `правку счётчиков Telegram не принял – повторяем`() = runBlocking {
+    fun `ответ на правку счётчиков потерялся – повторяем`() = runBlocking {
         ready()
         group(ELDER, ".п")
         val id = store.activeRollcall(CHAT, 0)!!.id
         val edits = AtomicLong()
-        broken += "editMessageText"
-        // Первый проход – карточка и итог, обе правки не проходят.
-        during = { method, _ -> if (method == "editMessageText" && edits.incrementAndGet() > 2) broken.clear() }
+        // Первый проход – карточка и итог: на обе правки ответа нет.
+        during = { method, _ -> if (method == "editMessageText" && edits.incrementAndGet() <= 2) throw java.io.IOException("обрыв") }
         service.answer(id, CHAT, 11, Answer.HERE)
         until("правку не повторили") { sent.count { it.method == "editMessageText" } == 2 }
     }
