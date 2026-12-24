@@ -237,7 +237,7 @@ body {
 }
 .btn-secondary:hover { border-color: var(--accent-light); }
 
-.store-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 18px; max-width: 490px; }
+.store-buttons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 18px; max-width: 490px; }
 
 .features-section { background: var(--bg-alt); padding-top: 36px; border-top: 1px solid var(--border); }
 .features-section .section-title { margin-bottom: 32px; letter-spacing: -.035em; }
@@ -383,6 +383,10 @@ body {
 .bar-vk { background: #0077FF; }
 .bar-max { background: linear-gradient(100deg, #2C7DF7, #6A4DF5 60%, #9A46E8); }
 .ic-max { fill: #5B52F3; }
+.ic-vk { fill: #0077FF; }
+/* RuStore и iPhone сверху, три мессенджера под ними */
+.store-buttons .btn-store { grid-column: span 2; }
+.store-buttons .btn-store:nth-child(-n+2) { grid-column: span 3; }
 
 /* Card content */
 .platform-item h3 {
@@ -1087,12 +1091,12 @@ body {
     .nav-logo { font-size: 1rem; gap: 5px; }
     .nav-right { gap: 7px; }
     .nav-cta { padding: 9px 12px; }
-    .store-buttons { gap: 6px; margin-top: 12px; grid-template-columns: 1fr 1.12fr 1fr; }
+    .store-buttons { gap: 6px; margin-top: 12px; }
     .btn-store { padding: 12px 0; font-size: clamp(.72rem, 3.5vw, .95rem); gap: 5px; }
     .btn-store svg { width: 18px; height: 18px; }
 }
 
-.feature-icon svg, .kicker svg, .hero-float svg, .ios-sheet-row svg, .btn-store svg:not(.ic-max), .btn-white svg:not(.ic-max), .btn-white-outline svg, .btn-primary svg { fill: currentColor; }
+.feature-icon svg, .kicker svg, .hero-float svg, .ios-sheet-row svg, .btn-store svg:not(.ic-max, .ic-vk), .btn-white svg:not(.ic-max), .btn-white-outline svg, .btn-primary svg { fill: currentColor; }
 
 .ma > * { flex-shrink: 0; }
 .ma > .ma-map, .ma > .ma-body { flex-shrink: 1; min-height: 0; }
