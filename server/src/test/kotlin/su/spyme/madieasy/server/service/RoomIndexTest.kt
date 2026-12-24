@@ -225,6 +225,32 @@ class RoomIndexTest {
     }
 
     @Test
+    fun `подтверждённое снятие переживает вытеснение записи из кэша за время обхода`() = runBlocking {
+        index(emptyList()).save(good)
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        val other = Group(2, "Z9_OTHER")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group, other) }
+        var evict = false
+        val api = MadiApi(HttpClient(MockEngine {
+            // Первым за обход спрашивают group: к запросу other его запись уже в кэше.
+            if (evict && cache.isEmptyConfirmed("schedule:1:Z9_TEST_NONEXISTENT")) repeat(10_001) { i -> cache.getOrLoad("z9:$i", 1000.hours) { i } }
+            respondOk("<html>Пусто</html>")
+        }))
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
+        rooms.load()
+        rooms.crawl()
+        time += CacheService.EMPTY_GRACE.inWholeMilliseconds
+        evict = true
+        // Пустота other началась позже и не подтверждена.
+        cache.invalidate("schedule:2:Z9_OTHER")
+        rooms.crawl()
+        assertEquals(false, cache.isEmptyConfirmed("schedule:1:Z9_TEST_NONEXISTENT"))
+        assertEquals(WeekSchedule(emptyList()), rooms.snapshot?.groups?.get(group))
+    }
+
+    @Test
     fun `группа, получившая чужой прежний id и не ответившая, не получает чужое расписание`() = runBlocking {
         val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_NEW"))
         val index = index(groups, mapOf(groups[0] to week("111z")))
