@@ -27,7 +27,7 @@ internal fun logQuestion(ask: Ask, reply: Reply, trace: Assistant.Trace) {
         "choiceOf" to ask.choiceOf?.let(::scrub),
         "source" to ask.source,
         "intent" to trace.intent,
-        "by" to trace.by,
+        "foundBy" to trace.by,
         "outcome" to outcome,
         "followUp" to (ask.dialog != null).toString(),
         "closeness" to trace.closeness?.let { "%.2f".format(Locale.ROOT, it) },

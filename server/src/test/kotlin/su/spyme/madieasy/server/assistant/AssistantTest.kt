@@ -310,7 +310,7 @@ class AssistantTest : AssistantFixture() {
         }.map { l -> l.mapValues { it.value.jsonPrimitive.content } }
 
         val known = line("что завтра").single()
-        assertEquals(listOf("что завтра", "DAY", "rules", "answered", "private"), listOf("question", "intent", "by", "outcome", "source").map(known::get))
+        assertEquals(listOf("что завтра", "DAY", "rules", "answered", "private"), listOf("question", "intent", "foundBy", "outcome", "source").map(known::get))
         assertFalse(known.values.any { "2бАС1" in it }, "$known")
         assertEquals("no_group", line("что завтра", group = null).single()["outcome"])
         assertEquals("not_found", line("расписание 9бас7").single()["outcome"])
