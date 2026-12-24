@@ -7,17 +7,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -131,6 +134,7 @@ class ScheduleViewModel(
 
     /** [everyWeek] = false — заметка только на [date]. */
     fun saveNote(subject: String, date: LocalDate, text: String, everyWeek: Boolean, replacing: LessonNote?) {
+        if (!canWrite(replacing?.owner ?: noteOwner)) return
         val note = LessonNote(
             subject = subject,
             dayOfWeek = date.dayOfWeek.isoDayNumber,
@@ -144,6 +148,7 @@ class ScheduleViewModel(
     }
 
     fun deleteNote(note: LessonNote) {
+        if (!canWrite(note.owner)) return
         val screen = _selectedSubject.value
         viewModelScope.launch { noteRepository.deleteNote(note, screen) }
     }
@@ -157,6 +162,7 @@ class ScheduleViewModel(
 
     /** Новое событие на [date] или правка [replacing]. */
     fun saveEvent(date: LocalDate, time: String, text: String, room: String, replacing: DayEvent?) {
+        if (!canWrite(replacing?.owner ?: noteOwner)) return
         val event = DayEvent(
             id = replacing?.id ?: Clock.System.now().toEpochMilliseconds(),
             owner = replacing?.owner ?: noteOwner,
@@ -170,6 +176,7 @@ class ScheduleViewModel(
     }
 
     fun deleteEvent(event: DayEvent) {
+        if (!canWrite(event.owner)) return
         viewModelScope.launch { noteRepository.deleteEvent(event) }
     }
 
@@ -178,11 +185,26 @@ class ScheduleViewModel(
     private val _ownerConfirmed = MutableStateFlow(viewed == null)
     val ownerConfirmed: StateFlow<Boolean> = _ownerConfirmed
 
-    private suspend fun confirmOwner(subject: ScheduleSubject?) {
-        if (viewed == null) return
-        val group = (subject as? ScheduleSubject.FullTimeGroup)?.let { Group(it.id, it.name) } ?: return
-        _ownerConfirmed.value = repository.getSelectedGroup() == group || repository.isChecked(group)
+    /** Зовут до загрузки группы просмотра и после: список групп мог обновиться, и id в нём уже другой. */
+    private suspend fun confirmOwner() {
+        val shown = _selectedSubject.value as? ScheduleSubject.FullTimeGroup
+        if (viewed == null || shown == null) return
+        val selected = repository.getSelectedGroup()
+        val group = selected?.takeIf { it.name == shown.name }
+            ?: repository.getCachedGroups()?.firstOrNull { it.name == shown.name }?.takeIf { repository.isChecked(it) }
+            ?: Group(shown.id, shown.name)
+        // Под этим id выбрана группа с другим именем – записи под ним её, какой бы свежий ни был список.
+        val confirmed = if (selected?.id == group.id) selected.name == group.name else repository.isChecked(group)
+        if (group.id != shown.id) {
+            _ownerConfirmed.value = false
+            _selectedSubject.value = ScheduleSubject.FullTimeGroup(group.id, group.name)
+            if (_selectedGroup.value != null) _selectedGroup.value = group
+        }
+        _ownerConfirmed.value = confirmed
     }
+
+    /** В просмотре пишем только под сверенным id: диалог могли открыть до того, как он сменился. */
+    private fun canWrite(owner: String): Boolean = viewed == null || (_ownerConfirmed.value && owner == noteOwner)
 
     val lessonPins: StateFlow<List<LessonPin>> = combine(pinRepository.pinsFlow, _selectedSubject, _ownerConfirmed) { pins, subject, confirmed ->
         if (confirmed) pins.ownedBy(subject?.noteOwner.orEmpty()) else emptyList()
@@ -193,11 +215,13 @@ class ScheduleViewModel(
     )
 
     fun pinLesson(pin: LessonPin) {
+        if (!canWrite(noteOwner)) return
         val screen = _selectedSubject.value
         viewModelScope.launch { pinRepository.pinLesson(pin.copy(owner = screen?.noteOwner.orEmpty()), screen) }
     }
 
     fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) {
+        if (!canWrite(noteOwner)) return
         val screen = _selectedSubject.value
         viewModelScope.launch {
             pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, screen?.noteOwner.orEmpty(), screen)
@@ -214,15 +238,21 @@ class ScheduleViewModel(
                 initialValue = null
             )
 
-    // Сохранённый график – своей группы, иначе ищем по имени. Не нашли – «Обновить» ищет снова:
-    // без графика в сессию и каникулы показались бы обычные пары.
-    private fun viewedCalendar(group: Group): Flow<AcademicCalendar?> = calendarAttempt
-        .map {
-            // По метке автонастройки, а не по выбору: сразу после смены группы в кэше ещё график прежней.
-            val saved = if (settingsRepository.getAutoSetupGroup() == group.name) calendarRepository.getCachedCalendar()?.calendar else null
-            saved ?: runCatching { calendarRepository.findCalendar(group.name) }.getOrNull()
+    // Сохранённый график – своей группы, его смену видно сразу. Иначе ищем по имени. Не нашли –
+    // «Обновить» ищет снова: без графика в сессию и каникулы показались бы обычные пары.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun viewedCalendar(group: Group): Flow<AcademicCalendar?> = calendarRepository.cachedCalendarFlow
+        // По метке автонастройки, а не по выбору: сразу после смены группы в кэше ещё график прежней.
+        .map { saved -> saved?.calendar?.takeIf { settingsRepository.getAutoSetupGroup() == group.name } }
+        .distinctUntilChanged()
+        .transformLatest { saved ->
+            if (saved != null) emit(saved)
+            else emitAll(
+                calendarAttempt
+                    .map { runCatching { calendarRepository.findCalendar(group.name) }.getOrNull() }
+                    .transformWhile { emit(it); it == null }
+            )
         }
-        .transformWhile { emit(it); it == null }
 
     // Группа просмотра под нынешним id: по нему записаны её заметки и пины, а прежний МАДИ мог отдать другой.
     private fun viewedSubject(group: Group): Flow<ScheduleSubject> = repository.selectedSubjectFlow()
@@ -572,7 +602,7 @@ class ScheduleViewModel(
                 when {
                     group != null -> {
                         refreshFromNetwork(group, autoSetupCalendar = false)
-                        confirmOwner(subject)
+                        confirmOwner()
                     }
                     subject is ScheduleSubject.ExtramuralGroup ->
                         loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name, fresh = true)
@@ -742,16 +772,16 @@ class ScheduleViewModel(
                 }
                 // Весь переход под замком: «Обновить» посреди него взяло бы прежнюю группу.
                 loadMutex.withLock {
-                    confirmOwner(subject)
+                    if (viewed != null) _ownerConfirmed.value = false
                     _selectedSubject.value = subject
+                    confirmOwner()
                     // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
                     if (subject != null && viewed == null) {
                         noteRepository.claimLegacyNotes(subject.noteOwner)
                         pinRepository.claimLegacyPins(subject.noteOwner)
                     }
                     loadSubject(subject)
-                    // Список групп мог обновиться вместе с расписанием.
-                    confirmOwner(subject)
+                    confirmOwner()
                 }
                 _isReady.value = true
             }

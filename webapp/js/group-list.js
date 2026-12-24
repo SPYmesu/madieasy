@@ -20,6 +20,10 @@ export function toggleFavoriteGroup(favorites, name) {
     return store.updateJson(FAVORITES_KEY, saved => [...change(new Set(saved || shown))]);
 }
 
+// По имени группы, а не по карточке: пока звезда сохраняется, поиск строит карточки заново.
+const lastSaves = new Map();
+const painters = new Map();
+
 /**
  * Карточки групп; пока поиск пуст, избранные стоят сверху. Звёздочка порядок сразу не меняет:
  * карточка не уезжает из-под пальца, и случайное нажатие можно отменить.
@@ -28,18 +32,18 @@ export function groupCards({ groups, favorites, searching, onSelect }) {
     const top = searching ? [] : groups.filter(g => favorites.has(g.name));
     const rest = top.length ? groups.filter(g => !favorites.has(g.name)) : groups;
     const card = (g, highlighted) => {
-        let latest;
         const star = iconButton({
             label: t('favoriteGroup'),
             onClick: async () => {
-                const saving = latest = toggleFavoriteGroup(favorites, g.name).catch(() => false);
+                const saving = toggleFavoriteGroup(favorites, g.name).catch(() => false);
+                lastSaves.set(g.name, saving);
                 paint();
                 // Не сохранилось – возвращаем звезду к записанному, если её с тех пор не нажали снова.
                 if (await saving !== false) return;
                 const stored = await loadFavoriteGroups();
-                if (saving !== latest) return;
+                if (saving !== lastSaves.get(g.name)) return;
                 if (stored.has(g.name)) favorites.add(g.name); else favorites.delete(g.name);
-                paint();
+                painters.get(g.name)();
             },
         });
         const paint = () => {
@@ -48,6 +52,7 @@ export function groupCards({ groups, favorites, searching, onSelect }) {
             star.classList.toggle('starred', on);
             star.setAttribute('aria-pressed', String(on));
         };
+        painters.set(g.name, paint);
         paint();
         return el('div.group-row', null,
             el(`button.card.clickable.group-card${highlighted ? '.favorite' : ''}`, { type: 'button', onClick: () => onSelect(g) },

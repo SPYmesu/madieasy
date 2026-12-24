@@ -24,6 +24,14 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import su.spyme.madieasy.data.model.AcademicCalendar
+import su.spyme.madieasy.data.model.CachedCalendar
+import su.spyme.madieasy.data.model.CalendarMeta
+import su.spyme.madieasy.data.model.CalendarSelection
+import su.spyme.madieasy.data.model.DayEvent
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.LessonPin
 import su.spyme.madieasy.data.model.ScheduleSubject
@@ -106,22 +114,78 @@ class ScheduleViewModelTest {
 
     @Test
     fun recordsStayHiddenUntilTheGroupIdIsConfirmed() = runBlocking {
-        // Список групп устарел и не обновился: id 5 из него мог уже достаться другой группе, у которой есть пин.
-        for ((groupsAt, confirmed) in listOf(1L to false, System.currentTimeMillis() to true)) {
+        val now = System.currentTimeMillis()
+        val cases = listOf(
+            // Список групп устарел и не обновился: id 5 из него мог уже достаться другой группе.
+            Triple(1L, own, false),
+            Triple(now, own, true),
+            // Список свежий, но под id 5 выбрана другая группа: пин – её.
+            Triple(now, Group(5, "3бГГ3"), false),
+        )
+        for ((groupsAt, selected, confirmed) in cases) {
             val store = readyStore(groupsAt)
             val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
             val schedules = ScheduleRepository(MadiApi(client), store)
-            schedules.saveSelectedGroup(Group(5, "3бГГ3"))
-            PinRepository(store).pinLesson(LessonPin(100000, 1, "09:00", "Z9", "g:5"))
+            schedules.saveSelectedGroup(selected)
+            val pins = PinRepository(store)
+            pins.pinLesson(LessonPin(100000, 1, "09:00", "Z9", "g:5"))
 
             val viewModel = viewOf(other, store, client, schedules)
             withTimeout(10_000) { viewModel.error.first { it != null } }
 
             assertEquals(confirmed, viewModel.ownerConfirmed.value)
             assertEquals(if (confirmed) 1 else 0, viewModel.lessonPins.value.size)
+            viewModel.unpinLesson(100000, 1, "09:00")
+            assertEquals(if (confirmed) 0 else 1, pins.pinsFlow.first().size)
             viewModel.stop()
             client.close()
         }
+    }
+
+    @Test
+    fun refreshPicksUpTheNewIdOfTheViewedGroup() = runBlocking {
+        val store = readyStore()
+        val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        val schedules = ScheduleRepository(MadiApi(client), store)
+        schedules.saveSelectedGroup(own)
+        val viewModel = viewOf(other, store, client, schedules)
+        withTimeout(10_000) {
+            viewModel.isLoading.first { !it }
+            store.updateData { prefs ->
+                prefs.toMutablePreferences().apply {
+                    this[stringPreferencesKey("cached_groups")] = """[{"id":1,"name":"1бАБ1"},{"id":7,"name":"2бВВ2"}]"""
+                }
+            }
+            viewModel.refresh()
+            viewModel.selectedSubject.first { it == ScheduleSubject.FullTimeGroup(7, other.name) }
+            viewModel.ownerConfirmed.first { it }
+        }
+        // Правка, открытая под прежним id, уже не пишется.
+        viewModel.saveEvent(LocalDate(2026, 12, 24), "09:00", "Z9", "", DayEvent(1, "g:5", "2026-12-24", "09:00", "Z9"))
+        assertEquals(emptyList(), NoteRepository(store).eventsFlow.first())
+        viewModel.stop()
+        client.close()
+    }
+
+    @Test
+    fun ownCalendarChangesShowUpInTheOpenView() = runBlocking {
+        val store = readyStore()
+        val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        val schedules = ScheduleRepository(MadiApi(client), store)
+        schedules.saveSelectedGroup(own)
+        SettingsRepository(store).setAutoSetupGroup(own.name)
+        val viewModel = viewOf(own, store, client, schedules)
+        for (title in listOf("Z9-1", "Z9-2")) {
+            val calendar = AcademicCalendar(CalendarMeta(title, "", "", "", 1, null, null), emptyList(), emptyList())
+            store.updateData { prefs ->
+                prefs.toMutablePreferences().apply {
+                    this[stringPreferencesKey("cached_calendar")] = Json.encodeToString(CachedCalendar(CalendarSelection(1, 1, 1, 1, 1), calendar, 0))
+                }
+            }
+            withTimeout(10_000) { viewModel.academicCalendar.first { it == calendar } }
+        }
+        viewModel.stop()
+        client.close()
     }
 
     @Test

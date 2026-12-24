@@ -62,13 +62,16 @@ export async function renderCompare() {
         return errorText(e);
     }
 
+    // Крестик и «Повторить» начинают загрузку заново: ответ прежней состояние уже не трогает.
+    let loadSeq = 0;
     async function loadInitial() {
+        const seq = ++loadSeq;
         state.loading = true; state.error = null; render();
         try {
             state.currentWeekType = await currentWeekType();
             if (!restored) state.weekType = state.currentWeekType;
             const lists = Promise.all([api.groups(), loadFavoriteGroups()])
-                .then(([groups, favorites]) => { state.groups = groups; state.favorites = favorites; });
+                .then(([groups, favorites]) => { if (seq === loadSeq) { state.groups = groups; state.favorites = favorites; } });
             if (state.sides.every(s => s.schedule)) {
                 // Вернулись к загруженному сравнению: список нужен лишь для смены группы – не ждём его
                 // и его сбой не показываем. Пауза – чтобы роутер успел поставить экран: прокрутка ниже.
@@ -81,10 +84,12 @@ export async function renderCompare() {
                 if (side.group && !side.schedule) side.schedule = await scheduleFor(side.group);
             }
         } catch (e) {
-            state.error = describeError(e);
+            if (seq === loadSeq) state.error = describeError(e);
         } finally {
-            state.loading = false;
-            render();
+            if (seq === loadSeq) {
+                state.loading = false;
+                render();
+            }
         }
     }
 

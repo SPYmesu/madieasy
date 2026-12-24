@@ -190,6 +190,14 @@ fun ScheduleScreen(
         )
     }
 
+    // Владелец перестал быть ясен – открытую правку закрываем: записать её некуда.
+    LaunchedEffect(ownerConfirmed) {
+        if (!ownerConfirmed) {
+            noteDialogLesson = null
+            eventDialogDate = null
+        }
+    }
+
     // Состояние нижнего шита (детали пары).
     var sheetLesson by remember { mutableStateOf<Lesson?>(null) }
     var sheetConflicts by remember { mutableStateOf<List<Lesson>>(emptyList()) }

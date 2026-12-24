@@ -52,6 +52,13 @@ test('несохранённая звёздочка возвращается, н
     await star.on.click();
     assert.equal(star.attrs['aria-pressed'], 'false');
 
+    // Пока звезда сохранялась, поиск построил карточку заново – вернуться должна видимая звезда.
+    const rolledBack = star.on.click();
+    const [rebuilt] = groupCards({ groups: [{ name: '5бИС1' }], favorites, searching: true, onSelect() {} });
+    assert.equal(rebuilt.kids[1].attrs['aria-pressed'], 'true');
+    await rolledBack;
+    assert.equal(rebuilt.kids[1].attrs['aria-pressed'], 'false');
+
     const failed = star.on.click();
     // Неудачная запись уже перечитывает список – в этот момент нажимают ещё дважды, и место нашлось.
     const read = localStorage.getItem;

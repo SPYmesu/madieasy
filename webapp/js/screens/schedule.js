@@ -1067,9 +1067,9 @@ async function renderScheduleOf(viewed) {
         }
     }
 
-    /** Календарь чужой группы – по её имени: справочник мог не ответить, а прежний id – достаться другой. */
+    /** Календарь группы просмотра – по её имени: справочник мог не ответить, а прежний id – достаться другой. */
     function findViewCalendar() {
-        if (!viewOnly || unnamed() || state.academicCalendar) return;
+        if (!(viewOnly || viewed) || unnamed() || state.academicCalendar) return;
         findCalendar(subject.name).then(c => {
             if (!c || disposed) return;
             state.academicCalendar = c.calendar;
@@ -1084,12 +1084,15 @@ async function renderScheduleOf(viewed) {
         state.error = null;
         refillPagerSlots();
 
-        const [cached, seen] = await Promise.all([
+        const [cached, seen, builtFor] = await Promise.all([
             store.getJson(CACHE_KEYS.calendar, null),
             getSeenYear(),
+            store.getJson(AUTO_SETUP_GROUP_KEY, null),
         ]);
-        // В кэше календарь своей группы; чужой ищется ниже, когда известно её имя.
-        if (!viewOnly) state.academicCalendar = cached?.calendar || null;
+        // В кэше календарь своей группы; чужой ищется ниже, когда известно её имя. После смены группы
+        // там ещё график прежней: свой экран его перестроит, а просмотр только читает.
+        const cacheFits = viewed ? cached && (cached.group ?? builtFor) === subject.name : true;
+        if (!viewOnly && cacheFits) state.academicCalendar = cached?.calendar || null;
         findViewCalendar();
         state.yearTransitionSeen = seen || null;
 
@@ -1228,8 +1231,8 @@ async function renderScheduleOf(viewed) {
     // иначе три запроса уходили бы на каждое открытие расписания
     // (мобилка помнит попытку в autoSetupAttemptedForGroup).
     async function autoSetup() {
-        // Группу из ссылки настраиваем, когда узнали её имя (applyLinkName).
-        if (viewOnly || unnamed() || autoSetupTriedFor === selectedGroup.name) return;
+        // Группу из ссылки настраиваем, когда узнали её имя (applyLinkName). Просмотр ничего не настраивает.
+        if (viewOnly || viewed || unnamed() || autoSetupTriedFor === selectedGroup.name) return;
         const name = selectedGroup.name;
         autoSetupTriedFor = name;
         const isCurrent = () => {
