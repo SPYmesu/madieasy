@@ -73,10 +73,12 @@ export async function renderSelectionScreen({ cacheKey, field, setupHref, fetch,
             const now = await store.getJson(cacheKey, null);
             // Пока грузилось, мастер или автонастройка могли записать другую выборку – прежней её не затираем.
             // Та же выборка бывает и у новой группы, поэтому остальное берём из записанного.
-            if (JSON.stringify(now?.selection) === JSON.stringify(cached.selection)) {
-                cached = { ...now, [field]: data, cachedAt: Date.now() };
-                await store.setJson(cacheKey, cached);
-            } else cached = now;
+            if (now && JSON.stringify(now.selection) !== JSON.stringify(cached.selection)) cached = now;
+            else {
+                cached = { ...(now || cached), [field]: data, cachedAt: Date.now() };
+                // Записи нет: её удалили или она не прочиталась. Показываем свежее, но не пишем.
+                if (now) await store.setJson(cacheKey, cached);
+            }
         } catch { /* не вышло — оставляем прежние данные */ }
         refreshing = false;
         refreshBtn.disabled = false;
