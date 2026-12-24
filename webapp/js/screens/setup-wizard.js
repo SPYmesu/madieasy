@@ -142,10 +142,12 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
                 formId: wiz.formId,
                 specialtyId: wiz.specialtyId,
             }, wiz.course);
+            const groupName = () => appState.selectedGroup.get()?.name;
+            const group = groupName();
             const data = await fetch(sel);
-            await store.setJson(cacheKey, {
-                selection: sel, [field]: data, group: appState.selectedGroup.get()?.name, cachedAt: Date.now(),
-            });
+            // Пока грузилось, группу сменили: график прежней лёг бы под именем новой.
+            if (groupName() !== group) return;
+            await store.setJson(cacheKey, { selection: sel, [field]: data, group, cachedAt: Date.now() });
             if (cacheKey === CACHE_KEYS.calendar) syncNotifications();
             back();
         } catch (e) {
