@@ -1101,8 +1101,9 @@ async function renderScheduleOf(viewed) {
         // обновляем в фоне — как loadFromCacheOrFetch в мобилке. Пустое
         // расписание за кэш не считаем: обычно оно осталось от мёртвого
         // id группы, и чинит его только поход в сеть.
-        // Кэш хранит расписание своей группы – у чужой его нет.
-        const cachedSchedule = viewOnly ? null : await cachedScheduleOf(selectedGroup);
+        // Кэш хранит расписание своей группы – у чужой его нет. Просмотр в кэш не пишет, и то, что
+        // он уже показал (loadedAt), не старее.
+        const cachedSchedule = viewOnly || (viewed && loadedAt) ? null : await cachedScheduleOf(selectedGroup);
         const hasUsableCache = (cachedSchedule?.schedule?.days || []).length > 0;
         if (hasUsableCache && seq === loadSeq) {
             state.schedule = cachedSchedule.schedule;
@@ -1110,6 +1111,7 @@ async function renderScheduleOf(viewed) {
             state.weekType = cachedWeekType(cachedSchedule, today);
             state.examState = cachedSchedule.examState || null;
             examsAt = cachedSchedule.examsAt || cachedSchedule.cachedAt || 0;
+            if (viewed) loadedAt = cachedSchedule.cachedAt || 0;
             state.loading = false;
             refresh();
         }
@@ -1164,7 +1166,7 @@ async function renderScheduleOf(viewed) {
             // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
             // Свежие экзамены в нём всё же обновляем.
             if (!picked.stale) cacheSchedule();
-            else if (cachedSchedule && !examsError && !keepExams) {
+            else if (!viewed && cachedSchedule && !examsError && !keepExams) {
                 // Поверх сохранённого сейчас: другая вкладка могла записать и пары новее, и другую группу.
                 store.updateJson(CACHE_KEYS.schedule, (saved = cachedSchedule) => (saved.groupId === cachedSchedule.groupId
                     && saved.groupName === cachedSchedule.groupName && !keepsKnownExams(saved.examState, examState, isoDate(today))

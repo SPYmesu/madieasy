@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.AcademicCalendar
@@ -32,6 +33,8 @@ import su.spyme.madieasy.data.model.CachedCalendar
 import su.spyme.madieasy.data.model.CalendarMeta
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.DayEvent
+import su.spyme.madieasy.data.model.Exam
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.LessonPin
 import su.spyme.madieasy.data.model.ScheduleSubject
@@ -174,6 +177,50 @@ class ScheduleViewModelTest {
         assertEquals(emptyList(), NoteRepository(store).eventsFlow.first())
         viewModel.stop()
         client.close()
+    }
+
+    @Test
+    fun recordsHideWhenTheOwnGroupGetsTheViewedId() = runBlocking {
+        val store = readyStore()
+        val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        val schedules = ScheduleRepository(MadiApi(client), store)
+        schedules.saveSelectedGroup(own)
+        val viewModel = viewOf(other, store, client, schedules)
+        withTimeout(10_000) {
+            viewModel.error.first { it != null }
+            viewModel.ownerConfirmed.first { it }
+            schedules.saveSelectedGroup(own.copy(id = 5))
+            viewModel.ownerConfirmed.first { !it }
+        }
+        viewModel.stop()
+        client.close()
+    }
+
+    @Test
+    fun falseNoDataKeepsTheViewedUpcomingExams() = runBlocking {
+        val store = readyStore()
+        val madi = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        val known: ExamScheduleState = ExamScheduleState.Ready(listOf(Exam("Z9", LocalDateTime(2999, 1, 1, 9, 0), "", "")))
+        var answer = known
+        val reserveClient = HttpClient(MockEngine { request ->
+            if (!request.url.encodedPath.endsWith("/exams")) respondError(HttpStatusCode.BadGateway)
+            else respond(Json.encodeToString(answer), headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        val schedules = ScheduleRepository(MadiApi(madi), store, ReserveApi(reserveClient, "https://reserve.test") { 0L })
+        schedules.saveSelectedGroup(own)
+        val viewModel = viewOf(other, store, madi, schedules)
+        withTimeout(10_000) {
+            viewModel.examState.first { it == known }
+            viewModel.isLoading.first { !it }
+            answer = ExamScheduleState.NoData
+            viewModel.refresh()
+            viewModel.staleSince.first { it != null }
+            viewModel.isLoading.first { !it }
+        }
+        assertEquals(known, viewModel.examState.value)
+        viewModel.stop()
+        madi.close()
+        reserveClient.close()
     }
 
     @Test

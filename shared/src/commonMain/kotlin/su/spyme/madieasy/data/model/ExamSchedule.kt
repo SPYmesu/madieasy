@@ -24,6 +24,16 @@ sealed class ExamScheduleState {
 
     @Serializable
     data object NoData : ExamScheduleState()
+
+    /**
+     * Впереди известные экзамены или день их публикации. «Нет данных» приходит и на заглушку техработ, и когда
+     * группы нет в списке резервного сервера, поэтому при них ему не верим. Зеркало keepsKnownExams в webapp.
+     */
+    fun hasUpcoming(today: LocalDate): Boolean = when (this) {
+        is Ready -> exams.any { it.date >= today }
+        is NotYet -> availableFrom >= today
+        NoData -> false
+    }
 }
 
 @Serializable

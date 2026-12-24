@@ -181,10 +181,13 @@ class ScheduleViewModel(
     private val _ownerConfirmed = MutableStateFlow(viewed == null)
     val ownerConfirmed: StateFlow<Boolean> = _ownerConfirmed
 
-    /** Зовут до загрузки группы просмотра и после: список групп мог обновиться, и id в нём уже другой. */
-    private suspend fun confirmOwner() {
+    // Последняя сверка – по последнему снимку: без замка запоздавшая прежняя легла бы поверх.
+    private val ownerMutex = Mutex()
+
+    /** Сверка при смене субъекта, выбора и списка групп, после загрузки и перед записью. */
+    private suspend fun confirmOwner() = ownerMutex.withLock {
         val shown = _selectedSubject.value as? ScheduleSubject.FullTimeGroup
-        if (viewed == null || shown == null) return
+        if (viewed == null || shown == null) return@withLock
         val selected = repository.getSelectedGroup()
         val group = selected?.takeIf { it.name == shown.name }
             ?: repository.getCachedGroups()?.firstOrNull { it.name == shown.name }?.takeIf { repository.isChecked(it) }
@@ -649,7 +652,10 @@ class ScheduleViewModel(
 
         var examsSince: Long? = null
         try {
-            _examState.value = repository.refreshExamSchedule(group)
+            val exams = repository.refreshExamSchedule(group)
+            // Своим экзаменам ложное «нет данных» не даёт стереть репозиторий, группе просмотра – здесь.
+            if (viewed != null && exams is ExamScheduleState.NoData && _examState.value?.hasUpcoming(madiToday()) == true) throw EmptyScheduleException()
+            _examState.value = exams
             examsLoadedAt = Clock.System.now().toEpochMilliseconds()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -754,6 +760,11 @@ class ScheduleViewModel(
                         runCatching { NotificationPlanner.reschedule(i.schedule, i.weekType, i.weekCalendar, i.calendar, i.settings, i.group) }
                     }
                 }
+        }
+
+        // Своя группа или список МАДИ сменились, пока просмотр открыт, – id мог перейти к другой группе.
+        if (viewed != null) viewModelScope.launch {
+            combine(repository.selectedSubjectFlow(), repository.groupsUpdatedAtFlow) { _, _ -> }.collect { confirmOwner() }
         }
 
         viewModelScope.launch {
