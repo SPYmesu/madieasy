@@ -75,9 +75,16 @@ const applied = {};
 /** Беседы с постоянным отказом (подпись устарела, нет прав или беседы): повтор не поможет. */
 const refused = new Set();
 
-function putHistory(chatId, request, list) {
-    if (request < applied[chatId]) return;
+/** Ответ не старше уже учтённого. */
+function isFresh(chatId, request) {
+    if (request < applied[chatId]) return false;
     applied[chatId] = request;
+    return true;
+}
+
+function putHistory(chatId, request, list) {
+    if (!isFresh(chatId, request)) return;
+    refused.delete(chatId);
     rollcallHistory.update(all => ({ ...all, [chatId]: list(all[chatId]) }));
 }
 
@@ -87,10 +94,9 @@ export async function loadRollcallHistory(chatId) {
     try {
         list = await rollcallApi.history(chatId);
     } catch (e) {
-        if ([401, 403, 404].includes(e?.status)) refused.add(chatId);
+        if ([401, 403, 404].includes(e?.status) && isFresh(chatId, request)) refused.add(chatId);
         throw e;
     }
-    refused.delete(chatId);
     putHistory(chatId, request, () => list);
     return rollcallHistory.get()[chatId];
 }

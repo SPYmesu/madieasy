@@ -95,6 +95,18 @@ test('не загрузившаяся история повторяется, о�
     assert.equal(rollcallHistoryStale(-12), false);
 });
 
+test('опоздавший отказ в доступе не останавливает обновление', async () => {
+    const old = deferred(), fresh = deferred();
+    const answers = [old, fresh];
+    rollcallApi.history = () => answers.shift().promise;
+    const first = loadRollcallHistory(-17), second = loadRollcallHistory(-17);
+    fresh.resolve([{ id: 4, finishedAt: null }]);
+    await second;
+    old.reject(failure(403));
+    await assert.rejects(first);
+    assert.equal(rollcallHistoryStale(-17), true);
+});
+
 test('ошибка одного сохранения не отменяет другое, запросы идут по очереди', async () => {
     for (const failed of ['birthdays', 'morning']) {
         const sent = [], drawn = [];
