@@ -1,13 +1,14 @@
 /**
- * Платформенный адаптер. Один и тот же бандл WebApp запускается в трёх
+ * Платформенный адаптер. Один и тот же бандл WebApp запускается в четырёх
  * средах:
  *   - Telegram   — window.Telegram.WebApp с непустым initData;
  *   - VK Mini App — подписанные launch-параметры vk_app_id/vk_user_id/…
  *                   в query-строке + (обычно) window.vkBridge;
+ *   - MAX        — window.WebApp (MAX Bridge) с непустым initData;
  *   - обычный браузер — ничего из вышеперечисленного.
  *
  * Здесь спрятаны все различия SDK. Остальной код (cache.js, router.js,
- * analytics.js, экраны) зовёт единый интерфейс и про Telegram/VK
+ * analytics.js, экраны) зовёт единый интерфейс и про Telegram/VK/MAX
  * ничего не знает.
  */
 
@@ -17,6 +18,7 @@ const TG = () => window.Telegram?.WebApp;
 // Путь, с которым открыли страницу: main.js переписывает его на `/` до отправки app_started.
 const LAUNCH_PATH = location.pathname;
 const VKB = () => window.vkBridge;
+const MAX = () => window.WebApp;
 
 // --- определение среды --------------------------------------------------
 
@@ -28,12 +30,15 @@ function detectPlatform() {
     // VK кладёт подписанные launch-параметры в query-строку.
     const qs = new URLSearchParams(location.search);
     if (qs.has('vk_app_id') || qs.has('vk_user_id')) return 'vk';
+    // Вне MAX мостик тоже загружен, но данных запуска у него нет.
+    if (MAX()?.initData) return 'max';
     return 'web';
 }
 
 export const platformName = detectPlatform();
 export const isTelegram = platformName === 'telegram';
 export const isVk = platformName === 'vk';
+export const isMax = platformName === 'max';
 export const isWeb = platformName === 'web';
 
 /** Launch-параметры VK (vk_* + sign) из query-строки. null вне VK. */
@@ -144,7 +149,7 @@ export const cloud = isTelegram ? tgCloud : isVk ? vkCloud : null;
 
 // --- кнопка «назад» -----------------------------------------------------
 //
-// Telegram даёт нативную BackButton в шапке клиента. В VK и браузере
+// Telegram и MAX дают нативную BackButton в шапке клиента. В VK и браузере
 // нативной toggle-кнопки нет — но у экранов и так есть внутренняя
 // стрелка «назад» в topBar (см. components.js topBar → onBack), поэтому
 // тут no-op, ровно как это всегда работало в обычном браузере.
@@ -164,7 +169,13 @@ export const backButton = isTelegram
         hide() { if (tgBackButtonUsable()) TG().BackButton.hide(); },
         onClick(fn) { if (tgBackButtonUsable()) TG().BackButton.onClick(fn); },
     }
-    : NOOP_BACK;
+    : isMax
+        ? {
+            show() { MAX().BackButton.show(); },
+            hide() { MAX().BackButton.hide(); },
+            onClick(fn) { MAX().BackButton.onClick(fn); },
+        }
+        : NOOP_BACK;
 
 // --- приложение MadiEasy -----------------------------------------------
 //
@@ -210,9 +221,13 @@ export const appBridge = {
 //
 // Telegram сворачивает мини-приложение свайпом вниз — жест ловит сам
 // клиент, страница его не видит. Там, где пальцем таскают карту, его
-// выключаем (Bot API 7.7+). В VK и браузере такого жеста нет.
+// выключаем (Bot API 7.7+). В MAX так же, в VK и браузере такого жеста нет.
 
 export function setVerticalSwipes(enabled) {
+    if (isMax) {
+        (enabled ? MAX().enableVerticalSwipes() : MAX().disableVerticalSwipes()).catch(() => {});
+        return;
+    }
     const tg = isTelegram ? TG() : null;
     if (!tg || typeof tg.isVersionAtLeast !== 'function' || !tg.isVersionAtLeast('7.7')) return;
     try {
@@ -230,6 +245,10 @@ export async function ready() {
         try { TG().expand(); } catch {}
         return;
     }
+    if (isMax) {
+        try { MAX().ready(); } catch {}
+        return;
+    }
     if (isVk && VKB()) {
         // VKWebAppInit уже вызван boot-пробой в index.html; дублируем на
         // случай прямого импорта, но НЕ ждём ответа — вне VK (и на старых
@@ -242,11 +261,12 @@ export async function ready() {
 
 /**
  * Идентификатор пользователя для анонимной аналитики. В Telegram — из
- * initDataUnsafe, в VK — из подписанных launch-параметров. Вне
+ * initDataUnsafe, в MAX так же, в VK — из подписанных launch-параметров. Вне
  * мессенджера null (аналитика возьмёт UUID из хранилища).
  */
 export function userId() {
     if (isTelegram) return TG()?.initDataUnsafe?.user?.id ?? null;
+    if (isMax) return MAX().initDataUnsafe?.user?.id ?? null;
     if (isVk) return vkLaunchParams?.vk_user_id ?? null;
     return null;
 }
@@ -277,21 +297,22 @@ export function isHomeScreenApp() {
     return window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 }
 
-/** Короткий префикс для anonymousId: tg / vk / web. */
+/** Короткий префикс для anonymousId: tg / vk / max / web. */
 export function anonIdPrefix() {
-    return isTelegram ? 'tg' : isVk ? 'vk' : 'web';
+    return isTelegram ? 'tg' : isVk ? 'vk' : isMax ? 'max' : 'web';
 }
 
-/** Строка платформы для телеметрии, напр. "TgWeb …" / "VkMini …". */
+/** Строка платформы для телеметрии, напр. "TgWeb …" / "VkMini …" / "MaxMini …". */
 export function platformLabel(userAgentSlice) {
-    const prefix = isTelegram ? 'TgWeb' : isVk ? 'VkMini' : 'Web';
+    const prefix = isTelegram ? 'TgWeb' : isVk ? 'VkMini' : isMax ? 'MaxMini' : 'Web';
     return `${prefix} ${userAgentSlice}`.trim();
 }
 
-/** Строка source для события app_started: tg-<platform> / vk-<platform> / app / direct. */
+/** Строка source для события app_started: tg-<platform> / vk-<platform> / max-<platform> / app / direct. */
 export function startupSource() {
     if (isTelegram) return `tg-${TG()?.platform || 'unknown'}`;
     if (isVk) return `vk-${vkLaunchParams?.vk_platform || 'unknown'}`;
+    if (isMax) return `max-${MAX().platform || 'unknown'}`;
     // Навигатор и новости внутри приложения — не заход из браузера.
     if (isAppWebView) return 'app';
     return 'direct';
@@ -321,6 +342,7 @@ export function startupRef() {
 /** Deep-link payload вида "group-NNNN" / "teacher-NNNN" (или null). */
 export function startParam() {
     if (isTelegram) return TG()?.initDataUnsafe?.start_param ?? null;
+    if (isMax) return MAX().initDataUnsafe?.start_param ?? null;
     // В браузере — `?startapp=…`, как у ссылок Telegram: так открывают
     // приложение кнопки на страницах /raspisanie и /prepodavateli.
     if (isWeb) return new URLSearchParams(location.search).get('startapp');
@@ -373,6 +395,10 @@ export function haptic(style = 'medium') {
         try { TG()?.HapticFeedback?.impactOccurred?.(style); } catch {}
         return;
     }
+    if (isMax) {
+        MAX().HapticFeedback.impactOccurred(style).catch(() => {});
+        return;
+    }
     if (isVk && VKB()) {
         VKB().send('VKWebAppTapticImpactOccurred', { style }).catch(() => {});
     }
@@ -386,6 +412,7 @@ export function openLink(url) {
     try { parsed = new URL(url, location.href); } catch { return; }
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
     if (isTelegram && TG()?.openLink) { TG().openLink(url); return; }
+    if (isMax) { MAX().openLink(parsed.href); return; }
     window.open(url, '_blank');
 }
 
