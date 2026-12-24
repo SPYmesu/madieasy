@@ -154,7 +154,7 @@ class KnowledgeService(dir: File?) {
         fun stem(w: String) = if (w.length > 5) w.take(5) else w
 
         /** `[текст](адрес)` → текст: адреса ссылок (`kb-links.js` в webapp) не должны находиться поиском. */
-        private val LINK = Regex("""\[([^\]\n]+)]\((#/[^)\s]*|https://[^)\s]+)\)""")
+        val LINK = Regex("""\[([^\]\n]+)]\((#/[^)\s]*|https://[^)\s]+)\)""")
 
         fun plain(answer: String) = answer.replace(LINK, "$1")
 

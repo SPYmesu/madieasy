@@ -1,0 +1,386 @@
+package su.spyme.madieasy.server.assistant
+
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.serialization.Serializable
+import su.spyme.madieasy.data.model.LessonType
+import su.spyme.madieasy.data.model.latinToCyrillic
+import su.spyme.madieasy.data.model.normalizeRoom
+import su.spyme.madieasy.server.rollcall.GroupRef
+
+/** О чём вопрос. [example] показываем, когда предлагаем варианты. */
+enum class Intent(val example: String) {
+    DAY("расписание на завтра"),
+    WEEK("расписание на неделю"),
+    NEXT("следующая пара"),
+    NOW("какая сейчас пара"),
+    LEFT("сколько до конца пары"),
+    START("во сколько завтра пары"),
+    END("до скольки сегодня"),
+    WINDOWS("окна завтра"),
+    COUNT("сколько пар завтра"),
+    PAIR("третья пара завтра"),
+    WHEN("когда физика"),
+    ROOM("в какой аудитории пара"),
+    TEACHER_OF("кто ведёт пару"),
+    TEACHER("где преподаватель"),
+    WEEK_TYPE("числитель или знаменатель"),
+    BELLS("звонки"),
+    VACATION("когда каникулы"),
+    EXAMS("экзамены"),
+    FREE_DAYS("дни без пар"),
+    SUBJECTS("какие предметы"),
+    WEATHER("погода"),
+    HELP("что ты умеешь"),
+}
+
+/** Показанное занятие: пары в одно время (подгруппы) – одно и то же. */
+@Serializable
+data class Shown(val date: LocalDate, val time: String)
+
+/**
+ * О чём говорили: по этому понимаем «а потом?». Хранит его тот, кто спрашивает, – бот в памяти,
+ * приложение у себя, – и передаёт со следующим вопросом.
+ */
+@Serializable
+data class Dialog(
+    val at: Instant,
+    val intent: Intent,
+    val date: LocalDate? = null,
+    val subject: String? = null,
+    val type: LessonType? = null,
+    val teacher: String? = null,
+    /** Группа из вопроса, если спросили не про свою. */
+    val group: GroupRef? = null,
+    val pair: Int? = null,
+    val shown: Shown? = null,
+)
+
+/** Что известно до разбора: группы и преподаватели МАДИ, предметы группы спрашивающего. */
+class Known(groups: List<GroupRef>, teachers: List<String>, val subjects: List<String>) {
+    internal val groups: Map<String, GroupRef> = groups.associateBy { normalizeRoom(it.name) }
+    internal val surnames: List<String> = teachers.map { it.trim().substringBefore(' ') }.distinct()
+}
+
+/** Разобранный вопрос. [intent] `null` или [complete] `false` – правил мало, слово за моделью. */
+data class Meaning(
+    val intent: Intent? = null,
+    val date: LocalDate? = null,
+    /** Предмет, как он назван в расписании. */
+    val subject: String? = null,
+    val type: LessonType? = null,
+    /** Фамилия, как в справочнике, и инициалы, если их назвали. */
+    val teacher: String? = null,
+    val group: GroupRef? = null,
+    /** Похоже на группу, но такой нет. */
+    val unknownGroup: String? = null,
+    /** Предмет назвали, но у группы его нет. */
+    val unknownSubject: String? = null,
+    /** Номер пары; [LAST_PAIR] – последняя. */
+    val pair: Int? = null,
+    /** Искать занятие после этого. */
+    val after: Shown? = null,
+    /** Вопрос про это, только что показанное занятие. */
+    val about: Shown? = null,
+    /** Правила поняли каждое слово. */
+    val complete: Boolean = false,
+)
+
+const val LAST_PAIR = 0
+
+private val MONTHS = listOf("янв", "фев", "мар", "апр", "ма", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+private val NUMERIC_DATE = Regex("""(?<!\d)(\d{1,2})[./](\d{1,2})(?:[./](\d{4}|\d{2}))?(?!\d)""")
+private val WORD_DATE = Regex("""(?<!\d)(\d{1,2})\s+(янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек)\p{L}*""")
+private val DAY_OF_MONTH = Regex("""(?<!\d)(\d{1,2})(?:\s*-?го|\s+числа)(?!\p{L})""")
+private val SHIFT = Regex("""через\s+(?:(\d{1,2}|две|два|три|четыре|пять)\s+)?(день|дня|дней|недел\p{L}*)""")
+private val GROUP_LIKE = Regex("""\d[а-я]{1,3}[а-я]*\d*[а-я]?\d*""")
+private val NUMBER_WORDS = mapOf("два" to 2, "две" to 2, "три" to 3, "четыре" to 4, "пять" to 5)
+
+/** Вопросы, в которых можно сменить день: «а в пятницу?» после них – про то же самое. */
+private val DATED = setOf(
+    Intent.DAY, Intent.WEEK, Intent.START, Intent.END, Intent.WINDOWS, Intent.COUNT, Intent.PAIR,
+    Intent.WHEN, Intent.ROOM, Intent.TEACHER_OF, Intent.TEACHER, Intent.WEATHER,
+)
+
+/**
+ * Разбор вопроса правилами: раскладка, сленг, опечатки, дата, группа, преподаватель, предмет, номер
+ * пары. [dialog] – о чём говорили только что; устаревший вызывающий не передаёт.
+ */
+fun understand(text: String, known: Known, today: LocalDate, dialog: Dialog? = null): Meaning =
+    Parser(known, today, dialog).parse(text)
+
+private class Parser(private val known: Known, private val today: LocalDate, private val dialog: Dialog?) {
+
+    private val words = ArrayList<Word>()
+    private var date: LocalDate? = null
+    private var shiftDays: Int? = null
+    private var subjects: Set<String>? = null
+    private var subjectWord: String? = null
+    private var surname: String? = null
+    private var group: GroupRef? = null
+    private var unknownGroup: String? = null
+    private var unknown = 0
+
+    fun parse(text: String): Meaning {
+        val clean = fixLayout(text.lowercase().replace('ё', 'е').trim())
+        if (clean.none { it.isLetterOrDigit() }) return Meaning(Intent.HELP, complete = true)
+        readTokens(takeDates(clean))
+        return meaning()
+    }
+
+    // ---- Слова ----
+
+    /** «pfdnhf» → «завтра». Слова меняем, только если после замены узнали хотя бы одно. */
+    private fun fixLayout(s: String): String {
+        val parts = s.split(Regex("\\s+"))
+        fun latin(p: String) = p.any { it in 'a'..'z' } && p.none { it in 'а'..'я' }
+        if (parts.none(::latin)) return s
+        val fixed = parts.map { p ->
+            if (!latin(p) || Lexicon.find(p.trim(*PUNCTUATION)) != null) return@map p
+            // Знак в конце – либо буква («c,» – «сб»), либо и правда знак.
+            listOf(p.replace('&', '?'), p.trimEnd(*PUNCTUATION, '&')).map { latinToCyrillic(it).replace('ё', 'е') }
+                .firstOrNull { recognized(it.trim(*PUNCTUATION)) } ?: latinToCyrillic(p.trimEnd(*PUNCTUATION, '&')).replace('ё', 'е')
+        }
+        return if (fixed.zip(parts).any { (f, p) -> f != p && recognized(f.trim(*PUNCTUATION)) }) fixed.joinToString(" ") else s
+    }
+
+    private fun recognized(t: String) = Lexicon.find(t) != null || normalizeRoom(t) in known.groups || findSubjects(t) != null ||
+        aliasOf(t) != null || surnameOf(t) != null
+
+    private fun takeDates(s: String): String {
+        var rest = s
+        fun take(regex: Regex, read: (MatchResult) -> LocalDate?) {
+            if (date != null) return
+            val m = regex.find(rest) ?: return
+            date = read(m) ?: return
+            rest = rest.replaceRange(m.range, " ")
+        }
+        take(NUMERIC_DATE) { m -> dateOf(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toIntOrNull()) }
+        take(WORD_DATE) { m -> dateOf(m.groupValues[1].toInt(), MONTHS.indexOfFirst { m.groupValues[2].startsWith(it) } + 1, null) }
+        take(DAY_OF_MONTH) { m ->
+            (0..61).map { today.plus(it, DateTimeUnit.DAY) }.firstOrNull { it.dayOfMonth == m.groupValues[1].toInt() }
+        }
+        SHIFT.find(rest)?.let { m ->
+            val n = m.groupValues[1].let { NUMBER_WORDS[it] ?: it.toIntOrNull() ?: 1 }
+            shiftDays = if (m.groupValues[2].startsWith("недел")) n * 7 else n
+            rest = rest.replaceRange(m.range, " ")
+        }
+        return rest
+    }
+
+    private fun dateOf(day: Int, month: Int, year: Int?): LocalDate? {
+        val full = year?.let { if (it < 100) 2000 + it else it }
+        val date = runCatching { LocalDate(full ?: today.year, month, day) }.getOrNull() ?: return null
+        // Без года дата, прошедшая больше недели назад, – это уже следующий год.
+        return if (full == null && date < today.minus(7, DateTimeUnit.DAY)) date.plus(1, DateTimeUnit.YEAR) else date
+    }
+
+    private fun readTokens(s: String) {
+        val tokens = s.split(Regex("[\\s,;:!?()«»\"]+")).map { it.trim(*PUNCTUATION) }.filter { it.isNotEmpty() }
+        var i = 0
+        while (i < tokens.size) {
+            val taken = takeGroup(tokens, i)
+            if (taken > 0) { i += taken; continue }
+            readToken(tokens, i)
+            i++
+        }
+    }
+
+    /** Сколько слов с [from] заняла группа: «2бас1» или «2 бас 1». */
+    private fun takeGroup(tokens: List<String>, from: Int): Int {
+        if (!tokens[from][0].isDigit()) return 0
+        for (n in 3 downTo 1) {
+            if (from + n > tokens.size) continue
+            val name = normalizeRoom(tokens.subList(from, from + n).joinToString(""))
+            known.groups[name]?.let { group = it; return n }
+        }
+        val name = normalizeRoom(tokens[from])
+        if (!GROUP_LIKE.matches(name) || Lexicon.find(tokens[from]) != null) return 0
+        unknownGroup = name
+        return 1
+    }
+
+    private fun readToken(tokens: List<String>, i: Int) {
+        val t = tokens[i]
+        Lexicon.find(t)?.let { words += it; return }
+        val nextToPair = listOfNotNull(tokens.getOrNull(i + 1), tokens.getOrNull(i - 1)).any { Lexicon.find(it) == Word.PAIR }
+        val number = t.toIntOrNull()
+        if (number != null && number in 1..8 && nextToPair) { words += ORDINAL_WORDS[number - 1]; return }
+        if (takeSubject(t)) return
+        surnameOf(t)?.let { surname = it; return }
+        // Инициалы после фамилии.
+        if (surname != null && t.replace(".", "").length <= 2) { surname += " $t"; return }
+        Lexicon.guess(t)?.let { words += it; return }
+        if (t.length >= 5) known.subjects.flatMap { subjectWords(it) }.firstOrNull { it.length >= 5 && distance(t, it) == 1 }
+            ?.let { if (takeSubject(it)) return }
+        if (t.length >= 6) known.surnames.singleOrNull { distance(t, it.lowercase().replace('ё', 'е')) == 1 }?.let { surname = it; return }
+        unknown++
+    }
+
+    // ---- Предмет ----
+
+    private fun takeSubject(t: String): Boolean {
+        val found = findSubjects(t)
+        if (found == null) {
+            aliasOf(t) ?: return false
+            subjectWord = subjectWord ?: t
+            return true
+        }
+        // «физическая культура»: каждое следующее слово сужает выбор.
+        subjects = subjects?.intersect(found)?.ifEmpty { null } ?: subjects ?: found
+        return true
+    }
+
+    private fun aliasOf(t: String): String? =
+        SUBJECT_ALIASES.filter { (short, _) -> t.startsWith(short) && t.length <= short.length + 3 }.maxByOrNull { it.first.length }?.second
+
+    private fun findSubjects(t: String): Set<String>? {
+        aliasOf(t)?.split('|')?.forEach { variant ->
+            val parts = variant.split(' ')
+            known.subjects.filter { s -> parts.all { p -> subjectWords(s).any { it.startsWith(p) } } }
+                .ifEmpty { null }?.let { return it.toSet() }
+        }
+        if (t.length < 4) return null
+        // Окончание слова не важно: «философии», «логистику».
+        val stem = t.take(maxOf(4, t.length - 2))
+        return known.subjects.filter { s -> subjectWords(s).any { it.startsWith(stem) } }.ifEmpty { null }?.toSet()
+    }
+
+    private fun subjectWords(s: String) = s.lowercase().replace('ё', 'е').split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 }
+
+    /** «физика» – это «Физика», а не «Пропедевтический курс физики»: короткое название точнее. */
+    private fun subject(): String? = subjects?.minByOrNull { it.length }
+
+    // ---- Преподаватель ----
+
+    private fun surnameOf(t: String): String? {
+        if (t.length < 4) return null
+        val matching = known.surnames.filter { isSurname(t, it.lowercase().replace('ё', 'е')) }
+        return matching.firstOrNull { it.lowercase().replace('ё', 'е') == t } ?: matching.firstOrNull()
+    }
+
+    /** [t] – фамилия [name] в любом падеже. */
+    private fun isSurname(t: String, name: String): Boolean {
+        if (t == name) return true
+        val (base, endings) = when {
+            name.endsWith("ий") || name.endsWith("ый") || name.endsWith("ой") -> name.dropLast(2) to ADJECTIVE_ENDINGS
+            name.endsWith("ая") -> name.dropLast(2) to setOf("ой", "ую")
+            name.endsWith("а") || name.endsWith("я") -> name.dropLast(1) to setOf("ой", "ей", "у", "ю", "е", "ы", "и")
+            name.last() in "оеиуыэю" -> return false
+            else -> name.trimEnd('ь', 'й') to setOf("а", "я", "у", "ю", "ым", "им", "ом", "ем", "е")
+        }
+        return base.length >= 3 && t.startsWith(base) && t.removePrefix(base) in endings
+    }
+
+    // ---- Смысл ----
+
+    private fun has(vararg w: Word) = w.any { it in words }
+
+    /** Рядом ли стоят слова: «до скольки» – не то же, что «сколько до». */
+    private fun together(first: Word, second: Word) = words.zipWithNext().any { it.first == first && it.second == second }
+
+    private fun meaning(): Meaning {
+        val weekday = WEEKDAY_WORDS.indexOfFirst { it in words }
+        val type = when {
+            has(Word.LAB) -> LessonType.LAB
+            has(Word.LECTURE) -> LessonType.LECTURE
+            has(Word.PRACTICE) -> LessonType.PRACTICE
+            else -> null
+        }
+        val pair = ORDINAL_WORDS.indexOfFirst { it in words }.takeIf { it >= 0 }?.plus(1) ?: LAST_PAIR.takeIf { has(Word.LAST) }
+        val subject = subject()
+        val shift = shiftDays
+        val nextWeek = has(Word.NEXT) && has(Word.WEEK)
+        val spoken = when {
+            date != null -> date
+            has(Word.TODAY) -> today
+            has(Word.TOMORROW) -> today.plus(1, DateTimeUnit.DAY)
+            has(Word.AFTER_TOMORROW) -> today.plus(2, DateTimeUnit.DAY)
+            has(Word.YESTERDAY) -> today.minus(1, DateTimeUnit.DAY)
+            has(Word.BEFORE_YESTERDAY) -> today.minus(2, DateTimeUnit.DAY)
+            has(Word.EVE) -> (dialog?.date ?: today).minus(1, DateTimeUnit.DAY)
+            shift != null -> (dialog?.date ?: today).plus(shift, DateTimeUnit.DAY)
+            weekday >= 0 && has(Word.NEXT) -> monday(today).plus(7 + weekday, DateTimeUnit.DAY)
+            weekday >= 0 -> today.plus((weekday + 1 - today.dayOfWeek.isoDayNumber + 7) % 7, DateTimeUnit.DAY)
+            has(Word.NEXT) && has(Word.DAY) -> (dialog?.date ?: today).plus(1, DateTimeUnit.DAY)
+            nextWeek -> today.plus(7, DateTimeUnit.DAY)
+            else -> null
+        }
+        val named = subject != null || subjectWord != null || type != null
+        val direct = intent(spoken, named, pair, nextWeek)
+        val base = Meaning(
+            direct, spoken, subject, type, surname, group ?: dialog?.group, unknownGroup,
+            subjectWord.takeIf { subject == null }, pair, complete = unknown == 0 && (direct != null || surname != null || group != null),
+        )
+        return if (dialog == null) base.copy(intent = if (has(Word.LATER) && direct == null) Intent.NEXT else base.intent, complete = unknown == 0 && (has(Word.LATER) || base.complete))
+        else continued(base, dialog, named)
+    }
+
+    private fun intent(date: LocalDate?, named: Boolean, pair: Int?, nextWeek: Boolean): Intent? = when {
+        has(Word.WEATHER) -> Intent.WEATHER
+        has(Word.LEFT) || (has(Word.HOW_MANY) && together(Word.HOW_MANY, Word.UNTIL) && has(Word.END, Word.BELL)) -> Intent.LEFT
+        has(Word.BELL) -> Intent.BELLS
+        has(Word.VACATION) -> Intent.VACATION
+        has(Word.WEEK_TYPE) || (has(Word.WHICH) && has(Word.WEEK)) -> Intent.WEEK_TYPE
+        has(Word.EXAM) -> Intent.EXAMS
+        has(Word.WINDOW) -> Intent.WINDOWS
+        surname != null -> Intent.TEACHER
+        (has(Word.WITHOUT) && has(Word.PAIR)) || (has(Word.FREE) && date == null) -> Intent.FREE_DAYS
+        has(Word.SUBJECTS) -> Intent.SUBJECTS
+        has(Word.END) || together(Word.UNTIL, Word.HOW_MANY) -> Intent.END
+        has(Word.START) || together(Word.IN, Word.HOW_MANY) || together(Word.SINCE, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.START
+        has(Word.HOW_MANY) && has(Word.UNTIL) -> Intent.NEXT
+        has(Word.HOW_MANY) && has(Word.PAIR) -> Intent.COUNT
+        has(Word.WHERE, Word.ROOM) -> Intent.ROOM
+        has(Word.WHO) -> Intent.TEACHER_OF
+        pair != null -> Intent.PAIR
+        named -> Intent.WHEN
+        has(Word.WEEK) || nextWeek -> Intent.WEEK
+        has(Word.NEXT) && date == null -> Intent.NEXT
+        has(Word.NOW) && date == null -> Intent.NOW
+        date != null || has(Word.SCHEDULE) || has(Word.PAIR) -> Intent.DAY
+        group != null || unknownGroup != null -> Intent.DAY
+        has(Word.HELP) || (words.isNotEmpty() && words.all { it == Word.FILLER } && dialog == null) -> Intent.HELP
+        else -> null
+    }
+
+    /** Продолжение разговора: чего не сказано – берём из прошлого ответа. */
+    private fun continued(m: Meaning, d: Dialog, named: Boolean): Meaning {
+        fun same(date: LocalDate?) = m.copy(
+            intent = d.intent, date = date, subject = m.subject ?: d.subject.takeIf { m.unknownSubject == null }, type = m.type ?: d.type,
+            teacher = m.teacher ?: d.teacher, pair = m.pair ?: d.pair, complete = unknown == 0,
+        )
+        // Сказан только день или сдвиг: «а в пятницу?», «а накануне?».
+        val onlyDate = m.date != null && m.intent in setOf(Intent.DAY, Intent.WEEK) && m.group == d.group &&
+            !has(Word.SCHEDULE, Word.PAIR, Word.WHAT) && (m.intent == Intent.DAY || d.intent == Intent.WEEK)
+        return when {
+            has(Word.LATER) && m.intent in setOf(null, Intent.DAY) && m.date == null && !named -> when {
+                d.intent == Intent.WEEK -> same(d.date?.plus(7, DateTimeUnit.DAY))
+                d.intent == Intent.WHEN || d.intent == Intent.TEACHER && d.date == null -> same(null).copy(after = d.shown)
+                d.intent in DATED && d.date != null -> same(d.date.plus(1, DateTimeUnit.DAY))
+                else -> m.copy(intent = Intent.NEXT, after = d.shown, complete = unknown == 0)
+            }
+            onlyDate && d.intent in DATED -> same(m.date)
+            // «а где?», «а кто ведёт?» – про только что показанное.
+            m.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) && !named && m.date == null ->
+                if (d.shown != null) m.copy(about = d.shown, date = d.date) else m.copy(date = d.date)
+            // «а физика?» после «кто ведёт матан?».
+            m.intent == Intent.WHEN && named && m.date == null && !has(Word.WHEN, Word.NEXT) && d.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) ->
+                m.copy(intent = d.intent)
+            // «до скольки?» после «что в пятницу?».
+            m.date == null && m.intent in setOf(Intent.START, Intent.END, Intent.COUNT, Intent.WINDOWS, Intent.PAIR) -> m.copy(date = d.date)
+            else -> m
+        }
+    }
+
+    private companion object {
+        val PUNCTUATION = charArrayOf('.', ',', '?', '!', ';', ':', '-', '–', '—', ')', '(')
+        val ADJECTIVE_ENDINGS = setOf("ого", "его", "ому", "ему", "ым", "им", "ом", "ем")
+    }
+}
+
+internal fun monday(date: LocalDate): LocalDate = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
