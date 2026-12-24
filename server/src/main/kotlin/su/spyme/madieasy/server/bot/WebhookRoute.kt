@@ -77,6 +77,9 @@ private const val LANDING_URL = "https://madieasy.ru/promo/"
 /** На очную группу делаем до 2 карточек (сегодня + завтра); лимит Telegram – 50 результатов. */
 private const val MAX_INLINE_GROUPS = 8
 
+/** `/start setgroup` – сюда ведёт кнопка inline-ответа, когда группа человека неизвестна. */
+internal const val START_SET_GROUP = "setgroup"
+
 // Те же типы, что бот запрашивает в allowed_updates при setWebhook.
 private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result", "callback_query", "my_chat_member", "chat_member")
 
@@ -90,6 +93,7 @@ fun Route.botRoutes(
     registry: MeterRegistry,
     zaoch: () -> ZaochPages = { ZaochPages(emptyMap(), Instant.DISTANT_PAST) },
     commands: BotCommands? = null,
+    assistant: AssistantChat? = null,
 ) {
     val promoMedia = PromoMedia(
         bot = bot,
@@ -111,7 +115,7 @@ fun Route.botRoutes(
         call.application.launch {
             runCatching {
                 val update = json.parseToJsonElement(raw).jsonObject
-                handleUpdate(update, bot, service, registry, promoMedia, zaoch, call.application, commands)
+                handleUpdate(update, bot, service, registry, promoMedia, zaoch, call.application, commands, assistant)
             }.onFailure {
                 log.warn("Хэндлер update'а упал: ${it.message}", it)
             }
@@ -128,6 +132,7 @@ private suspend fun handleUpdate(
     zaoch: () -> ZaochPages,
     background: CoroutineScope,
     commands: BotCommands?,
+    assistant: AssistantChat?,
 ) {
     val type = UPDATE_TYPES.firstOrNull { update[it] != null } ?: "unknown"
     registry.counter("bot_updates_total", "type", type).increment()
@@ -135,11 +140,15 @@ private suspend fun handleUpdate(
     val payload = update[type]?.jsonObject ?: return
     timed(registry, type) {
         when (type) {
-            "message" -> if (commands?.telegramMessage(payload) != true) handleMessage(payload, bot)
-            "callback_query" -> commands?.telegramCallback(payload, bot)
+            "message" -> {
+                // Вопрос в беседе – раньше команд: они забирают всё, что написано в беседах.
+                val done = assistant?.inGroup(payload) == true || commands?.telegramMessage(payload) == true || handleMessage(payload, bot)
+                if (!done) assistant?.inPrivate(payload)
+            }
+            "callback_query" -> if (assistant?.callback(payload) != true) commands?.telegramCallback(payload, bot)
             "my_chat_member" -> commands?.telegramMembership(payload, own = true)
             "chat_member" -> commands?.telegramMembership(payload, own = false)
-            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch, background)
+            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch, background, assistant)
             "chosen_inline_result" -> handleChosenInlineResult(payload, service)
         }
     }
@@ -162,12 +171,16 @@ private inline fun timed(
     }
 }
 
-private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
-    val chat = message["chat"]?.jsonObject ?: return
-    val chatId = (chat["id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
-    val text = (message["text"] as? JsonPrimitive)?.content ?: return
+/** false – это не `/start`. */
+private suspend fun handleMessage(message: JsonObject, bot: TelegramBot): Boolean {
+    val chat = message["chat"]?.jsonObject ?: return false
+    val chatId = (chat["id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return false
+    val text = (message["text"] as? JsonPrimitive)?.content ?: return false
 
-    if (text.startsWith("/start")) {
+    if (!text.startsWith("/start")) return false
+    if (text.substringAfter(' ', "") == START_SET_GROUP) {
+        bot.sendMessage(chatId, "Напишите свою группу после команды: <code>/setgroup 2бАС1</code>")
+    } else {
         // Пишем chat.id в лог — админу удобно сходить в docker logs и
         // вытащить свой ADMIN_CHAT_ID.
         val username = (chat["username"] as? JsonPrimitive)?.content
@@ -185,11 +198,14 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
         bot.sendMessage(
             chatId,
             "Привет! Я бот <b>MadiEasy</b> — открой WebApp кнопкой ниже, чтобы увидеть своё расписание.\n\n" +
+                "Или просто спроси здесь: <i>что завтра</i>, <i>где физика</i>, <i>до скольки сегодня</i>. " +
+                "Группу запомню после команды <code>/setgroup 2бАС1</code>.\n\n" +
                 "В любом чате введи <code>@${bot.username} группа</code> — найду расписание и пришлю на сегодня или завтра. " +
                 "Нужен другой день — допиши дату: <code>@${bot.username} группа 24.10</code>.",
             replyMarkup,
         )
     }
+    return true
 }
 
 private suspend fun handleInlineQuery(
@@ -200,6 +216,7 @@ private suspend fun handleInlineQuery(
     promoMedia: PromoMedia,
     zaoch: () -> ZaochPages,
     background: CoroutineScope,
+    assistant: AssistantChat?,
 ) {
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
@@ -236,6 +253,14 @@ private suspend fun handleInlineQuery(
     val groups = runCatching { service.getGroups() }.getOrDefault(emptyList())
     val (matches, extramural) = findGroups(name, groups, zaoch, MAX_INLINE_GROUPS)
 
+    // «зав» – расписание своей группы. Ответ личный, групповые карточки идут после него.
+    val answer = assistant?.inline(q, (query["from"] as? JsonObject)?.get("id")?.let { (it as? JsonPrimitive)?.content?.toLongOrNull() })
+    if (answer != null && matches.isEmpty() && extramural.isEmpty()) {
+        registry.counter("bot_inline_query_results_total", "outcome", "assistant").increment()
+        bot.answerInlineQuery(queryId, buildJsonArray { answer.article?.let { add(it) } }, cacheTimeSec = 10, personal = true, button = answer.button)
+        return
+    }
+
     if (matches.isEmpty() && extramural.isEmpty()) {
         registry.counter("bot_inline_query_results_total", "outcome", "no_match").increment()
         bot.answerInlineQuery(queryId, buildJsonArray { /* пусто */ }, cacheTimeSec = 5)
@@ -258,6 +283,7 @@ private suspend fun handleInlineQuery(
     val loaded = loadGroupDays(matches, days.map { it.first }, service, background)
 
     val results = buildJsonArray {
+        answer?.article?.let { add(it) }
         matches.zip(loaded).forEach { (group, d) ->
             for (c in fullTimeCards(days, date != null, today, d.calendar, d.exams)) addScheduleArticle(
                 group, c.date, weekTypeForDate(today, c.date, weekType, weekCalendar), d.schedule, c.kind, bot, c.status, d.exams,
@@ -265,7 +291,7 @@ private suspend fun handleInlineQuery(
         }
         extramural.forEach { (groupName, lessons) -> addZaochArticle(groupName, lessons, today, date, bot) }
     }
-    bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
+    bot.answerInlineQuery(queryId, results, cacheTimeSec = if (answer != null) 10 else 30, personal = answer != null, button = answer?.button)
 }
 
 /** Очные ([groups]) и заочные группы, в имени которых есть [name]; вместе не больше [limit]. */

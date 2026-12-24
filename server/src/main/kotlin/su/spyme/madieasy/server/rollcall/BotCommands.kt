@@ -263,6 +263,7 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
             "Настройки доступны админам беседы."
         const val HELP = """
             <b>Для всех</b>
+            Спросите обычными словами: <i>что завтра</i>, <i>где физика</i>, <i>когда каникулы</i>. В беседе упомяните меня.
             /tomorrow – расписание на завтра
             /setgroup <code>2бАС1</code> – выбрать группу (в беседе – админам)
 

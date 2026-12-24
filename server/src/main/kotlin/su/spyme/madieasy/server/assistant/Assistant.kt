@@ -34,6 +34,8 @@ class Reply(
     /** Что открыть в приложении – параметр `startapp`. */
     val startParam: String? = null,
     val options: List<Option> = emptyList(),
+    /** Ответить не вышло: группа не выбрана. */
+    val needsGroup: Boolean = false,
 )
 
 /** Вариант на выбор: [ask] присылают обратно как обычный вопрос. */
@@ -74,6 +76,7 @@ class Assistant(
             count(ask, "KB", "option")
             return if (entry == null) Reply("Этой записи больше нет в базе знаний.", ask.dialog) else answers.entry(entry, ask.dialog)
         }
+        if (THANKS.matches(text)) return Reply("Пожалуйста!", ask.dialog)
         val dialog = ask.dialog?.takeIf { now() - it.at in ZERO..DIALOG_LIFETIME }
         val meaning = understand(text, known(dialog?.group ?: ask.group), today(), dialog)
         if (meaning.intent != null && meaning.complete) return answer(ask, meaning, dialog, "rules")
@@ -136,6 +139,8 @@ class Assistant(
         private val ZERO = 0.minutes
         private const val MAX_LENGTH = 300
         private val KB_OPTION = Regex("kb:(\\d{1,9})")
+
+        private val THANKS = Regex("(спасибо|спс|пасиб\\p{L}*|благодарю|ок|окей|понял|поняла|ясно)[\\s.!)]*", RegexOption.IGNORE_CASE)
 
         // Пороги подобраны на вопросах с известными ответами: AssistantModelTest и knowledgeEval.
         private const val SURE = 0.48

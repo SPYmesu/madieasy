@@ -143,11 +143,28 @@ class TelegramBot(
      */
     enum class SendResult { OK, FORBIDDEN, FAILED, REJECTED, UNCLEAR }
 
-    suspend fun answerInlineQuery(queryId: String, results: JsonElement, cacheTimeSec: Int = 60): Boolean {
+    /**
+     * [personal] – ответ зависит от того, кто спросил: иначе Telegram отдаст его из кэша всем, кто
+     * наберёт то же самое. [button] – кнопка над результатами: текст и параметр `/start` в личке бота.
+     */
+    suspend fun answerInlineQuery(
+        queryId: String,
+        results: JsonElement,
+        cacheTimeSec: Int = 60,
+        personal: Boolean = false,
+        button: Pair<String, String>? = null,
+    ): Boolean {
         val body = buildJsonObject {
             put("inline_query_id", JsonPrimitive(queryId))
             put("results", results)
             put("cache_time", JsonPrimitive(cacheTimeSec))
+            if (personal) put("is_personal", JsonPrimitive(true))
+            button?.let { (text, start) ->
+                put("button", buildJsonObject {
+                    put("text", JsonPrimitive(text))
+                    put("start_parameter", JsonPrimitive(start))
+                })
+            }
         }
         return postJson("answerInlineQuery", body) != null
     }

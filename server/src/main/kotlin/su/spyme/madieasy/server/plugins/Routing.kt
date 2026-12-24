@@ -28,6 +28,10 @@ import su.spyme.madieasy.server.api.roomRoutes
 import su.spyme.madieasy.server.api.scheduleRoutes
 import su.spyme.madieasy.server.service.RoomIndex
 import su.spyme.madieasy.server.api.teacherRoutes
+import su.spyme.madieasy.server.assistant.Assistant
+import su.spyme.madieasy.server.assistant.Embedder
+import su.spyme.madieasy.server.assistant.Weather
+import su.spyme.madieasy.server.bot.AssistantChat
 import su.spyme.madieasy.server.bot.GroupSchedules
 import su.spyme.madieasy.server.bot.botRoutes
 import su.spyme.madieasy.server.bot.maxRoutes
@@ -82,6 +86,7 @@ fun Application.configureRouting(
     knowledge: KnowledgeService = KnowledgeService(null),
     rollcalls: RollcallStore? = null,
     maxBot: MaxBot? = null,
+    embedder: Embedder? = null,
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
     val cspLog = LoggerFactory.getLogger("CspReport")
@@ -184,7 +189,12 @@ fun Application.configureRouting(
         schedulePages(snapshot, service::getTeachers, zaoch)
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
-        if (bot != null) botRoutes(config, bot, service, registry, zaoch, telegramCommands)
+        if (bot != null) {
+            val assistant = Assistant(groupDays, service, knowledge, Weather(httpClient), registry, embedder, snapshot)
+            val saved = telegramCommands?.service
+            val chat = AssistantChat(assistant, bot, { id -> saved?.io { userGroup(id) } }, { id -> saved?.io { chat(id) }?.settings?.group })
+            botRoutes(config, bot, service, registry, zaoch, telegramCommands, chat)
+        }
         maxRoutes(maxBot, service, registry, config.notificationsUpstream, httpClient, maxCommands, zaoch)
 
         // Короткие ссылки «Поделиться» – главная webapp с превью под ссылку.

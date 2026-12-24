@@ -85,6 +85,7 @@ class UnderstandingTest {
         "что 15 числа" to Meaning(Intent.DAY, day(3)),
         "15.01 пары" to Meaning(Intent.DAY, LocalDate(2027, 1, 15)),
         "расписание через неделю" to Meaning(Intent.DAY, day(7)),
+        "погода через месяц" to Meaning(Intent.WEATHER, LocalDate(2026, 11, 12)),
         "что через два дня" to Meaning(Intent.DAY, day(2)),
         "в следующую пятницу" to Meaning(Intent.DAY, day(11)),
         "в понедельник" to Meaning(Intent.DAY, day(0)),

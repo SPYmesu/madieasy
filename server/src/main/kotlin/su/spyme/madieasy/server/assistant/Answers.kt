@@ -82,7 +82,7 @@ internal class Answers(
             else -> Unit
         }
         m.unknownGroup?.let { return unknownGroup(it, dialog) }
-        if (group == null) return Reply("Не знаю вашу группу. $groupHint", dialog)
+        if (group == null) return Reply("Не знаю вашу группу. $groupHint", dialog, needsGroup = true)
         val table = schedules.load(group, now.today)
             ?: return Reply("Расписание группы ${escape(group.name)} сейчас не загружается, попробуйте позже.", dialog)
         if (m.unknownSubject != null || (m.subject == null && m.intent == Intent.WHEN && m.type == null)) return noSubject(m.unknownSubject, table, dialog)
@@ -228,8 +228,8 @@ internal class Answers(
             val bell = bells().getOrNull(n - 1)?.let(::lessonMinutes) ?: return "Столько пар в день не бывает: их ${bells().size}."
             // Время пары у части занятий сдвинуто – считаем по пересечению со звонком.
             val slot = slots.filter { overlap(span(it[0]), bell) > 0 }.maxByOrNull { overlap(span(it[0]), bell) }
-            return if (slot != null) "$n пара ${on(day.date)}:\n\n" + slot.joinToString("\n") { line(it) }
-            else "$n пары (${hhmm(bell.first)}) ${on(day.date)} нет. Пары: " + slots.joinToString(", ") { "${it[0].time.take(5)} ${escape(it[0].subject)}" } + "."
+            return if (slot != null) "$n-я пара ${on(day.date)}:\n\n" + slot.joinToString("\n") { line(it) }
+            else "$n-й пары (${hhmm(bell.first)}) ${on(day.date)} нет. Пары: " + slots.joinToString(", ") { "${it[0].time.take(5)} ${escape(it[0].subject)}" } + "."
         }
 
         private fun fits(l: DayLesson) = (m.subject == null || l.subject == m.subject) && (m.type == null || l.type == m.type)
@@ -246,7 +246,7 @@ internal class Answers(
             if (near.isEmpty()) return Reply(none + "Ближайших занятий в расписании нет: $what.", base)
             return Reply(
                 (if (none.isEmpty()) "<b>${what.cap()}</b>\n\n" else "${none}Ближайшее занятие:\n\n") +
-                    near.joinToString("\n\n") { slot -> "${on(slot[0].date).cap()}\n" + slot.joinToString("\n") { line(it) } },
+                    near.flatten().groupBy { it.date }.entries.joinToString("\n\n") { (date, items) -> "${on(date).cap()}\n" + items.joinToString("\n") { line(it) } },
                 base.shown(near[0]).copy(date = null),
             )
         }

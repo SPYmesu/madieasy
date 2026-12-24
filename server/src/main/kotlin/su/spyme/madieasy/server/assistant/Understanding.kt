@@ -3,6 +3,7 @@ package su.spyme.madieasy.server.assistant
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
@@ -96,7 +97,7 @@ private val MONTHS = listOf("янв", "фев", "мар", "апр", "ма", "и�
 private val NUMERIC_DATE = Regex("""(?<!\d)(\d{1,2})[./](\d{1,2})(?:[./](\d{4}|\d{2}))?(?!\d)""")
 private val WORD_DATE = Regex("""(?<!\d)(\d{1,2})\s+(янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек)\p{L}*""")
 private val DAY_OF_MONTH = Regex("""(?<!\d)(\d{1,2})(?:\s*-?го|\s+числа)(?!\p{L})""")
-private val SHIFT = Regex("""через\s+(?:(\d{1,2}|две|два|три|четыре|пять)\s+)?(день|дня|дней|недел\p{L}*)""")
+private val SHIFT = Regex("""через\s+(?:(\d{1,2}|две|два|три|четыре|пять)\s+)?(день|дня|дней|недел\p{L}*|месяц\p{L}*)""")
 private val GROUP_LIKE = Regex("""\d[а-я]{1,3}[а-я]*\d*[а-я]?\d*""")
 private val NUMBER_WORDS = mapOf("два" to 2, "две" to 2, "три" to 3, "четыре" to 4, "пять" to 5)
 
@@ -166,7 +167,8 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         }
         SHIFT.find(rest)?.let { m ->
             val n = m.groupValues[1].let { NUMBER_WORDS[it] ?: it.toIntOrNull() ?: 1 }
-            shiftDays = if (m.groupValues[2].startsWith("недел")) n * 7 else n
+            val unit = m.groupValues[2]
+            shiftDays = if (unit.startsWith("недел")) n * 7 else if (unit.startsWith("месяц")) today.daysUntil(today.plus(n, DateTimeUnit.MONTH)) else n
             rest = rest.replaceRange(m.range, " ")
         }
         return rest
