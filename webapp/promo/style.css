@@ -205,7 +205,7 @@ body {
 .hero-note { display: flex; align-items: center; gap: 10px; margin-top: 20px; color: var(--text-secondary); }
 .hero-note svg, .hero-float.f1 svg { color: var(--md-secondary); }
 .hero .hero-open {
-    width: min(100%, 400px); padding: 16px 22px; border-radius: 14px;
+    width: min(100%, 490px); vertical-align: top; padding: 16px 22px; border-radius: 14px;
     background: #186dca; font-size: 1.1rem;
 }
 .hero-open svg:last-child { margin-left: auto; }
@@ -237,7 +237,7 @@ body {
 }
 .btn-secondary:hover { border-color: var(--accent-light); }
 
-.store-buttons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 18px; max-width: 490px; }
+.store-buttons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 12px; max-width: 490px; }
 
 .features-section { background: var(--bg-alt); padding-top: 36px; border-top: 1px solid var(--border); }
 .features-section .section-title { margin-bottom: 32px; letter-spacing: -.035em; }
@@ -1079,7 +1079,7 @@ body {
     .nav-logo { font-size: 1rem; gap: 5px; }
     .nav-right { gap: 7px; }
     .nav-cta { padding: 9px 12px; }
-    .store-buttons { gap: 6px; margin-top: 12px; }
+    .store-buttons { gap: 8px; margin-top: 8px; }
     .btn-store { padding: 12px 0; font-size: clamp(.72rem, 3.5vw, .95rem); gap: 5px; }
     .btn-store svg, .btn-white svg { width: 18px; height: 18px; }
     .cta-buttons { gap: 8px; }
