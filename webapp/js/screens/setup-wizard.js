@@ -8,6 +8,7 @@ import { isTabRoot } from '../tab-bar.js';
 import { ApiError, errorText } from '../api.js';
 import { t } from '../i18n.js';
 import { back, navigate } from '../router.js';
+import { appState } from '../main.js';
 import { store, CACHE_KEYS } from '../cache.js';
 import { syncNotifications } from '../notifications.js';
 import { icons } from '../icons.js';
@@ -30,7 +31,7 @@ const STUDY_FORMS = [
  * и «Изменить» в верхней панели.
  *
  * @param {object} o
- * @param {string} o.cacheKey     ключ кэша `{ selection, [field], cachedAt }`
+ * @param {string} o.cacheKey     ключ кэша `{ selection, [field], group, cachedAt }`
  * @param {string} o.field        поле с данными в кэше
  * @param {string} o.setupHref    роут мастера
  * @param {Function} o.fetch      запрос данных по выборке
@@ -142,7 +143,9 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
                 specialtyId: wiz.specialtyId,
             }, wiz.course);
             const data = await fetch(sel);
-            await store.setJson(cacheKey, { selection: sel, [field]: data, cachedAt: Date.now() });
+            await store.setJson(cacheKey, {
+                selection: sel, [field]: data, group: appState.selectedGroup.get()?.name, cachedAt: Date.now(),
+            });
             if (cacheKey === CACHE_KEYS.calendar) syncNotifications();
             back();
         } catch (e) {

@@ -30,7 +30,7 @@ export const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
 export async function tryAutoSetupCalendar(groupName, isCurrent) {
     const found = await findCalendar(groupName);
     if (!found || !isCurrent()) return false;
-    await store.setJson(CACHE_KEYS.calendar, { ...found, cachedAt: Date.now() });
+    await store.setJson(CACHE_KEYS.calendar, { ...found, group: groupName, cachedAt: Date.now() });
     return true;
 }
 

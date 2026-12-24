@@ -21,6 +21,10 @@ data class NotificationState(
     val calendar: CalendarSelection? = null,
 )
 
+/** Чьи пары и по какому графику: это приложение переносит само, без участия пользователя. */
+@Serializable
+data class NotificationTarget(val group: Group, val calendar: CalendarSelection?)
+
 /**
  * Настройки уведомлений в Postgres у единственного экземпляра с ботом.
  * Состояние пользователя — одна jsonb-строка; повторы отсекает первичный
@@ -99,6 +103,15 @@ open class NotificationStore(private val url: String, user: String, password: St
             st.setLong(2, userId)
             st.setInt(3, old.id)
             st.setString(4, old.name)
+            st.executeUpdate()
+        }
+    }
+
+    /** Меняет группу и график включённой подписки. Выключенную не создаёт и сами настройки не трогает. */
+    open fun updateTarget(userId: Long, target: NotificationTarget) = db { c ->
+        c.prepareStatement("UPDATE notification_users SET state = state || ?::jsonb, updated_at = now() WHERE tg_user_id = ?").use { st ->
+            st.setString(1, json.encodeToString(NotificationTarget.serializer(), target))
+            st.setLong(2, userId)
             st.executeUpdate()
         }
     }

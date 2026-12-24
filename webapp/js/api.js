@@ -103,6 +103,8 @@ export const api = {
     notifications: {
         get:    (initData)        => request('/api/notifications/me', { headers: { 'X-Telegram-Init-Data': initData } }),
         put:    (initData, state) => request('/api/notifications/me', { method: 'PUT', body: state, headers: { 'X-Telegram-Init-Data': initData } }),
+        // Только группа и график включённых уведомлений: выключенные не включает.
+        patch:  (initData, target) => request('/api/notifications/me', { method: 'PATCH', body: target, headers: { 'X-Telegram-Init-Data': initData } }),
     },
 
     // Indoor-навигация. Эндпоинты доступны только если на сервере подключён

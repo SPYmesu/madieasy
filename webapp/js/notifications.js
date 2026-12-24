@@ -30,18 +30,22 @@ export async function loadNotificationSettings() {
     }
 }
 
+/** Выбранная группа и её график. */
+async function target(group) {
+    const [cached, builtFor] = await Promise.all([CACHE_KEYS.calendar, AUTO_SETUP_GROUP_KEY]
+        .map(key => store.getJson(key, null).catch(() => null)));
+    return {
+        group: { id: group.id, name: group.linkName || group.name },
+        // Сразу после смены группы в кэше ещё график прежней: свой придёт с автонастройкой. Чей он,
+        // записано в нём самом, а в сохранённом прежними версиями – только в метке автонастройки.
+        calendar: ((cached?.group ?? builtFor) === group.name && cached?.selection) || null,
+    };
+}
+
 /** Сохраняет настройки для выбранной группы; оба выключателя выключены — сервер всё удаляет. */
 export async function saveNotificationSettings(settings) {
     const group = appState.selectedGroup.get();
-    if (!group) return;
-    const [cached, builtFor] = await Promise.all([CACHE_KEYS.calendar, AUTO_SETUP_GROUP_KEY]
-        .map(key => store.getJson(key, null).catch(() => null)));
-    await api.notifications.put(telegramInitData(), {
-        settings,
-        group: { id: group.id, name: group.linkName || group.name },
-        // Сразу после смены группы в кэше ещё график прежней: свой придёт с автонастройкой.
-        calendar: (builtFor === group.name && cached?.selection) || null,
-    });
+    if (group) await api.notifications.put(telegramInitData(), { settings, ...await target(group) });
 }
 
 let syncing = Promise.resolve();
@@ -50,11 +54,10 @@ let syncing = Promise.resolve();
 export function syncNotifications() {
     if (!telegramInitData()) return;
     syncing = syncing.then(async () => {
-        if (!appState.selectedGroup.get()) return;
-        try {
-            const current = await api.notifications.get(telegramInitData());
-            await saveNotificationSettings(current.settings);
-        } catch { /* не включены или сервер недоступен – синхронизировать нечего */ }
+        const group = appState.selectedGroup.get();
+        if (!group) return;
+        // Сервер недоступен – перенесёт следующий запуск.
+        try { await api.notifications.patch(telegramInitData(), await target(group)); } catch { /* см. выше */ }
     });
 }
 
