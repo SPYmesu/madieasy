@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -175,6 +176,10 @@ class CacheServiceTest {
         assertEquals(listOf("старое"), restored.getOrLoad<List<String>>("old", 1.hours, serializer()) {
             throw MadiNetworkException(RuntimeException("таймаут"))
         })
+        // И то, что свежее так и не пришло, перезапуск помнит.
+        restored.save(file)
+        val again = CacheService(SimpleMeterRegistry()) { time.get() }.apply { load(file) }
+        assertTrue(again.getCached<List<String>>("old", 1.hours, serializer()) { listOf("не зовётся") }.failed)
     }
 
     @Test

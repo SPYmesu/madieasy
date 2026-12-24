@@ -356,6 +356,8 @@ class AssistantTest : AssistantFixture() {
             "напиши [имя] на [почта] или [номер], [ссылка] зачётка [номер], 2бАС1 16.10.2026",
             scrub("напиши @ivan_1 на ivan.p@mail.ru или +7 (916) 123-45-67, https://vk.com/id1 зачётка 123456, 2бАС1 16.10.2026"),
         )
+        // Обрезка посреди адреса не должна оставить его начало.
+        assertFalse("ivan" in scrub("а".repeat(290) + " ivan.petrov@mail.ru"))
     }
 
     @Test

@@ -90,7 +90,7 @@ class CacheService(
     }
 
     @Serializable
-    private class Saved(val expiresAt: Long, val value: JsonElement, val empty: EmptySpan? = null, val loadedAt: Long? = null)
+    private class Saved(val expiresAt: Long, val value: JsonElement, val empty: EmptySpan? = null, val loadedAt: Long? = null, val failed: Boolean = false)
 
     private val log = LoggerFactory.getLogger(CacheService::class.java)
 
@@ -302,7 +302,7 @@ class CacheService(
             val value = e.json ?: (e.serializer as KSerializer<Any>?)?.let { s ->
                 runCatching { json.encodeToJsonElement(s, e.value!!) }.getOrNull()
             }
-            value?.let { key to Saved(e.expiresAtMillis, it, e.empty, e.loadedAt) }
+            value?.let { key to Saved(e.expiresAtMillis, it, e.empty, e.loadedAt, e.failed) }
         }.toMap()
         runCatching {
             val tmp = File(file.path + ".tmp")
@@ -316,7 +316,8 @@ class CacheService(
         runCatching { json.decodeFromString<Map<String, Saved>>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
             .onSuccess { saved ->
                 synchronized(store) {
-                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.loadedAt, s.value) }
+                    // В прежних файлах времени загрузки нет: оно не позже срока годности, для пометки «сохранено» этого хватит.
+                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.loadedAt ?: s.expiresAt, s.value, s.failed) }
                 }
                 log.info("Кэш: поднял ${saved.size} записей из $file")
             }

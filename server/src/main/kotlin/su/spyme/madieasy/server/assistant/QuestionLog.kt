@@ -46,4 +46,4 @@ private val PRIVATE = listOf(
 
 /** Вопрос без того, по чему можно узнать человека. */
 internal fun scrub(text: String): String =
-    PRIVATE.fold(text.trim().take(300)) { s, (regex, stub) -> regex.replace(s, stub) }.replace(Regex("\\s+"), " ")
+    PRIVATE.fold(text.trim()) { s, (regex, stub) -> regex.replace(s, stub) }.replace(Regex("\\s+"), " ").take(300)
