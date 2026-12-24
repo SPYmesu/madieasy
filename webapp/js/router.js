@@ -196,6 +196,9 @@ let currentEl = null;
 // остаётся тот, чей рендер завершился позже, а не тот, куда ушёл роут.
 let renderSeq = 0;
 
+/** Номер показа: меняется с любым переходом, даже на тот же адрес. По нему экран узнаёт, что из него ушли. */
+export const currentVisit = () => renderSeq;
+
 async function renderCurrent() {
     const seq = ++renderSeq;
     const route = parseHash();

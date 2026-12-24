@@ -7,7 +7,7 @@ import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '.
 import { isTabRoot } from '../tab-bar.js';
 import { ApiError, errorText } from '../api.js';
 import { t } from '../i18n.js';
-import { back, navigate } from '../router.js';
+import { back, navigate, currentVisit } from '../router.js';
 import { appState } from '../main.js';
 import { store, CACHE_KEYS } from '../cache.js';
 import { syncNotifications } from '../notifications.js';
@@ -70,8 +70,12 @@ export async function renderSelectionScreen({ cacheKey, field, setupHref, fetch,
         refreshBtn.disabled = true;
         try {
             const data = await fetch(cached.selection);
-            cached = { ...cached, [field]: data, cachedAt: Date.now() };
-            await store.setJson(cacheKey, cached);
+            const now = await store.getJson(cacheKey, null);
+            // Пока грузилось, мастер или автонастройка записали другую выборку – прежней её не затираем.
+            if (JSON.stringify(now?.selection) === JSON.stringify(cached.selection)) {
+                cached = { ...cached, [field]: data, cachedAt: Date.now() };
+                await store.setJson(cacheKey, cached);
+            } else cached = now;
         } catch { /* не вышло — оставляем прежние данные */ }
         refreshing = false;
         refreshBtn.disabled = false;
@@ -86,6 +90,9 @@ export async function renderSelectionScreen({ cacheKey, field, setupHref, fetch,
         children: [body],
     });
 }
+
+/** Номер последнего «Применить» по ключу кэша: ответ более раннего новый выбор не затирает. */
+const applySeq = new Map();
 
 /**
  * Мастер выборки. Курс у графика — номер, у плана — пара «курс/семестр»,
@@ -106,6 +113,7 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
         applying: false,
     };
     const body = el('div');
+    const visit = currentVisit();
 
     const canApply = () => wiz.levelId != null && wiz.yearId != null && wiz.formId != null &&
                            wiz.specialtyId != null && wiz.course != null;
@@ -135,7 +143,8 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
     async function apply() {
         if (!canApply()) return;
         wiz.applying = true; wiz.error = null; render();
-        const here = location.hash;
+        const seq = (applySeq.get(cacheKey) || 0) + 1;
+        applySeq.set(cacheKey, seq);
         try {
             const sel = selection({
                 levelId: wiz.levelId,
@@ -147,12 +156,12 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
             const group = groupName();
             const data = await fetch(sel);
             // Пока грузилось, группу сменили: график прежней лёг бы под именем новой.
-            if (groupName() !== group) return;
+            if (groupName() !== group || applySeq.get(cacheKey) !== seq) return;
             const saved = await store.setJson(cacheKey, { selection: sel, [field]: data, group, cachedAt: Date.now() });
             if (!saved) throw new Error(t('loadingError'));
             if (cacheKey === CACHE_KEYS.calendar) syncNotifications();
-            // Из мастера уже ушли – «назад» снял бы следующий экран. Адрес меняется сразу, body уходит после анимации.
-            if (body.isConnected && location.hash === here) back();
+            // Из мастера уже ушли – «назад» снял бы другой экран, в том числе заново открытый мастер.
+            if (currentVisit() === visit) back();
         } catch (e) {
             wiz.error = (e instanceof ApiError && e.status === 404)
                 ? t('noDataForSelection')
