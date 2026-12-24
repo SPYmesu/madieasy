@@ -97,6 +97,9 @@ class ScheduleViewModelTest {
         )
     }
 
+    // Ответы сети приходят в других потоках. isReady ставится последним: дальше модель работает только в потоке теста.
+    private suspend fun ScheduleViewModel.awaitLoaded() = withTimeout(10_000) { isReady.first { it } }
+
     // Недогруженное не должно проснуться после resetMain.
     private suspend fun ScheduleViewModel.stop() = viewModelScope.coroutineContext.job.cancelAndJoin()
 
@@ -134,7 +137,7 @@ class ScheduleViewModelTest {
             pins.pinLesson(LessonPin(100000, 1, "09:00", "Z9", "g:5"))
 
             val viewModel = viewOf(other, store, client, schedules)
-            withTimeout(10_000) { viewModel.error.first { it != null } }
+            viewModel.awaitLoaded()
 
             assertEquals(confirmed, viewModel.ownerConfirmed.value)
             assertEquals(if (confirmed) 1 else 0, viewModel.lessonPins.value.size)
@@ -152,8 +155,8 @@ class ScheduleViewModelTest {
         val schedules = ScheduleRepository(MadiApi(client), store)
         schedules.saveSelectedGroup(own)
         val viewModel = viewOf(other, store, client, schedules)
+        viewModel.awaitLoaded()
         withTimeout(10_000) {
-            viewModel.isLoading.first { !it }
             store.updateData { prefs ->
                 prefs.toMutablePreferences().apply {
                     this[stringPreferencesKey("cached_groups")] = """[{"id":1,"name":"1бАБ1"},{"id":7,"name":"2бВВ2"}]"""
