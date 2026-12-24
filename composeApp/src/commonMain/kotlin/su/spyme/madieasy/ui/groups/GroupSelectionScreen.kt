@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import su.spyme.madieasy.data.model.GroupChoice
 import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.repository.FavoriteTeacherRepository
 import su.spyme.madieasy.analytics.TrackScreenView
@@ -37,6 +36,7 @@ fun GroupSelectionScreen(
     TrackScreenView("GroupSelection")
     val role by viewModel.role.collectAsState()
     val groups by viewModel.filteredGroups.collectAsState()
+    val favorites by viewModel.favorites.collectAsState()
     val teachers by viewModel.filteredTeachers.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -100,24 +100,20 @@ fun GroupSelectionScreen(
                         Button(onClick = viewModel::retry) { Text(s.retry) }
                     }
                 }
-                role == SubjectRole.STUDENT -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    if (groups.isEmpty()) item { EmptyListHint(s.nothingFound) }
-                    items(groups, key = { it.name }) { group ->
-                        SubjectItem(
-                            title = group.name,
-                            subtitle = if (group.isExtramural) s.educationExtramural else null,
-                        ) {
-                            track("group_selected", screen = "GroupSelection",
-                                extra = extraOf("groupName" to group.name,
-                                    "extramural" to group.isExtramural))
-                            viewModel.selectGroup(group)
-                            onSubjectSelected()
-                        }
-                    }
-                }
+                role == SubjectRole.STUDENT -> GroupList(
+                    groups = groups,
+                    favorites = favorites,
+                    query = searchQuery,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onSelect = { group ->
+                        track("group_selected", screen = "GroupSelection",
+                            extra = extraOf("groupName" to group.name,
+                                "extramural" to group.isExtramural))
+                        viewModel.selectGroup(group)
+                        onSubjectSelected()
+                    },
+                    emptyText = s.nothingFound,
+                )
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
@@ -125,7 +121,7 @@ fun GroupSelectionScreen(
                     if (teachers.isEmpty()) item { EmptyListHint(s.nothingFound) }
                     // Имя не уникально: у однофамильцев с теми же инициалами оно одно.
                     items(teachers, key = { FavoriteTeacherRepository.favKey(it) }) { teacher ->
-                        SubjectItem(title = teacher.displayName, subtitle = null) {
+                        TeacherItem(teacher.displayName) {
                             track("teacher_selected", screen = "GroupSelection",
                                 extra = extraOf("teacher" to teacher.displayName))
                             viewModel.selectTeacher(teacher)
@@ -139,18 +135,11 @@ fun GroupSelectionScreen(
 }
 
 @Composable
-private fun SubjectItem(title: String, subtitle: String?, onClick: () -> Unit) {
+private fun TeacherItem(name: String, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick)
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+        Text(name, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
     }
 }
 

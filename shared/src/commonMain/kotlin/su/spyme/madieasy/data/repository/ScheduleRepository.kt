@@ -147,6 +147,9 @@ class ScheduleRepository(
         }
     }
 
+    /** Когда список групп получен от МАДИ: новое значение – список обновился. */
+    val groupsUpdatedAtFlow: Flow<Long?> = dataStore.data.map { it[CACHED_GROUPS_AT] }.distinctUntilChanged()
+
     private suspend fun groupsCacheAgeMillis(): Long =
         nowMillis() - (dataStore.data.first()[CACHED_GROUPS_AT] ?: 0L)
 
@@ -220,7 +223,7 @@ class ScheduleRepository(
     }
 
     /** Id группы [own] сверен: она есть в свежем списке МАДИ. */
-    private suspend fun isChecked(own: Group): Boolean =
+    suspend fun isChecked(own: Group): Boolean =
         groupsCacheAgeMillis() < GROUPS_TTL_MILLIS && own in getCachedGroups().orEmpty()
 
     /**
@@ -281,15 +284,9 @@ class ScheduleRepository(
             reserve.madiOrReserve({ exams(g.id, g.name) }) { ExamScheduleParser.parse(api.getExamScheduleHtml(g.id)) }
         } ?: throw EmptyScheduleException()
         val id = requested.id
-        // «Нет данных» приходит и на заглушку техработ, и когда группы нет в списке резервного сервера.
-        // Пока впереди известные экзамены или день их публикации, ему не верим. Зеркало keepsKnownExams в webapp.
         if (state is ExamScheduleState.NoData) {
-            val upcoming = when (val known = getCachedExamSchedule()?.takeIf { it.isOf(group) }?.state) {
-                is ExamScheduleState.Ready -> known.exams.any { it.date >= madiToday() }
-                is ExamScheduleState.NotYet -> known.availableFrom >= madiToday()
-                else -> false
-            }
-            if (upcoming) throw EmptyScheduleException()
+            val known = getCachedExamSchedule()?.takeIf { it.isOf(group) }?.state
+            if (known?.hasUpcoming(madiToday()) == true) throw EmptyScheduleException()
         }
         val cached = CachedExamSchedule(
             groupId = id,

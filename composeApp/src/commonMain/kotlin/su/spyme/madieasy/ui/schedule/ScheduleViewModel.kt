@@ -7,15 +7,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -34,6 +40,7 @@ import su.spyme.madieasy.data.notification.NotificationPlanner
 import su.spyme.madieasy.refreshWidget
 import su.spyme.madieasy.data.repository.CalendarRepository
 import su.spyme.madieasy.data.repository.CurriculumRepository
+import su.spyme.madieasy.data.repository.EmptyScheduleException
 import su.spyme.madieasy.data.repository.NoteRepository
 import su.spyme.madieasy.data.repository.PinRepository
 import su.spyme.madieasy.data.repository.ScheduleRepository
@@ -53,6 +60,11 @@ private data class Inputs(
     val group: Group?,
 )
 
+/**
+ * [viewed] – группа, открытая на время из сравнения: экран показывает её вместо выбранной, но без
+ * побочных эффектов выбора – напоминаний, автонастройки графика и плана, подсказки о смене курса.
+ * Кэш расписания и экзаменов репозиторий и так пишет только для выбранной группы.
+ */
 @OptIn(FlowPreview::class)
 class ScheduleViewModel(
     private val repository: ScheduleRepository,
@@ -62,7 +74,8 @@ class ScheduleViewModel(
     private val pinRepository: PinRepository,
     private val noteRepository: NoteRepository,
     private val zaochRepository: ZaochRepository,
-    private val teacherRepository: TeacherRepository
+    private val teacherRepository: TeacherRepository,
+    private val viewed: Group? = null,
 ) : ViewModel() {
 
     private val _schedule = MutableStateFlow<WeekSchedule?>(null)
@@ -130,12 +143,12 @@ class ScheduleViewModel(
             date = if (everyWeek) "" else date.toString(),
         )
         val screen = _selectedSubject.value
-        viewModelScope.launch { noteRepository.saveNote(note, replacing, screen) }
+        write(replacing?.owner ?: note.owner) { noteRepository.saveNote(note, replacing, screen) }
     }
 
     fun deleteNote(note: LessonNote) {
         val screen = _selectedSubject.value
-        viewModelScope.launch { noteRepository.deleteNote(note, screen) }
+        write(note.owner) { noteRepository.deleteNote(note, screen) }
     }
 
     /** Свои события всех расписаний; страница берёт события своего владельца через [eventsFor]. */
@@ -156,15 +169,53 @@ class ScheduleViewModel(
             room = room.trim(),
         )
         val screen = _selectedSubject.value
-        viewModelScope.launch { noteRepository.saveEvent(event, screen) }
+        write(event.owner) { noteRepository.saveEvent(event, screen) }
     }
 
     fun deleteEvent(event: DayEvent) {
-        viewModelScope.launch { noteRepository.deleteEvent(event) }
+        write(event.owner) { noteRepository.deleteEvent(event) }
     }
 
-    val lessonPins: StateFlow<List<LessonPin>> = combine(pinRepository.pinsFlow, _selectedSubject) { pins, subject ->
-        pins.ownedBy(subject?.noteOwner.orEmpty())
+    // Заметки, события и пины записаны под id группы. В просмотре открываем их, только если id сверен со
+    // свежим списком МАДИ: прежний id мог достаться другой группе, и на экране оказались бы её записи.
+    private val _ownerConfirmed = MutableStateFlow(viewed == null)
+    val ownerConfirmed: StateFlow<Boolean> = _ownerConfirmed
+
+    // Последняя сверка – по последнему снимку: без замка запоздавшая прежняя легла бы поверх.
+    private val ownerMutex = Mutex()
+
+    /** Сверка при смене субъекта, выбора и списка групп, после загрузки и перед записью. */
+    private suspend fun confirmOwner() = ownerMutex.withLock {
+        val shown = _selectedSubject.value as? ScheduleSubject.FullTimeGroup
+        if (viewed == null || shown == null) return@withLock
+        val selected = repository.getSelectedGroup()
+        val group = selected?.takeIf { it.name == shown.name }
+            ?: repository.getCachedGroups()?.firstOrNull { it.name == shown.name }?.takeIf { repository.isChecked(it) }
+            ?: Group(shown.id, shown.name)
+        // Под этим id выбрана группа с другим именем – записи под ним её, какой бы свежий ни был список.
+        // Сверенный id остаётся сверенным, пока список не скажет другого: иначе по одному лишь сроку давности
+        // списка запись отклонилась бы, а набранный текст пропал.
+        val confirmed = if (selected?.id == group.id) selected.name == group.name
+        else repository.isChecked(group) ||
+            (_ownerConfirmed.value && group.id == shown.id && group in repository.getCachedGroups().orEmpty())
+        if (group.id != shown.id) {
+            _ownerConfirmed.value = false
+            _selectedSubject.value = ScheduleSubject.FullTimeGroup(group.id, group.name)
+            if (_selectedGroup.value != null) _selectedGroup.value = group
+        }
+        _ownerConfirmed.value = confirmed
+    }
+
+    /** В просмотре id сверяем и перед записью: пока диалог был открыт, список групп мог обновиться. */
+    private fun write(owner: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            confirmOwner()
+            if (viewed == null || (_ownerConfirmed.value && owner == noteOwner)) block()
+        }
+    }
+
+    val lessonPins: StateFlow<List<LessonPin>> = combine(pinRepository.pinsFlow, _selectedSubject, _ownerConfirmed) { pins, subject, confirmed ->
+        if (confirmed) pins.ownedBy(subject?.noteOwner.orEmpty()) else emptyList()
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -173,24 +224,52 @@ class ScheduleViewModel(
 
     fun pinLesson(pin: LessonPin) {
         val screen = _selectedSubject.value
-        viewModelScope.launch { pinRepository.pinLesson(pin.copy(owner = screen?.noteOwner.orEmpty()), screen) }
+        val owner = noteOwner
+        write(owner) { pinRepository.pinLesson(pin.copy(owner = owner), screen) }
     }
 
     fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) {
         val screen = _selectedSubject.value
-        viewModelScope.launch {
-            pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, screen?.noteOwner.orEmpty(), screen)
-        }
+        val owner = noteOwner
+        write(owner) { pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, owner, screen) }
     }
 
+    private val calendarAttempt = MutableStateFlow(0)
+
     val academicCalendar: StateFlow<AcademicCalendar?> =
-        calendarRepository.cachedCalendarFlow
-            .map { it?.calendar }
+        (if (viewed == null) calendarRepository.cachedCalendarFlow.map { it?.calendar } else viewedCalendar(viewed))
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
                 initialValue = null
             )
+
+    // Сохранённый график – своей группы, его смену видно сразу. Иначе ищем по имени. Не нашли –
+    // «Обновить» ищет снова: без графика в сессию и каникулы показались бы обычные пары.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun viewedCalendar(group: Group): Flow<AcademicCalendar?> = calendarRepository.cachedCalendarFlow
+        // По метке автонастройки, а не по выбору: сразу после смены группы в кэше ещё график прежней.
+        .map { saved -> saved?.calendar?.takeIf { settingsRepository.getAutoSetupGroup() == group.name } }
+        .distinctUntilChanged()
+        .transformLatest { saved ->
+            if (saved != null) emit(saved)
+            else emitAll(
+                calendarAttempt
+                    .map { runCatching { calendarRepository.findCalendar(group.name) }.getOrNull() }
+                    .transformWhile { emit(it); it == null }
+            )
+        }
+
+    // Группа просмотра под нынешним id: по нему записаны её заметки и пины, а прежний МАДИ мог отдать другой.
+    private fun viewedSubject(group: Group): Flow<ScheduleSubject> = repository.selectedSubjectFlow()
+        .map { selected -> (selected as? ScheduleSubject.FullTimeGroup)?.takeIf { it.name == group.name } }
+        .distinctUntilChanged()
+        .map { own ->
+            own ?: ScheduleSubject.FullTimeGroup(
+                runCatching { repository.getGroups() }.getOrNull()?.firstOrNull { it.name == group.name }?.id ?: group.id,
+                group.name,
+            )
+        }
 
     private val _allGroups = MutableStateFlow<List<Group>>(emptyList())
 
@@ -200,6 +279,7 @@ class ScheduleViewModel(
         _allGroups,
         settingsRepository.yearTransitionSeenFlow
     ) { group, cal, groups, seen ->
+        if (viewed != null) return@combine null
         val today = madiToday()
         YearTransitionDetector.detect(
             today = today,
@@ -213,61 +293,6 @@ class ScheduleViewModel(
         started = SharingStarted.Eagerly,
         initialValue = null
     )
-
-    init {
-        // Перепланируем уведомления, если поменялись настройки или
-        // расписание — чтобы пользователю не приходили старые/чужие.
-        // Календарь недель и учебный график тоже: по ним считается тип недели
-        // каждого дня и пропускаются праздники.
-        viewModelScope.launch {
-            combine(
-                settingsRepository.notificationSettingsFlow,
-                _schedule,
-                combine(_weekType, _weekCalendar, academicCalendar, ::Triple),
-                _selectedGroup
-            ) { notifSettings, sched, (wt, weekCal, calendar), group ->
-                Inputs(sched, wt, weekCal, calendar, notifSettings, group)
-            }
-                // На старте входы приходят по одному (кэш, тип недели, календарь,
-                // сеть), и каждый раз снимались и ставились до сотни будильников —
-                // до сотни binder-вызовов на главном потоке. Ждём, пока уляжется,
-                // и планируем в фоне.
-                .debounce(RESCHEDULE_DEBOUNCE_MS)
-                .collect { i ->
-                    // Сбой планирования (кривое время пары, отказ AlarmManager) не должен
-                    // ронять приложение: исключение из collect в viewModelScope — это краш.
-                    withContext(Dispatchers.Default) {
-                        runCatching { NotificationPlanner.reschedule(i.schedule, i.weekType, i.weekCalendar, i.calendar, i.settings, i.group) }
-                    }
-                }
-        }
-
-        viewModelScope.launch {
-            // Достаём из кэша тип недели и календарь.
-            setWeekType(repository.getCachedWeekTypeFor(madiToday()))
-            _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
-            // Latest: новый выбор не ждёт, пока догрузится прежний. Так же приходит и новый id той же
-            // группы, найденный посреди её загрузки.
-            repository.selectedSubjectFlow().collectLatest { subject ->
-                // Обновление прежнего субъекта не должно записать его пары поверх нового.
-                if (refreshJob?.isActive == true) {
-                    refreshJob?.cancel()
-                    _isLoading.value = false
-                }
-                // Весь переход под замком: «Обновить» посреди него взяло бы прежнюю группу.
-                loadMutex.withLock {
-                    _selectedSubject.value = subject
-                    // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
-                    if (subject != null) {
-                        noteRepository.claimLegacyNotes(subject.noteOwner)
-                        pinRepository.claimLegacyPins(subject.noteOwner)
-                    }
-                    loadSubject(subject)
-                }
-                _isReady.value = true
-            }
-        }
-    }
 
     // Загружает данные под выбранный субъект. Очная группа идёт прежним
     // путём (кэш/сеть недельной сетки); заочная группа и преподаватель —
@@ -309,8 +334,10 @@ class ScheduleViewModel(
         }
     }
 
-    // Когда загружены пары заочной группы или преподавателя на экране.
+    // Когда загружены пары заочной группы, преподавателя или группы просмотра на экране.
     private var subjectLoadedAt: Long? = null
+    // Экзамены группы просмотра: сохранённых у неё нет, при сбое держим показанные.
+    private var examsLoadedAt: Long? = null
 
     private fun subjectLoaded() {
         subjectLoadedAt = Clock.System.now().toEpochMilliseconds()
@@ -419,6 +446,7 @@ class ScheduleViewModel(
         // Экзамены только этой группы: кэш один на всех, а в _examState могла остаться прежняя.
         val cachedExams = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
         _examState.value = cachedExams?.state
+        examsLoadedAt = null
         val cached = repository.getCachedSchedule()
         // Пустое расписание за кэш не считаем: обычно оно осталось от
         // мёртвого id группы (МАДИ на такой отдаёт пустую таблицу), и без
@@ -433,6 +461,7 @@ class ScheduleViewModel(
             if (cachedExams?.groupId != group.id) {
                 try {
                     _examState.value = repository.refreshExamSchedule(group)
+                    examsLoadedAt = Clock.System.now().toEpochMilliseconds()
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     // На экране остались прежние экзамены.
@@ -475,7 +504,7 @@ class ScheduleViewModel(
      * реально ли МАДИ нам отдаёт что-то осмысленное.
      */
     private fun ensureAutoSetup(groupName: String) {
-        if (autoSetupAttemptedForGroup == groupName) return
+        if (viewed != null || autoSetupAttemptedForGroup == groupName) return
         autoSetupAttemptedForGroup = groupName
         // Поздний ответ для прежней группы лёг бы поверх плана и графика новой.
         autoSetupJob?.cancel()
@@ -569,6 +598,7 @@ class ScheduleViewModel(
         refreshJob?.cancel()
         // До замка: пока первая загрузка держит его, кнопка иначе выглядела бы мёртвой.
         _isLoading.value = true
+        calendarAttempt.value++
         refreshJob = viewModelScope.launch {
             // После первой загрузки субъекта, а не параллельно: её поздний ответ иначе
             // лёг бы поверх обновлённых данных. Субъект читаем уже под замком – загрузка
@@ -578,7 +608,10 @@ class ScheduleViewModel(
                 val subject = _selectedSubject.value
                 val group = _selectedGroup.value
                 when {
-                    group != null -> refreshFromNetwork(group, autoSetupCalendar = false)
+                    group != null -> {
+                        refreshFromNetwork(group, autoSetupCalendar = false)
+                        confirmOwner()
+                    }
                     subject is ScheduleSubject.ExtramuralGroup ->
                         loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name, fresh = true)
                     subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject, fresh = true)
@@ -612,7 +645,11 @@ class ScheduleViewModel(
 
         var scheduleError: Exception? = null
         try {
-            _schedule.value = repository.refreshSchedule(group)
+            val fresh = repository.refreshSchedule(group)
+            // Пустой ответ – заглушка МАДИ. Свою группу от неё бережёт репозиторий, группу просмотра – здесь.
+            if (viewed != null && fresh.days.isEmpty() && _schedule.value?.days?.isNotEmpty() == true) throw EmptyScheduleException()
+            _schedule.value = fresh
+            if (viewed != null) subjectLoaded()
             _staleSince.value = null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -621,14 +658,19 @@ class ScheduleViewModel(
 
         var examsSince: Long? = null
         try {
-            _examState.value = repository.refreshExamSchedule(group)
+            val exams = repository.refreshExamSchedule(group)
+            // Своим экзаменам ложное «нет данных» не даёт стереть репозиторий, группе просмотра – здесь.
+            if (viewed != null && exams is ExamScheduleState.NoData && _examState.value?.hasUpcoming(madiToday()) == true) throw EmptyScheduleException()
+            _examState.value = exams
+            examsLoadedAt = Clock.System.now().toEpochMilliseconds()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             // Сразу после смены группы в _examState ещё сессия прежней.
             val cached = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
-            _examState.value = cached?.state
+            // В просмотре на экране уже кэш или загруженное после него: в общий кэш просмотр не пишет.
+            if (viewed == null) _examState.value = cached?.state
             // Прежние экзамены на экране – предупреждаем, даже если сами пары свежие.
-            if ((cached?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) examsSince = cached.cachedAt
+            if ((_examState.value as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) examsSince = examsLoadedAt.takeIf { viewed != null } ?: cached?.cachedAt
             examsSince?.let { _staleSince.value = it }
         }
 
@@ -636,10 +678,14 @@ class ScheduleViewModel(
             // Кэш один на всех: после смены группы без сети в нём пары прежней,
             // и экран показал бы их под новым именем, а напоминания ушли бы по ним.
             val cached = repository.getCachedSchedule()?.takeIf { it.isOf(group) }
-            if (cached != null) {
+            val shown = viewed != null && _schedule.value?.days?.isNotEmpty() == true
+            if (cached != null && !(shown && subjectLoadedAt != null)) {
                 _schedule.value = cached.schedule
                 // Экзамены на экране бывают старше пар: плашка – по самому старому, как в webapp.
                 _staleSince.value = minOf(cached.cachedAt, examsSince ?: Long.MAX_VALUE)
+            } else if (shown) {
+                // Группа просмотра не меняется: показанное – её, оставляем с плашкой.
+                _staleSince.value = minOf(subjectLoadedAt ?: Clock.System.now().toEpochMilliseconds(), examsSince ?: Long.MAX_VALUE)
             } else {
                 _schedule.value = null
                 _error.value = scheduleError.message
@@ -691,6 +737,72 @@ class ScheduleViewModel(
         }
         viewModelScope.launch {
             settingsRepository.markYearTransitionSeen(year)
+        }
+    }
+
+    // В самом конце: корутина бывает доходит до загрузки, не уступив управления, а поля ниже по
+    // классу (loadMutex, refreshJob) к этому моменту ещё не созданы.
+    init {
+        // Перепланируем уведомления, если поменялись настройки или
+        // расписание — чтобы пользователю не приходили старые/чужие.
+        // Календарь недель и учебный график тоже: по ним считается тип недели
+        // каждого дня и пропускаются праздники.
+        if (viewed == null) viewModelScope.launch {
+            combine(
+                settingsRepository.notificationSettingsFlow,
+                _schedule,
+                combine(_weekType, _weekCalendar, academicCalendar, ::Triple),
+                _selectedGroup
+            ) { notifSettings, sched, (wt, weekCal, calendar), group ->
+                Inputs(sched, wt, weekCal, calendar, notifSettings, group)
+            }
+                // На старте входы приходят по одному (кэш, тип недели, календарь,
+                // сеть), и каждый раз снимались и ставились до сотни будильников —
+                // до сотни binder-вызовов на главном потоке. Ждём, пока уляжется,
+                // и планируем в фоне.
+                .debounce(RESCHEDULE_DEBOUNCE_MS)
+                .collect { i ->
+                    // Сбой планирования (кривое время пары, отказ AlarmManager) не должен
+                    // ронять приложение: исключение из collect в viewModelScope — это краш.
+                    withContext(Dispatchers.Default) {
+                        runCatching { NotificationPlanner.reschedule(i.schedule, i.weekType, i.weekCalendar, i.calendar, i.settings, i.group) }
+                    }
+                }
+        }
+
+        // Своя группа или список МАДИ сменились, пока просмотр открыт, – id мог перейти к другой группе.
+        if (viewed != null) viewModelScope.launch {
+            combine(repository.selectedSubjectFlow(), repository.groupsUpdatedAtFlow) { _, _ -> }.collect { confirmOwner() }
+        }
+
+        viewModelScope.launch {
+            // Достаём из кэша тип недели и календарь.
+            setWeekType(repository.getCachedWeekTypeFor(madiToday()))
+            _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
+            // Latest: новый выбор не ждёт, пока догрузится прежний. Так же приходит и новый id той же
+            // группы, найденный посреди её загрузки.
+            val subjects = if (viewed == null) repository.selectedSubjectFlow() else viewedSubject(viewed)
+            subjects.collectLatest { subject ->
+                // Обновление прежнего субъекта не должно записать его пары поверх нового.
+                if (refreshJob?.isActive == true) {
+                    refreshJob?.cancel()
+                    _isLoading.value = false
+                }
+                // Весь переход под замком: «Обновить» посреди него взяло бы прежнюю группу.
+                loadMutex.withLock {
+                    if (viewed != null) _ownerConfirmed.value = false
+                    _selectedSubject.value = subject
+                    confirmOwner()
+                    // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
+                    if (subject != null && viewed == null) {
+                        noteRepository.claimLegacyNotes(subject.noteOwner)
+                        pinRepository.claimLegacyPins(subject.noteOwner)
+                    }
+                    loadSubject(subject)
+                    confirmOwner()
+                }
+                _isReady.value = true
+            }
         }
     }
 }

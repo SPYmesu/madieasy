@@ -2,7 +2,7 @@ import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '.
 import { api, ApiError, errorText } from '../api.js';
 import { t, currentStrings, formatDuration } from '../i18n.js';
 import { appState } from '../main.js';
-import { navigate, parseHash } from '../router.js';
+import { navigate, parseHash, back } from '../router.js';
 import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
     currentMinutes, weekTypeForDate, cachedWeekType, findDaySchedule, shouldShowLesson,
@@ -47,7 +47,32 @@ const isRtl = () => document.documentElement.dir === 'rtl';
 const WEEK_SWIPE_PX = 48;
 
 
-export async function renderSchedule() {
+export const renderSchedule = () => renderScheduleOf(null);
+
+/**
+ * Расписание группы из сравнения, открытое на время: своей группы не меняет. После перезагрузки
+ * страницы стек вкладки вернул бы его снова – тогда показываем своё расписание. Имя и id из адреса
+ * принимаем только у групп, открытых из сравнения: по имени записаны личные заметки.
+ */
+export async function renderGroupView({ id, name }) {
+    if (!openedViews.has(viewKey(id, name))) {
+        navigate('#/schedule', { replace: true });
+        return el('div');
+    }
+    // Своя группа – с её кэшем и графиком: они есть и без сети.
+    const own = appState.selectedSubject.get();
+    return renderScheduleOf(own?.kind === 'group' && own.name === name ? own : { kind: 'group', id: Number(id), name, view: true });
+}
+
+const openedViews = new Set();
+const viewKey = (id, name) => `${id} ${name}`;
+export function openGroupView(group) {
+    openedViews.add(viewKey(group.id, group.name));
+    navigate('#/settings/compare/group?' + new URLSearchParams({ id: group.id, name: group.name }));
+}
+
+/** `viewed` – группа временного просмотра из сравнения; у неё в шапке стрелка и подпись. */
+async function renderScheduleOf(viewed) {
     // Меняется в тикере после полуночи — экран может висеть открытым сутками.
     let today = todayLocal();
     // Экран снят роутером: запоздавшие ответы loadAll больше ничего не пишут.
@@ -74,7 +99,7 @@ export async function renderSchedule() {
         teacherExams: [],
     };
 
-    const subject = appState.viewSubject.get() ?? appState.selectedSubject.get();
+    const subject = viewed ?? appState.viewSubject.get() ?? appState.selectedSubject.get();
     if (!subject) {
         navigate('#/groups');
         return el('div');
@@ -257,7 +282,8 @@ export async function renderSchedule() {
                 ),
             );
         }
-        if (isGroup && !viewOnly && !state.academicCalendar) {
+        // График настраивают только на своём экране расписания, не в просмотре из сравнения.
+        if (isGroup && !viewOnly && !viewed && !state.academicCalendar) {
             bannerHostEl.appendChild(
                 el('div.banner.banner-info.clickable', {
                     onClick: () => navigate('#/settings/calendar/setup'),
@@ -311,7 +337,7 @@ export async function renderSchedule() {
     }
 
     function recomputeYearTransition() {
-        if (viewOnly) return;
+        if (viewOnly || viewed) return;
         state.yearTransitionPrompt = detectYearTransition({
             today,
             currentGroup: selectedGroup,
@@ -891,9 +917,8 @@ export async function renderSchedule() {
         if (nonGroup || !weekTypeTextEl) return;
         const s = currentStrings();
         const wt = weekTypeForDate(today, pivot, state.weekType, state.weekCalendar);
-        weekTypeTextEl.textContent =
-            wt === 'NUMERATOR' ? s.numerator :
-            wt === 'DENOMINATOR' ? s.denominator : '';
+        const week = wt === 'NUMERATOR' ? s.numerator : wt === 'DENOMINATOR' ? s.denominator : '';
+        weekTypeTextEl.textContent = [week, viewed ? t('temporaryView') : ''].filter(Boolean).join(' · ');
     }
 
     function refresh() {
@@ -980,8 +1005,9 @@ export async function renderSchedule() {
 
     // Складываем то, что показываем, чтобы следующий заход начался
     // мгновенно и пережил отсутствие сети. Запись не ждём.
+    // Просмотр кэш только читает: своя группа могла смениться, пока он открыт.
     function cacheSchedule() {
-        if (!isGroup || viewOnly || unnamed() || !(state.schedule?.days || []).length) return;
+        if (!isGroup || viewOnly || viewed || unnamed() || !(state.schedule?.days || []).length) return;
         store.setJson(CACHE_KEYS.schedule, {
             groupId: selectedGroup.id,
             groupName: selectedGroup.name,
@@ -1040,14 +1066,18 @@ export async function renderSchedule() {
             if (loadedAt && !state.stale) cacheSchedule();
             refresh();
             autoSetup().catch(() => {});
+            findViewCalendar();
         }
-        if (viewOnly && !state.academicCalendar) {
-            findCalendar(found.name).then(c => {
-                if (!c || disposed) return;
-                state.academicCalendar = c.calendar;
-                refresh();
-            }).catch(() => {});
-        }
+    }
+
+    /** Календарь группы просмотра – по её имени: справочник мог не ответить, а прежний id – достаться другой. */
+    function findViewCalendar() {
+        if (!(viewOnly || viewed) || unnamed() || state.academicCalendar) return;
+        findCalendar(subject.name).then(c => {
+            if (!c || disposed) return;
+            state.academicCalendar = c.calendar;
+            refresh();
+        }).catch(() => {});
     }
 
     async function loadAll(force = false) {
@@ -1057,20 +1087,25 @@ export async function renderSchedule() {
         state.error = null;
         refillPagerSlots();
 
-        const [cached, seen] = await Promise.all([
+        const [cached, seen, builtFor] = await Promise.all([
             store.getJson(CACHE_KEYS.calendar, null),
             getSeenYear(),
+            store.getJson(AUTO_SETUP_GROUP_KEY, null),
         ]);
-        // В кэше календарь своей группы; чужой ищется ниже, когда известно её имя.
-        if (!viewOnly) state.academicCalendar = cached?.calendar || null;
+        // В кэше календарь своей группы; чужой ищется ниже, когда известно её имя. После смены группы
+        // там ещё график прежней: свой экран его перестроит, а просмотр только читает.
+        const cacheFits = viewed ? cached && (cached.group ?? builtFor) === subject.name : true;
+        if (!viewOnly && cacheFits) state.academicCalendar = cached?.calendar || null;
+        findViewCalendar();
         state.yearTransitionSeen = seen || null;
 
         // Расписание из кэша показываем сразу, не дожидаясь сети, и
         // обновляем в фоне — как loadFromCacheOrFetch в мобилке. Пустое
         // расписание за кэш не считаем: обычно оно осталось от мёртвого
         // id группы, и чинит его только поход в сеть.
-        // Кэш хранит расписание своей группы – у чужой его нет.
-        const cachedSchedule = viewOnly ? null : await cachedScheduleOf(selectedGroup);
+        // Кэш хранит расписание своей группы – у чужой его нет. Просмотр в кэш не пишет, и то, что
+        // он уже показал (loadedAt), не старее.
+        const cachedSchedule = viewOnly || (viewed && loadedAt) ? null : await cachedScheduleOf(selectedGroup);
         const hasUsableCache = (cachedSchedule?.schedule?.days || []).length > 0;
         if (hasUsableCache && seq === loadSeq) {
             state.schedule = cachedSchedule.schedule;
@@ -1078,6 +1113,7 @@ export async function renderSchedule() {
             state.weekType = cachedWeekType(cachedSchedule, today);
             state.examState = cachedSchedule.examState || null;
             examsAt = cachedSchedule.examsAt || cachedSchedule.cachedAt || 0;
+            if (viewed) loadedAt = cachedSchedule.cachedAt || 0;
             state.loading = false;
             refresh();
         }
@@ -1132,7 +1168,7 @@ export async function renderSchedule() {
             // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
             // Свежие экзамены в нём всё же обновляем.
             if (!picked.stale) cacheSchedule();
-            else if (cachedSchedule && !examsError && !keepExams) {
+            else if (!viewed && cachedSchedule && !examsError && !keepExams) {
                 // Поверх сохранённого сейчас: другая вкладка могла записать и пары новее, и другую группу.
                 store.updateJson(CACHE_KEYS.schedule, (saved = cachedSchedule) => (saved.groupId === cachedSchedule.groupId
                     && saved.groupName === cachedSchedule.groupName && !keepsKnownExams(saved.examState, examState, isoDate(today))
@@ -1200,8 +1236,8 @@ export async function renderSchedule() {
     // иначе три запроса уходили бы на каждое открытие расписания
     // (мобилка помнит попытку в autoSetupAttemptedForGroup).
     async function autoSetup() {
-        // Группу из ссылки настраиваем, когда узнали её имя (applyLinkName).
-        if (viewOnly || unnamed() || autoSetupTriedFor === selectedGroup.name) return;
+        // Группу из ссылки настраиваем, когда узнали её имя (applyLinkName). Просмотр ничего не настраивает.
+        if (viewOnly || viewed || unnamed() || autoSetupTriedFor === selectedGroup.name) return;
         const name = selectedGroup.name;
         autoSetupTriedFor = name;
         const isCurrent = () => {
@@ -1320,6 +1356,7 @@ export async function renderSchedule() {
     const screen = scaffold({
         topBar: topBar({
             title: titleNode,
+            onBack: viewed ? back : null,
             actions: [calendarBtn, homeBtn, refreshBtn],
         }),
         children: [tabsRowEl, bannerHostEl, pagerHost],
