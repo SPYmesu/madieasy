@@ -3,6 +3,11 @@ package su.spyme.madieasy.server.assistant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import su.spyme.madieasy.data.model.Group
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import su.spyme.madieasy.data.model.Exam
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.server.rollcall.GroupRef
 import java.io.File
@@ -92,6 +97,54 @@ class AssistantTest : AssistantFixture() {
             "где Кашин на следующей неделе" to "Ср, 21 октября 09:55–11:25 Физика", "дни без пар на этой неделе" to "Дни без пар за неделю: Ср, 14 октября",
         )
         assertEquals(emptyList(), expected.mapNotNull { (q, part) -> a.ask(q).plain.takeIf { part !in it }?.let { "«$q» – нет «$part»: $it" } })
+    }
+
+    private fun december(day: Int, hour: Int = 12) = LocalDateTime(2026, 12, day, hour, 0).toInstant(TimeZone.of("Europe/Moscow"))
+
+    @Test
+    fun `сессия, а экзамены не загрузились – не говорит, что их нет`() {
+        now = december(29)
+        val a = assistant()
+        for (q in listOf("до скольки сегодня", "во сколько завтра пары", "некст", "экзы")) {
+            val answer = a.ask(q).plain
+            assertContains(answer, "не загружается", message = q)
+            assertFalse("экзамена в этот день нет" in answer, answer)
+        }
+        assertContains(a.ask("где Кашин сегодня").plain, "Расписание его экзаменов сейчас не загружается")
+    }
+
+    @Test
+    fun `экзамен находится и по предмету, которого нет в недельном расписании`() {
+        now = december(29)
+        val exams = ExamScheduleState.Ready(listOf(
+            Exam("Химия", LocalDateTime(2026, 12, 30, 9, 0), "101", "Тестов Т.Т."), Exam("Физика", LocalDateTime(2027, 1, 11, 9, 0), "214", "Кашин А.В."),
+        ))
+        val a = assistant(exams = exams)
+        assertContains(a.ask("когда экзамен по химии").plain, "30 декабря")
+        assertFalse("Химия" in a.ask("экзамен по физике").plain)
+        assertContains(a.ask("экзамен по философии").plain, "Экзамена «философии» в расписании 2бАС1 нет. Есть: Химия, Физика.")
+        assertContains(a.ask("некст").plain, "завтра")
+    }
+
+    @Test
+    fun `в воскресенье неделя – следующая`() {
+        now = at(12, 0, 18)
+        val a = assistant()
+        for (q in listOf("расписание на неделю", "сколько пар на неделе", "дни без пар на неделе")) assertFalse("12 октября" in a.ask(q).plain, q)
+        assertContains(a.ask("сколько пар на неделе").plain, "Ср, 21 октября: 1 пара")
+        assertContains(a.ask("где Кашин на неделе").plain, "Ср, 21 октября")
+    }
+
+    @Test
+    fun `о следующей паре – а не о той, что идёт`() {
+        val a = assistant()
+        for (q in listOf("где следующая пара", "во сколько следующая пара", "кто ведёт следующую пару")) assertContains(a.ask(q).plain, "15:35–17:05", message = q)
+        assertContains(a.ask("где сейчас пара", a.ask("что завтра").dialog).plain, "ауд. 214")
+    }
+
+    @Test
+    fun `неделя преподавателя из снимка – тоже с пометкой`() {
+        assertContains(assistant(madiKnows = false).ask("где Кашин на этой неделе").plain, "сохранено 12 октября в 03:30")
     }
 
     @Test

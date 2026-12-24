@@ -8,6 +8,7 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.data.model.AcademicCalendar
 import su.spyme.madieasy.data.model.DayStatus
 import su.spyme.madieasy.data.model.DayStatusResolver
@@ -29,6 +30,8 @@ import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.service.ScheduleSnapshot
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
+import su.spyme.madieasy.ui.strings.dayMonth
+import su.spyme.madieasy.ui.strings.stringsRu
 import kotlin.time.Duration.Companion.hours
 
 /** Занятие в определённый день: пара, экзамен или занятие заочников (у них вид неизвестен – [LessonType.OTHER]). */
@@ -43,7 +46,7 @@ data class DayLesson(
 
 /**
  * День группы: сообщение Telegram, занятия и ссылка на него в приложении.
- * [certain] `false` – график не загрузился, и день показан обычным, хотя может быть праздником.
+ * [certain] `false` – не загрузился график (день показан обычным, хотя может быть праздником) или экзамены в сессию.
  */
 class GroupDay(
     val date: LocalDate,
@@ -54,6 +57,8 @@ class GroupDay(
     val allDay: List<String>,
     val startParam: String,
     val certain: Boolean = true,
+    /** Идёт сессия, а есть ли в этот день экзамен, неизвестно – почему. */
+    val examsUnknown: String? = null,
 ) {
     val busy: Boolean get() = items.isNotEmpty() || allDay.isNotEmpty()
     val lessons: List<LessonRef> get() = items.map { LessonRef(it.date, it.time, it.subject) }
@@ -84,6 +89,15 @@ abstract class Timetable(val group: GroupRef) {
     /** Экзамены: null – не загрузились или МАДИ их ещё не выложил, с какого числа выложит – [examsFrom]. */
     abstract suspend fun exams(): List<DayLesson>?
     open suspend fun examsFrom(): LocalDate? = null
+
+    /** `false` – расписание экзаменов сейчас не загрузилось (а не «ещё не выложено»). */
+    open suspend fun examsLoaded(): Boolean = true
+}
+
+/** Пометка под расписанием, которое показываем вместо свежего. */
+internal fun savedNote(savedAt: Instant): String {
+    val at = savedAt.toLocalDateTime(MOSCOW_TZ)
+    return "Сайт МАДИ сейчас не отвечает, это расписание сохранено ${stringsRu().dayMonth(at.date)} в %02d:%02d.".format(at.hour, at.minute)
 }
 
 /** Дальше сессии с каникулами искать ближайшую пару незачем. */
@@ -115,7 +129,12 @@ class GroupSchedules(
     }
 
     /** `null` – группы больше нет или расписание сейчас не загрузить. */
-    suspend fun day(ref: GroupRef, date: LocalDate, today: LocalDate): GroupDay? = load(ref, today)?.day(date)
+    suspend fun day(ref: GroupRef, date: LocalDate, today: LocalDate): GroupDay? {
+        val table = load(ref, today) ?: return null
+        val day = table.day(date) ?: return null
+        val saved = table.savedAt ?: return day
+        return GroupDay(day.date, "${day.html}<p><i>${savedNote(saved)}</i></p>", day.status, day.items, day.allDay, day.startParam, day.certain, day.examsUnknown)
+    }
 
     /** `null` – группы больше нет или расписание не загрузить и в снимке её нет. */
     suspend fun load(ref: GroupRef, today: LocalDate): Timetable? {
@@ -169,6 +188,8 @@ class GroupSchedules(
 
         override suspend fun exams() = (examState() as? ExamScheduleState.Ready)?.lessons()
 
+        override suspend fun examsLoaded() = examState() != null
+
         override suspend fun examsFrom() = (examState() as? ExamScheduleState.NotYet)?.availableFrom
 
         private fun ExamScheduleState.Ready.lessons() = exams.sortedBy { it.dateTime }
@@ -191,6 +212,8 @@ class GroupSchedules(
                 date, formatScheduleMessage(madiGroup, date, weekType, schedule, status, exams), status,
                 items, allDay, datedStartParam(date, "group-${madiGroup.id}"),
                 certain && (status != DayStatus.ExamSession || exams != null),
+                examsUnknown = if (status != DayStatus.ExamSession || exams is ExamScheduleState.Ready) null
+                else if (exams == null) "расписание экзаменов сейчас не загружается" else "расписания экзаменов ещё нет",
             )
         }
     }

@@ -78,6 +78,8 @@ data class Meaning(
     val type: LessonType? = null,
     /** Фамилия, как в справочнике, и инициалы, если их назвали. */
     val teacher: String? = null,
+    /** Другие фамилии, которые могли иметь в виду: «расписание Иванова» – и Иванов, и Иванова. */
+    val teacherAlso: List<String> = emptyList(),
     val group: GroupRef? = null,
     /** Похоже на группу, но такой нет. */
     val unknownGroup: String? = null,
@@ -134,6 +136,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
     private var subjects: Set<String>? = null
     private var subjectWord: String? = null
     private var surname: String? = null
+    private var otherSurnames: List<String> = emptyList()
     private var group: GroupRef? = null
     private var unknownGroup: String? = null
     private var unknown = 0
@@ -163,7 +166,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
     }
 
     private fun recognized(t: String) = Lexicon.find(t) != null || normalizeRoom(t) in known.groups || findSubjects(t) != null ||
-        aliasOf(t) != null || surnameOf(t) != null
+        aliasOf(t) != null || surnamesOf(t).isNotEmpty()
 
     private fun takeDates(s: String): String {
         var rest = s
@@ -214,6 +217,13 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
             known.groups[name]?.let { group = it; return n }
         }
         val name = normalizeRoom(tokens[from])
+        // «3пара», «1ая» – номер пары без пробела.
+        val glued = name.drop(1)
+        if (name[0] in '1'..'8' && (glued in ORDINAL_ENDINGS || Lexicon.find(glued) == Word.PAIR)) {
+            words += ORDINAL_WORDS[name[0] - '1']
+            Lexicon.find(glued)?.let { words += it }
+            return 1
+        }
         if (!GROUP_LIKE.matches(name) || Lexicon.find(tokens[from]) != null) return 0
         unknownGroup = name
         return 1
@@ -222,19 +232,28 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
     private fun readToken(tokens: List<String>, i: Int) {
         val t = tokens[i]
         // «Неделькин» и «Субботин» – не «неделя» и «суббота»: фамилия заметно длиннее общей основы.
-        Lexicon.stemOf(t)?.let { stem -> surnameOf(t)?.takeIf { it.length >= stem.length + 2 }?.let { surname = it; return } }
+        val names = surnamesOf(t)
+        Lexicon.stemOf(t)?.let { stem -> if (names.any { it.length >= stem.length + 2 }) return takeSurname(t, names, tokens.getOrNull(i - 1)) }
         Lexicon.find(t)?.let { words += it; return }
         val nextToPair = listOfNotNull(tokens.getOrNull(i + 1), tokens.getOrNull(i - 1)).any { Lexicon.find(it) == Word.PAIR }
         val number = t.toIntOrNull()
         if (number != null && number in 1..8 && nextToPair) { words += ORDINAL_WORDS[number - 1]; return }
+        // «Теплов» – не «Теплотехника»: фамилия совпала целиком, а предмет только началом.
+        if (names.isNotEmpty() && known.subjects.flatMap(::subjectWords).none { it.commonPrefixWith(t).length >= surnameBase(plain(names[0])).first.length }) {
+            return takeSurname(t, names, tokens.getOrNull(i - 1))
+        }
         if (takeSubject(t)) return
-        surnameOf(t)?.let { surname = it; return }
+        if (names.isNotEmpty()) return takeSurname(t, names, tokens.getOrNull(i - 1))
         // Инициалы после фамилии.
-        if (surname != null && t.replace(".", "").length <= 2) { surname += " $t"; return }
+        if (surname != null && t.replace(".", "").length <= 2) {
+            surname += " $t"
+            otherSurnames = otherSurnames.map { "$it $t" }
+            return
+        }
         Lexicon.guess(t)?.let { words += it; return }
         if (t.length >= 5) known.subjects.flatMap { subjectWords(it) }.firstOrNull { it.length >= 5 && distance(t, it) == 1 }
             ?.let { if (takeSubject(it)) return }
-        if (t.length >= 6) known.surnames.singleOrNull { distance(t, it.lowercase().replace('ё', 'е')) == 1 }?.let { surname = it; return }
+        if (t.length >= 6) known.surnames.singleOrNull { distance(t, plain(it)) == 1 }?.let { surname = it; return }
         unknown++
     }
 
@@ -274,23 +293,38 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
 
     // ---- Преподаватель ----
 
-    private fun surnameOf(t: String): String? {
-        if (t.length < 4) return null
-        val matching = known.surnames.filter { isSurname(t, it.lowercase().replace('ё', 'е')) }
-        return matching.firstOrNull { it.lowercase().replace('ё', 'е') == t } ?: matching.firstOrNull()
+    private fun plain(name: String) = name.lowercase().replace('ё', 'е')
+
+    /** Фамилии, которые [t] может означать в каком-нибудь падеже. */
+    private fun surnamesOf(t: String): List<String> = if (t.length < 4) emptyList() else known.surnames.filter { isSurname(t, plain(it)) }
+
+    /** «где Иванова» – она, «у Иванова» – он, «расписание Иванова» – неясно, спросим. */
+    private fun takeSurname(t: String, names: List<String>, before: String?) {
+        val (exact, inflected) = names.partition { plain(it) == t }
+        val fit = when {
+            exact.isEmpty() || inflected.isEmpty() -> names
+            before in setOf("у", "к", "с", "от", "про") -> inflected
+            before == null || Lexicon.find(before) == Word.WHERE -> exact
+            else -> exact + inflected
+        }
+        surname = fit.first()
+        otherSurnames = fit.drop(1)
     }
 
     /** [t] – фамилия [name] в любом падеже. */
     private fun isSurname(t: String, name: String): Boolean {
         if (t == name) return true
-        val (base, endings) = when {
+        val (base, endings) = surnameBase(name)
+        return base.length >= 3 && t.startsWith(base) && t.removePrefix(base) in endings
+    }
+
+    /** Неизменная часть фамилии и её окончания в косвенных падежах. */
+    private fun surnameBase(name: String): Pair<String, Set<String>> = when {
             name.endsWith("ий") || name.endsWith("ый") || name.endsWith("ой") -> name.dropLast(2) to ADJECTIVE_ENDINGS
             name.endsWith("ая") -> name.dropLast(2) to setOf("ой", "ую")
             name.endsWith("а") || name.endsWith("я") -> name.dropLast(1) to setOf("ой", "ей", "у", "ю", "е", "ы", "и")
-            name.last() in "оеиуыэю" -> return false
+            name.last() in "оеиуыэю" -> name to emptySet()
             else -> name.trimEnd('ь', 'й') to setOf("а", "я", "у", "ю", "ым", "им", "ом", "ем", "е")
-        }
-        return base.length >= 3 && t.startsWith(base) && t.removePrefix(base) in endings
     }
 
     // ---- Смысл ----
@@ -343,7 +377,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
             }
         }
         val base = Meaning(
-            direct, spoken, subject, type, surname, group ?: dialog?.group, unknownGroup,
+            direct, spoken, subject, type, surname, otherSurnames, group ?: dialog?.group, unknownGroup,
             subjectWord.takeIf { subject == null }, pair, week = wholeWeek && direct in WEEKLY, complete = unknown == 0 && (direct != null || surname != null || group != null),
         )
         return if (dialog == null) base.copy(intent = if (has(Word.LATER) && direct == null) Intent.NEXT else base.intent, complete = unknown == 0 && (has(Word.LATER) || base.complete))
@@ -366,6 +400,10 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
         // Про пару с номером – её время, место и преподаватель разом. «Во сколько первая» и «когда кончится последняя» – про весь день.
         pair != null && !(pair == LAST_PAIR && has(Word.END)) && !(pair == 1 && (has(Word.START) || together(Word.IN, Word.HOW_MANY))) -> Intent.PAIR
         together(Word.THROUGH, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.NEXT
+        // «Где следующая пара», «во сколько следующая» – в ответе о ней есть всё сразу.
+        has(Word.NEXT, Word.NEAREST) && date == null && !wholeWeek && has(Word.START, Word.END, Word.WHERE, Word.ROOM, Word.WHO, Word.HOW_MANY) &&
+            !has(Word.DAY) -> if (named) Intent.WHEN else Intent.NEXT
+        has(Word.END) && has(Word.NOW) && date == null -> Intent.LEFT
         has(Word.END) || together(Word.UNTIL, Word.HOW_MANY) -> Intent.END
         has(Word.START) || together(Word.IN, Word.HOW_MANY) || together(Word.SINCE, Word.HOW_MANY) -> if (named) Intent.WHEN else Intent.START
         has(Word.HOW_MANY) && has(Word.UNTIL) -> Intent.NEXT
@@ -408,7 +446,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
             // «а на следующей неделе?» после «сколько пар на этой».
             m.intent == Intent.WEEK && d.week && m.group == d.group && !has(Word.SCHEDULE, Word.PAIR, Word.WHAT) -> same(m.date).copy(week = true)
             // «а где?», «а кто ведёт?» – про только что показанное.
-            m.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) && !named && m.date == null ->
+            m.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) && !named && m.date == null && !has(Word.NOW) ->
                 if (d.shown != null) m.copy(about = d.shown, date = d.date) else m.copy(date = d.date)
             // «а физика?» после «кто ведёт матан?».
             m.intent == Intent.WHEN && named && m.date == null && !has(Word.WHEN, Word.NEXT, Word.NEAREST) && !m.week && d.intent in setOf(Intent.ROOM, Intent.TEACHER_OF) ->
@@ -421,6 +459,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
 
     private companion object {
         val PUNCTUATION = charArrayOf('.', ',', '?', '!', ';', ':', '-', '–', '—', ')', '(')
+        val ORDINAL_ENDINGS = setOf("я", "ая", "ья", "й", "ой", "ей", "ьей", "ю", "ую", "ью", "е", "ое", "ье")
         val ADJECTIVE_ENDINGS = setOf("ого", "его", "ому", "ему", "ым", "им", "ом", "ем")
     }
 }

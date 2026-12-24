@@ -146,7 +146,7 @@ class Assistant(
 
         private val THANKS = Regex("(спасибо|спс|пасиб\\p{L}*|благодарю|ок|окей|понял|поняла|ясно)[\\s.!)]*", RegexOption.IGNORE_CASE)
 
-        // Пороги подобраны на вопросах с известными ответами: AssistantModelTest и knowledgeEval.
+        // Пороги подобраны на вопросах с известными ответами: AssistantTest и knowledgeEval.
         private const val SURE = 0.48
         private const val MAYBE = 0.4
         private const val RULE_BONUS = 0.05

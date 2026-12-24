@@ -149,7 +149,8 @@ class AssistantChat(
             put("type", "article")
             put("id", "assistant")
             put("title", text.trim().replaceFirstChar(Char::uppercase) + (group?.let { " – ${it.name}" } ?: ""))
-            put("description", reply.html.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(120))
+            put("description", reply.html.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ")
+                .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").trim().take(120))
             putJsonObject("input_message_content") { content(reply, "message_text") }
             reply.startParam?.let { put("reply_markup", openAppKeyboard(bot, it)) }
         }, null)

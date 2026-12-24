@@ -22,7 +22,7 @@ class UnderstandingTest {
     private val as1 = GroupRef("2бАС1", 1)
     private val known = Known(
         listOf(as1, GroupRef("2бАС2", 2), GroupRef("1бЗСн", 3), GroupRef("3бИТСн1", 4)),
-        listOf("Кашин А.В.", "Кашина О.И.", "Строганов В.Ю.", "Зая П.П.", "Московский Р.Р.", "Неделькин А.А.", "Субботин П.А."),
+        listOf("Кашин А.В.", "Кашина О.И.", "Строганов В.Ю.", "Зая П.П.", "Московский Р.Р.", "Неделькин А.А.", "Субботин П.А.", "Мехов С.С."),
         listOf(PHYSICS, MATAN, "Элективные дисциплины по физической культуре и спорту", "Иностранный язык", "Теоретическая механика", "Пропедевтический курс физики"),
     )
 
@@ -115,6 +115,19 @@ class UnderstandingTest {
         "через сколько следующая пара" to Meaning(Intent.NEXT),
         "через сколько конец пары" to Meaning(Intent.LEFT),
         "какие предметы завтра" to Meaning(Intent.DAY, day(1)),
+        "расписание Кашина" to Meaning(Intent.TEACHER, teacher = "Кашина", teacherAlso = listOf("Кашин")),
+        "пары у Кашина" to Meaning(Intent.TEACHER, teacher = "Кашин"),
+        "расписание Кашина О.И." to Meaning(Intent.TEACHER, teacher = "Кашина о.и", teacherAlso = listOf("Кашин о.и")),
+        // «Теоретическая механика» есть, но спросили про человека.
+        "где Мехов" to Meaning(Intent.TEACHER, teacher = "Мехов"),
+        "когда механика" to Meaning(Intent.WHEN, subject = "Теоретическая механика"),
+        "3пара завтра" to Meaning(Intent.PAIR, day(1), pair = 3),
+        "где 1ая пара" to Meaning(Intent.PAIR, pair = 1),
+        // О следующей паре – сразу всё.
+        "где следующая пара" to Meaning(Intent.NEXT),
+        "во сколько следующая пара" to Meaning(Intent.NEXT),
+        "кто ведёт следующую пару" to Meaning(Intent.NEXT),
+        "где следующая лаба" to Meaning(Intent.WHEN, type = LessonType.LAB),
         // Целая неделя – не один её день.
         "сколько пар на этой неделе" to Meaning(Intent.COUNT, week = true),
         "экзамены на следующей неделе" to Meaning(Intent.EXAMS, day(7), week = true),
@@ -188,6 +201,8 @@ class UnderstandingTest {
         assertEquals(Intent.TEACHER_OF to PHYSICS, next("а физика?", after(Intent.TEACHER_OF, subject = MATAN)).let { it.intent to it.subject })
         assertEquals(Intent.DAY to day(4), next("а в пятницу?", after(Intent.WEEK, today)).let { it.intent to it.date })
         assertEquals(Intent.WEEK to day(7), next("а через неделю", after(Intent.WEEK, today)).let { it.intent to it.date })
+        // «Сейчас» – про сейчас, о чём бы ни говорили.
+        for (text in listOf("где сейчас пара", "кто сейчас ведёт пару")) assertEquals(null to null, next(text, after(Intent.DAY, day(1), Shown(day(1), "08:15 - 09:45"))).let { it.date to it.about }, text)
         // Сдвиг в полном вопросе – от сегодня, а не от того, о чём говорили.
         assertEquals(day(2), next("погода через два дня", after(Intent.DAY, day(5))).date)
         assertEquals(day(2), next("а через два дня", after(Intent.WEEK, today)).date)

@@ -17,6 +17,7 @@ import su.spyme.madieasy.data.model.ActivityType
 import su.spyme.madieasy.data.model.CalendarMeta
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.DaySchedule
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.Lesson
@@ -74,11 +75,12 @@ open class AssistantFixture {
     val weatherCalls = mutableListOf<String>()
     var weatherBody: String? = null
 
-    fun assistant(madiKnows: Boolean = true, embedder: Embedder? = null, calendar: Boolean = true, night: ScheduleSnapshot? = snapshot, live: WeekSchedule = week, indexed: Boolean = true): Assistant {
+    fun assistant(madiKnows: Boolean = true, embedder: Embedder? = null, calendar: Boolean = true, night: ScheduleSnapshot? = snapshot, live: WeekSchedule = week, indexed: Boolean = true, exams: ExamScheduleState? = null): Assistant {
         if (madiKnows) {
             cache.seed("groups", snapshot.groups.keys.toList())
             cache.seed("schedule:1:2бАС1", live)
         }
+        exams?.let { cache.seed("exams:1:2бАС1", it) }
         cache.seed("weekCalendar", listOf(
             WeekCalendarEntry(12, 10, 18, 10, WeekType.NUMERATOR), WeekCalendarEntry(19, 10, 25, 10, WeekType.DENOMINATOR),
             WeekCalendarEntry(26, 10, 1, 11, WeekType.NUMERATOR),
