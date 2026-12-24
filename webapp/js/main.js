@@ -18,7 +18,7 @@ import {
 } from './platform.js';
 
 import { renderGroupSelection } from './screens/group-selection.js';
-import { renderSchedule }        from './screens/schedule.js';
+import { renderSchedule, renderGroupView }        from './screens/schedule.js';
 import { renderSettings }        from './screens/settings.js';
 import { renderAppearance, renderThemeEditor } from './screens/appearance.js';
 import { renderExamSchedule }    from './screens/exams.js';
@@ -109,6 +109,8 @@ function registerScreens() {
     registerScreen('/settings/curriculum',  renderCurriculum,        'Curriculum');
     registerScreen('/settings/curriculum/setup', renderCurriculumSetup, 'CurriculumSetup');
     registerScreen('/settings/compare',     renderCompare,           'Compare');
+    // Имя для аналитики – как у своего расписания: в приложении это тот же экран.
+    registerScreen('/settings/compare/group', renderGroupView,       'Schedule');
     registerScreen('/settings/room',        renderRoomSearch,        'RoomSearch');
     registerScreen('/settings/privacy',     renderPrivacy,           'PrivacyPolicy');
     registerScreen('/news',                 renderNewsList,          'News');

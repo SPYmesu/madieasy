@@ -1,34 +1,49 @@
-import { el, topBar, scaffold, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems } from '../components.js';
+import { el, topBar, scaffold, openSheet, spinner, emptyState, button, textField, iconButton, pillSegments, weekSegmentItems } from '../components.js';
 import { api, errorText } from '../api.js';
 import { t, currentStrings } from '../i18n.js';
 import { isTabRoot } from '../tab-bar.js';
-import { back } from '../router.js';
+import { back, currentVisit } from '../router.js';
 import { appState } from '../main.js';
 import { searchMatches } from '../subject.js';
 import { cachedScheduleOf } from '../cache.js';
-import { findDaySchedule, shouldShowLesson, currentWeekType } from '../dateutil.js';
+import { findDaySchedule, shouldShowLesson, currentWeekType, startDayPosition, dayIndex, todayLocal } from '../dateutil.js';
+import { openGroupView } from './schedule.js';
+import { groupCards, loadFavoriteGroups } from '../group-list.js';
 import { icons } from '../icons.js';
 
 const DAY_INDEXES = [0, 1, 2, 3, 4, 5]; // Mon..Sat
 
+// Выбор, с которым ушли смотреть расписание группы: «назад» возвращает в то же сравнение.
+let kept = null;
+
 export async function renderCompare() {
+    const own = appState.selectedGroup.get() || null;
+    // Своя группа с тех пор сменилась – сравнение начинаем заново.
+    const restored = kept?.own === own?.name ? kept : null;
+    kept = null;
     // Обе стороны равноправны: слева по умолчанию своя группа, но если
     // выбран преподаватель или заочка, её просто нет — тогда человек
     // выбирает обе руками, а не смотрит на пустой экран.
     const state = {
         groups: [],
+        favorites: new Set(),
         loading: true,
         error: null,
         query: '',
-        sides: [
-            { group: appState.selectedGroup.get() || null, schedule: null },
+        sides: restored?.sides ?? [
+            { group: own, schedule: null },
             { group: null, schedule: null },
         ],
         // Пары числителя и знаменателя в одном слоте раньше не различались,
         // и показывалась первая попавшаяся. Начинаем с текущей недели.
-        weekType: 'UNKNOWN',
+        weekType: restored?.weekType ?? 'UNKNOWN',
+        // Куда было прокручено сравнение, когда ушли смотреть группу.
+        scrollY: restored?.scrollY ?? null,
     };
     const body = el('div');
+    // Окно листается одно на всех: ушли с экрана – запоздавшая загрузка его не прокручивает.
+    const visit = currentVisit();
+    const onScreen = () => currentVisit() === visit;
 
     /** Индекс стороны, для которой сейчас выбирают группу, или -1. */
     const pickingSide = () => state.sides.findIndex(s => !s.group);
@@ -47,19 +62,34 @@ export async function renderCompare() {
         return errorText(e);
     }
 
+    // Крестик и «Повторить» начинают загрузку заново: ответ прежней состояние уже не трогает.
+    let loadSeq = 0;
     async function loadInitial() {
+        const seq = ++loadSeq;
         state.loading = true; state.error = null; render();
         try {
-            state.weekType = await currentWeekType();
-            state.currentWeekType = state.weekType;
-            state.groups = await api.groups();
-            const mine = state.sides[0].group;
-            if (mine) state.sides[0].schedule = await scheduleFor(mine);
+            state.currentWeekType = await currentWeekType();
+            if (!restored) state.weekType = state.currentWeekType;
+            const lists = Promise.all([api.groups(), loadFavoriteGroups()])
+                .then(([groups, favorites]) => { if (seq === loadSeq) { state.groups = groups; state.favorites = favorites; } });
+            if (state.sides.every(s => s.schedule)) {
+                // Вернулись к загруженному сравнению: список нужен лишь для смены группы – не ждём его
+                // и его сбой не показываем. Пауза – чтобы роутер успел поставить экран: прокрутка ниже.
+                lists.catch(() => {});
+                await new Promise(ok => setTimeout(ok));
+            } else {
+                await lists;
+            }
+            for (const side of state.sides) {
+                if (side.group && !side.schedule) side.schedule = await scheduleFor(side.group);
+            }
         } catch (e) {
-            state.error = describeError(e);
+            if (seq === loadSeq) state.error = describeError(e);
         } finally {
-            state.loading = false;
-            render();
+            if (seq === loadSeq) {
+                state.loading = false;
+                render();
+            }
         }
     }
 
@@ -86,7 +116,24 @@ export async function renderCompare() {
         state.sides[index] = { group: null, schedule: null };
         state.query = '';
         state.error = null;
-        render();
+        // Список не загрузился, пока сравнение обходилось без него.
+        if (state.groups.length === 0) loadInitial(); else render();
+    }
+
+    /** Нажатие на имя группы: открыть её расписание или выбрать другую. */
+    function openSideMenu(index) {
+        const { group } = state.sides[index];
+        const sheet = el('div.bottom-sheet.lesson-sheet', null,
+            el('div.bottom-sheet-handle'),
+            el('div.center-sheet-title', null, group.name),
+            el('button.lesson-sheet-action', { type: 'button', onClick: () => {
+                close();
+                kept = { own: own?.name, sides: state.sides, weekType: state.weekType, scrollY: window.scrollY };
+                openGroupView(group);
+            } }, t('openGroupSchedule')),
+            el('button.lesson-sheet-action', { type: 'button', onClick: () => { close(); clearSide(index); } }, t('changeGroup')),
+        );
+        const close = openSheet(sheet);
     }
 
     // Кнопку сброса объявляем до первого render(): topBar собирает свои
@@ -101,7 +148,7 @@ export async function renderCompare() {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
         }
-        if (state.error && state.groups.length === 0) {
+        if (state.error && state.groups.length === 0 && pickingSide() >= 0) {
             body.appendChild(emptyState({
                 title: t('loadingError'),
                 subtitle: state.error,
@@ -112,6 +159,8 @@ export async function renderCompare() {
 
         const picking = pickingSide();
         if (picking >= 0) {
+            // Сравнение могло быть прокручено до сегодня: поиск и избранное остались бы выше экрана.
+            if (onScreen()) window.scrollTo(0, 0);
             if (state.error) body.appendChild(el('div.error-banner', null, state.error));
             const search = textField({
                 value: state.query,
@@ -127,31 +176,32 @@ export async function renderCompare() {
                 const q = state.query.trim().toLowerCase();
                 const items = (q ? state.groups.filter(g => searchMatches(g.name, q)) : state.groups)
                     .filter(g => !taken.includes(g.name));
-                for (const g of items) {
-                    list.appendChild(el('button.card.clickable.group-card', { type: 'button', onClick: () => chooseGroup(picking, g) },
-                        el('span.group-name', null, g.name)));
-                }
+                list.append(...groupCards({
+                    groups: items, favorites: state.favorites, searching: !!q, onSelect: g => chooseGroup(picking, g),
+                }));
             };
             renderList();
             return;
         }
 
         const s = currentStrings();
-        body.appendChild(weekTabs());
 
-        // Вид сравнения: две колонки под закреплённой шапкой с именами
+        // Вид сравнения: две колонки под закреплённой шапкой с неделей и именами
         // групп своих цветов — иначе непонятно, где чьё расписание.
-        body.appendChild(el('div.compare-row.compare-head',
+        const head = el('div.compare-sticky', null, weekTabs(), el('div.compare-row.compare-head',
             null,
             el('div.compare-time'),
             ...state.sides.map((side, i) => el(`button.compare-head-cell.side-${i}`, {
                 type: 'button',
-                onClick: () => clearSide(i),
-                title: t('changeGroup'),
+                onClick: () => openSideMenu(i),
+                'aria-haspopup': 'dialog',
             }, side.group.name)),
         ));
-        if (state.error) body.appendChild(el('div.error-banner', null, state.error));
+        // Ошибка – в закреплённой шапке: под неё прокрутка до сегодня её спрятала бы.
+        if (state.error) head.appendChild(el('div.error-banner', null, state.error));
+        body.appendChild(head);
 
+        const shown = []; // [индекс дня, карточка]
         for (const idx of DAY_INDEXES) {
             const days = state.sides.map(side => findDaySchedule(side.schedule, idx));
             const lessons = days.map(d => (d?.lessons || []).filter(l => shouldShowLesson(l, state.weekType)));
@@ -174,6 +224,20 @@ export async function renderCompare() {
                 ));
             }
             body.appendChild(dayBlock);
+            shown.push([idx, dayBlock]);
+        }
+
+        // Текущая неделя открывается на сегодняшнем дне, другая – с начала.
+        const start = state.weekType === state.currentWeekType
+            ? startDayPosition(shown.map(([idx]) => idx), dayIndex(todayLocal())) : 0;
+        const startBlock = shown[start]?.[1];
+        if (state.scrollY != null && onScreen()) {
+            window.scrollTo(0, state.scrollY);
+            state.scrollY = null;
+        } else if (startBlock && onScreen()) {
+            // Шапка закреплена поверх списка: без отступа она накрыла бы начало дня.
+            startBlock.style.scrollMarginTop = `${parseFloat(getComputedStyle(head).top) + head.offsetHeight}px`;
+            startBlock.scrollIntoView();
         }
     }
 
@@ -195,7 +259,7 @@ export async function renderCompare() {
 
     loadInitial();
 
-    return scaffold({
+    const screen = scaffold({
         topBar: topBar({
             title: t('compareTitle'),
             onBack: isTabRoot() ? null : back,
@@ -203,6 +267,8 @@ export async function renderCompare() {
         }),
         children: [body],
     });
+    screen.classList.add('compare-screen');
+    return screen;
 }
 
 // В одном слоте бывает несколько пар — у подгрупп. Практика и лабораторная
