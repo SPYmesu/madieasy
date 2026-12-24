@@ -1,5 +1,8 @@
 package su.spyme.madieasy.server.service
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondOk
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
@@ -9,6 +12,7 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.offlineMadi
 import su.spyme.madieasy.server.seed
@@ -160,11 +164,38 @@ class RoomIndexTest {
         rooms.crawl()
         assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
 
+        // Остальные ответили – группа без записи в кэше всё равно не пропадает.
+        val other = Group(2, "Z9_OTHER")
+        val partly = index(listOf(group, other), mapOf(group to empty, other to week("998z")))
+        partly.load()
+        partly.crawl()
+        assertEquals<List<WeekSchedule?>?>(listOf(good.groups[group], week("998z")), partly.snapshot?.groups?.values?.toList())
+
         // Прежнего нет – пустота не публикуется: через пару минут обход повторится.
         file.delete()
         val fresh = index(listOf(group), mapOf(group to empty))
         fresh.crawl()
         assertNull(fresh.snapshot)
+    }
+
+    @Test
+    fun `расписание, которое МАДИ снял, уходит из индекса через три дня`() = runBlocking {
+        index(emptyList()).save(good)
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        val other = Group(2, "Z9_OTHER")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group, other) }
+        cache.getOrLoad("schedule:2:Z9_OTHER", 1000.hours) { week("998z") }
+        val api = MadiApi(HttpClient(MockEngine { respondOk("<html>Пусто</html>") }))
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
+        rooms.load()
+
+        rooms.crawl()
+        assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
+        time += CacheService.EMPTY_GRACE.inWholeMilliseconds
+        rooms.crawl()
+        assertEquals(WeekSchedule(emptyList()), rooms.snapshot?.groups?.get(group))
     }
 
     @Test

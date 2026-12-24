@@ -62,7 +62,7 @@ class CacheService(
 
     /**
      * [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. [emptySince] –
-     * с какого времени МАДИ вместо этого значения отвечает пустым; null – не отвечал.
+     * с какого времени МАДИ отвечает по этому ключу пустым; null – последний ответ был непустым.
      */
     private class Entry(
         val value: Any?,
@@ -228,12 +228,12 @@ class CacheService(
             upstreamDownUntil = 0L
             val empty = isEmpty(loaded)
             // Срок – от первого пустого ответа, а не от последнего удачного: запись могли долго не спрашивать.
-            val emptySince = if (empty && stale != null) stale.emptySince ?: now() else null
-            val keep = emptySince != null && now() - emptySince < EMPTY_GRACE.inWholeMilliseconds
+            val emptySince = if (empty) stale?.emptySince ?: now() else null
+            val keep = emptySince != null && stale != null && now() - emptySince < EMPTY_GRACE.inWholeMilliseconds
             @Suppress("UNCHECKED_CAST")
             val value = if (keep) stale!!.value as T else loaded
             val expiresAt = now() + (if (empty) minOf(ttl, EMPTY_TTL) else ttl).inWholeMilliseconds
-            synchronized(store) { store[key] = Entry(value, expiresAt, emptySince.takeIf { keep }, serializer) }
+            synchronized(store) { store[key] = Entry(value, expiresAt, emptySince, serializer) }
             value
         }
     }
@@ -257,6 +257,12 @@ class CacheService(
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> peek(key: String, serializer: KSerializer<T>): T? =
         synchronized(store) { current(key, serializer)?.value as T? }
+
+    /** МАДИ отвечает по ключу пустым дольше EMPTY_GRACE: это уже не техработы. */
+    fun emptyForLong(key: String): Boolean {
+        val since = synchronized(store) { store[key]?.emptySince } ?: return false
+        return now() - since >= EMPTY_GRACE.inWholeMilliseconds
+    }
 
     fun invalidate(key: String) {
         val removed = synchronized(store) { store.remove(key) != null }
