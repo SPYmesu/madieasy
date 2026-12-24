@@ -65,10 +65,12 @@ export function lessonRollcall(history, lesson, date, today, minutesNow) {
     const rollcall = (history || []).find(r => r.lesson
         && r.lesson.date === day && r.lesson.time === lesson.time && r.lesson.subject === lesson.subject);
     if (rollcall) return { rollcall };
-    if (!isSameDate(date, today)) return date < today ? { start: true } : null;
-    // У заочных экзаменов только начало («16:00») – диапазона нет.
+    // У заочных экзаменов только начало («16:00») – диапазона нет. Времени нет совсем –
+    // сервер такую пару не примет, кнопка только обманула бы.
     const start = parseTimeRange(lesson.time)?.start ?? startMinute(lesson.time);
-    return start != null && minutesNow >= start ? { start: true } : null;
+    if (start == null) return null;
+    if (!isSameDate(date, today)) return date < today ? { start: true } : null;
+    return minutesNow >= start ? { start: true } : null;
 }
 
 function startMinute(time) {

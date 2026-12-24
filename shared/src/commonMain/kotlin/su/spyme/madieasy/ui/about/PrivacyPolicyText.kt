@@ -76,7 +76,7 @@ val PRIVACY_POLICY_RU = """
 • Мобильное приложение — удалить приложение с устройства
 • Веб-версия — очистить данные сайта madieasy.spyme.su в настройках браузера
 • Telegram Mini App — очистить кэш мини-приложений в настройках Telegram или удалить чат с ботом @madieasy_bot
-• Данные учёта посещаемости — попросить старосту удалить вас из списка или написать разработчику (раздел 11)
+• Данные учёта посещаемости — попросить старосту удалить вас из списка. В уже проведённых перекличках имя и ответ останутся до 1 августа; чтобы убрать их раньше, напишите разработчику (раздел 11)
 
 Разработчик копий локальных данных не хранит и восстановить их после удаления не может; на Android вернуть их может только ваша собственная резервная копия Google.
 
@@ -163,7 +163,7 @@ You can delete all local data at any time:
 • Mobile app — uninstall the app from your device
 • Web version — clear site data for madieasy.spyme.su in your browser settings
 • Telegram mini app — clear the mini app cache in Telegram settings or delete the chat with @madieasy_bot
-• Attendance data — ask your group leader to remove you from the list or contact the developer (section 11)
+• Attendance data — ask your group leader to remove you from the list. Your name and answers in past roll calls are kept until August 1; to have them removed earlier, contact the developer (section 11)
 
 The developer keeps no copies of local data and cannot recover it after deletion; on Android only your own Google backup can bring it back.
 

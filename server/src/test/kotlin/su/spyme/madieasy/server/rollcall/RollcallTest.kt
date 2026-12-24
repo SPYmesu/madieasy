@@ -152,6 +152,8 @@ class RollcallTest {
     @AfterTest
     fun tearDown() = scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
 
+    private fun sql(statement: String) = postgres.postgresDatabase.connection.use { it.createStatement().execute(statement) }
+
     /** Новый экземпляр поверх той же базы – как после деплоя. */
     private fun restart() {
         service = RollcallService(store, bot, days, scope) { now }
@@ -248,6 +250,62 @@ class RollcallTest {
         val deleted = sent.filter { it.method == "deleteMessage" }.map { it.long("message_id") }
         assertTrue(r.messageId != null && r.messageId in deleted && r.tagMessageId in deleted)
         assertEquals(1, sent.count { it.text.startsWith("🙋 Перекличка завершена") })
+    }
+
+    @Test
+    fun `id сообщений не сохранились – беседа остаётся чистой`() = runBlocking {
+        ready()
+        during = { method, text ->
+            if (method == "sendMessage" && text.startsWith(ChatSettings.DEFAULT_MESSAGE)) {
+                during = { _, _ -> }
+                sql("ALTER TABLE rollcalls RENAME TO rollcalls_gone")
+            }
+        }
+        try {
+            runCatching { group(ELDER, ".п") }
+        } finally { sql("ALTER TABLE rollcalls_gone RENAME TO rollcalls") }
+        val shown = sent.filter { it.method == "sendMessage" }.map { it.messageId }
+        assertEquals(3, shown.size)
+        assertEquals(shown.toSet(), sent.filter { it.method == "deleteMessage" }.map { it.long("message_id") }.toSet())
+    }
+
+    @Test
+    fun `напоминание убирается, даже если Telegram ответил не сразу`() = runBlocking {
+        ready()
+        group(ELDER, ".п")
+        group(ELDER, ".игнор")
+        val reminder = sent.last { "Не забудьте" in it.text }.messageId
+        broken += "deleteMessage"
+        now += 2.minutes; service.tick()
+        broken.clear(); service.tick()
+        assertTrue(sent.any { it.method == "deleteMessage" && it.long("message_id") == reminder })
+    }
+
+    @Test
+    fun `база недоступна – обычные сообщения в личке обрабатываются дальше`() = runBlocking {
+        val dead = RollcallStore("jdbc:postgresql://127.0.0.1:1/none", "", "")
+        // false – сообщение уйдёт прежнему обработчику, который и ответит на /start.
+        assertFalse(BotCommands(RollcallService(dead, bot, days, scope) { now }, bot, days).message(
+            json("""{"message_id":1,"date":${now.epochSeconds},"chat":{"id":5,"type":"private"},"from":{"id":5},"text":"/start"}""")))
+    }
+
+    @Test
+    fun `Telegram не отвечает – не лишаем старосту прав`() = api {
+        restart()
+        broken += listOf("getChatMember", "getChatAdministrators")
+        assertEquals(HttpStatusCode.ServiceUnavailable, ask(HttpMethod.Get, "", signed(ELDER)).status)
+        group(ELDER, ".п")
+        assertNotNull(store.activeRollcall(CHAT, 0))
+        group(11, ".пв")
+        assertNotNull(store.activeRollcall(CHAT, 0))
+    }
+
+    @Test
+    fun `правка удалённого студента его не возвращает`() = runBlocking {
+        ready()
+        store.deleteStudent(CHAT, 11)
+        assertFalse(store.updateStudent(CHAT, Student(11, "Новое Имя")))
+        assertEquals(listOf(12L), store.students(CHAT).map { it.userId })
     }
 
     @Test

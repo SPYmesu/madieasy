@@ -1,5 +1,6 @@
 package su.spyme.madieasy.server.rollcall
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import org.slf4j.LoggerFactory
 import su.spyme.madieasy.server.bot.GroupSchedules
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.bot.escape
@@ -48,6 +50,8 @@ internal fun validName(raw: String): String? =
 /** `rollcall--100123` – экран переклички этой беседы в webapp (`main.js`). */
 internal fun rollcallStartParam(chatId: Long? = null) = if (chatId == null) "rollcall" else "rollcall-$chatId"
 
+private val log = LoggerFactory.getLogger(BotCommands::class.java)
+
 /** Команды бота в беседах и личке. Нажатия кнопок – [callback], смена состава – [membership]. */
 class BotCommands(private val service: RollcallService, private val bot: TelegramBot, private val days: GroupSchedules) {
 
@@ -61,7 +65,9 @@ class BotCommands(private val service: RollcallService, private val bot: Telegra
         }
         val userId = message.obj("from")?.long("id")
         val private = chat.str("type") == "private"
-        if (private && userId != null) service.io { rememberUser(userId) }
+        // База недоступна – /start и остальное должны отвечать и без этой отметки.
+        if (private && userId != null) runCatching { service.io { rememberUser(userId) } }
+            .onFailure { if (it is CancellationException) throw it else log.warn("Не запомнил написавшего в личку: ${it.message}") }
         val command = message.str("text")?.let { parseCommand(it, bot.username) } ?: return !private
         // После простоя Telegram досылает накопившееся: перекличка на вчерашнюю пару никому не нужна.
         if (message.long("date")?.let { service.now().epochSeconds - it > STALE_SECONDS } == true) return true
@@ -74,7 +80,7 @@ class BotCommands(private val service: RollcallService, private val bot: Telegra
 
     private suspend fun privateCommand(chatId: Long, userId: Long, command: Command): Boolean {
         when (command.name) {
-            "settings", "настройки" -> {
+            "settings", "настройки" -> reporting(chatId, 0) {
                 val chats = service.chatsOf(userId)
                 if (chats.isEmpty()) service.say(chatId, 0, NO_CHATS)
                 else service.say(
@@ -104,9 +110,10 @@ class BotCommands(private val service: RollcallService, private val bot: Telegra
             return
         }
         val userId = message.obj("from")?.long("id") ?: return
-        if (!service.isAdmin(chatId, userId)) return
         val saved = service.io { chat(chatId) }
-        val chat = (if (saved == null || userId !in saved.admins || saved.title != title) service.refreshChat(chatId, title) else saved) ?: return
+        // Telegram не ответил – верим сохранённому списку: команда меняет беседу, но данных не открывает.
+        if (!(service.isAdmin(chatId, userId) ?: (saved != null && userId in saved.admins))) return
+        val chat = (if (saved == null || userId !in saved.admins || saved.title != title) service.refreshChat(chatId, title) else saved) ?: saved ?: return
         rememberThread(chatId, thread, message)
         val messageId = message.long("message_id")
 

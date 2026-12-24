@@ -142,11 +142,13 @@ class RollcallService(
 
     private val adminCache = ConcurrentHashMap<Pair<Long, Long>, Pair<Boolean, Instant>>()
 
-    /** Админ ли [userId] сейчас – по ответу Telegram, а не по сохранённому списку. Не ответил – не админ. */
-    suspend fun isAdmin(chatId: Long, userId: Long): Boolean {
+    /** Админ ли [userId] сейчас – по ответу Telegram, а не по сохранённому списку; `null` – Telegram не ответил. */
+    suspend fun isAdmin(chatId: Long, userId: Long): Boolean? {
         adminCache[chatId to userId]?.takeIf { it.second > now() }?.let { return it.first }
         val member = bot.call("getChatMember", buildJsonObject { put("chat_id", chatId); put("user_id", userId) })
-        val status = ((member.result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull ?: return false
+        // Отказ навсегда – беседы или человека в ней нет.
+        if (member.result == null) return if (member.outcome.settled) false else null
+        val status = ((member.result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull
         return (status in ADMIN_STATUSES).also { adminCache[chatId to userId] = it to now() + ADMIN_TTL }
     }
 
@@ -165,11 +167,11 @@ class RollcallService(
      */
     suspend fun chatsOf(userId: Long): List<Chat> {
         if (!io { knowsUser(userId) }) return emptyList()
-        return io { chatsOfAdmin(userId) }.filter { isAdmin(it.id, userId) }
+        return io { chatsOfAdmin(userId) }.filter { isAdmin(it.id, userId) ?: throw NO_TELEGRAM() }
     }
 
     suspend fun managedChat(userId: Long, chatId: Long): Chat? =
-        io { if (knowsUser(userId)) chat(chatId) else null }?.takeIf { isAdmin(chatId, userId) }
+        io { if (knowsUser(userId)) chat(chatId) else null }?.takeIf { isAdmin(chatId, userId) ?: throw NO_TELEGRAM() }
 
     // ---- Сообщения ----
 
@@ -249,18 +251,21 @@ class RollcallService(
 
         var tagId: Long? = null
         var resultId: Long? = null
+        var messageId: Long? = null
         try {
             val entries = io { entries(r.id) }
             resultId = say(userId, 0, resultText(r, entries)).messageId
                 ?: throw RollcallError("no_private", "Не получилось прислать вам итог. Напишите боту в личку и попробуйте снова")
             tagId = say(chat.id, threadId, tagAll(students.map { it.userId to it.name })).messageId ?: throw SEND_FAILED()
             val note = endsAt?.let { "\n\n⏳ Перекличка завершится через ${chat.settings.timer} мин." }.orEmpty()
-            val messageId = say(chat.id, threadId, escape(question) + note, keyboard(r, chat.settings, entries)).messageId ?: throw SEND_FAILED()
+            messageId = say(chat.id, threadId, escape(question) + note, keyboard(r, chat.settings, entries)).messageId ?: throw SEND_FAILED()
             io { setMessages(r.id, messageId, tagId, resultId) }
         } catch (e: Exception) {
-            // Наполовину запущенная перекличка держала бы тему занятой.
-            io { deleteRollcall(r.id) }
             if (e is CancellationException) throw e
+            // Наполовину запущенная перекличка держала бы тему занятой. База не ответила – её уберёт
+            // [check], а сообщения убираем в любом случае: их id больше никто не знает.
+            guarded("отмена переклички ${r.id}") { io { deleteRollcall(r.id) } }
+            delete(chat.id, messageId)
             delete(chat.id, tagId)
             delete(userId, resultId)
             throw e
@@ -371,7 +376,10 @@ class RollcallService(
 
     internal suspend fun tick() {
         val now = now()
-        guarded("удаление сообщений") { for ((chat, message) in io { takeDeletions(now) }) delete(chat, message) }
+        guarded("удаление сообщений") { 
+            // Строку убираем после ответа Telegram: не ответил – повторим на следующем тике.
+            for ((chat, message) in io { dueDeletions(now) }) if (delete(chat, message)) io { forgetDeletion(chat, message) }
+        }
         for (r in guarded("список перекличек") { io { activeRollcalls() } }.orEmpty()) guarded("перекличка ${r.id}") { check(r, now) }
         for (id in guarded("список завершённых") { io { unclosedRollcalls(since = now - CLOSE_RETRY) } }.orEmpty()) guarded("завершение $id") { close(id) }
         val time = now.toLocalDateTime(MOSCOW).time
@@ -476,6 +484,7 @@ class RollcallService(
         val BIRTHDAYS_UNTIL = LocalTime(12, 0)
         val MORNING_FROM = LocalTime(7, 30)
         val MORNING_UNTIL = LocalTime(9, 0)
+        val NO_TELEGRAM = { RollcallError("telegram_unavailable", "Telegram сейчас не отвечает, попробуйте позже") }
         val SEND_FAILED = { RollcallError("send_failed", "Не получилось отправить сообщение в беседу") }
     }
 }

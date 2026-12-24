@@ -81,7 +81,12 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
 
     suspend fun RoutingCall.managed(): Pair<Long, Chat>? {
         val user = verifiedUser(botToken) ?: return null
-        val chat = parameters["chat"]?.toLongOrNull()?.let { service.managedChat(user, it) }
+        val chat = try {
+            parameters["chat"]?.toLongOrNull()?.let { service.managedChat(user, it) }
+        } catch (e: RollcallError) {
+            respond(HttpStatusCode.ServiceUnavailable, ErrorDto(e.code))
+            return null
+        }
         if (chat == null) respond(HttpStatusCode.Forbidden)
         return chat?.let { user to it }
     }
@@ -100,7 +105,13 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
     route("/api/rollcall/chats") {
         get {
             val user = call.verifiedUser(botToken) ?: return@get
-            call.respond(service.chatsOf(user).map { it.dto() })
+            // Пустой список значил бы «раздела нет», а Telegram просто не ответил.
+            val chats = try {
+                service.chatsOf(user)
+            } catch (e: RollcallError) {
+                return@get call.respond(HttpStatusCode.ServiceUnavailable, ErrorDto(e.code))
+            }
+            call.respond(chats.map { it.dto() })
         }
         route("/{chat}") {
             patch {
@@ -148,10 +159,8 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
                         p.birthdate.isBlank() -> null
                         else -> parseBirthdate(p.birthdate, service.today()) ?: return@patch call.refuse("bad_birthdate")
                     }
-                    service.io {
-                        if (name != student.name || birthdate != student.birthdate) saveStudent(chat.id, student.copy(name = name, birthdate = birthdate))
-                        if (p.position != null) moveStudent(chat.id, student.userId, p.position)
-                    }
+                    if (!service.io { updateStudent(chat.id, student.copy(name = name, birthdate = birthdate)) }) return@patch call.respond(HttpStatusCode.NotFound)
+                    if (p.position != null) service.io { moveStudent(chat.id, student.userId, p.position) }
                     call.respond(service.io { students(chat.id) })
                 }
                 delete("/{user}") {

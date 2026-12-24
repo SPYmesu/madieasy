@@ -317,17 +317,22 @@ class RollcallStore(private val url: String, user: String, password: String, pri
     fun saveStudent(chatId: Long, s: Student): Boolean = tx { c ->
         // Беседу держим до конца: два добавления сразу иначе взяли бы одно место в списке.
         c.query("SELECT 1 FROM bot_chats WHERE platform = ? AND chat_id = ? FOR UPDATE", platform, chatId) { true }
-        val updated = c.exec(
-            "UPDATE bot_students SET name = ?, birthdate = ? WHERE platform = ? AND chat_id = ? AND user_id = ?",
-            s.name, s.birthdate, platform, chatId, s.userId,
-        )
-        if (updated == 0) c.exec(
+        val added = !c.updateStudent(chatId, s)
+        if (added) c.exec(
             "INSERT INTO bot_students (platform, chat_id, user_id, name, birthdate, position) " +
                 "SELECT ?, ?, ?, ?, ?::date, COALESCE(MAX(position), 0) + 1 FROM bot_students WHERE platform = ? AND chat_id = ?",
             platform, chatId, s.userId, s.name, s.birthdate, platform, chatId,
         )
-        updated == 0
+        added
     }
+
+    /** Правит существующего; false – его уже удалили, заново не добавляем. */
+    fun updateStudent(chatId: Long, s: Student): Boolean = tx { c -> c.updateStudent(chatId, s) }
+
+    private fun Connection.updateStudent(chatId: Long, s: Student) = exec(
+        "UPDATE bot_students SET name = ?, birthdate = ? WHERE platform = ? AND chat_id = ? AND user_id = ?",
+        s.name, s.birthdate, platform, chatId, s.userId,
+    ) > 0
 
     /** Ставит студента на место [position] (с единицы), остальных сдвигает. */
     fun moveStudent(chatId: Long, userId: Long, position: Int) = tx { c ->
@@ -478,11 +483,15 @@ class RollcallStore(private val url: String, user: String, password: String, pri
         )
     }
 
-    /** Забирает сообщения, которые пора удалить. */
-    fun takeDeletions(now: Instant): List<Pair<Long, Long>> = tx { c ->
-        c.query("DELETE FROM bot_deletions WHERE platform = ? AND delete_at <= ? RETURNING chat_id, message_id", platform, now) {
+    /** Сообщения, которые пора удалить. */
+    fun dueDeletions(now: Instant): List<Pair<Long, Long>> = tx { c ->
+        c.query("SELECT chat_id, message_id FROM bot_deletions WHERE platform = ? AND delete_at <= ?", platform, now) {
             it.getLong("chat_id") to it.getLong("message_id")
         }
+    }
+
+    fun forgetDeletion(chatId: Long, messageId: Long) = tx { c ->
+        c.exec("DELETE FROM bot_deletions WHERE platform = ? AND chat_id = ? AND message_id = ?", platform, chatId, messageId)
     }
 
     /** true – за [day] ещё не отправляли. */

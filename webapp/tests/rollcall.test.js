@@ -18,6 +18,7 @@ test('кнопка есть у идущей и прошедшей пары, у �
     assert.deepEqual(lessonRollcall([], lesson, new Date(2026, 9, 9), today, at(8, 0)), { start: true });
     assert.equal(lessonRollcall([], lesson, new Date(2026, 9, 13), today, at(23, 0)), null);
     assert.deepEqual(lessonRollcall([], { ...lesson, time: '16:00' }, today, today, at(16, 5)), { start: true });
+    assert.equal(lessonRollcall([], { ...lesson, time: '' }, new Date(2026, 9, 9), today, at(8, 0)), null);
 });
 
 test('проведённая перекличка находится только у своей пары', () => {
