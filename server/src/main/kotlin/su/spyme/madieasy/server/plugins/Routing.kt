@@ -45,7 +45,13 @@ import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.news.newsRoutes
 import su.spyme.madieasy.server.ratings.RatingsService
 import su.spyme.madieasy.server.ratings.ratingsRoutes
+import su.spyme.madieasy.server.notifications.INIT_DATA_HEADER
+import su.spyme.madieasy.server.notifications.MAX_INIT_DATA_HEADER
 import su.spyme.madieasy.server.rollcall.BotCommands
+import su.spyme.madieasy.server.rollcall.ChatBot
+import su.spyme.madieasy.server.rollcall.MaxChat
+import su.spyme.madieasy.server.rollcall.RollcallBackend
+import su.spyme.madieasy.server.rollcall.TelegramChat
 import su.spyme.madieasy.server.rollcall.RollcallService
 import su.spyme.madieasy.server.rollcall.RollcallStore
 import su.spyme.madieasy.server.rollcall.rollcallRoutes
@@ -153,9 +159,21 @@ fun Application.configureRouting(
         ratingsRoutes(ratings)
         val groupDays = GroupSchedules(service, zaoch)
         // Переклички ведёт только экземпляр с ботом и базой, остальные пересылают запросы ему.
-        val rollcall = if (rollcalls != null && bot != null) RollcallService(rollcalls, bot, groupDays, this@configureRouting) else null
-        rollcall?.startTicking()
-        rollcallRoutes(rollcall, groupDays, config.botToken, config.notificationsUpstream, httpClient)
+        fun commandsOf(chat: ChatBot, store: RollcallStore): BotCommands {
+            val commands = BotCommands(RollcallService(store, chat, groupDays, this@configureRouting), chat, groupDays)
+            commands.service.startTicking()
+            this@configureRouting.launch { commands.publish() }
+            return commands
+        }
+        val telegramCommands = if (rollcalls != null && bot != null) commandsOf(TelegramChat(bot), rollcalls) else null
+        val maxCommands = if (rollcalls != null && maxBot != null) commandsOf(MaxChat(maxBot), rollcalls.on("max")) else null
+        rollcallRoutes(
+            listOfNotNull(
+                telegramCommands?.let { RollcallBackend(INIT_DATA_HEADER, config.botToken!!, it.service) },
+                maxCommands?.let { RollcallBackend(MAX_INIT_DATA_HEADER, config.maxBotToken!!, it.service) },
+            ),
+            groupDays, config.notificationsUpstream, httpClient,
+        )
         notificationRoutes(notifications, config.botToken, config.notificationsUpstream, httpClient)
         materialsRoutes(materials, config.materialsUpstream, httpClient)
         knowledgeRoutes(knowledge, config.materialsUpstream, httpClient)
@@ -166,12 +184,8 @@ fun Application.configureRouting(
         schedulePages(snapshot, service::getTeachers, zaoch)
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
-        if (bot != null) {
-            val commands = rollcall?.let { BotCommands(it, bot, groupDays) }
-            commands?.let { this@configureRouting.launch { it.publish() } }
-            botRoutes(config, bot, service, registry, zaoch, commands)
-        }
-        maxRoutes(maxBot, service, registry, config.notificationsUpstream, httpClient, zaoch)
+        if (bot != null) botRoutes(config, bot, service, registry, zaoch, telegramCommands)
+        maxRoutes(maxBot, service, registry, config.notificationsUpstream, httpClient, maxCommands, zaoch)
 
         // Короткие ссылки «Поделиться» – главная webapp с превью под ссылку.
         shareLinkRoutes(config.webappDir) { sharePreview(it, service::getTeachers, zaochDir, navigation, knowledge) }

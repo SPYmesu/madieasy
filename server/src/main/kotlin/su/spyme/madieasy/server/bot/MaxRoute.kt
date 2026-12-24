@@ -22,15 +22,14 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.weekTypeForDate
+import su.spyme.madieasy.server.rollcall.BotCommands
+import su.spyme.madieasy.server.rollcall.maxEvent
+import su.spyme.madieasy.server.rollcall.maxMessage
+import su.spyme.madieasy.server.rollcall.str
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
@@ -38,7 +37,10 @@ import java.security.MessageDigest
 
 const val MAX_WEBHOOK_PATH = "/bot/max"
 private const val SECRET_HEADER = "X-Max-Bot-Api-Secret"
-internal val MAX_UPDATE_TYPES = listOf("bot_started", "message_created")
+internal val MAX_UPDATE_TYPES = listOf(
+    "bot_started", "bot_stopped", "message_created", "message_callback",
+    "bot_added", "bot_removed", "bot_admin_permissions_changed", "chat_title_changed",
+)
 
 private val log = LoggerFactory.getLogger("MaxRoute")
 
@@ -52,6 +54,7 @@ private val NOT_FOUND = MaxMessage("Не нашёл такую группу.\n\n
 /**
  * Вебхук бота MAX. Токен есть только у экземпляра с ботом, а адрес webapp ведёт
  * и на копии: они пересылают событие на [upstream], секрет сверяет тот, у кого [bot].
+ * Без [commands] (нет базы) бот отвечает только в личке.
  */
 fun Route.maxRoutes(
     bot: MaxBot?,
@@ -59,6 +62,7 @@ fun Route.maxRoutes(
     registry: MeterRegistry,
     upstream: String?,
     client: HttpClient,
+    commands: BotCommands? = null,
     zaoch: () -> ZaochPages = { ZaochPages(emptyMap(), Instant.DISTANT_PAST) },
 ) {
     if (bot != null) post(MAX_WEBHOOK_PATH) {
@@ -74,10 +78,16 @@ fun Route.maxRoutes(
         app.launch {
             runCatching {
                 val update = Json.parseToJsonElement(raw).jsonObject
-                val type = update.string("update_type")
+                val type = update.str("update_type")
                 registry.counter("max_updates_total", "type", type?.takeIf { it in MAX_UPDATE_TYPES } ?: "unknown").increment()
-                val (chatId, text) = parseMaxUpdate(update) ?: return@launch
-                bot.send(chatId, if (text == null) GREETING else answerMax(text, service, zaoch, app))
+                val message = maxMessage(update)
+                if (message == null) {
+                    commands?.maxEvent(update, bot)
+                    return@launch
+                }
+                if (commands?.message(message) == true || !message.private) return@launch
+                val text = message.text?.takeUnless { it.isEmpty() || it.startsWith("/") }
+                bot.send(message.chatId, if (text == null) GREETING else answerMax(text, service, zaoch, app))
             }.onFailure { log.warn("Событие MAX не обработано: ${it.message}", it) }
         }
     } else if (upstream != null) post(MAX_WEBHOOK_PATH) {
@@ -96,26 +106,6 @@ fun Route.maxRoutes(
         call.respond(status)
     }
 }
-
-/**
- * Чат и текст события; текст `null` — нажали «Начать», нужно приветствие.
- * В беседах бот молчит: отвечать на каждое сообщение там незачем.
- */
-internal fun parseMaxUpdate(update: JsonObject): Pair<Long, String?>? = when (update.string("update_type")) {
-    "bot_started" -> update.long("chat_id")?.let { it to null }
-    "message_created" -> {
-        val message = update["message"] as? JsonObject
-        val recipient = message?.get("recipient") as? JsonObject
-        val fromBot = ((message?.get("sender") as? JsonObject)?.get("is_bot") as? JsonPrimitive)?.booleanOrNull == true
-        val chatId = recipient?.long("chat_id")
-        if (chatId == null || fromBot || recipient.string("chat_type") != "dialog") null
-        else chatId to (message["body"] as? JsonObject)?.string("text").orEmpty().trim().takeUnless { it.isEmpty() || it.startsWith("/") }
-    }
-    else -> null
-}
-
-private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
-private fun JsonObject.long(key: String) = (get(key) as? JsonPrimitive)?.longOrNull
 
 /** Расписание группы из [text], выбор из нескольких подходящих или подсказка, как искать. */
 internal suspend fun answerMax(

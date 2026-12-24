@@ -58,8 +58,13 @@ data class ErrorDto(val code: String)
 private fun Rollcall.dto(here: Int, total: Int, entries: List<EntryDto>? = null) =
     RollcallDto(id, startedAt, finishedAt, lesson, here, total, entries)
 
+/** Переклички одной соцсети: заголовок с подписью её мини-приложения, токен для проверки и кто обслуживает. */
+class RollcallBackend(val header: String, val token: String, val service: RollcallService)
+
+private data class Managed(val user: Long, val chat: Chat, val service: RollcallService)
+
 /**
- * Перекличка в webapp. Кто спрашивает – из подписи соцсети ([verifiedUser]), управляет ли он беседой –
+ * Перекличка в webapp. Из какой соцсети запрос, видно по заголовку, кто спрашивает – из её подписи ([verifiedUser]), управляет ли он беседой –
  * проверяется на каждый запрос: скрытый пункт меню – удобство, а не защита. Реплики без бота
  * пересылают запрос на [upstream] вместе с подписью.
  *
@@ -69,8 +74,8 @@ private fun Rollcall.dto(here: Int, total: Int, entries: List<EntryDto>? = null)
  *  - `GET   /chats/{chat}/rollcalls` – история, `POST` – провести по паре;
  *  - `GET   /chats/{chat}/rollcalls/{id}` – кто был, `POST …/finish` – завершить.
  */
-fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botToken: String?, upstream: String?, client: HttpClient) {
-    if (service == null || days == null || botToken == null) {
+fun Route.rollcallRoutes(backends: List<RollcallBackend>, days: GroupSchedules, upstream: String?, client: HttpClient) {
+    if (backends.isEmpty()) {
         if (upstream != null) route("/api/rollcall/{...}") {
             for (m in listOf(HttpMethod.Get, HttpMethod.Post, HttpMethod.Patch, HttpMethod.Delete)) {
                 method(m) { handle { call.forwardSigned(upstream, client) } }
@@ -79,8 +84,17 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
         return
     }
 
-    suspend fun RoutingCall.managed(): Pair<Long, Chat>? {
-        val user = verifiedUser(botToken) ?: return null
+    suspend fun RoutingCall.signedUser(): Pair<Long, RollcallService>? {
+        val backend = backends.firstOrNull { request.headers[it.header] != null }
+        if (backend == null) {
+            respond(HttpStatusCode.Unauthorized)
+            return null
+        }
+        return verifiedUser(backend.token, backend.header)?.let { it to backend.service }
+    }
+
+    suspend fun RoutingCall.managed(): Managed? {
+        val (user, service) = signedUser() ?: return null
         val chat = try {
             parameters["chat"]?.toLongOrNull()?.let { service.managedChat(user, it) }
         } catch (e: RollcallError) {
@@ -88,11 +102,11 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
             return null
         }
         if (chat == null) respond(HttpStatusCode.Forbidden)
-        return chat?.let { user to it }
+        return chat?.let { Managed(user, it, service) }
     }
 
     /** Перекличка этой беседы: id чужой беседы даёт 404. */
-    suspend fun RoutingCall.rollcallOf(chat: Chat): Rollcall? {
+    suspend fun RoutingCall.rollcallOf(chat: Chat, service: RollcallService): Rollcall? {
         val r = parameters["id"]?.toLongOrNull()?.let { service.io { rollcall(it) } }?.takeIf { it.chatId == chat.id }
         if (r == null) respond(HttpStatusCode.NotFound)
         return r
@@ -104,8 +118,8 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
 
     route("/api/rollcall/chats") {
         get {
-            val user = call.verifiedUser(botToken) ?: return@get
-            // Пустой список значил бы «раздела нет», а Telegram просто не ответил.
+            val (user, service) = call.signedUser() ?: return@get
+            // Пустой список значил бы «раздела нет», а соцсеть просто не ответила.
             val chats = try {
                 service.chatsOf(user)
             } catch (e: RollcallError) {
@@ -115,7 +129,7 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
         }
         route("/{chat}") {
             patch {
-                val (_, chat) = call.managed() ?: return@patch
+                val (_, chat, service) = call.managed() ?: return@patch
                 val p = call.receive<SettingsPatch>()
                 if (p.timer != null && p.timer != 0 && p.timer !in ChatSettings.TIMER_RANGE) return@patch call.refuse("bad_timer")
                 if (p.message != null && (p.message.isBlank() || p.message.length > 1000)) return@patch call.refuse("bad_text")
@@ -144,11 +158,11 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
             }
             route("/students") {
                 get {
-                    val (_, chat) = call.managed() ?: return@get
+                    val (_, chat, service) = call.managed() ?: return@get
                     call.respond(service.io { students(chat.id) })
                 }
                 patch("/{user}") {
-                    val (_, chat) = call.managed() ?: return@patch
+                    val (_, chat, service) = call.managed() ?: return@patch
                     val id = call.parameters["user"]?.toLongOrNull()
                     val student = service.io { students(chat.id) }.firstOrNull { it.userId == id }
                         ?: return@patch call.respond(HttpStatusCode.NotFound)
@@ -164,18 +178,18 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
                     call.respond(service.io { students(chat.id) })
                 }
                 delete("/{user}") {
-                    val (_, chat) = call.managed() ?: return@delete
+                    val (_, chat, service) = call.managed() ?: return@delete
                     call.parameters["user"]?.toLongOrNull()?.let { service.io { deleteStudent(chat.id, it) } }
                     call.respond(service.io { students(chat.id) })
                 }
             }
             route("/rollcalls") {
                 get {
-                    val (_, chat) = call.managed() ?: return@get
+                    val (_, chat, service) = call.managed() ?: return@get
                     call.respond(service.io { history(chat.id) }.map { it.rollcall.dto(it.here, it.total) })
                 }
                 post {
-                    val (user, chat) = call.managed() ?: return@post
+                    val (user, chat, service) = call.managed() ?: return@post
                     val lesson = call.receive<LessonRef>()
                     if (lesson.subject.isBlank() || lesson.subject.length > 300 || lesson.time.length > 30) return@post call.refuse("bad_lesson")
                     val r = try {
@@ -186,14 +200,14 @@ fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botTo
                     call.respond(r.dto(0, service.io { entries(r.id) }.size))
                 }
                 get("/{id}") {
-                    val (_, chat) = call.managed() ?: return@get
-                    val r = call.rollcallOf(chat) ?: return@get
+                    val (_, chat, service) = call.managed() ?: return@get
+                    val r = call.rollcallOf(chat, service) ?: return@get
                     val entries = service.io { entries(r.id) }
                     call.respond(r.dto(entries.count { it.answer == Answer.HERE }, entries.size, entries.map { EntryDto(it.name, it.answer) }))
                 }
                 post("/{id}/finish") {
-                    val (_, chat) = call.managed() ?: return@post
-                    val r = call.rollcallOf(chat) ?: return@post
+                    val (_, chat, service) = call.managed() ?: return@post
+                    val r = call.rollcallOf(chat, service) ?: return@post
                     service.finish(r)
                     call.respond(HttpStatusCode.NoContent)
                 }

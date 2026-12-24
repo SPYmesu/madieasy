@@ -78,7 +78,7 @@ private const val CHAT = -100500L
 private const val ELDER = 1L
 
 /** Один Postgres со схемой на все тесты класса: запуск дороже самих тестов. */
-private val postgres by lazy {
+internal val postgres by lazy {
     EmbeddedPostgres.builder().start().also { pg ->
         Runtime.getRuntime().addShutdownHook(Thread { pg.close() })
         RollcallStore(pg.getJdbcUrl("postgres", "postgres"), "postgres", "").migrate()
@@ -121,7 +121,8 @@ class RollcallTest {
         }
         respond(json, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     })
-    private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", SimpleMeterRegistry())
+    private val telegramBot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", SimpleMeterRegistry())
+    private val bot = TelegramChat(telegramBot)
 
     // Понедельник; пара «Физика» 12:20–13:50, «Химия» – в 16:00.
     private val monday = LocalDate(2026, 10, 12)
@@ -162,14 +163,14 @@ class RollcallTest {
 
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
-    private suspend fun group(from: Long, text: String, replyTo: Long? = null, thread: Long? = null) = commands.message(json(
+    private suspend fun group(from: Long, text: String, replyTo: Long? = null, thread: Long? = null) = commands.telegramMessage(json(
         """{"message_id":${messageIds.incrementAndGet()},"date":${now.epochSeconds},"chat":{"id":$CHAT,"type":"supergroup","title":"Беседа"},"from":{"id":$from},
             ${thread?.let { """"is_topic_message":true,"message_thread_id":$it,""" }.orEmpty()}
             ${replyTo?.let { """"reply_to_message":{"from":{"id":$it,"is_bot":false}},""" }.orEmpty()}"text":"$text"}"""
     ))
 
     private suspend fun private(from: Long, text: String) =
-        commands.message(json("""{"message_id":1,"date":${now.epochSeconds},"chat":{"id":$from,"type":"private"},"from":{"id":$from},"text":"$text"}"""))
+        commands.telegramMessage(json("""{"message_id":1,"date":${now.epochSeconds},"chat":{"id":$from,"type":"private"},"from":{"id":$from},"text":"$text"}"""))
 
     private suspend fun ready(students: Int = 2) {
         private(ELDER, "/start")
@@ -193,7 +194,7 @@ class RollcallTest {
         until("не привязалась к паре") { store.rollcall(r.id)!!.lesson == physics }
         assertTrue(sent.any { it.method == "sendMessage" && it.long("chat_id") == ELDER }, "итог старосте не ушёл")
 
-        commands.callback(json("""{"id":"q","from":{"id":11},"message":{"chat":{"id":$CHAT}},"data":"rc:${r.id}:HERE"}"""))
+        commands.telegramCallback(json("""{"id":"q","from":{"id":11},"message":{"chat":{"id":$CHAT}},"data":"rc:${r.id}:HERE"}"""), telegramBot)
         assertEquals("Вас нет в списке, обратитесь к старосте", service.answer(r.id, CHAT, 99, Answer.HERE))
         // Кнопка из другой беседы к этой перекличке не относится.
         assertEquals("Эта перекличка уже неактивна", service.answer(r.id, -1, 12, Answer.HERE))
@@ -205,7 +206,7 @@ class RollcallTest {
         val result = sent.last { it.method == "editMessageText" }.text
         assertTrue("На паре: 1</b>\nФамилия1 Имя1" in result && "Не ответили: 1</b>\nФамилия2 Имя2" in result, result)
         assertTrue("Физика &lt;1&gt;" in result, result)
-        val deleted = sent.filter { it.method == "deleteMessage" }.map { it.long("message_id") }
+        val deleted = sent.filter { it.method == "deleteMessage" }.map { it.body["message_id"]!!.jsonPrimitive.content }
         assertTrue(r.messageId in deleted && r.tagMessageId in deleted)
     }
 
@@ -232,7 +233,7 @@ class RollcallTest {
         assertEquals(0, announced())
         broken.clear(); restart(); service.tick(); service.tick()
         assertEquals(1, announced())
-        assertTrue(sent.any { it.method == "deleteMessage" && it.long("message_id") == r.messageId })
+        assertTrue(sent.any { it.method == "deleteMessage" && it.long("message_id").toString() == r.messageId })
         assertTrue("Перекличка завершена" in sent.last { it.method == "editMessageText" }.text)
     }
 
@@ -247,7 +248,7 @@ class RollcallTest {
         }
         group(ELDER, ".п")
         val r = store.history(CHAT).single().rollcall
-        val deleted = sent.filter { it.method == "deleteMessage" }.map { it.long("message_id") }
+        val deleted = sent.filter { it.method == "deleteMessage" }.map { it.body["message_id"]!!.jsonPrimitive.content }
         assertTrue(r.messageId != null && r.messageId in deleted && r.tagMessageId in deleted)
         assertEquals(1, sent.count { it.text.startsWith("🙋 Перекличка завершена") })
     }
@@ -264,9 +265,9 @@ class RollcallTest {
         try {
             runCatching { group(ELDER, ".п") }
         } finally { sql("ALTER TABLE rollcalls_gone RENAME TO rollcalls") }
-        val shown = sent.filter { it.method == "sendMessage" }.map { it.messageId }
+        val shown = sent.filter { it.method == "sendMessage" }.map { it.messageId.toString() }
         assertEquals(3, shown.size)
-        assertEquals(shown.toSet(), sent.filter { it.method == "deleteMessage" }.map { it.long("message_id") }.toSet())
+        assertEquals(shown.toSet(), sent.filter { it.method == "deleteMessage" }.map { it.body["message_id"]!!.jsonPrimitive.content }.toSet())
     }
 
     @Test
@@ -285,7 +286,7 @@ class RollcallTest {
     fun `база недоступна – обычные сообщения в личке обрабатываются дальше`() = runBlocking {
         val dead = RollcallStore("jdbc:postgresql://127.0.0.1:1/none", "", "")
         // false – сообщение уйдёт прежнему обработчику, который и ответит на /start.
-        assertFalse(BotCommands(RollcallService(dead, bot, days, scope) { now }, bot, days).message(
+        assertFalse(BotCommands(RollcallService(dead, bot, days, scope) { now }, bot, days).telegramMessage(
             json("""{"message_id":1,"date":${now.epochSeconds},"chat":{"id":5,"type":"private"},"from":{"id":5},"text":"/start"}""")))
     }
 
@@ -307,16 +308,16 @@ class RollcallTest {
         group(ELDER, ".п")
         assertTrue(store.history(CHAT).isEmpty())
         during = { _, _ -> }; broken.clear()
-        val shown = sent.filter { it.method == "sendMessage" }.map { it.messageId }
+        val shown = sent.filter { it.method == "sendMessage" }.map { it.messageId.toString() }
         assertEquals(2, shown.size)
         service.tick()
-        assertEquals(shown.toSet(), sent.filter { it.method == "deleteMessage" }.map { it.long("message_id") }.toSet())
+        assertEquals(shown.toSet(), sent.filter { it.method == "deleteMessage" }.map { it.body["message_id"]!!.jsonPrimitive.content }.toSet())
     }
 
     @Test
     fun `ответ не сохранился – студент об этом узнаёт`() = runBlocking {
         val dead = RollcallService(RollcallStore("jdbc:postgresql://127.0.0.1:1/none", "", ""), bot, days, scope) { now }
-        BotCommands(dead, bot, days).callback(json("""{"id":"q","from":{"id":11},"message":{"chat":{"id":$CHAT}},"data":"rc:1:HERE"}"""))
+        BotCommands(dead, bot, days).telegramCallback(json("""{"id":"q","from":{"id":11},"message":{"chat":{"id":$CHAT}},"data":"rc:1:HERE"}"""), telegramBot)
         assertTrue("нажмите ещё раз" in sent.single { it.method == "answerCallbackQuery" }.text)
     }
 
@@ -346,7 +347,7 @@ class RollcallTest {
         group(ELDER, ".п")
         val r = store.activeRollcall(CHAT, 0)!!
         val hung = CompletableDeferred<Unit>()
-        during = { method, _ -> if (method == "editMessageReplyMarkup") { during = { _, _ -> }; hung.complete(Unit); delay(500) } }
+        during = { method, text -> if (method == "editMessageText" && text.startsWith(ChatSettings.DEFAULT_MESSAGE)) { during = { _, _ -> }; hung.complete(Unit); delay(500) } }
         service.answer(r.id, CHAT, 11, Answer.HERE)
         hung.await()
         service.answer(r.id, CHAT, 12, Answer.HERE)
@@ -504,7 +505,7 @@ class RollcallTest {
         assertEquals(0, store.history(CHAT).size)
         assertEquals(2, store.students(CHAT).size)
 
-        commands.membership(json("""{"chat":{"id":$CHAT,"type":"supergroup","title":"Беседа"},"new_chat_member":{"status":"left"}}"""), own = true)
+        commands.telegramMembership(json("""{"chat":{"id":$CHAT,"type":"supergroup","title":"Беседа"},"new_chat_member":{"status":"left"}}"""), own = true)
         assertNull(store.chat(CHAT))
         now += 29.days; now = at(12, 0, LocalDate(2027, 8, 30)); service.tick()
         assertEquals(2, store.students(CHAT).size)
@@ -516,7 +517,7 @@ class RollcallTest {
     fun `беседа, ставшая супергруппой, сохраняет студентов и историю`() = runBlocking {
         ready()
         group(ELDER, ".п")
-        commands.message(json("""{"chat":{"id":$CHAT,"type":"group"},"migrate_to_chat_id":-777}"""))
+        commands.telegramMessage(json("""{"chat":{"id":$CHAT,"type":"group"},"migrate_to_chat_id":-777}"""))
         assertEquals(2, store.students(-777).size)
         assertNotNull(store.activeRollcall(-777, 0))
         assertNull(store.chat(CHAT))
@@ -539,7 +540,7 @@ class RollcallTest {
         }
 
     private fun api(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
-        application { configureSerialization(); routing { rollcallRoutes(service, days, TOKEN, null, telegram) } }
+        application { configureSerialization(); routing { rollcallRoutes(listOf(RollcallBackend(INIT_DATA_HEADER, TOKEN, service)), days, null, telegram) } }
         ready()
         block()
     }
@@ -564,7 +565,7 @@ class RollcallTest {
 
         // Старосту сняли: Telegram сообщил об этом боту.
         admins -= ELDER
-        commands.membership(json("""{"chat":{"id":$CHAT,"type":"supergroup","title":"Беседа"},"old_chat_member":{"status":"administrator"},"new_chat_member":{"status":"member"}}"""), own = false)
+        commands.telegramMembership(json("""{"chat":{"id":$CHAT,"type":"supergroup","title":"Беседа"},"old_chat_member":{"status":"administrator"},"new_chat_member":{"status":"member"}}"""), own = false)
         assertEquals(setOf(HttpStatusCode.Forbidden), statuses(signed(ELDER)))
         assertEquals("[]", ask(HttpMethod.Get, "", signed(ELDER)).bodyAsText())
     }

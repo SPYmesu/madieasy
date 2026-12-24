@@ -33,6 +33,7 @@ private const val PATH = "/api/notifications/me"
 
 /** Заголовок с `Telegram.WebApp.initData`: по нему сервер узнаёт, чьи это настройки. */
 const val INIT_DATA_HEADER = "X-Telegram-Init-Data"
+const val MAX_INIT_DATA_HEADER = "X-Max-Init-Data"
 
 private val log = LoggerFactory.getLogger("NotificationRoutes")
 
@@ -88,9 +89,9 @@ fun Route.notificationRoutes(store: NotificationStore?, botToken: String?, upstr
     }
 }
 
-/** Пользователь Telegram из подписанного заголовка; `null` – ответ 401 уже отправлен. */
-internal suspend fun RoutingCall.verifiedUser(botToken: String): Long? {
-    val user = request.headers[INIT_DATA_HEADER]?.let { InitData.verify(it, botToken, Clock.System.now()) }
+/** Пользователь соцсети из подписанного заголовка [header]; `null` – ответ 401 уже отправлен. */
+internal suspend fun RoutingCall.verifiedUser(botToken: String, header: String = INIT_DATA_HEADER): Long? {
+    val user = request.headers[header]?.let { InitData.verify(it, botToken, Clock.System.now()) }
     if (user == null) respond(HttpStatusCode.Unauthorized)
     return user
 }
@@ -102,7 +103,7 @@ internal suspend fun RoutingCall.forwardSigned(upstream: String, client: HttpCli
     val response = runCatching {
         client.request(upstream + request.uri) {
             this.method = method
-            request.headers[INIT_DATA_HEADER]?.let { header(INIT_DATA_HEADER, it) }
+            for (name in listOf(INIT_DATA_HEADER, MAX_INIT_DATA_HEADER)) request.headers[name]?.let { header(name, it) }
             if (body != null) {
                 contentType(ContentType.Application.Json)
                 setBody(body)

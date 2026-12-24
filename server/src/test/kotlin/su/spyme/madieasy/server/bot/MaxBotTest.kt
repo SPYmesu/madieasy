@@ -30,6 +30,7 @@ import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.ZaochLesson
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.offlineMadi
+import su.spyme.madieasy.server.rollcall.maxMessage
 import su.spyme.madieasy.server.seed
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
@@ -104,16 +105,16 @@ class MaxBotTest {
     }
 
     @Test
-    fun `события разбираются, беседы и другие боты пропускаются`() {
-        fun parse(json: String) = parseMaxUpdate(Json.parseToJsonElement(json).jsonObject)
+    fun `события разбираются, каналы и другие боты пропускаются`() {
+        fun parse(json: String) = maxMessage(Json.parseToJsonElement(json).jsonObject)?.let { Triple(it.chatId, it.private, it.text) }
         fun message(text: String, type: String = "dialog", bot: Boolean = false) = parse(
             """{"update_type":"message_created","message":{"sender":{"user_id":5,"is_bot":$bot},
                "recipient":{"chat_id":42,"chat_type":"$type"},"body":{"mid":"m","text":"$text"}}}""",
         )
-        assertEquals(42L to null, parse("""{"update_type":"bot_started","chat_id":42,"user":{"user_id":5}}"""))
-        assertEquals(42L to "1бИТС3", message(" 1бИТС3 "))
-        assertEquals(42L to null, message("/start"))
-        assertNull(message("1бИТС3", type = "chat"))
+        assertEquals(Triple(42L, true, "/start"), parse("""{"update_type":"bot_started","chat_id":42,"user":{"user_id":5}}"""))
+        assertEquals(Triple(42L, true, "1бИТС3"), message(" 1бИТС3 "))
+        assertEquals(Triple(42L, false, ".п"), message(".п", type = "chat"))
+        assertNull(message("1бИТС3", type = "channel"))
         assertNull(message("1бИТС3", bot = true))
         assertNull(parse("""{"update_type":"message_removed"}"""))
     }

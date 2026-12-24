@@ -69,10 +69,10 @@ data class Rollcall(
     val startedAt: Instant,
     val endsAt: Instant?,
     val finishedAt: Instant?,
-    val messageId: Long?,
-    val tagMessageId: Long?,
+    val messageId: String?,
+    val tagMessageId: String?,
     val resultChatId: Long,
-    val resultMessageId: Long?,
+    val resultMessageId: String?,
 )
 
 data class Entry(val userId: Long, val name: String, val answer: Answer?, val clicks: Int)
@@ -95,7 +95,10 @@ sealed interface AnswerResult {
  * состояния (ответ, завершение, настройки), решается внутри одной транзакции.
  */
 // Соединение на каждый вызов, как в NotificationStore; пул – если перекличек станет сотни сразу.
-class RollcallStore(private val url: String, user: String, password: String, private val platform: String = "telegram") {
+class RollcallStore(private val url: String, private val user: String, private val password: String, private val platform: String = "telegram") {
+
+    /** Та же база для другой соцсети: беседы, люди и история у каждой свои. */
+    fun on(platform: String) = RollcallStore(url, user, password, platform)
 
     private val json = Json { ignoreUnknownKeys = true }
     private val ids = ListSerializer(Long.serializer())
@@ -181,10 +184,10 @@ class RollcallStore(private val url: String, user: String, password: String, pri
                     started_at        TIMESTAMPTZ NOT NULL,
                     ends_at           TIMESTAMPTZ,
                     finished_at       TIMESTAMPTZ,
-                    message_id        BIGINT,
-                    tag_message_id    BIGINT,
+                    message_id        TEXT,
+                    tag_message_id    TEXT,
                     result_chat_id    BIGINT NOT NULL,
-                    result_message_id BIGINT,
+                    result_message_id TEXT,
                     reminded          INT NOT NULL DEFAULT 1000,
                     closed            BOOLEAN NOT NULL DEFAULT false,
                     FOREIGN KEY (platform, chat_id) REFERENCES bot_chats ON UPDATE CASCADE ON DELETE CASCADE
@@ -205,7 +208,7 @@ class RollcallStore(private val url: String, user: String, password: String, pri
                 CREATE TABLE IF NOT EXISTS bot_deletions (
                     platform   TEXT NOT NULL,
                     chat_id    BIGINT NOT NULL,
-                    message_id BIGINT NOT NULL,
+                    message_id TEXT NOT NULL,
                     delete_at  TIMESTAMPTZ NOT NULL,
                     PRIMARY KEY (platform, chat_id, message_id)
                 );
@@ -360,10 +363,10 @@ class RollcallStore(private val url: String, user: String, password: String, pri
         startedAt = rs.instant("started_at")!!,
         endsAt = rs.instant("ends_at"),
         finishedAt = rs.instant("finished_at"),
-        messageId = rs.longOrNull("message_id"),
-        tagMessageId = rs.longOrNull("tag_message_id"),
+        messageId = rs.getString("message_id"),
+        tagMessageId = rs.getString("tag_message_id"),
         resultChatId = rs.getLong("result_chat_id"),
-        resultMessageId = rs.longOrNull("result_message_id"),
+        resultMessageId = rs.getString("result_message_id"),
     )
 
     /** Новая перекличка со студентами беседы; `null` – в этой теме уже идёт другая. */
@@ -383,7 +386,7 @@ class RollcallStore(private val url: String, user: String, password: String, pri
         created
     }
 
-    fun setMessages(id: Long, messageId: Long, tagMessageId: Long, resultMessageId: Long?) = tx { c ->
+    fun setMessages(id: Long, messageId: String, tagMessageId: String, resultMessageId: String?) = tx { c ->
         c.exec(
             "UPDATE rollcalls SET message_id = ?, tag_message_id = ?, result_message_id = ? WHERE id = ?",
             messageId, tagMessageId, resultMessageId, id,
@@ -476,7 +479,7 @@ class RollcallStore(private val url: String, user: String, password: String, pri
 
     // ---- Отложенное и разовое ----
 
-    fun deleteLater(chatId: Long, messageId: Long, at: Instant) = tx { c ->
+    fun deleteLater(chatId: Long, messageId: String, at: Instant) = tx { c ->
         c.exec(
             "INSERT INTO bot_deletions (platform, chat_id, message_id, delete_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
             platform, chatId, messageId, at,
@@ -484,13 +487,13 @@ class RollcallStore(private val url: String, user: String, password: String, pri
     }
 
     /** Сообщения, которые пора удалить. */
-    fun dueDeletions(now: Instant): List<Pair<Long, Long>> = tx { c ->
+    fun dueDeletions(now: Instant): List<Pair<Long, String>> = tx { c ->
         c.query("SELECT chat_id, message_id FROM bot_deletions WHERE platform = ? AND delete_at <= ?", platform, now) {
-            it.getLong("chat_id") to it.getLong("message_id")
+            it.getLong("chat_id") to it.getString("message_id")
         }
     }
 
-    fun forgetDeletion(chatId: Long, messageId: Long) = tx { c ->
+    fun forgetDeletion(chatId: Long, messageId: String) = tx { c ->
         c.exec("DELETE FROM bot_deletions WHERE platform = ? AND chat_id = ? AND message_id = ?", platform, chatId, messageId)
     }
 

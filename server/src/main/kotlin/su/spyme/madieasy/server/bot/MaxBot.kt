@@ -9,6 +9,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.micrometer.core.instrument.MeterRegistry
@@ -25,7 +26,12 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.server.bot.TelegramBot.SendResult
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** Обёртка над Bot API мессенджера MAX: только нужные методы. Обработка событий — в [maxRoutes]. */
 class MaxBot(
@@ -41,7 +47,8 @@ class MaxBot(
     val webhookSecret: String = webhookSecretOf(token)
 
     /** Ник бота: по нему кнопка `open_app` находит мини-приложение. */
-    @Volatile private var username: String? = null
+    @Volatile var username: String? = null
+        private set
 
     /** Подписывает вебхук в фоне; MAX недоступен — повторяет час, как у Telegram. */
     fun start(webhookUrl: String, scope: CoroutineScope) = scope.launch {
@@ -55,70 +62,109 @@ class MaxBot(
 
     private suspend fun resolveUsername(): String? {
         username?.let { return it }
-        username = (call(HttpMethod.Get, "me")?.get("username") as? JsonPrimitive)?.contentOrNull
+        username = (call(HttpMethod.Get, "me").result?.get("username") as? JsonPrimitive)?.contentOrNull
         return username
     }
 
     suspend fun subscribe(url: String): Boolean {
-        val response = call(HttpMethod.Post, "subscriptions", buildJsonObject {
+        return call(HttpMethod.Post, "subscriptions", body = buildJsonObject {
             put("url", JsonPrimitive(url))
             put("secret", JsonPrimitive(webhookSecret))
             put("update_types", buildJsonArray { MAX_UPDATE_TYPES.forEach { add(JsonPrimitive(it)) } })
-        })
-        return (response?.get("success") as? JsonPrimitive)?.booleanOrNull == true
+        }).outcome == SendResult.OK
     }
 
     suspend fun send(chatId: Long, message: MaxMessage): Boolean {
         val rows = message.choices.chunked(2).map { row ->
             // Нажатие отправляет текст кнопки от имени пользователя.
             row.map { buildJsonObject { put("type", JsonPrimitive("message")); put("text", JsonPrimitive(it)) } }
-        } + listOfNotNull(resolveUsername()?.let { bot ->
-            listOf(buildJsonObject {
-                put("type", JsonPrimitive("open_app"))
-                put("text", JsonPrimitive("Открыть расписание"))
-                put("web_app", JsonPrimitive(bot))
-                message.startParam?.let { put("payload", JsonPrimitive(it)) }
-            })
-        })
-        return call(HttpMethod.Post, "messages", buildJsonObject {
-            put("text", JsonPrimitive(message.html))
-            put("format", JsonPrimitive("html"))
-            if (rows.isNotEmpty()) put("attachments", buildJsonArray {
-                add(buildJsonObject {
-                    put("type", JsonPrimitive("inline_keyboard"))
-                    put("payload", buildJsonObject {
-                        put("buttons", buildJsonArray { rows.forEach { row -> add(buildJsonArray { row.forEach(::add) }) } })
-                    })
-                })
-            })
-        }, chatId) != null
+        } + listOfNotNull(openApp("Открыть расписание", message.startParam)?.let(::listOf))
+        return post(mapOf("chat_id" to chatId), message.html, rows).outcome == SendResult.OK
     }
 
-    private suspend fun call(method: HttpMethod, path: String, body: JsonObject? = null, chatId: Long? = null): JsonObject? {
+    /** Кнопка мини-приложения; `null` – имя бота ещё неизвестно. */
+    suspend fun openApp(text: String, startParam: String?): JsonObject? = resolveUsername()?.let { bot ->
+        buildJsonObject {
+            put("type", JsonPrimitive("open_app"))
+            put("text", JsonPrimitive(text))
+            put("web_app", JsonPrimitive(bot))
+            startParam?.let { put("payload", JsonPrimitive(it)) }
+        }
+    }
+
+    /** Отправка: [to] – `chat_id` или `user_id`, [rows] – ряды кнопок. */
+    suspend fun post(to: Map<String, Any>, html: String, rows: List<List<JsonObject>>): CallResult =
+        call(HttpMethod.Post, "messages", to, message(html, rows))
+
+    fun message(html: String, rows: List<List<JsonObject>>): JsonObject = buildJsonObject {
+        put("text", JsonPrimitive(html))
+        put("format", JsonPrimitive("html"))
+        if (rows.isNotEmpty()) put("attachments", buildJsonArray {
+            add(buildJsonObject {
+                put("type", JsonPrimitive("inline_keyboard"))
+                put("payload", buildJsonObject {
+                    put("buttons", buildJsonArray { rows.forEach { row -> add(buildJsonArray { row.forEach(::add) }) } })
+                })
+            })
+        })
+    }
+
+    /** [result] `null` – метод не выполнен, почему – в [outcome], как у [TelegramBot.call]. */
+    class CallResult(val outcome: SendResult, val result: JsonObject?)
+
+    /** Любой метод API. На «слишком часто» (не больше двух сообщений в секунду на беседу) повторяет один раз. */
+    suspend fun call(method: HttpMethod, path: String, params: Map<String, Any> = emptyMap(), body: JsonObject? = null): CallResult {
+        val (first, status) = request(method, path, params, body)
+        if (status != HttpStatusCode.TooManyRequests) return first
+        delay(1.seconds)
+        return request(method, path, params, body).first
+    }
+
+    private suspend fun request(method: HttpMethod, path: String, params: Map<String, Any>, body: JsonObject?): Pair<CallResult, HttpStatusCode?> {
         var outcome = "ok"
         try {
             val response = client.request("$apiUrl/$path") {
                 this.method = method
                 header(HttpHeaders.Authorization, token)
-                chatId?.let { parameter("chat_id", it) }
+                params.forEach { (name, value) -> parameter(name, value) }
                 if (body != null) {
                     contentType(ContentType.Application.Json)
                     setBody(body.toString())
                 }
             }
             val text = response.bodyAsText()
-            if (response.status.isSuccess()) return json.parseToJsonElement(text).jsonObject
+            val status = response.status
+            if (status.isSuccess()) {
+                val result = json.parseToJsonElement(text).jsonObject
+                if ((result["success"] as? JsonPrimitive)?.booleanOrNull != false) return CallResult(SendResult.OK, result) to status
+            }
             outcome = "api_error"
-            log.warn("MAX API $path: HTTP ${response.status.value} ${text.take(300)}")
+            log.warn("MAX API $path: HTTP ${status.value} ${text.take(300)}")
+            return CallResult(when {
+                status.isSuccess() -> SendResult.REJECTED
+                status == HttpStatusCode.Forbidden -> SendResult.FORBIDDEN
+                // 401 – не принят токен самого бота, получатель ни при чём.
+                status.value in 400..499 && status != HttpStatusCode.Unauthorized && status != HttpStatusCode.TooManyRequests -> SendResult.REJECTED
+                // Ответа ждал шлюз, а не мы: сообщение могло и дойти.
+                status == HttpStatusCode.GatewayTimeout -> SendResult.UNCLEAR
+                else -> SendResult.FAILED
+            }, null) to status
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             outcome = "exception"
             log.warn("MAX API $path упал с исключением: ${e.message}")
+            // Соединения не было – запрос точно не ушёл; иначе сообщение могло и дойти.
+            val unsent = e is ConnectException || e is NoRouteToHostException || e is UnknownHostException
+            return CallResult(if (unsent) SendResult.FAILED else SendResult.UNCLEAR, null) to null
         } finally {
-            registry.counter("max_send_total", "method", path, "outcome", outcome).increment()
+            // Номера бесед из пути убраны: иначе у каждой была бы своя метрика.
+            registry.counter("max_send_total", "method", path.replace(CHAT_ID, "id"), "outcome", outcome).increment()
         }
-        return null
+    }
+
+    private companion object {
+        val CHAT_ID = Regex("-?\\d+")
     }
 }
 

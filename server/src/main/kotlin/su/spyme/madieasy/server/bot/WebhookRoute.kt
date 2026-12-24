@@ -50,6 +50,9 @@ import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
 import su.spyme.madieasy.server.rollcall.BotCommands
+import su.spyme.madieasy.server.rollcall.telegramCallback
+import su.spyme.madieasy.server.rollcall.telegramMembership
+import su.spyme.madieasy.server.rollcall.telegramMessage
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
@@ -131,10 +134,10 @@ private suspend fun handleUpdate(
     val payload = update[type]?.jsonObject ?: return
     timed(registry, type) {
         when (type) {
-            "message" -> if (commands?.message(payload) != true) handleMessage(payload, bot)
-            "callback_query" -> commands?.callback(payload)
-            "my_chat_member" -> commands?.membership(payload, own = true)
-            "chat_member" -> commands?.membership(payload, own = false)
+            "message" -> if (commands?.telegramMessage(payload) != true) handleMessage(payload, bot)
+            "callback_query" -> commands?.telegramCallback(payload, bot)
+            "my_chat_member" -> commands?.telegramMembership(payload, own = true)
+            "chat_member" -> commands?.telegramMembership(payload, own = false)
             "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch, background)
             "chosen_inline_result" -> handleChosenInlineResult(payload, service)
         }
@@ -611,23 +614,22 @@ private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
 internal fun datedStartParam(date: LocalDate?, param: String): String =
     if (date == null) param else "d%04d%02d%02d-%s".format(date.year, date.monthNumber, date.dayOfMonth, param)
 
-internal fun openAppKeyboard(bot: TelegramBot, startParam: String, text: String = "Открыть в приложении"): JsonObject {
-    // Deep-link, который открывает основной mini app бота с
-    // start_param=group-NNNN (или zgroup-… у заочной). Чтобы это работало, у бота должен быть
-    // настроен «main mini app» через BotFather (/setmainminiapp). Если
-    // клиент пользователя такой deep-link не понимает, откроется
-    // обычным URL.
-    val deepLink = "https://t.me/${bot.username}?startapp=$startParam"
-    return buildJsonObject {
-        put("inline_keyboard", buildJsonArray {
-            add(buildJsonArray {
-                add(buildJsonObject {
-                    put("text", JsonPrimitive(text))
-                    put("url", JsonPrimitive(deepLink))
-                })
+/**
+ * Deep-link, который открывает основной mini app бота с start_param=group-NNNN (или zgroup-… у
+ * заочной). Чтобы это работало, у бота должен быть настроен «main mini app» через BotFather
+ * (/setmainminiapp). Если клиент пользователя такой deep-link не понимает, откроется обычным URL.
+ */
+internal fun openAppLink(bot: TelegramBot, startParam: String) = "https://t.me/${bot.username}?startapp=$startParam"
+
+internal fun openAppKeyboard(bot: TelegramBot, startParam: String): JsonObject = buildJsonObject {
+    put("inline_keyboard", buildJsonArray {
+        add(buildJsonArray {
+            add(buildJsonObject {
+                put("text", JsonPrimitive("Открыть в приложении"))
+                put("url", JsonPrimitive(openAppLink(bot, startParam)))
             })
         })
-    }
+    })
 }
 
 // ---- Рендер расписания в HTML для сообщений Telegram ----

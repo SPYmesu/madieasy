@@ -18,12 +18,13 @@ import kotlin.time.Duration.Companion.seconds
  * HMAC-SHA256 токена бота с ключом «WebAppData», подпись — HMAC-SHA256
  * отсортированных пар `key=value` (кроме `hash`) через перевод строки.
  * Без неё любой мог бы включить уведомления на чужой Telegram-id.
+ * MAX подписывает `WebApp.initData` так же, своим токеном бота.
  */
 object InitData {
 
     private val MAX_CLOCK_SKEW = 60.seconds
 
-    /** id пользователя Telegram из подписанного [initData]; null — подпись неверна или устарела. */
+    /** id пользователя соцсети из подписанного [initData]; null — подпись неверна или устарела. */
     fun verify(initData: String, botToken: String, now: Instant, maxAge: Duration = 1.days): Long? {
         val params = initData.split('&').mapNotNull { pair ->
             val i = pair.indexOf('=')

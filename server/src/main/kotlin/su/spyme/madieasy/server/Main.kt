@@ -100,7 +100,7 @@ fun main() {
     log.info("Уведомления: ${if (notifications != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")
 
     // Переклички – в той же базе, что уведомления.
-    val rollcalls = if (config.databaseUrl != null && config.botToken != null) {
+    val rollcalls = if (config.databaseUrl != null && (config.botToken != null || config.maxBotToken != null)) {
         RollcallStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { migrated("перекличек") { it.migrate() } }
     } else null
     log.info("Переклички: ${if (rollcalls != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")

@@ -24,23 +24,11 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.addJsonArray
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.longOrNull
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.model.lessonMinutes
 import su.spyme.madieasy.server.bot.GroupSchedules
-import su.spyme.madieasy.server.bot.TelegramBot
+import su.spyme.madieasy.server.bot.TelegramBot.SendResult
 import su.spyme.madieasy.server.bot.escape
-import su.spyme.madieasy.server.bot.openAppKeyboard
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
 import java.util.concurrent.ConcurrentHashMap
@@ -102,13 +90,13 @@ internal fun resultText(r: Rollcall, entries: List<Entry>): String = buildString
     if (r.finishedAt != null) append("\n\n✅ Перекличка завершена")
 }
 
-private fun mention(userId: Long, text: String) = "<a href=\"tg://user?id=$userId\">${escape(text)}</a>"
+/** Повторять незачем: принято или отказано навсегда. */
+internal val SendResult.settled: Boolean
+    get() = this != SendResult.FAILED && this != SendResult.UNCLEAR
 
-/** Упоминания по первой букве имени: полный список фамилий занял бы пол-экрана. */
-internal fun tagAll(people: List<Pair<Long, String>>): String = people.joinToString(", ") { (id, name) ->
-    val words = name.split(' ').filter { it.isNotEmpty() }
-    mention(id, (words.getOrNull(1) ?: words.firstOrNull() ?: "?").take(1))
-}
+/** Вопрос переклички над кнопками; правки счётчиков повторяют его слово в слово. */
+private fun questionText(r: Rollcall): String =
+    escape(r.text) + r.endsAt?.let { "\n\n⏳ Перекличка завершится через ${(it - r.startedAt).inWholeMinutes} мин." }.orEmpty()
 
 /** Начало текущего срока хранения истории: 1 августа. */
 internal fun historyFrom(today: LocalDate): LocalDate =
@@ -124,7 +112,7 @@ class RollcallError(val code: String, message: String) : Exception(message)
  */
 class RollcallService(
     val store: RollcallStore,
-    private val bot: TelegramBot,
+    private val bot: ChatBot,
     private val days: GroupSchedules,
     private val scope: CoroutineScope,
     private val clock: () -> Instant = { Clock.System.now() },
@@ -142,23 +130,18 @@ class RollcallService(
 
     private val adminCache = ConcurrentHashMap<Pair<Long, Long>, Pair<Boolean, Instant>>()
 
-    /** Админ ли [userId] сейчас – по ответу Telegram, а не по сохранённому списку; `null` – Telegram не ответил. */
+    /** Админ ли [userId] сейчас – по ответу соцсети, а не по сохранённому списку; `null` – она не ответила. */
     suspend fun isAdmin(chatId: Long, userId: Long): Boolean? {
         adminCache[chatId to userId]?.takeIf { it.second > now() }?.let { return it.first }
-        val member = bot.call("getChatMember", buildJsonObject { put("chat_id", chatId); put("user_id", userId) })
-        // Отказ навсегда – беседы или человека в ней нет.
-        if (member.result == null) return if (member.outcome.settled) false else null
-        val status = ((member.result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull
-        return (status in ADMIN_STATUSES).also { adminCache[chatId to userId] = it to now() + ADMIN_TTL }
+        return bot.isAdmin(chatId, userId)?.also { adminCache[chatId to userId] = it to now() + ADMIN_TTL }
     }
 
-    /** Перечитывает админов беседы; `null` – Telegram не ответил, прежний список остаётся. */
-    suspend fun refreshChat(chatId: Long, title: String): Chat? {
+    /** Перечитывает админов беседы; `null` – соцсеть не ответила, прежний список остаётся. [title] `null` – название узнать. */
+    suspend fun refreshChat(chatId: Long, title: String?): Chat? {
         adminCache.keys.removeIf { it.first == chatId }
-        val admins = (bot.call("getChatAdministrators", buildJsonObject { put("chat_id", chatId) }).result as? JsonArray)
-            ?.mapNotNull { (((it as? JsonObject)?.get("user") as? JsonObject)?.get("id") as? JsonPrimitive)?.longOrNull }
-            ?: return null
-        return io { saveChat(chatId, title, admins); chat(chatId) }
+        val admins = bot.admins(chatId) ?: return null
+        val name = title ?: bot.chatTitle(chatId)
+        return io { saveChat(chatId, name ?: chat(chatId)?.title.orEmpty(), admins); chat(chatId) }
     }
 
     /**
@@ -167,53 +150,45 @@ class RollcallService(
      */
     suspend fun chatsOf(userId: Long): List<Chat> {
         if (!io { knowsUser(userId) }) return emptyList()
-        return io { chatsOfAdmin(userId) }.filter { isAdmin(it.id, userId) ?: throw NO_TELEGRAM() }
+        return io { chatsOfAdmin(userId) }.filter { isAdmin(it.id, userId) ?: throw noAnswer() }
     }
 
     suspend fun managedChat(userId: Long, chatId: Long): Chat? =
-        io { if (knowsUser(userId)) chat(chatId) else null }?.takeIf { isAdmin(chatId, userId) ?: throw NO_TELEGRAM() }
+        io { if (knowsUser(userId)) chat(chatId) else null }?.takeIf { isAdmin(chatId, userId) ?: throw noAnswer() }
 
     // ---- Сообщения ----
 
-    suspend fun say(chatId: Long, threadId: Long, html: String, keyboard: JsonObject? = null): TelegramBot.CallResult =
-        bot.call("sendMessage", buildJsonObject {
-            put("chat_id", chatId)
-            if (threadId != 0L) put("message_thread_id", threadId)
-            put("text", html)
-            put("parse_mode", "HTML")
-            keyboard?.let { put("reply_markup", it) }
-        })
+    suspend fun say(chatId: Long, threadId: Long, html: String, vararg buttons: ChatButton): Sent = say(chatId, threadId, html, buttons.toList())
+
+    private suspend fun say(chatId: Long, threadId: Long, html: String, buttons: List<ChatButton>): Sent = bot.send(chatId, threadId, html, buttons)
+
+    /** Человеку в личку; не писал боту – не дойдёт. */
+    suspend fun tell(userId: Long, html: String): Sent = bot.sendPrivately(userId, html)
+
+    suspend fun tagAll(chatId: Long, people: List<Pair<Long, String>>): String = bot.mentions(chatId, people, short = true).joinToString(", ")
+
+    private fun noAnswer() = RollcallError("messenger_unavailable", "${bot.title} сейчас не отвечает, попробуйте позже")
 
     /** Сообщение, которое само исчезнет через две минуты. */
     private suspend fun sayBriefly(chatId: Long, threadId: Long, html: String) {
         say(chatId, threadId, html).messageId?.let { id -> io { deleteLater(chatId, id, now() + BRIEF) } }
     }
 
-    /** false – Telegram не ответил, стоит повторить. */
-    suspend fun delete(chatId: Long, messageId: Long?): Boolean = messageId == null ||
-        bot.call("deleteMessage", buildJsonObject { put("chat_id", chatId); put("message_id", messageId) }).outcome.settled
+    /** false – соцсеть не ответила, стоит повторить. */
+    suspend fun delete(chatId: Long, messageId: String?): Boolean = messageId == null || bot.delete(chatId, messageId).settled
 
-    /** Удаляет, а если Telegram не ответил – оставляет это [tick]. */
-    private suspend fun discard(chatId: Long, messageId: Long?) {
+    /** Удаляет, а если соцсеть не ответила – оставляет это [tick]. */
+    private suspend fun discard(chatId: Long, messageId: String?) {
         if (messageId != null && !delete(chatId, messageId)) guarded("отложенное удаление") { io { deleteLater(chatId, messageId, now()) } }
     }
 
-    /** Повторять незачем: принято или отказано навсегда. */
-    private val TelegramBot.SendResult.settled: Boolean
-        get() = this != TelegramBot.SendResult.FAILED && this != TelegramBot.SendResult.UNCLEAR
-
     // ---- Перекличка ----
 
-    private fun keyboard(r: Rollcall, settings: ChatSettings, entries: List<Entry>) = buildJsonObject {
+    private fun keyboard(r: Rollcall, settings: ChatSettings, entries: List<Entry>): List<ChatButton> {
         val past = r.lesson?.isPast(r.startedAt) == true
-        putJsonArray("inline_keyboard") {
-            for (a in Answer.entries) addJsonArray {
-                addJsonObject {
-                    val label = settings.buttons[a]?.takeIf { it.isNotBlank() } ?: if (past) a.pastButton else a.button
-                    put("text", "$label (${entries.count { it.answer == a }})")
-                    put("callback_data", "rc:${r.id}:${a.name}")
-                }
-            }
+        return Answer.entries.map { a ->
+            val label = settings.buttons[a]?.takeIf { it.isNotBlank() } ?: if (past) a.pastButton else a.button
+            ChatButton.Press("$label (${entries.count { it.answer == a }})", "rc:${r.id}:${a.name}")
         }
     }
 
@@ -254,17 +229,16 @@ class RollcallService(
         val r = io { createRollcall(chat.id, threadId, userId, question, lesson, now, endsAt) }
             ?: throw RollcallError("already_active", "Здесь уже идёт перекличка. Сначала завершите её: <code>.пв</code>")
 
-        var tagId: Long? = null
-        var resultId: Long? = null
-        var messageId: Long? = null
+        var tagId: String? = null
+        var resultId: String? = null
+        var messageId: String? = null
         try {
             val entries = io { entries(r.id) }
-            val result = say(userId, 0, resultText(r, entries))
-            resultId = result.messageId ?: throw if (!result.outcome.settled) NO_TELEGRAM()
+            val result = bot.sendPrivately(userId, resultText(r, entries))
+            resultId = result.messageId ?: throw if (!result.outcome.settled) noAnswer()
                 else RollcallError("no_private", "Не получилось прислать вам итог. Напишите боту в личку и попробуйте снова")
-            tagId = say(chat.id, threadId, tagAll(students.map { it.userId to it.name })).messageId ?: throw SEND_FAILED()
-            val note = endsAt?.let { "\n\n⏳ Перекличка завершится через ${chat.settings.timer} мин." }.orEmpty()
-            messageId = say(chat.id, threadId, escape(question) + note, keyboard(r, chat.settings, entries)).messageId ?: throw SEND_FAILED()
+            tagId = say(chat.id, threadId, tagAll(chat.id, students.map { it.userId to it.name })).messageId ?: throw SEND_FAILED()
+            messageId = say(chat.id, threadId, questionText(r), keyboard(r, chat.settings, entries)).messageId ?: throw SEND_FAILED()
             io { setMessages(r.id, messageId, tagId, resultId) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -295,7 +269,7 @@ class RollcallService(
 
     private val pendingRender = ConcurrentHashMap.newKeySet<Long>()
 
-    /** Счётчики на кнопках и итог в личке. Группа отвечает разом, поэтому правки копим: у Telegram лимит на беседу. */
+    /** Счётчики на кнопках и итог в личке. Группа отвечает разом, поэтому правки копим: у соцсетей лимит на беседу. */
     private fun renderSoon(id: Long) {
         if (!pendingRender.add(id)) return
         scope.launch {
@@ -310,24 +284,15 @@ class RollcallService(
 
     private suspend fun render(id: Long) = renderLocks.getOrPut(id) { Mutex() }.withLock { renderLocked(id) }
 
-    /** true – всё показано или показывать уже негде; false – Telegram не принял, стоит повторить. */
+    /** true – всё показано или показывать уже негде; false – соцсеть не приняла, стоит повторить. */
     private suspend fun renderLocked(id: Long): Boolean {
         val r = io { rollcall(id) } ?: return true
         val entries = io { entries(id) }
         if (r.finishedAt == null && r.messageId != null) io { chat(r.chatId) }?.let { chat ->
-            bot.call("editMessageReplyMarkup", buildJsonObject {
-                put("chat_id", r.chatId)
-                put("message_id", r.messageId)
-                put("reply_markup", keyboard(r, chat.settings, entries))
-            })
+            bot.edit(r.chatId, r.messageId, questionText(r), keyboard(r, chat.settings, entries))
         }
         if (r.resultMessageId == null) return true
-        return bot.call("editMessageText", buildJsonObject {
-            put("chat_id", r.resultChatId)
-            put("message_id", r.resultMessageId)
-            put("text", resultText(r, entries))
-            put("parse_mode", "HTML")
-        }).outcome.settled
+        return bot.edit(r.resultChatId, r.resultMessageId, resultText(r, entries)).settled
     }
 
     /** false – перекличка уже завершена. */
@@ -338,7 +303,7 @@ class RollcallService(
     }
 
     /**
-     * Убирает завершённую перекличку из беседы и показывает итог. Telegram не принял – повторит
+     * Убирает завершённую перекличку из беседы и показывает итог. Соцсеть не приняла – повторит
      * [tick]; объявление уходит последним и один раз. Сообщения ещё отправляются ([start]) –
      * закроет он сам, когда узнает их id.
      */
@@ -361,7 +326,7 @@ class RollcallService(
         if (silent.isEmpty()) return
         sayBriefly(
             r.chatId, r.threadId,
-            tagAll(silent.map { it.userId to it.name }) + "\n\n⚠ Не забудьте сделать выбор выше, иначе вам проставят отсутствие" +
+            tagAll(r.chatId, silent.map { it.userId to it.name }) + "\n\n⚠ Не забудьте сделать выбор выше, иначе вам проставят отсутствие" +
                 minutesLeft?.let { "\n⌛ Осталось минут: $it" }.orEmpty(),
         )
     }
@@ -383,7 +348,7 @@ class RollcallService(
     internal suspend fun tick() {
         val now = now()
         guarded("удаление сообщений") { 
-            // Строку убираем после ответа Telegram: не ответил – повторим на следующем тике.
+            // Строку убираем после ответа соцсети: не ответила – повторим на следующем тике.
             for ((chat, message) in io { dueDeletions(now) }) if (delete(chat, message)) io { forgetDeletion(chat, message) }
         }
         for (r in guarded("список перекличек") { io { activeRollcalls() } }.orEmpty()) guarded("перекличка ${r.id}") { check(r, now) }
@@ -421,7 +386,7 @@ class RollcallService(
             if (now - r.startedAt > STUCK) io { deleteRollcall(r.id) }
             return
         }
-        // После простоя Telegram ещё досылает ответы, нажатые вовремя: сразу не завершаем.
+        // После простоя соцсеть ещё досылает ответы, нажатые вовремя: сразу не завершаем.
         val expired = r.endsAt?.let { now >= it && now - upSince >= RESTART_GRACE } == true
         if (expired || io { entries(r.id) }.none { it.answer == null }) {
             finish(r)
@@ -442,7 +407,7 @@ class RollcallService(
                 !leap && b.monthNumber == 2 && b.dayOfMonth == 29 && today.dayOfMonth == 28)
         }
         for (s in born) once(chat.id, "birthday:${s.userId}", today) {
-            say(chat.id, 0, "🎉 С днём рождения, ${mention(s.userId, s.name)}! 🎂").outcome
+            say(chat.id, 0, "🎉 С днём рождения, ${bot.mentions(chat.id, listOf(s.userId to s.name), short = false).single()}! 🎂").outcome
         }
     }
 
@@ -454,25 +419,16 @@ class RollcallService(
         if (day.busy) once(chat.id, "morning", today) { sendDay(chat.id, chat.settings.morningThreadId, day.html, day.startParam) }
     }
 
-    suspend fun sendDay(chatId: Long, threadId: Long, html: String, startParam: String): TelegramBot.SendResult =
-        bot.call("sendRichMessage", buildJsonObject {
-            put("chat_id", chatId)
-            if (threadId != 0L) put("message_thread_id", threadId)
-            putJsonObject("rich_message") {
-                put("html", html)
-                put("skip_entity_detection", true)
-            }
-            put("reply_markup", openAppKeyboard(bot, startParam))
-        }).outcome
+    suspend fun sendDay(chatId: Long, threadId: Long, html: String, startParam: String): SendResult =
+        bot.sendDay(chatId, threadId, html, startParam)
 
     /** Отправка один раз в день; точно не ушло – следующий тик повторит, ответ потерялся – нет: пропуск лучше спама. */
-    private suspend fun once(chatId: Long, kind: String, day: LocalDate, send: suspend () -> TelegramBot.SendResult) {
+    private suspend fun once(chatId: Long, kind: String, day: LocalDate, send: suspend () -> SendResult) {
         if (!io { markSent(chatId, kind, day) }) return
-        if (send() == TelegramBot.SendResult.FAILED) io { unmarkSent(chatId, kind, day) }
+        if (send() == SendResult.FAILED) io { unmarkSent(chatId, kind, day) }
     }
 
     private companion object {
-        val ADMIN_STATUSES = setOf("creator", "administrator")
         val ADMIN_TTL = 5.minutes
         val RESTART_GRACE = 2.minutes
         val CLOSE_RETRY = 1.hours
@@ -490,7 +446,6 @@ class RollcallService(
         val BIRTHDAYS_UNTIL = LocalTime(12, 0)
         val MORNING_FROM = LocalTime(7, 30)
         val MORNING_UNTIL = LocalTime(9, 0)
-        val NO_TELEGRAM = { RollcallError("telegram_unavailable", "Telegram сейчас не отвечает, попробуйте позже") }
         val SEND_FAILED = { RollcallError("send_failed", "Не получилось отправить сообщение в беседу") }
     }
 }
