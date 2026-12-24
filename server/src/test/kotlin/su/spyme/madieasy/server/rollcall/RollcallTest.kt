@@ -269,6 +269,10 @@ class RollcallTest {
         } finally { sql("ALTER TABLE rollcalls_gone RENAME TO rollcalls") }
         val shown = sent.filter { it.method == "sendMessage" }.map { it.messageId.toString() }
         assertEquals(3, shown.size)
+        // Пока база молчит, карточка нужна: перекличка могла остаться.
+        assertTrue(sent.none { it.method == "deleteMessage" })
+        until("сообщения не убраны") { sent.count { it.method == "deleteMessage" } == 3 }
+        assertNull(store.activeRollcall(CHAT, 0))
         assertEquals(shown.toSet(), sent.filter { it.method == "deleteMessage" }.map { it.body["message_id"]!!.jsonPrimitive.content }.toSet())
     }
 
@@ -301,6 +305,26 @@ class RollcallTest {
         assertNotNull(store.activeRollcall(CHAT, 0))
         group(11, ".пв")
         assertNotNull(store.activeRollcall(CHAT, 0))
+        // Состав и чужую перекличку без подтверждённых прав не трогаем, свою завершить можно.
+        group(ELDER, ".студент Новый Студент", replyTo = 77)
+        assertTrue(store.students(CHAT).none { it.userId == 77L })
+        group(ELDER, ".пв")
+        assertNull(store.activeRollcall(CHAT, 0))
+        store.createRollcall(CHAT, 0, 11, "?", null, now, null)
+        group(ELDER, ".пв")
+        assertNotNull(store.activeRollcall(CHAT, 0))
+    }
+
+    @Test
+    fun `опоздавшая команда завершения не закрывает следующую перекличку`() = runBlocking {
+        ready()
+        group(ELDER, ".п")
+        now -= 1.minutes
+        group(ELDER, ".пв")
+        assertNotNull(store.activeRollcall(CHAT, 0))
+        now += 1.minutes
+        group(ELDER, ".пв")
+        assertNull(store.activeRollcall(CHAT, 0))
     }
 
     @Test

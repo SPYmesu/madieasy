@@ -92,15 +92,21 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
         }
         val userId = message.userId ?: return
         val saved = service.io { chat(chatId) }
-        // Соцсеть не ответила – верим сохранённому списку: из-за её сбоя староста не должен остаться без переклички.
-        if (!(service.isAdmin(chatId, userId) ?: (saved != null && userId in saved.admins))) return
+        // Соцсеть не ответила – верим сохранённому списку: из-за её сбоя староста не должен остаться без
+        // переклички. Но только чтобы начать её и завершить свою, остальное подождёт.
+        val confirmed = service.isAdmin(chatId, userId)
+        if (!(confirmed ?: (saved != null && userId in saved.admins))) return
+        if (confirmed == null && command.name !in START && command.name !in FINISH) {
+            service.say(chatId, thread, "❌ ${bot.title} сейчас не отвечает, попробуйте позже")
+            return
+        }
         val stale = saved == null || saved.title.isEmpty() || userId !in saved.admins || message.title != null && message.title != saved.title
         val chat = (if (stale) service.refreshChat(chatId, message.title) else saved) ?: saved ?: return
         rememberThread(chatId, thread, message.threadName)
         val messageId = message.messageId
 
         when (command.name) {
-            "rollcall", "перекличка", "п" -> {
+            in START -> {
                 reporting(chatId, thread) {
                     val r = service.start(chat, thread, userId, command.args.take(MAX_TEXT), null)
                     // Тема первой переклички – для запусков из приложения, пока там не выбрали другую.
@@ -109,9 +115,12 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
                     service.delete(chatId, messageId)
                 }
             }
-            "rollcallstop", "перекличкавсё", "перекличкавсе", "пв" -> {
+            in FINISH -> {
+                // Опоздавшая команда относится к прежней перекличке, а не к начатой после неё. Время в секундах.
                 val active = service.io { activeRollcall(chatId, thread) }
+                    ?.takeIf { message.sentAt == null || message.sentAt.epochSeconds >= it.startedAt.epochSeconds }
                 if (active == null) service.say(chatId, thread, "Здесь нет активной переклички.")
+                else if (confirmed == null && active.resultChatId != userId) service.say(chatId, thread, "❌ ${bot.title} сейчас не отвечает, попробуйте позже")
                 else {
                     service.delete(chatId, messageId)
                     service.finish(active)
@@ -255,8 +264,10 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
         const val STALE_SECONDS = 600L
         const val MAX_TEXT = 1000
         const val MAX_SUGGESTED = 8
-        val ADMIN_COMMANDS = setOf(
-            "rollcall", "перекличка", "п", "rollcallstop", "перекличкавсё", "перекличкавсе", "пв", "all", "позвать", "все",
+        val START = setOf("rollcall", "перекличка", "п")
+        val FINISH = setOf("rollcallstop", "перекличкавсё", "перекличкавсе", "пв")
+        val ADMIN_COMMANDS = START + FINISH + setOf(
+            "all", "позвать", "все",
             "ignore", "игнор", "student", "студент", "с", "settings", "настройки", "setgroup", "группа", "morning", "утро",
         )
         const val NO_STUDENTS = "❌ В этой беседе нет студентов, добавьте их командой <code>.студент</code>"

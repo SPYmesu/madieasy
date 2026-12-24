@@ -254,6 +254,14 @@ class RollcallService(
         var messageId: String? = null
         // id пишем после каждой отправки: остановят процесс посреди запуска – их будет чем убрать.
         suspend fun save() = io { setMessages(r.id, messageId, tagIds.joinToString(" ").ifEmpty { null }, resultId) }
+        // Сообщения убираем только вслед за записью: без карточки в оставшуюся перекличку не ответить. false – база не ответила.
+        suspend fun undo(): Boolean {
+            val deleted = guarded("отмена переклички ${r.id}") { io { deleteUnanswered(r.id) } } ?: return false
+            if (deleted) retract(listOfNotNull(messageId?.let { chat.id to it }, resultId?.let { userId to it }) + tagIds.map { chat.id to it })
+            // Вопрос уже увидели и ответили – перекличка остаётся, её можно завершить как обычно.
+            else guarded("сообщения переклички ${r.id}") { save() }
+            return true
+        }
         try {
             val entries = io { entries(r.id) }
             val result = bot.sendPrivately(userId, resultText(r, entries))
@@ -268,13 +276,11 @@ class RollcallService(
             save()
         } catch (e: Throwable) {
             // И при отмене: наполовину запущенная перекличка держала бы тему занятой, а сообщения остались бы в беседе.
-            withContext(NonCancellable) {
-                withTimeoutOrNull(CLEANUP_BUDGET) {
-                    // Вопрос уже увидели и ответили – перекличка остаётся, её можно завершить как обычно.
-                    if (guarded("отмена переклички ${r.id}") { io { deleteUnanswered(r.id) } } == false) guarded("сообщения переклички ${r.id}") { save() }
-                    else retract(
-                        listOfNotNull(messageId?.let { chat.id to it }, resultId?.let { userId to it }) + tagIds.map { chat.id to it },
-                    )
+            val undone = withContext(NonCancellable) { withTimeoutOrNull(CLEANUP_BUDGET) { undo() } }
+            if (undone != true) scope.launch {
+                for (pause in RENDER_PAUSES) {
+                    delay(pause)
+                    if (undo()) break
                 }
             }
             throw e
@@ -482,7 +488,7 @@ class RollcallService(
         val BRIEF = 2.minutes
         val TICK = 30.seconds
         val STUCK = 5.minutes
-        /** Перед правкой копим ответы; дальше паузы перед повторами неудавшейся. */
+        /** Перед правкой копим ответы; дальше паузы перед повторами неудавшейся. С ними же повторяем очистку. */
         val RENDER_PAUSES = listOf(2.seconds, 5.seconds, 30.seconds)
         val CLEANUP_BUDGET = 10.seconds
         /** MAX принимает до 4000 символов вместе с разметкой; остальное – запас на текст рядом. */
