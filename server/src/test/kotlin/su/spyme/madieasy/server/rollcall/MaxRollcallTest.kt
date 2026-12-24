@@ -250,11 +250,18 @@ class MaxRollcallTest {
     }
 
     @Test
-    fun `длинный список упоминаний умещается в одно сообщение`() = runBlocking {
-        val people = (1L..200L).map { it to "Студент $it" }
-        val text = chat.mentions(CHAT, people, short = true)
-        assertTrue(text.joinToString(", ").length < 3700)
-        assertEquals("и ещё ${200 - (text.size - 1)}", text.last())
+    fun `длинный список упоминаний уходит несколькими сообщениями и убирается целиком`() = runBlocking {
+        ready()
+        for (id in 100L..299L) store.saveStudent(CHAT, Student(id, "Фамилия$id Студент"))
+        group(ELDER, ".п")
+        val r = assertNotNull(store.activeRollcall(CHAT, 0))
+        val tags = sent.filter { it.method == "POST /messages" && "max://user/" in it.text }
+        assertTrue(tags.size > 1 && tags.all { it.text.length <= 3600 }, tags.map { it.text.length }.toString())
+        assertEquals(202, tags.sumOf { it.text.split("max://user/").size - 1 })
+        assertEquals(tags.map { it.mid }, r.tagMessageId!!.split(' '))
+        group(ELDER, ".пв")
+        val deleted = sent.filter { it.method == "DELETE /messages" }.map { it.params["message_id"] }
+        assertTrue(deleted.containsAll(tags.map { it.mid }))
     }
 
     private fun signed(user: Long, token: String = TOKEN): String {

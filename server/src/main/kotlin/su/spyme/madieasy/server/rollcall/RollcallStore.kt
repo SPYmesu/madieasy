@@ -278,10 +278,43 @@ class RollcallStore(private val url: String, private val user: String, private v
 
     /** Группа стала супергруппой: Telegram выдал ей новый id. */
     fun migrateChat(from: Long, to: Long) = tx { c ->
-        // Новую беседу бот мог уже завести по первому же сообщению – в ней ещё ничего нет.
-        if (c.query("SELECT 1 FROM bot_chats WHERE platform = ? AND chat_id = ?", platform, from) { true }.isEmpty()) return@tx
-        c.exec("DELETE FROM bot_chats WHERE platform = ? AND chat_id = ?", platform, to)
+        // Повтор переезда прежнюю запись уже не находит и ничего не делает.
+        if (from == to || c.query("SELECT 1 FROM bot_chats WHERE platform = ? AND chat_id = ? FOR UPDATE", platform, from) { true }.isEmpty()) return@tx
+        // Занимаем новый id и держим его запись до конца, чтобы параллельная команда не вклинилась.
+        c.exec("INSERT INTO bot_chats (platform, chat_id, title) VALUES (?, ?, '') ON CONFLICT DO NOTHING", platform, to)
+        c.query("SELECT 1 FROM bot_chats WHERE platform = ? AND chat_id = ? FOR UPDATE", platform, to) { true }
+        c.mergeChat(source = to, target = from)
         c.exec("UPDATE bot_chats SET chat_id = ?, left_at = NULL WHERE platform = ? AND chat_id = ?", to, platform, from)
+    }
+
+    /**
+     * Новую беседу бот мог уже завести и принять в ней студентов, настройки и ответы: переносим всё
+     * в [target] и удаляем [source]. Что задано в [source], то свежее.
+     */
+    private fun Connection.mergeChat(source: Long, target: Long) {
+        // В settings лежат только отличия от умолчаний, поэтому `||` не затирает прежнее пустым.
+        exec(
+            "UPDATE bot_chats t SET title = COALESCE(NULLIF(s.title, ''), t.title), admins = COALESCE(NULLIF(s.admins, '[]'), t.admins), " +
+                "settings = t.settings || s.settings " +
+                "FROM bot_chats s WHERE t.platform = ? AND t.chat_id = ? AND s.platform = t.platform AND s.chat_id = ?",
+            platform, target, source,
+        )
+        exec(
+            "INSERT INTO bot_students (platform, chat_id, user_id, name, birthdate, position) " +
+                "SELECT platform, ?, user_id, name, birthdate, " +
+                "position + (SELECT COALESCE(MAX(position), 0) FROM bot_students WHERE platform = ? AND chat_id = ?) " +
+                "FROM bot_students WHERE platform = ? AND chat_id = ? " +
+                "ON CONFLICT (platform, chat_id, user_id) DO UPDATE SET name = EXCLUDED.name, birthdate = COALESCE(EXCLUDED.birthdate, bot_students.birthdate)",
+            target, platform, target, platform, source,
+        )
+        // Идущая в теме перекличка одна: прежнюю завершаем, её ответы остаются в истории.
+        exec(
+            "UPDATE rollcalls SET finished_at = now() WHERE platform = ? AND chat_id = ? AND finished_at IS NULL " +
+                "AND thread_id IN (SELECT thread_id FROM rollcalls WHERE platform = ? AND chat_id = ? AND finished_at IS NULL)",
+            platform, target, platform, source,
+        )
+        exec("UPDATE rollcalls SET chat_id = ? WHERE platform = ? AND chat_id = ?", target, platform, source)
+        exec("DELETE FROM bot_chats WHERE platform = ? AND chat_id = ?", platform, source)
     }
 
     /** Беседы, где [userId] в сохранённом списке админов. */
@@ -313,14 +346,17 @@ class RollcallStore(private val url: String, private val user: String, private v
 
     private fun Connection.students(chatId: Long, lock: Boolean = false) = query(
         "SELECT * FROM bot_students WHERE platform = ? AND chat_id = ? ORDER BY position, user_id" + if (lock) " FOR UPDATE" else "",
-        platform, chatId,
-    ) { Student(it.getLong("user_id"), it.getString("name"), it.date("birthdate")) }
+        platform, chatId, map = ::student,
+    )
 
-    /** true – добавлен, false – обновлён. */
+    /** true – добавлен, false – обновлён. Без даты рождения прежняя остаётся. */
     fun saveStudent(chatId: Long, s: Student): Boolean = tx { c ->
         // Беседу держим до конца: два добавления сразу иначе взяли бы одно место в списке.
         c.query("SELECT 1 FROM bot_chats WHERE platform = ? AND chat_id = ? FOR UPDATE", platform, chatId) { true }
-        val added = !c.updateStudent(chatId, s)
+        val added = c.exec(
+            "UPDATE bot_students SET name = ?, birthdate = COALESCE(?::date, birthdate) WHERE platform = ? AND chat_id = ? AND user_id = ?",
+            s.name, s.birthdate, platform, chatId, s.userId,
+        ) == 0
         if (added) c.exec(
             "INSERT INTO bot_students (platform, chat_id, user_id, name, birthdate, position) " +
                 "SELECT ?, ?, ?, ?, ?::date, COALESCE(MAX(position), 0) + 1 FROM bot_students WHERE platform = ? AND chat_id = ?",
@@ -329,13 +365,19 @@ class RollcallStore(private val url: String, private val user: String, private v
         added
     }
 
-    /** Правит существующего; false – его уже удалили, заново не добавляем. */
-    fun updateStudent(chatId: Long, s: Student): Boolean = tx { c -> c.updateStudent(chatId, s) }
+    /** Правит существующего поверх того, что в базе сейчас; false – его уже удалили, заново не добавляем. */
+    fun updateStudent(chatId: Long, userId: Long, change: (Student) -> Student): Boolean = tx { c ->
+        val student = c.query("SELECT * FROM bot_students WHERE platform = ? AND chat_id = ? AND user_id = ? FOR UPDATE", platform, chatId, userId, map = ::student)
+            .firstOrNull() ?: return@tx false
+        val next = change(student)
+        if (next != student) c.exec(
+            "UPDATE bot_students SET name = ?, birthdate = ? WHERE platform = ? AND chat_id = ? AND user_id = ?",
+            next.name, next.birthdate, platform, chatId, userId,
+        )
+        true
+    }
 
-    private fun Connection.updateStudent(chatId: Long, s: Student) = exec(
-        "UPDATE bot_students SET name = ?, birthdate = ? WHERE platform = ? AND chat_id = ? AND user_id = ?",
-        s.name, s.birthdate, platform, chatId, s.userId,
-    ) > 0
+    private fun student(rs: ResultSet) = Student(rs.getLong("user_id"), rs.getString("name"), rs.date("birthdate"))
 
     /** Ставит студента на место [position] (с единицы), остальных сдвигает. */
     fun moveStudent(chatId: Long, userId: Long, position: Int) = tx { c ->
@@ -386,7 +428,8 @@ class RollcallStore(private val url: String, private val user: String, private v
         created
     }
 
-    fun setMessages(id: Long, messageId: String, tagMessageId: String, resultMessageId: String?) = tx { c ->
+    /** Пишем по мере отправки; [tagMessageId] – id всех сообщений с упоминаниями через пробел. */
+    fun setMessages(id: Long, messageId: String?, tagMessageId: String?, resultMessageId: String?) = tx { c ->
         c.exec(
             "UPDATE rollcalls SET message_id = ?, tag_message_id = ?, result_message_id = ? WHERE id = ?",
             messageId, tagMessageId, resultMessageId, id,
@@ -394,6 +437,17 @@ class RollcallStore(private val url: String, private val user: String, private v
     }
 
     fun deleteRollcall(id: Long) = tx { c -> c.exec("DELETE FROM rollcalls WHERE platform = ? AND id = ?", platform, id) }
+
+    /** false – кто-то уже ответил, перекличка остаётся. */
+    fun deleteUnanswered(id: Long): Boolean = tx { c ->
+        // Сначала блокировка: ответ, который сейчас пишется, следующий запрос уже увидит.
+        c.query("SELECT 1 FROM rollcalls WHERE platform = ? AND id = ? FOR UPDATE", platform, id) { true }
+        c.exec(
+            "DELETE FROM rollcalls WHERE platform = ? AND id = ? " +
+                "AND NOT EXISTS (SELECT 1 FROM rollcall_answers WHERE rollcall_id = ? AND answer IS NOT NULL)",
+            platform, id, id,
+        ) > 0
+    }
 
     fun rollcall(id: Long): Rollcall? = tx { c ->
         c.query("SELECT * FROM rollcalls WHERE platform = ? AND id = ?", platform, id, map = ::rollcall).firstOrNull()
@@ -462,6 +516,16 @@ class RollcallStore(private val url: String, private val user: String, private v
     /** true – первым отметил именно этот вызов. */
     fun markClosed(id: Long): Boolean = tx { c ->
         c.exec("UPDATE rollcalls SET closed = true WHERE platform = ? AND id = ? AND NOT closed", platform, id) > 0
+    }
+
+    /** Объявление о завершении точно не ушло: следующий тик повторит. */
+    fun unmarkClosed(id: Long) = tx { c ->
+        c.exec("UPDATE rollcalls SET closed = false WHERE platform = ? AND id = ?", platform, id)
+    }
+
+    /** Напоминание за [minutes] минут точно не ушло: следующий тик повторит. */
+    fun unmarkReminded(id: Long, minutes: Int) = tx { c ->
+        c.exec("UPDATE rollcalls SET reminded = DEFAULT WHERE platform = ? AND id = ? AND reminded = ?", platform, id, minutes)
     }
 
     /** Привязывает перекличку к паре, если этого ещё не сделали. */

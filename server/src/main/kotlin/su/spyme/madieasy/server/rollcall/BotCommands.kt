@@ -92,7 +92,7 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
         }
         val userId = message.userId ?: return
         val saved = service.io { chat(chatId) }
-        // Соцсеть не ответила – верим сохранённому списку: команда меняет беседу, но данных не открывает.
+        // Соцсеть не ответила – верим сохранённому списку: из-за её сбоя староста не должен остаться без переклички.
         if (!(service.isAdmin(chatId, userId) ?: (saved != null && userId in saved.admins))) return
         val stale = saved == null || saved.title.isEmpty() || userId !in saved.admins || message.title != null && message.title != saved.title
         val chat = (if (stale) service.refreshChat(chatId, message.title) else saved) ?: saved ?: return
@@ -119,7 +119,8 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
             }
             "all", "позвать", "все" -> {
                 val students = service.io { students(chatId) }
-                service.say(chatId, thread, if (students.isEmpty()) NO_STUDENTS else service.tagAll(chatId, students.map { it.userId to it.name }))
+                if (students.isEmpty()) service.say(chatId, thread, NO_STUDENTS)
+                else service.tags(chatId, students.map { it.userId to it.name }).forEach { service.say(chatId, thread, it) }
             }
             "ignore", "игнор" -> service.io { activeRollcall(chatId, thread) }?.let {
                 service.delete(chatId, messageId)
@@ -159,7 +160,7 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
                 "Нужны фамилия и имя, дата рождения – по желанию: <code>.студент 01.12.2007 Иванов Иван</code>"
             else -> {
                 val id = target.id
-                val added = service.io { saveStudent(chatId, Student(id, name, birthdate ?: students(chatId).firstOrNull { it.userId == id }?.birthdate)) }
+                val added = service.io { saveStudent(chatId, Student(id, name, birthdate)) }
                 (if (added) "Студент добавлен: " else "Студент обновлён: ") + escape(name)
             }
         }

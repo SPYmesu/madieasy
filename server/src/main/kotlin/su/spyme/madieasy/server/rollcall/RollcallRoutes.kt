@@ -65,8 +65,8 @@ private data class Managed(val user: Long, val chat: Chat, val service: Rollcall
 
 /**
  * Перекличка в webapp. Из какой соцсети запрос, видно по заголовку, кто спрашивает – из её подписи ([verifiedUser]), управляет ли он беседой –
- * проверяется на каждый запрос: скрытый пункт меню – удобство, а не защита. Реплики без бота
- * пересылают запрос на [upstream] вместе с подписью.
+ * проверяется на каждый запрос: скрытый пункт меню – удобство, а не защита. Без [backends]
+ * запрос пересылается на [upstream] вместе с подписью.
  *
  *  - `GET   /chats` – беседы человека; пусто – раздела для него нет;
  *  - `PATCH /chats/{chat}` – настройки;
@@ -163,18 +163,16 @@ fun Route.rollcallRoutes(backends: List<RollcallBackend>, days: GroupSchedules, 
                 }
                 patch("/{user}") {
                     val (_, chat, service) = call.managed() ?: return@patch
-                    val id = call.parameters["user"]?.toLongOrNull()
-                    val student = service.io { students(chat.id) }.firstOrNull { it.userId == id }
-                        ?: return@patch call.respond(HttpStatusCode.NotFound)
+                    val id = call.parameters["user"]?.toLongOrNull() ?: return@patch call.respond(HttpStatusCode.NotFound)
                     val p = call.receive<StudentPatch>()
-                    val name = if (p.name == null) student.name else validName(p.name) ?: return@patch call.refuse("bad_name")
-                    val birthdate = when {
-                        p.birthdate == null -> student.birthdate
-                        p.birthdate.isBlank() -> null
-                        else -> parseBirthdate(p.birthdate, service.today()) ?: return@patch call.refuse("bad_birthdate")
+                    val name = p.name?.let { validName(it) ?: return@patch call.refuse("bad_name") }
+                    val birthdate = p.birthdate?.takeIf { it.isNotBlank() }?.let { parseBirthdate(it, service.today()) ?: return@patch call.refuse("bad_birthdate") }
+                    // Только присланные поля: соседнюю правку другого админа не затираем.
+                    val updated = service.io {
+                        updateStudent(chat.id, id) { it.copy(name = name ?: it.name, birthdate = if (p.birthdate == null) it.birthdate else birthdate) }
                     }
-                    if (!service.io { updateStudent(chat.id, student.copy(name = name, birthdate = birthdate)) }) return@patch call.respond(HttpStatusCode.NotFound)
-                    if (p.position != null) service.io { moveStudent(chat.id, student.userId, p.position) }
+                    if (!updated) return@patch call.respond(HttpStatusCode.NotFound)
+                    if (p.position != null) service.io { moveStudent(chat.id, id, p.position) }
                     call.respond(service.io { students(chat.id) })
                 }
                 delete("/{user}") {

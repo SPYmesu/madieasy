@@ -163,7 +163,7 @@ fun Application.configureRouting(
         newsRoutes(news)
         ratingsRoutes(ratings)
         val groupDays = GroupSchedules(service, snapshot = { rooms.snapshot }, zaoch = zaoch)
-        // Переклички ведёт только экземпляр с ботом и базой, остальные пересылают запросы ему.
+        // Без бота и базы запросы перекличек пересылаются на `NOTIFICATIONS_UPSTREAM`.
         fun commandsOf(chat: ChatBot, store: RollcallStore): BotCommands {
             val commands = BotCommands(RollcallService(store, chat, groupDays, this@configureRouting), chat, groupDays)
             commands.service.startTicking()

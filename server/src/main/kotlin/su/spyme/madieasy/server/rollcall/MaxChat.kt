@@ -38,13 +38,9 @@ class MaxChat(private val bot: MaxBot) : ChatBot {
         val profiles = people.chunked(PROFILES_AT_ONCE).flatMap { part ->
             bot.call(HttpMethod.Get, "chats/$chatId/members", mapOf("user_ids" to part.joinToString(",") { it.first.toString() })).result?.members().orEmpty()
         }.associate { it.long("user_id") to listOfNotNull(it.str("first_name"), it.str("last_name")).joinToString(" ").trim() }
-        val all = people.map { (id, name) ->
+        return people.map { (id, name) ->
             "<a href=\"max://user/$id\">${escape(profiles[id]?.takeIf { it.isNotEmpty() } ?: name)}</a>"
         }
-        // ponytail: кто не влез в одно сообщение, остаётся без упоминания; понадобится больше – слать несколько.
-        var length = 0
-        val fit = all.takeWhile { length += it.length + 2; length <= MENTIONS_LENGTH }
-        return if (fit.size == all.size) all else fit + "и ещё ${all.size - fit.size}"
     }
 
     override suspend fun send(chatId: Long, threadId: Long, html: String, buttons: List<ChatButton>): Sent =
@@ -87,8 +83,6 @@ class MaxChat(private val bot: MaxBot) : ChatBot {
 
     private companion object {
         const val PROFILES_AT_ONCE = 50
-        /** Сообщение MAX – до 4000 символов вместе с разметкой; остальное – запас на текст рядом. */
-        const val MENTIONS_LENGTH = 3600
     }
 }
 

@@ -33,6 +33,7 @@ import su.spyme.madieasy.server.offlineMadi
 import su.spyme.madieasy.server.rollcall.maxMessage
 import su.spyme.madieasy.server.seed
 import su.spyme.madieasy.server.service.MadiService
+import su.spyme.madieasy.server.service.weekTypeCacheKey
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
 import java.util.concurrent.CopyOnWriteArrayList
@@ -55,7 +56,7 @@ class MaxBotTest {
         seed("groups", listOf(Group(1, "1бИТС3"), Group(2, "1бИТС3у"), Group(3, "2бА1")))
         seed("schedule:1:1бИТС3", schedule)
         seed("schedule:3:2бА1", schedule)
-        seed("weekType", WeekType.NUMERATOR)
+        seed(weekTypeCacheKey(), WeekType.NUMERATOR)
     })
     private val zaoch = {
         ZaochPages(mapOf("Z9заоч" to listOf(ZaochLesson(LocalDate(2026, 9, 20), "10:00", "Химия", "Петров", "101"))), Instant.DISTANT_PAST)
@@ -104,7 +105,7 @@ class MaxBotTest {
         val many = offlineMadi(CacheService(SimpleMeterRegistry()).apply {
             seed("groups", (1..30).map { Group(it, "1бИТС3к$it") } + Group(99, "1бИТС3"))
             seed("schedule:99:1бИТС3", schedule)
-            seed("weekType", WeekType.NUMERATOR)
+            seed(weekTypeCacheKey(), WeekType.NUMERATOR)
         })
         fun ask(text: String, from: MadiService) = runBlocking { coroutineScope { answerMax(text, from, zaoch, this, monday) } }
         assertEquals("d20260907-group-99", ask("1битс3 07.09", many).startParam)
@@ -177,7 +178,7 @@ class MaxBotTest {
     }
 
     @Test
-    fun `копия без токена пересылает событие и отдаёт ответ экземпляра с ботом`() = testApplication {
+    fun `без токена событие пересылается дальше, а ответ возвращается как есть`() = testApplication {
         val forwarded = CopyOnWriteArrayList<Pair<String?, String>>()
         val upstream = HttpClient(MockEngine { request ->
             assertEquals("https://bot.invalid$MAX_WEBHOOK_PATH", request.url.toString())

@@ -3,6 +3,7 @@ package su.spyme.madieasy.server.rollcall
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -114,7 +115,7 @@ class RollcallError(val code: String, message: String) : Exception(message)
 
 /**
  * Переклички в беседах групп: запуск, ответы, напоминания, итог старосте в личку,
- * а также утреннее расписание и дни рождения. Работает только на экземпляре с ботом.
+ * а также утреннее расписание и дни рождения.
  * Всё состояние в [store], рестарт посреди переклички ничего не теряет.
  */
 class RollcallService(
@@ -172,21 +173,33 @@ class RollcallService(
     /** Человеку в личку; не писал боту – не дойдёт. */
     suspend fun tell(userId: Long, html: String): Sent = bot.sendPrivately(userId, html)
 
-    suspend fun tagAll(chatId: Long, people: List<Pair<Long, String>>): String = bot.mentions(chatId, people, short = true).joinToString(", ")
+    /** Упоминания всех, разложенные по сообщениям: в одно столько, сколько соцсеть примет. */
+    suspend fun tags(chatId: Long, people: List<Pair<Long, String>>): List<String> {
+        val messages = mutableListOf<String>()
+        for (mention in bot.mentions(chatId, people, short = true)) {
+            val last = messages.lastOrNull()
+            if (last != null && last.length + mention.length + 2 <= TAGS_LENGTH) messages[messages.lastIndex] = "$last, $mention"
+            else messages += mention
+        }
+        return messages
+    }
 
     private fun noAnswer() = RollcallError("messenger_unavailable", "${bot.title} сейчас не отвечает, попробуйте позже")
 
     /** Сообщение, которое само исчезнет через две минуты. */
-    private suspend fun sayBriefly(chatId: Long, threadId: Long, html: String) {
-        say(chatId, threadId, html).messageId?.let { id -> io { deleteLater(chatId, id, now() + BRIEF) } }
+    private suspend fun sayBriefly(chatId: Long, threadId: Long, html: String): SendResult {
+        val sent = say(chatId, threadId, html)
+        sent.messageId?.let { id -> io { deleteLater(chatId, id, now() + BRIEF) } }
+        return sent.outcome
     }
 
     /** false – соцсеть не ответила, стоит повторить. */
     suspend fun delete(chatId: Long, messageId: String?): Boolean = messageId == null || bot.delete(chatId, messageId).settled
 
-    /** Удаляет, а если соцсеть не ответила – оставляет это [tick]. */
-    private suspend fun discard(chatId: Long, messageId: String?) {
-        if (messageId != null && !delete(chatId, messageId)) guarded("отложенное удаление") { io { deleteLater(chatId, messageId, now()) } }
+    /** Убирает сообщения несостоявшегося запуска. Сначала в очередь: не успеем или не выйдет – удалит [tick]. */
+    private suspend fun retract(messages: List<Pair<Long, String>>) {
+        for ((chat, message) in messages) guarded("отложенное удаление") { io { deleteLater(chat, message, now()) } }
+        for ((chat, message) in messages) if (delete(chat, message)) guarded("отложенное удаление") { io { forgetDeletion(chat, message) } }
     }
 
     // ---- Перекличка ----
@@ -212,7 +225,7 @@ class RollcallService(
                 .filter { l -> l.span()?.let { r.startedAt in (it.first - EARLY)..it.second } == true }
                 .distinct().singleOrNull() ?: return@guarded
             io { setLesson(r.id, lesson) }
-            render(r.id)
+            if (SendResult.FAILED in render(r.id)) renderSoon(r.id)
         }
     }
 
@@ -236,25 +249,33 @@ class RollcallService(
         val r = io { createRollcall(chat.id, threadId, userId, question, lesson, now, endsAt) }
             ?: throw RollcallError("already_active", "Здесь уже идёт перекличка. Сначала завершите её: <code>.пв</code>")
 
-        var tagId: String? = null
+        val tagIds = mutableListOf<String>()
         var resultId: String? = null
         var messageId: String? = null
+        // id пишем после каждой отправки: остановят процесс посреди запуска – их будет чем убрать.
+        suspend fun save() = io { setMessages(r.id, messageId, tagIds.joinToString(" ").ifEmpty { null }, resultId) }
         try {
             val entries = io { entries(r.id) }
             val result = bot.sendPrivately(userId, resultText(r, entries))
             resultId = result.messageId ?: throw if (!result.outcome.settled) noAnswer()
                 else RollcallError("no_private", "Не получилось прислать вам итог. Напишите боту в личку и попробуйте снова")
-            tagId = say(chat.id, threadId, tagAll(chat.id, students.map { it.userId to it.name })).messageId ?: throw SEND_FAILED()
+            save()
+            for (text in tags(chat.id, students.map { it.userId to it.name })) {
+                tagIds += say(chat.id, threadId, text).messageId ?: throw SEND_FAILED()
+                save()
+            }
             messageId = say(chat.id, threadId, questionText(r), keyboard(r, chat.settings, entries)).messageId ?: throw SEND_FAILED()
-            io { setMessages(r.id, messageId, tagId, resultId) }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            // Наполовину запущенная перекличка держала бы тему занятой. База не ответила – её уберёт
-            // [check], а сообщения убираем в любом случае: их id больше никто не знает.
-            guarded("отмена переклички ${r.id}") { io { deleteRollcall(r.id) } }
-            discard(chat.id, messageId)
-            discard(chat.id, tagId)
-            discard(userId, resultId)
+            save()
+        } catch (e: Throwable) {
+            // И при отмене: наполовину запущенная перекличка держала бы тему занятой, а сообщения остались бы в беседе.
+            withContext(NonCancellable) {
+                withTimeoutOrNull(CLEANUP_BUDGET) {
+                    guarded("отмена переклички ${r.id}") { io { deleteRollcall(r.id) } }
+                    retract(
+                        listOfNotNull(messageId?.let { chat.id to it }, resultId?.let { userId to it }) + tagIds.map { chat.id to it },
+                    )
+                }
+            }
             throw e
         }
         // Пока сообщения уходили, перекличку могли завершить, а ответ – нажать: показать это было ещё негде.
@@ -280,9 +301,14 @@ class RollcallService(
     private fun renderSoon(id: Long) {
         if (!pendingRender.add(id)) return
         scope.launch {
-            delay(RENDER_DELAY)
+            // Повторяем, только если правка точно не прошла, всё реже и ограниченное число раз.
+            for (pause in RENDER_PAUSES) {
+                delay(pause)
+                pendingRender.remove(id)
+                val outcomes = guarded("перерисовка переклички $id") { render(id) }.orEmpty()
+                if (SendResult.FAILED !in outcomes || !pendingRender.add(id)) return@launch
+            }
             pendingRender.remove(id)
-            runCatching { render(id) }.onFailure { if (it is CancellationException) throw it else log.warn("Перекличка $id не перерисована: ${it.message}") }
         }
     }
 
@@ -291,15 +317,15 @@ class RollcallService(
 
     private suspend fun render(id: Long) = renderLocks.getOrPut(id) { Mutex() }.withLock { renderLocked(id) }
 
-    /** true – всё показано или показывать уже негде; false – соцсеть не приняла, стоит повторить. */
-    private suspend fun renderLocked(id: Long): Boolean {
-        val r = io { rollcall(id) } ?: return true
+    /** Ответы соцсети на правки карточки и итога; пусто – показывать уже негде. */
+    private suspend fun renderLocked(id: Long): List<SendResult> {
+        val r = io { rollcall(id) } ?: return emptyList()
         val entries = io { entries(id) }
-        if (r.finishedAt == null && r.messageId != null) io { chat(r.chatId) }?.let { chat ->
+        val card = if (r.finishedAt != null || r.messageId == null) null else io { chat(r.chatId) }?.let { chat ->
             bot.edit(r.chatId, r.messageId, questionText(r), keyboard(r, chat.settings, entries))
         }
-        if (r.resultMessageId == null) return true
-        return bot.edit(r.resultChatId, r.resultMessageId, resultText(r, entries)).settled
+        val result = r.resultMessageId?.let { bot.edit(r.resultChatId, it, resultText(r, entries)) }
+        return listOfNotNull(card, result)
     }
 
     /** false – перекличка уже завершена. */
@@ -317,25 +343,29 @@ class RollcallService(
     private suspend fun close(id: Long) {
         renderLocks.getOrPut(id) { Mutex() }.withLock {
             val r = io { rollcall(id) } ?: return
-            if (r.messageId == null) return
-            val done = listOf(delete(r.chatId, r.messageId), delete(r.chatId, r.tagMessageId), renderLocked(id)).all { it }
-            if (!done || !io { markClosed(id) }) return
+            // id вопроса нет у только что начатой; позже его уже не будет, убираем что есть.
+            if (r.messageId == null && now() - r.startedAt <= STUCK) return
+            val removed = (listOf(r.messageId) + r.tagMessageId?.split(' ').orEmpty()).map { delete(r.chatId, it) }
+            val shown = renderLocked(id).all { it.settled }
+            if (!shown || !removed.all { it } || !io { markClosed(id) }) return
             val fact = io { entries(id) }.maxByOrNull { it.clicks }?.takeIf { it.clicks > CLICKS_FOR_FUN_FACT }
                 ?.let { "\n\nИнтересный факт: ${escape(it.name)} – нажатий на кнопки: ${it.clicks}!" }.orEmpty()
-            say(r.chatId, r.threadId, "🙋 Перекличка завершена$fact")
+            // Точно не ушло – следующий тик повторит; ответ потерялся – нет, чтобы не объявить дважды.
+            if (say(r.chatId, r.threadId, "🙋 Перекличка завершена$fact").outcome == SendResult.FAILED) io { unmarkClosed(id) }
         }
         renderLocks.remove(id)
     }
 
-    /** Упоминает тех, кто не ответил; сообщение само исчезнет. */
-    suspend fun remindSilent(r: Rollcall, minutesLeft: Int? = null) {
+    /** Упоминает тех, кто не ответил; сообщения сами исчезнут. true – точно ничего не ушло, можно повторить. */
+    suspend fun remindSilent(r: Rollcall, minutesLeft: Int? = null): Boolean {
         val silent = io { entries(r.id) }.filter { it.answer == null }
-        if (silent.isEmpty()) return
-        sayBriefly(
-            r.chatId, r.threadId,
-            tagAll(r.chatId, silent.map { it.userId to it.name }) + "\n\n⚠ Не забудьте сделать выбор выше, иначе вам проставят отсутствие" +
-                minutesLeft?.let { "\n⌛ Осталось минут: $it" }.orEmpty(),
-        )
+        if (silent.isEmpty()) return false
+        val warning = "\n\n⚠ Не забудьте сделать выбор выше, иначе вам проставят отсутствие" +
+            minutesLeft?.let { "\n⌛ Осталось минут: $it" }.orEmpty()
+        // ponytail: ушла только часть сообщений – не повторяем, иначе часть людей получит напоминание дважды.
+        return tags(r.chatId, silent.map { it.userId to it.name })
+            .map { sayBriefly(r.chatId, r.threadId, it + warning) }
+            .all { it == SendResult.FAILED }
     }
 
     // ---- По расписанию ----
@@ -389,9 +419,16 @@ class RollcallService(
 
     private suspend fun check(r: Rollcall, now: Instant) {
         if (r.messageId == null) {
-            // Процесс упал между записью и отправкой: такую перекличку в беседе никто не видел.
-            if (now - r.startedAt > STUCK) io { deleteRollcall(r.id) }
-            return
+            // Сообщения ещё отправляются или процесс остановился посреди запуска.
+            if (now - r.startedAt <= STUCK || now - upSince < RESTART_GRACE) return
+            if (io { deleteUnanswered(r.id) }) {
+                retract(
+                    listOfNotNull(r.resultMessageId?.let { r.resultChatId to it }) +
+                        r.tagMessageId?.split(' ').orEmpty().map { r.chatId to it },
+                )
+                return
+            }
+            // Кто-то уже ответил, значит вопрос видели: ведём дальше как обычную.
         }
         // После простоя соцсеть ещё досылает ответы, нажатые вовремя: сразу не завершаем.
         val expired = r.endsAt?.let { now >= it && now - upSince >= RESTART_GRACE } == true
@@ -401,7 +438,7 @@ class RollcallService(
         }
         val endsAt = r.endsAt?.takeIf { it > now } ?: return
         val stage = REMINDERS.firstOrNull { endsAt - now <= it.minutes && it.minutes < endsAt - r.startedAt } ?: return
-        if (io { markReminded(r.id, stage) }) remindSilent(r, stage)
+        if (io { markReminded(r.id, stage) } && remindSilent(r, stage)) io { unmarkReminded(r.id, stage) }
     }
 
     private suspend fun congratulate(chat: Chat) {
@@ -444,7 +481,11 @@ class RollcallService(
         val BRIEF = 2.minutes
         val TICK = 30.seconds
         val STUCK = 5.minutes
-        val RENDER_DELAY = 2.seconds
+        /** Перед правкой копим ответы; дальше паузы перед повторами неудавшейся. */
+        val RENDER_PAUSES = listOf(2.seconds, 5.seconds, 30.seconds)
+        val CLEANUP_BUDGET = 10.seconds
+        /** MAX принимает до 4000 символов вместе с разметкой; остальное – запас на текст рядом. */
+        const val TAGS_LENGTH = 3600
         val LEFT_CHAT_KEPT = 30.days
         const val CHANGE_DELAY_SECONDS = 60L
         const val CLICKS_FOR_FUN_FACT = 5

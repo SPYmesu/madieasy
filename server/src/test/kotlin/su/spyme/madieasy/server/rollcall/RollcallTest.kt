@@ -25,7 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.Clock
@@ -345,7 +347,7 @@ class RollcallTest {
     fun `правка удалённого студента его не возвращает`() = runBlocking {
         ready()
         store.deleteStudent(CHAT, 11)
-        assertFalse(store.updateStudent(CHAT, Student(11, "Новое Имя")))
+        assertFalse(store.updateStudent(CHAT, 11) { it.copy(name = "Новое Имя") })
         assertEquals(listOf(12L), store.students(CHAT).map { it.userId })
     }
 
@@ -531,6 +533,118 @@ class RollcallTest {
         assertNull(store.chat(CHAT))
     }
 
+    @Test
+    fun `в новой супергруппе уже поработали – перенос ничего не теряет, повтор безвреден`() = runBlocking {
+        ready()
+        store.updateSettings(CHAT) { it.copy(group = GroupRef("2бАС1", 5), timer = 45) }
+        group(ELDER, ".п")
+        val old = store.activeRollcall(CHAT, 0)!!.id
+        service.answer(old, CHAT, 11, Answer.HERE)
+        // Команды по новому id обработаны раньше самого переезда.
+        store.saveChat(-777, "Супергруппа", listOf(ELDER))
+        store.updateSettings(-777) { it.copy(morning = true) }
+        store.saveStudent(-777, Student(11, "Новое Имя"))
+        store.saveStudent(-777, Student(30, "Третий Студент"))
+        val fresh = store.createRollcall(-777, 0, ELDER, "текст", null, now, null)!!.id
+        store.answer(fresh, -777, 30, Answer.HERE, now, 60)
+
+        repeat(2) { store.migrateChat(CHAT, -777) }
+        assertEquals(listOf(ELDER), store.chat(-777)!!.admins)
+        // Запоздавшее событие по старому id заново завело пустую беседу: повтор переезда её просто вливает.
+        store.saveChat(CHAT, "", listOf(ELDER))
+        store.migrateChat(CHAT, -777)
+
+        assertNull(store.chat(CHAT))
+        with(store.chat(-777)!!) {
+            assertEquals("Супергруппа", title)
+            assertEquals(Triple(GroupRef("2бАС1", 5), 45, true), Triple(settings.group, settings.timer, settings.morning))
+        }
+        val born = LocalDate(2007, 12, 1)
+        assertEquals(
+            listOf(Student(11, "Новое Имя", born), Student(12, "Фамилия2 Имя2", born), Student(30, "Третий Студент")),
+            store.students(-777),
+        )
+        assertEquals(mapOf(old to 1, fresh to 1), store.history(-777).associate { it.rollcall.id to it.here })
+        assertEquals(fresh, store.activeRollcall(-777, 0)!!.id)
+    }
+
+    @Test
+    fun `запуск отменён посреди отправки – беседа остаётся чистой`() = runBlocking {
+        ready()
+        val hung = CompletableDeferred<Unit>()
+        during = { method, text ->
+            if (method == "sendMessage" && text.startsWith(ChatSettings.DEFAULT_MESSAGE)) {
+                during = { _, _ -> }
+                hung.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        val start = scope.launch { service.start(store.chat(CHAT)!!, 0, ELDER, null, null) }
+        hung.await()
+        // id уже отправленного лежат в базе, не дожидаясь конца запуска.
+        with(store.activeRollcall(CHAT, 0)!!) { assertTrue(tagMessageId != null && resultMessageId != null && messageId == null) }
+        start.cancelAndJoin()
+        assertTrue(store.history(CHAT).isEmpty())
+        val shown = sent.filter { it.method == "sendMessage" }.map { it.messageId.toString() }
+        assertEquals(2, shown.size)
+        assertEquals(shown.toSet(), sent.filter { it.method == "deleteMessage" }.map { it.body["message_id"]!!.jsonPrimitive.content }.toSet())
+    }
+
+    @Test
+    fun `оборванный запуск убирается, а перекличка с ответами остаётся и завершается`() = runBlocking {
+        ready()
+        val empty = store.createRollcall(CHAT, 0, ELDER, "текст", null, now, null)!!.id
+        store.setMessages(empty, null, "501 502", "503")
+        val answered = store.createRollcall(CHAT, 7, ELDER, "текст", null, now, null)!!.id
+        service.answer(answered, CHAT, 11, Answer.HERE)
+
+        now += 6.minutes; service.tick()
+        assertNull(store.rollcall(empty))
+        assertEquals(listOf("501", "502", "503"), sent.filter { it.method == "deleteMessage" }.map { it.body["message_id"]!!.jsonPrimitive.content }.sorted())
+        assertNotNull(store.activeRollcall(CHAT, 7))
+
+        service.finish(store.rollcall(answered)!!)
+        assertEquals(1, store.history(CHAT).single().here)
+        assertEquals(1, sent.count { it.text.startsWith("🙋 Перекличка завершена") })
+    }
+
+    @Test
+    fun `правку счётчиков Telegram не принял – повторяем`() = runBlocking {
+        ready()
+        group(ELDER, ".п")
+        val id = store.activeRollcall(CHAT, 0)!!.id
+        val edits = AtomicLong()
+        broken += "editMessageText"
+        // Первый проход – карточка и итог, обе правки не проходят.
+        during = { method, _ -> if (method == "editMessageText" && edits.incrementAndGet() > 2) broken.clear() }
+        service.answer(id, CHAT, 11, Answer.HERE)
+        until("правку не повторили") { sent.count { it.method == "editMessageText" } == 2 }
+    }
+
+    @Test
+    fun `объявление и напоминание повторяются, только если точно не ушли`() = runBlocking {
+        ready()
+        group(ELDER, ".п")
+        sent.clear()
+        now += 30.minutes; broken += "sendMessage"; service.tick()
+        broken.clear(); service.tick(); service.tick()
+        assertEquals(1, sent.count { "Осталось минут" in it.text })
+
+        fun announced() = sent.count { it.text.startsWith("🙋 Перекличка завершена") }
+        broken += "sendMessage"
+        service.finish(store.activeRollcall(CHAT, 0)!!)
+        broken.clear(); service.tick(); service.tick()
+        assertEquals(1, announced())
+
+        // Ответ потерялся: объявление могло дойти, второй раз не шлём.
+        group(ELDER, ".п")
+        var attempts = 0
+        during = { _, text -> if (text.startsWith("🙋 Перекличка завершена")) { attempts++; throw java.io.IOException("обрыв") } }
+        service.finish(store.activeRollcall(CHAT, 0)!!)
+        service.tick()
+        assertEquals(1, attempts)
+    }
+
     // ---- API webapp ----
 
     private fun signed(user: Long): String {
@@ -628,6 +742,9 @@ class RollcallTest {
         assertEquals(HttpStatusCode.OK, patch("/students/12", """{"name":"Новая Фамилия","birthdate":"","position":1}""").status)
         assertEquals(listOf(Student(12, "Новая Фамилия"), Student(11, "Фамилия1 Имя1", LocalDate(2007, 12, 1))), store.students(CHAT))
         assertEquals(HttpStatusCode.UnprocessableEntity, patch("/students/12", """{"birthdate":"31.02.2007"}""").status)
+        // Правка одного поля остальные не переписывает.
+        patch("/students/11", """{"name":"Другое Имя"}"""); patch("/students/11", """{"position":2}""")
+        assertEquals(Student(11, "Другое Имя", LocalDate(2007, 12, 1)), store.students(CHAT).last())
         ask(HttpMethod.Delete, "/$CHAT/students/12", signed(ELDER))
         assertEquals(listOf(11L), store.students(CHAT).map { it.userId })
     }

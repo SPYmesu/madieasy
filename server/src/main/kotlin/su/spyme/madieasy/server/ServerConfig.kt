@@ -58,7 +58,7 @@ data class ServerConfig(
     val materialsDir: File? = null,
     /** Экземпляр с каталогом, куда копия без него пересылает материалы и пересдачи (`MATERIALS_UPSTREAM`). */
     val materialsUpstream: String? = null,
-    /** Токен бота MAX (`MAX_BOT_TOKEN`). Как и [botToken], только у экземпляра с ботом. */
+    /** Токен бота MAX (`MAX_BOT_TOKEN`). */
     val maxBotToken: String? = null,
     /** Адрес Bot API MAX (`MAX_API_URL`). У нового `platform-api2.max.ru` сертификат Минцифры, JVM ему не доверяет. */
     val maxApiUrl: String = "https://platform-api.max.ru",
