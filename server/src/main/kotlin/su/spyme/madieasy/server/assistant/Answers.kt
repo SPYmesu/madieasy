@@ -87,15 +87,18 @@ internal class Answers(
             ?: return Reply("Расписание группы ${escape(group.name)} сейчас не загружается, попробуйте позже.", dialog)
         if (m.unknownSubject != null || (m.subject == null && m.intent == Intent.WHEN && m.type == null)) return noSubject(m.unknownSubject, table, dialog)
         val r = Schedule(table, m, now, base).reply()
-        val saved = table.savedAt ?: return r
-        return Reply(withSaved(r.html, r.rich, saved), r.dialog, r.rich, r.startParam, r.options)
+        var html = r.html
+        if (!table.certain && m.intent !in ANY_DAY) html = withNote(html, r.rich, UNCERTAIN)
+        table.savedAt?.let { html = withSaved(html, r.rich, it) }
+        return Reply(html, r.dialog, r.rich, r.startParam, r.options)
     }
 
     private fun withSaved(html: String, rich: Boolean, saved: Instant): String {
         val at = saved.toLocalDateTime(MOSCOW)
-        val note = "<i>Сайт МАДИ сейчас не отвечает, это расписание сохранено ${RU.dayMonth(at.date)} в ${hhmm(at.time.hour * 60 + at.time.minute)}.</i>"
-        return if (rich) "$html<p>$note</p>" else "$html\n\n$note"
+        return withNote(html, rich, "Сайт МАДИ сейчас не отвечает, это расписание сохранено ${RU.dayMonth(at.date)} в ${hhmm(at.time.hour * 60 + at.time.minute)}.")
     }
+
+    private fun withNote(html: String, rich: Boolean, note: String) = if (rich) "$html<p><i>$note</i></p>" else "$html\n\n<i>$note</i>"
 
     private suspend fun unknownGroup(name: String, dialog: Dialog?): Reply {
         val found = runCatching { schedules.find(name) }.getOrNull() ?: return Reply("Список групп сейчас не загружается, попробуйте позже.", dialog)
@@ -450,6 +453,11 @@ internal class Answers(
 
     companion object {
         private const val MAX_ANSWER = 3000
+
+        private const val UNCERTAIN = "График учебного процесса не загрузился: в праздник, каникулы или сессию этих пар может не быть."
+
+        /** Ответы, которые от дня не зависят. */
+        private val ANY_DAY = setOf(Intent.SUBJECTS, Intent.VACATION, Intent.EXAMS)
 
         private val HELP = """
             Спросите про расписание обычными словами, можно коротко и с опечатками:

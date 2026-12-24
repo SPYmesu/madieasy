@@ -88,8 +88,10 @@ class AssistantChat(
     }
 
     private suspend fun ask(place: Place, text: String) {
-        val group = if (place.private) userGroup(place.userId) else chatGroup(place.chatId)
-        val hint = if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
+        val saved = runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
+        val group = saved.getOrNull()
+        val hint = if (saved.isFailure) "Сохранённая сейчас недоступна, назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
+        else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
         else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
         val reply = assistant.reply(Ask(text, group, dialog(place.chatId, place.userId), hint, if (place.private) "private" else "group"))
         synchronized(dialogs) {
@@ -135,7 +137,8 @@ class AssistantChat(
     /** Карточка с ответом; `null` – это не вопрос, а, например, начало имени группы. */
     suspend fun inline(text: String, userId: Long?): Inline? {
         if (userId == null || text.isBlank()) return null
-        val group = userGroup(userId)
+        // База недоступна – остаётся обычный поиск групп.
+        val group = runCatching { userGroup(userId) }.getOrElse { return null }
         if (!assistant.recognizes(text, group)) return null
         val reply = assistant.reply(Ask(text, group, source = "inline"))
         if (reply.needsGroup) return Inline(null, "Выбрать свою группу" to START_SET_GROUP)

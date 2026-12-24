@@ -34,6 +34,9 @@ import kotlin.time.Duration.Companion.seconds
 private const val TOKEN = "123456:Z9_TEST_NONEXISTENT"
 private const val CHAT = -100500L
 
+/** Чья группа не читается: база лежит. */
+private const val BROKEN = 4L
+
 /** Помощник через настоящий вебхук: кому отвечает, кого помнит и что молчит. */
 class AssistantChatTest : AssistantFixture() {
 
@@ -46,7 +49,7 @@ class AssistantChatTest : AssistantFixture() {
     private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", registry).also { runBlocking { it.resolveUsername() } }
 
     /** Группа есть у человека 1 и у беседы, у человека 2 своей нет. */
-    private val chat = AssistantChat(assistant(), bot, { if (it == 1L) own else null }, { own }) { now }
+    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) own else null }, { own }) { now }
 
     private fun test(block: suspend (say: suspend (String) -> Unit) -> Unit) = testApplication {
         application { routing { botRoutes(testConfig(botToken = TOKEN), bot, offlineMadi(), registry, assistant = chat) } }
@@ -73,6 +76,16 @@ class AssistantChatTest : AssistantFixture() {
         assertContains(next().text, "/setgroup")
         say(message("что завтра", extra = ""","via_bot":{"id":5}"""))
         silence()
+    }
+
+    @Test
+    fun `база недоступна – просит назвать группу, а inline ищет группы как раньше`() = test { say ->
+        say(message("что завтра", user = BROKEN))
+        assertContains(next().text, "назовите её в вопросе")
+        say(message("расписание 2бас1 на завтра", user = BROKEN))
+        assertContains(next().text, "115л")
+        say(inline("зав", user = BROKEN))
+        next().let { assertEquals("answerInlineQuery", it.first); assertNull(it.second["is_personal"]) }
     }
 
     @Test

@@ -90,6 +90,15 @@ class AssistantTest : AssistantFixture() {
     }
 
     @Test
+    fun `график не загрузился – предупреждает, что пар может не быть`() {
+        val warning = "График учебного процесса не загрузился"
+        val a = assistant(calendar = false)
+        for (q in listOf("что завтра", "некст", "до скольки сегодня")) assertContains(a.ask(q).plain, warning, message = q)
+        assertFalse(warning in a.ask("какие предметы").plain)
+        assertFalse(warning in assistant().ask("что завтра").plain)
+    }
+
+    @Test
     fun `без группы подсказывает, как её выбрать, но не везде она нужна`() {
         val a = assistant()
         assertContains(a.ask("что завтра", group = null).plain, "/setgroup")

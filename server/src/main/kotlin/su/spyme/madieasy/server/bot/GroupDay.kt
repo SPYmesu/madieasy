@@ -68,6 +68,9 @@ abstract class Timetable(val group: GroupRef) {
     open val savedAt: Instant? = null
     open val calendar: AcademicCalendar? = null
 
+    /** `false` – график не загрузился: праздники, каникулы и сессия показаны обычными днями. */
+    open val certain: Boolean = true
+
     /** `null` – этот день сейчас не показать. */
     abstract suspend fun day(date: LocalDate): GroupDay?
     abstract fun weekType(date: LocalDate): WeekType
@@ -140,7 +143,7 @@ class GroupSchedules(
         private val schedule: WeekSchedule?,
         override val savedAt: Instant?,
         override val calendar: AcademicCalendar?,
-        private val certain: Boolean,
+        override val certain: Boolean,
         private val today: LocalDate,
         private val currentWeek: WeekType,
         private val weekCalendar: List<WeekCalendarEntry>,

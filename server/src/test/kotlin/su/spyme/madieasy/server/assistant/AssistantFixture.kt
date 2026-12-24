@@ -74,7 +74,7 @@ open class AssistantFixture {
     val weatherCalls = mutableListOf<String>()
     var weatherBody: String? = null
 
-    fun assistant(madiKnows: Boolean = true, embedder: Embedder? = null): Assistant {
+    fun assistant(madiKnows: Boolean = true, embedder: Embedder? = null, calendar: Boolean = true): Assistant {
         if (madiKnows) {
             cache.seed("groups", snapshot.groups.keys.toList())
             cache.seed("schedule:1:2бАС1", week)
@@ -84,7 +84,7 @@ open class AssistantFixture {
             WeekCalendarEntry(26, 10, 1, 11, WeekType.NUMERATOR),
         ))
         val selection = CalendarSelection(2, 26, 1, 1, 2)
-        for (g in snapshot.groups.keys) cache.seed("groupCalendar:${g.name}", listOf(selection))
+        if (calendar) for (g in snapshot.groups.keys) cache.seed("groupCalendar:${g.name}", listOf(selection))
         cache.seed("calendar:2:26:1:1:2", AcademicCalendar(
             CalendarMeta("", "", "", "", 2, null, null), emptyList(),
             listOf(SemesterSchedule(3, listOf(
