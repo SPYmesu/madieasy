@@ -42,10 +42,11 @@ private const val BROKEN = 4L
 class AssistantChatTest : AssistantFixture() {
 
     private val sent = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
+    private var messages = 0
     private val telegram = HttpClient(MockEngine { r ->
         val method = r.url.encodedPath.substringAfterLast('/')
         if (method != "getMe") sent.send(method to Json.parseToJsonElement(r.body.toByteArray().decodeToString()).jsonObject)
-        respond("""{"ok":true,"result":{"username":"madi_test_bot","message_id":1}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        respond("""{"ok":true,"result":{"username":"madi_test_bot","message_id":${if (method == "getMe") 0 else ++messages}}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     })
     private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", registry).also { runBlocking { it.resolveUsername() } }
 
@@ -120,12 +121,20 @@ class AssistantChatTest : AssistantFixture() {
     fun `кнопка варианта – тот же вопрос`() = test { say ->
         say(message("расписание 2бас"))
         val button = next().second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject
+        // Второе сообщение с вариантами не отбирает вопрос у кнопок первого.
+        say(message("как получить справку"))
+        next()
         val log = captureLog("AssistantQuestions") {
-            say("""{"update_id":2,"callback_query":{"id":"q","from":{"id":1},"data":"${button["callback_data"]!!.jsonPrimitive.content}","message":{"message_id":4,"chat":{"id":1,"type":"private"}}}}""")
+            say("""{"update_id":2,"callback_query":{"id":"q","from":{"id":1},"data":"${button["callback_data"]!!.jsonPrimitive.content}","message":{"message_id":1,"chat":{"id":1,"type":"private"}}}}""")
             assertEquals("answerCallbackQuery", next().first)
             assertContains(next().text, "2бАС1")
         }
         assertEquals("расписание 2бас", log.single()["choiceOf"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `длинный ответ режется без незакрытых тегов`() {
+        assertEquals("<b>Вопрос</b>\n…", AssistantChat.fit("<b>Вопрос\n" + "а".repeat(4000) + "</b>"))
     }
 
     private fun inline(q: String, user: Long = 1) = """{"update_id":3,"inline_query":{"id":"i","from":{"id":$user},"query":"$q"}}"""

@@ -55,6 +55,13 @@ class AssistantTest : AssistantFixture() {
     }
 
     @Test
+    fun `во сколько пары без дня – ближайший день с парами, а не завтра`() {
+        now = at(18, 0, 16)
+        assertContains(assistant().ask("во сколько пары").plain, "19 октября пары с 11:35")
+        assertContains(assistant().ask("во сколько пары завтра").plain, "Завтра пар нет")
+    }
+
+    @Test
     fun `у потока одна пара с двумя группами`() {
         assertContains(assistant().ask("где Кашин").plain, "Физика, лекция · 2бАС1, 2бАС2")
     }
@@ -117,6 +124,21 @@ class AssistantTest : AssistantFixture() {
             assertContains(answer, "не загружается", message = q)
             assertFalse("экзамена в этот день нет" in answer, answer)
         }
+        for (q in listOf("какая сейчас пара", "сколько до конца пары", "во сколько пары")) {
+            val answer = a.ask(q).plain
+            assertContains(answer, "Сегодня сессия, расписание экзаменов сейчас не загружается", message = q)
+            assertFalse("Сейчас пары нет" in answer, answer)
+        }
+        // Пара после сессии найдена, но экзамен может быть раньше неё.
+        for (q in listOf("некст", "когда физика", "где физика")) {
+            val answer = a.ask(q).plain
+            assertContains(answer, "февраля", message = q)
+            assertContains(answer, "Экзамен может быть раньше", message = q)
+        }
+        a.ask("дни без пар").plain.let {
+            assertContains(it, "Не проверить (сессия, расписание экзаменов сейчас не загружается): Вт, 29 декабря")
+            assertFalse("декабря – " in it, it)
+        }
         now = december(27)
         for (q in listOf("сколько пар на следующей неделе", "где пара завтра", "кто ведёт завтра", "когда физика завтра", "когда физика", "некст")) {
             assertContains(a.ask(q).plain, "сессия, расписание экзаменов сейчас не загружается", message = q)
@@ -154,6 +176,8 @@ class AssistantTest : AssistantFixture() {
         assertContains(a.ask("что завтра", other).plain, "115л")
         assertFalse("115л" in a.ask("а завтра?", other).plain)
         assertFalse("115л" in a.ask("что завтра", other, group = null).plain)
+        // Пара из разговора о своей группе на чужую не переносится.
+        assertContains(a.ask("где пара 2бас2", a.ask("что завтра").dialog).plain, "214")
     }
 
     @Test
@@ -216,6 +240,9 @@ class AssistantTest : AssistantFixture() {
     @Test
     fun `МАДИ лежит – отвечает сохранённым и говорит, от какого числа`() {
         assertFalse("сохранено" in assistant().ask("что завтра").plain)
+        // Запись кэша протухла, а МАДИ не отвечает – ждать, пока она станет заметно старой, незачем.
+        now = at(13, 0)
+        for (q in listOf("что завтра", "некст")) assertContains(assistant(madiKnows = false).ask(q).plain, "сохранено 12 октября в 12:00", message = q)
         now = at(12, 0, 13)
         assertContains(assistant(madiKnows = false).ask("что завтра").plain, "сохранено 12 октября в 12:00")
     }
@@ -228,12 +255,19 @@ class AssistantTest : AssistantFixture() {
 
     @Test
     fun `график не загрузился – предупреждает, что пар может не быть`() {
-        val warning = "График учебного процесса не загрузился"
+        val warning = "Графика учебного процесса нет"
         val a = assistant(calendar = false)
         for (q in listOf("что завтра", "некст", "до скольки сегодня")) assertContains(a.ask(q).plain, warning, message = q)
         assertContains(a.ask("где Кашин").plain, warning)
         assertFalse(warning in a.ask("какие предметы").plain)
         assertFalse(warning in assistant().ask("что завтра").plain)
+    }
+
+    @Test
+    fun `графика группы не нашлось – предупреждает, а не считает день обычным молча`() {
+        // Запрос прошёл, а графика нет: так выглядят и техработы МАДИ.
+        val a = assistant(graph = false)
+        for (q in listOf("что завтра", "где Кашин")) assertContains(a.ask(q).plain, "Графика учебного процесса нет", message = q)
     }
 
     @Test

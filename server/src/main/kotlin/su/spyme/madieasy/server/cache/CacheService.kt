@@ -72,7 +72,15 @@ class CacheService(
         /** Когда МАДИ отдал само значение; у протухшей записи, которую держим при сбое, – прежнее время. */
         val loadedAt: Long?,
         val json: JsonElement? = null,
+        /** Обновить значение в последний раз не вышло. */
+        val failed: Boolean = false,
     )
+
+    /**
+     * Значение и когда МАДИ его отдал – одним снимком записи. [failed] – свежее МАДИ не дал: сбой,
+     * пауза после него или страница техработ. Обычное обновление в фоне им не считается.
+     */
+    class Cached<T>(val value: T, val loadedAt: Long?, val failed: Boolean)
 
     /** Первый и последний из идущих подряд пустых ответов. Сбои между ними ничего не подтверждают. */
     @Serializable
@@ -125,15 +133,23 @@ class CacheService(
         serializer: KSerializer<T>? = null,
         isEmpty: (T) -> Boolean = { false },
         loader: suspend () -> T,
-    ): T {
+    ): T = getCached(key, ttl, serializer, isEmpty, loader).value
+
+    /** [getOrLoad] вместе с временем загрузки: отдельное чтение могло бы взять его уже от новой записи. */
+    suspend fun <T : Any> getCached(
+        key: String,
+        ttl: Duration,
+        serializer: KSerializer<T>? = null,
+        isEmpty: (T) -> Boolean = { false },
+        loader: suspend () -> T,
+    ): Cached<T> {
         val prefix = key.substringBefore(':')
         // Быстрый путь: значение есть и не протухло.
         val stale = synchronized(store) {
             val entry = current(key, serializer)
             if (entry != null && entry.expiresAtMillis > now()) {
                 registry.counter("cache_hits_total", "prefix", prefix).increment()
-                @Suppress("UNCHECKED_CAST")
-                return entry.value as T
+                return entry.cached()
             }
             entry
         }
@@ -152,9 +168,11 @@ class CacheService(
             withTimeoutOrNull(STALE_WAIT) { loading.await() }?.let { return it }
         }
         registry.counter("cache_stale_served_total", "prefix", prefix).increment()
-        @Suppress("UNCHECKED_CAST")
-        return stale.value as T
+        return stale.cached()
     }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> Entry.cached(failed: Boolean = this.failed) = Cached(value as T, loadedAt, failed)
 
     private suspend fun <T : Any> load(
         key: String,
@@ -164,7 +182,7 @@ class CacheService(
         mutex: Mutex,
         isEmpty: (T) -> Boolean,
         loader: suspend () -> T,
-    ): T {
+    ): Cached<T> {
         try {
             return loadLocked(key, ttl, prefix, serializer, mutex, isEmpty, loader)
         } finally {
@@ -187,7 +205,7 @@ class CacheService(
         mutex: Mutex,
         isEmpty: (T) -> Boolean,
         loader: suspend () -> T,
-    ): T {
+    ): Cached<T> {
         return mutex.withLock {
             // После захвата mutex ещё раз проверяем кэш: пока мы ждали,
             // другая корутина могла уже всё загрузить и положить.
@@ -195,8 +213,7 @@ class CacheService(
                 val entry = current(key, serializer)
                 if (entry != null && entry.expiresAtMillis > now()) {
                     registry.counter("cache_hits_total", "prefix", prefix).increment()
-                    @Suppress("UNCHECKED_CAST")
-                    return@withLock entry.value as T
+                    return@withLock entry.cached()
                 }
                 entry
             }
@@ -207,8 +224,7 @@ class CacheService(
                 if (now() < upstreamDownUntil) {
                     if (stale == null) throw MadiNetworkException(IllegalStateException("МАДИ недавно не ответил"))
                     registry.counter("cache_stale_served_total", "prefix", prefix).increment()
-                    @Suppress("UNCHECKED_CAST")
-                    return@withLock stale.value as T
+                    return@withLock stale.cached(failed = true)
                 }
                 upstreamDownUntil = now() + STALE_RETRY.inWholeMilliseconds
             }
@@ -229,10 +245,9 @@ class CacheService(
                 // попытка — через STALE_RETRY: иначе каждый запрос ждал бы таймаут МАДИ заново.
                 registry.counter("cache_stale_served_total", "prefix", prefix).increment()
                 synchronized(store) {
-                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.empty, serializer, stale.loadedAt)
+                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.empty, serializer, stale.loadedAt, failed = true)
                 }
-                @Suppress("UNCHECKED_CAST")
-                return@withLock stale.value as T
+                return@withLock stale.cached(failed = true)
             }
             upstreamDownUntil = 0L
             // Срок – от первого пустого ответа, а не от последнего удачного: запись могли долго не спрашивать.
@@ -241,8 +256,10 @@ class CacheService(
             @Suppress("UNCHECKED_CAST")
             val value = if (keep) stale!!.value as T else loaded
             val expiresAt = now() + (if (empty != null) minOf(ttl, EMPTY_TTL) else ttl).inWholeMilliseconds
-            synchronized(store) { store[key] = Entry(value, expiresAt, empty, serializer, if (keep) stale!!.loadedAt else now()) }
-            value
+            // Известное держим против пустого ответа – это тоже не свежее значение.
+            val entry = Entry(value, expiresAt, empty, serializer, if (keep) stale!!.loadedAt else now(), failed = keep && !isEmpty(value))
+            synchronized(store) { store[key] = entry }
+            entry.cached()
         }
     }
 
@@ -258,16 +275,13 @@ class CacheService(
             store.remove(key)
             return null
         }
-        return Entry(value, entry.expiresAtMillis, entry.empty, serializer, entry.loadedAt).also { store[key] = it }
+        return Entry(value, entry.expiresAtMillis, entry.empty, serializer, entry.loadedAt, failed = entry.failed).also { store[key] = it }
     }
 
     /** Последнее известное значение по ключу, даже протухшее; null – нет. */
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> peek(key: String, serializer: KSerializer<T>): T? =
         synchronized(store) { current(key, serializer)?.value as T? }
-
-    /** Когда МАДИ отдал значение, лежащее по ключу; null – записи нет или время неизвестно. */
-    fun loadedAt(key: String): Long? = synchronized(store) { store[key]?.loadedAt }
 
     /** По ключу ничего нет, и МАДИ это подтвердил: пустые ответы шли дольше EMPTY_GRACE. */
     fun isEmptyConfirmed(key: String): Boolean = synchronized(store) { store[key]?.empty?.confirmed == true }

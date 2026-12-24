@@ -41,7 +41,7 @@ class AssistantChat(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Dialog>) = size > MAX_DIALOGS
     }
 
-    /** Вопрос, на который предложили варианты: нажатый вариант покажет, что имели в виду. */
+    /** Чат и сообщение с вариантами → вопрос, на который их предложили: нажатый вариант покажет, что имели в виду. */
     private val offered = object : LinkedHashMap<Pair<Long, Long>, Pair<String, Instant>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Pair<String, Instant>>) = size > MAX_DIALOGS
     }
@@ -101,18 +101,23 @@ class AssistantChat(
         else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
         else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
         val reply = assistant.reply(Ask(text, group, dialog(place.chatId, place.userId), hint, if (place.private) "private" else "group",
-            choiceOf = if (choice) synchronized(dialogs) { offered[key]?.takeIf { now() - it.second <= Assistant.DIALOG_LIFETIME }?.first } else null))
+            choiceOf = place.messageId?.takeIf { choice }?.let { id ->
+                synchronized(dialogs) { offered[place.chatId to id]?.takeIf { now() - it.second <= Assistant.DIALOG_LIFETIME }?.first }
+            }))
         synchronized(dialogs) {
-            offered.values.removeAll { now() - it.second > Assistant.DIALOG_LIFETIME }
-            if (reply.options.isEmpty()) { if (!choice) offered.remove(key) } else offered[key] = text to now()
             dialogs.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
             reply.dialog?.let { dialogs[key] = it }
         }
-        send(place, reply)
+        val sent = send(place, reply)
+        if (sent != null && reply.options.isNotEmpty()) synchronized(dialogs) {
+            offered.values.removeAll { now() - it.second > Assistant.DIALOG_LIFETIME }
+            offered[place.chatId to sent] = text to now()
+        }
     }
 
-    private suspend fun send(place: Place, reply: Reply) {
-        bot.call(if (reply.rich) "sendRichMessage" else "sendMessage", buildJsonObject {
+    /** Id отправленного сообщения; null – не отправилось. */
+    private suspend fun send(place: Place, reply: Reply): Long? {
+        val result = bot.call(if (reply.rich) "sendRichMessage" else "sendMessage", buildJsonObject {
             put("chat_id", place.chatId)
             place.threadId?.let { put("message_thread_id", it) }
             if (!place.private) place.messageId?.let { id ->
@@ -121,6 +126,7 @@ class AssistantChat(
             content(reply)
             keyboard(reply)?.let { put("reply_markup", it) }
         })
+        return (result.result as? JsonObject)?.long("message_id")
     }
 
     private fun JsonObjectBuilder.content(reply: Reply, textKey: String = "text") {
@@ -165,7 +171,7 @@ class AssistantChat(
         }, null)
     }
 
-    private companion object {
+    internal companion object {
         const val OPTION = "ask:"
         const val MAX_DIALOGS = 5000
         const val STALE_SECONDS = 600L
@@ -175,11 +181,16 @@ class AssistantChat(
         const val MAX_BUTTON = 100
         const val MAX_MESSAGE = 4000
 
-        /** Разметка не переходит со строки на строку, поэтому лишнее срезаем целыми строками. */
+        private val TAG = Regex("<(/?)([a-z-]+)[^>]*>")
+
+        /** Лишнее срезаем целыми строками; оставшиеся открытыми теги закрываем – иначе Telegram не примет. */
         fun fit(html: String): String {
             if (html.length <= MAX_MESSAGE) return html
             var size = 0
-            return html.lines().takeWhile { size += it.length + 1; size <= MAX_MESSAGE }.joinToString("\n") + "\n…"
+            val cut = html.lines().takeWhile { size += it.length + 1; size <= MAX_MESSAGE }.joinToString("\n")
+            val open = ArrayList<String>()
+            for (tag in TAG.findAll(cut)) if (tag.groupValues[1].isEmpty()) open += tag.groupValues[2] else open.removeLastOrNull()
+            return cut + open.asReversed().joinToString("") { "</$it>" } + "\n…"
         }
     }
 }

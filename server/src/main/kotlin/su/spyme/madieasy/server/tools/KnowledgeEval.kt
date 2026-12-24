@@ -38,7 +38,7 @@ fun main(args: Array<String>) {
     println("Поиск: половина быстрее ${times[times.size / 2]}, 95 % быстрее ${times[times.size * 95 / 100]}")
     for (kind in listOf("есть ответ", "нет ответа")) {
         val best = questions.filter { it.ids.isEmpty() == (kind == "нет ответа") }.map { kb.ranked(it.q).firstOrNull()?.score ?: 0.0 }.sorted()
-        println("Лучшая оценка, $kind: " + listOf(10, 50, 90).joinToString { p -> "p$p=%.2f".format(best[best.size * p / 100]) })
+        println("Лучшая оценка, $kind: " + if (best.isEmpty()) "нет примеров" else listOf(10, 50, 90).joinToString { p -> "p$p=%.2f".format(best[best.size * p / 100]) })
     }
 }
 

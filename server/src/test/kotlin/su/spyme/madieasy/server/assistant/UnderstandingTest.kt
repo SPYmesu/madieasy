@@ -75,6 +75,7 @@ class UnderstandingTest {
         "звонки" to Meaning(Intent.BELLS),
         "когда каникулы?" to Meaning(Intent.VACATION),
         "дни без пар" to Meaning(Intent.FREE_DAYS),
+        "дни без пар на следующей неделе" to Meaning(Intent.FREE_DAYS, day(7), week = true),
         "какие предметы?" to Meaning(Intent.SUBJECTS),
         "погода" to Meaning(Intent.WEATHER),
         "какая сейчас неделя" to Meaning(Intent.WEEK_TYPE),
@@ -210,6 +211,15 @@ class UnderstandingTest {
         assertEquals(Intent.TEACHER_OF to PHYSICS, next("а физика?", after(Intent.TEACHER_OF, subject = MATAN)).let { it.intent to it.subject })
         assertEquals(Intent.DAY to day(4), next("а в пятницу?", after(Intent.WEEK, today)).let { it.intent to it.date })
         assertEquals(Intent.WEEK to day(7), next("а через неделю", after(Intent.WEEK, today)).let { it.intent to it.date })
+        // Экзамены и тип недели тоже переспрашивают про другой день, а «что завтра» меняет тему.
+        for (intent in listOf(Intent.EXAMS, Intent.WEEK_TYPE)) {
+            assertEquals(intent to day(1), next("а завтра?", after(intent, today)).let { it.intent to it.date })
+            assertEquals(Intent.DAY, next("что завтра", after(intent, today)).intent)
+        }
+        // Вопрос о названной другой группе пару и день прошлого ответа не берёт.
+        val own = after(Intent.DAY, day(1), Shown(day(1), "08:15 - 09:45"))
+        assertEquals(null to null, next("где пара 2бас2", own).let { it.date to it.about })
+        assertEquals(null, next("до скольки у 2бас2", own).date)
         // Та же группа вопросов о другой группе и другом преподавателе.
         assertEquals(Triple(Intent.DAY, day(1), "2бАС2"), next("а у 2бас2?", after(Intent.DAY, day(1))).let { Triple(it.intent, it.date, it.group?.name) })
         assertEquals(Triple(Intent.DAY, null, "2бАС2"), next("расписание 2бас2", after(Intent.WINDOWS, day(1))).let { Triple(it.intent, it.date, it.group?.name) })

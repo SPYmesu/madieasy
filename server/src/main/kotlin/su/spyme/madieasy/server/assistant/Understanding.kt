@@ -377,7 +377,7 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
             shift != null -> (shownDay ?: today).plus(shift, DateTimeUnit.DAY)
             weekday >= 0 && has(Word.NEXT) -> monday(today).plus(7 + weekday, DateTimeUnit.DAY)
             weekday >= 0 -> today.plus((weekday + 1 - today.dayOfWeek.isoDayNumber + 7) % 7, DateTimeUnit.DAY)
-            has(Word.NEXT) && has(Word.DAY) -> (shownDay ?: today).plus(1, DateTimeUnit.DAY)
+            has(Word.NEXT) && has(Word.DAY) && !nextWeek -> (shownDay ?: today).plus(1, DateTimeUnit.DAY)
             nextWeek -> today.plus(7, DateTimeUnit.DAY)
             else -> null
         }
@@ -454,6 +454,8 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
             // После недели «а через неделю» – снова неделя, а «а в пятницу?» – уже один день.
             (if (d.intent == Intent.WEEK) m.intent == Intent.WEEK || wholeWeeks else m.intent == Intent.DAY)
         return when {
+            // Самостоятельный вопрос о другой группе: пара и день прошлого ответа – не её.
+            !goesOn && group != null && group?.name != d.group?.name -> m
             has(Word.LATER) && m.intent in setOf(null, Intent.DAY) && m.date == null && !named -> when {
                 d.intent == Intent.WEEK || d.week -> same((d.date ?: today).plus(7, DateTimeUnit.DAY)).copy(week = d.week)
                 // День не называли – листаем занятия, а не дни.
@@ -463,7 +465,8 @@ private class Parser(private val known: Known, private val today: LocalDate, pri
                 d.intent in DATED && d.date != null -> same(d.date.plus(1, DateTimeUnit.DAY))
                 else -> m.copy(intent = Intent.NEXT, after = d.shown, complete = unknown == 0)
             }
-            onlyDate && d.intent in DATED -> same(m.date)
+            // Экзамены и тип недели тоже зависят от дня, но «а потом?» после них – не следующий день.
+            onlyDate && (d.intent in DATED || d.intent == Intent.EXAMS || d.intent == Intent.WEEK_TYPE) -> same(m.date)
             // «а у 2бАС2?» и «а Строганов?» – тот же вопрос на тот же день о другой группе или преподавателе.
             goesOn && group != null && m.intent == Intent.DAY && m.date == null && d.intent in OF_GROUP && words.all { it in setOf(Word.FILLER, Word.IN) } ->
                 same(d.date.takeIf { d.intent in DATED }).copy(teacher = null, week = d.week)

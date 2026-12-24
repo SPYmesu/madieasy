@@ -39,10 +39,10 @@ import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.rollcall.GroupRef
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.service.ScheduleSnapshot
+import su.spyme.madieasy.server.service.savedAt
 import su.spyme.madieasy.server.webapp.SITE_URL
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
-import kotlin.time.Duration.Companion.hours
 
 private val RU = stringsRu()
 private val MOSCOW = TimeZone.of("Europe/Moscow")
@@ -99,7 +99,9 @@ internal class Answers(
         if ((m.unknownSubject != null && m.intent != Intent.EXAMS) || (m.subject == null && m.intent == Intent.WHEN && m.type == null)) return noSubject(m.unknownSubject, table, dialog)
         val r = Schedule(table, m, now, base).reply()
         var html = r.html
-        if (!table.certain && m.intent !in ANY_DAY) html = withNote(html, r.rich, UNCERTAIN)
+        // Без графика все дни выглядят учебными. Страницу техработ не отличить от «графика нет», поэтому
+        // предупреждаем в обоих случаях; у заочников занятия по датам, график им не нужен.
+        if (table.group.id != null && table.calendar == null && m.intent !in ANY_DAY) html = withNote(html, r.rich, UNCERTAIN)
         table.savedAt?.let { html = withSaved(html, r.rich, it) }
         return Reply(html, r.dialog, r.rich, r.startParam, r.options, notFound = r.notFound)
     }
@@ -154,8 +156,8 @@ internal class Answers(
         /** В этот день сессия, а есть ли экзамен, неизвестно. */
         private fun session(day: GroupDay): String? = day.examsUnknown?.let { "${on(day.date).cap()} сессия, $it." }
 
-        /** То же о ближайшем таком дне: пар впереди не видно, но экзамены могут быть. */
-        private suspend fun sessionAhead(): String? = table.ahead(now.today).firstNotNullOfOrNull { d -> table.day(d)?.let(::session) }
+        /** Оговорка к найденной паре: до неё есть день, экзамены которого неизвестны. */
+        private fun earlier(blind: String?) = blind?.let { "\n\n$it Экзамен может быть раньше." }.orEmpty()
 
         suspend fun reply(): Reply = when {
             !m.week -> single()
@@ -214,9 +216,11 @@ internal class Answers(
         }
 
         private suspend fun start(): Reply {
-            // Без дня – ближайшее начало: сегодня, если пары ещё не начались.
-            val today = table.day(now.today)?.items?.mapNotNull { lessonMinutes(it.time)?.first }?.minOrNull()
-            val date = m.date ?: if (today != null && today > now.minute) now.today else now.today.plus(1, DateTimeUnit.DAY)
+            // Без дня – ближайшее начало: первый день с ещё не начавшимися парами или с неизвестными экзаменами.
+            val date = m.date ?: table.ahead(now.today).firstOrNull { d ->
+                val day = table.day(d)
+                day != null && (day.examsUnknown != null || day.items.isNotEmpty() && (d > now.today || day.items.minOf { span(it).first } > now.minute))
+            } ?: now.today.plus(1, DateTimeUnit.DAY)
             return onDay(date) { day -> "${on(date).cap()} пары с <b>${day.items.minOf { it.time.take(5) }}</b>.\n\n" + slots(day.items).first().joinToString("\n") { line(it) } }
         }
 
@@ -233,33 +237,39 @@ internal class Answers(
             return Reply("<b>$name</b>, ${RU.dayMonth(from)} – ${RU.dayMonth(last)}$label\n\n$body", base.copy(date = from), startParam = days[0].startParam)
         }
 
-        /** Занятия одного времени, начиная с [after]; по умолчанию – ещё не начавшиеся. */
-        private suspend fun upcoming(limit: Int, after: Shown? = null, running: Boolean = false, fits: (DayLesson) -> Boolean = { true }): List<List<DayLesson>> {
+        /**
+         * Занятия одного времени, начиная с [after]; по умолчанию – ещё не начавшиеся. Вторым – что
+         * известно о сессии до первого найденного: там может быть экзамен раньше него.
+         */
+        private suspend fun upcoming(limit: Int, after: Shown? = null, running: Boolean = false, fits: (DayLesson) -> Boolean = { true }): Pair<List<List<DayLesson>>, String?> {
             val out = ArrayList<List<DayLesson>>()
+            var blind: String? = null
             for (date in table.ahead(after?.date ?: now.today)) {
-                for (slot in slots(table.day(date)?.items.orEmpty().filter(fits))) {
+                val day = table.day(date) ?: continue
+                if (out.isEmpty() && blind == null && date >= now.today) blind = session(day)
+                for (slot in slots(day.items.filter(fits))) {
                     val (start, end) = span(slot[0])
                     val later = if (after != null) date > after.date || start > startOf(after.time)
                     else date > now.today || start > now.minute || (running && end > now.minute)
                     if (later) out += slot
-                    if (out.size == limit) return out
+                    if (out.size == limit) return out to blind
                 }
             }
-            return out
+            return out to blind
         }
 
         private suspend fun next(): Reply {
-            val slot = upcoming(1, m.after).firstOrNull() ?: return Reply(
-                sessionAhead() ?: "Ближайших пар в расписании $name нет.", base,
-            )
+            val (found, blind) = upcoming(1, m.after)
+            val slot = found.firstOrNull() ?: return Reply(blind ?: "Ближайших пар в расписании $name нет.", base)
             val head = if (m.after != null) "Потом, ${on(slot[0].date)}" else "Следующая пара ${on(slot[0].date)}"
             val left = span(slot[0]).first - now.minute
             val soon = if (m.after == null && slot[0].date == now.today) ", через ${duration(left)}" else ""
-            return Reply("$head$soon:\n\n" + slot.joinToString("\n") { line(it) }, base.shown(slot).copy(intent = Intent.NEXT))
+            return Reply("$head$soon:\n\n" + slot.joinToString("\n") { line(it) } + earlier(blind), base.shown(slot).copy(intent = Intent.NEXT))
         }
 
         private suspend fun current(): Reply {
             val day = table.day(now.today) ?: return notLoaded()
+            session(day)?.let { return Reply(it, base) }
             val slot = slots(day.items).firstOrNull { now.minute in span(it[0]).let { (s, e) -> s until e } }
             if (slot == null) {
                 val next = next()
@@ -307,13 +317,13 @@ internal class Answers(
             val onDate = m.date?.let { d -> table.day(d) ?: return notLoaded() }
             val asked = onDate?.items.orEmpty().filter(::fits)
             if (asked.isNotEmpty()) return Reply("$what ${on(m.date!!)}:\n\n".cap() + asked.joinToString("\n") { line(it) }, base.shown(asked))
-            val near = upcoming(if (m.after != null || m.date != null) 1 else 3, m.after, running = true, ::fits)
+            val (near, blind) = upcoming(if (m.after != null || m.date != null) 1 else 3, m.after, running = true, ::fits)
             onDate?.let(::session)?.let { return Reply(it, base) }
             val none = if (m.date != null) "${on(m.date).cap()} нет: $what. " else ""
-            if (near.isEmpty()) return Reply(none + (sessionAhead()?.let { "$it " } ?: "") + "Ближайших занятий в расписании нет: $what.", base)
+            if (near.isEmpty()) return Reply(none + (blind?.let { "$it " } ?: "") + "Ближайших занятий в расписании нет: $what.", base)
             return Reply(
                 (if (none.isEmpty()) "<b>${what.cap()}</b>\n\n" else "${none}Ближайшее занятие:\n\n") +
-                    near.flatten().groupBy { it.date }.entries.joinToString("\n\n") { (date, items) -> "${on(date).cap()}\n" + items.joinToString("\n") { line(it) } },
+                    near.flatten().groupBy { it.date }.entries.joinToString("\n\n") { (date, items) -> "${on(date).cap()}\n" + items.joinToString("\n") { line(it) } } + earlier(blind),
                 base.shown(near[0]).copy(date = null),
             )
         }
@@ -327,12 +337,13 @@ internal class Answers(
                 return Reply(if (rows.isEmpty()) "Преподаватель в расписании не указан: $what." else rows.distinct().joinToString("\n"), base)
             }
             val date = m.about?.date ?: m.date
+            var blind: String? = null
             val items = when {
                 m.about != null -> table.day(m.about.date)?.items.orEmpty().filter { it.time == m.about.time }
                 date != null -> table.day(date)?.items.orEmpty().filter(::fits)
-                else -> upcoming(1, running = true, fits = ::fits).firstOrNull().orEmpty()
+                else -> upcoming(1, running = true, fits = ::fits).also { blind = it.second }.first.firstOrNull().orEmpty()
             }
-            if (items.isEmpty()) return Reply((if (date != null) table.day(date)?.let(::session) else sessionAhead()) ?: if (date != null) "${on(date).cap()} таких пар нет." else "Ближайших занятий в расписании нет.", keep)
+            if (items.isEmpty()) return Reply((if (date != null) table.day(date)?.let(::session) else blind) ?: if (date != null) "${on(date).cap()} таких пар нет." else "Ближайших занятий в расписании нет.", keep)
             val rows = items.joinToString("\n") { l ->
                 val value = if (m.intent == Intent.ROOM) l.room.ifBlank { "аудитория не указана" }.let { if (l.room.isBlank()) it else "ауд. $it" }
                 else l.teacher.ifBlank { "преподаватель не указан" }
@@ -340,7 +351,7 @@ internal class Answers(
             }
             // День не называли – разговор о паре, и «а потом?» – следующая за ней, а не завтра.
             val next = if (m.about != null) keep else if (m.date == null) base.shown(items).copy(date = null) else base.copy(shown = slots(items).singleOrNull()?.shown())
-            return Reply("${on(items[0].date).cap()}\n$rows", next)
+            return Reply("${on(items[0].date).cap()}\n$rows" + earlier(blind), next)
         }
 
         private fun vacation(): Reply {
@@ -383,13 +394,15 @@ internal class Answers(
         private suspend fun freeDays(): Reply {
             val from = m.date?.let { maxOf(monday(it), now.today) } ?: now.today
             val dates = if (m.week) weekDates().filter { it >= now.today } else (0..13).map { from.plus(it, DateTimeUnit.DAY) }
-            val days = dates.map { table.day(it) ?: return notLoaded() }.filter { !it.busy }
+            val (unsure, known) = dates.map { table.day(it) ?: return notLoaded() }.partition { it.examsUnknown != null }
+            val days = known.filter { !it.busy }
             val span = if (m.week) "за неделю" else "на две недели"
-            return Reply(
-                if (days.isEmpty()) "Свободных дней $span нет."
-                else "Дни без пар $span:\n" + days.joinToString("\n") { "${shortDay(it.date)} – ${reason(it)}" },
-                base,
-            )
+            val free = if (days.isNotEmpty()) "Дни без пар $span:\n" + days.joinToString("\n") { "${shortDay(it.date)} – ${reason(it)}" }
+            else "Свободных дней $span нет.".takeIf { unsure.isEmpty() }
+            val unchecked = unsure.firstOrNull()?.let { first ->
+                "Не проверить (сессия, ${first.examsUnknown}): " + unsure.joinToString("; ") { shortDay(it.date) } + "."
+            }
+            return Reply(listOfNotNull(free, unchecked).joinToString("\n\n"), base)
         }
 
         private fun subjects(): Reply {
@@ -488,7 +501,8 @@ internal class Answers(
         val id = t.fullTimeId ?: return TeacherLessons(merge(extramural), null)
         val weekType = weekTypeForDate(now.today, date, madi.weekTypeOrFallback(), runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList()))
         val dayName = WEEKDAY_NAMES.getOrNull(date.dayOfWeek.isoDayNumber - 1) ?: return TeacherLessons(merge(extramural), null)
-        val live = if (id < 0) null else runCatching { madi.getTeacherSchedule(id) }.getOrNull()
+        val cached = if (id < 0) null else runCatching { madi.getCachedTeacherSchedule(id) }.getOrNull()
+        val live = cached?.value
         // Пустое расписание бывает и у страницы техработ: если в снимке пары у человека есть, верим снимку.
         val night = if (live == null || live.days.isEmpty()) {
             snapshot()?.takeIf { s -> live == null || s.groups.values.any { w -> w.days.any { d -> d.lessons.any { l -> names(l.teacher).any { normalizeTeacherKey(it) == key } } } } }
@@ -503,15 +517,14 @@ internal class Answers(
         val merged = merge(weekly)
         val statuses = merged.flatMap { it.second }.distinct().associateWith { statusOf(it, date) }
         val running = merged.filter { (_, groups) -> groups.isEmpty() || groups.any { (statuses[it] ?: DayStatus.Regular) == DayStatus.Regular } }
-        // График не загрузился ни у одной из групп пары – она может и не состояться.
+        // Графика нет ни у одной из групп пары – она может и не состояться.
         val uncertain = running.any { (_, groups) -> groups.any { statuses[it] == null } && groups.none { statuses[it] == DayStatus.Regular } }
         val taught = if (night != null) night.groups.filterValues { week -> week.days.any { d -> d.lessons.any { l -> names(l.teacher).any { normalizeTeacherKey(it) == key } } } }.keys.map { it.name }
         else live?.days.orEmpty().flatMap { d -> d.lessons.flatMap { it.groups } }.distinct()
         val examState = if (id < 0) null else runCatching { madi.getTeacherExams(id) }.getOrNull()
         val exams = (examState as? ExamScheduleState.Ready)?.exams.orEmpty()
             .filter { it.date == date }.map { DayLesson(date, it.dateTime.time.toString(), it.subject, LessonType.EXAM, "", it.room) to emptyList<String>() }
-        val loadedAt = if (night != null) night.builtAt else runCatching { madi.teacherLoadedAt(id) }.getOrNull()
-        return TeacherLessons(merge(running + exams + extramural), loadedAt?.takeIf { now.instant - it > 1.hours },
+        return TeacherLessons(merge(running + exams + extramural), if (night != null) night.builtAt else cached?.savedAt(now.instant),
             setOfNotNull(
                 UNCERTAIN.takeIf { uncertain },
                 // Экзамен бывает и в день недели без пар, поэтому смотрим на все группы преподавателя.
@@ -520,9 +533,9 @@ internal class Answers(
             ))
     }
 
-    /** null – график группы не загрузился. */
+    /** null – графика группы нет: не загрузился или не нашёлся. */
     private suspend fun statusOf(group: String, date: LocalDate): DayStatus? =
-        runCatching { madi.getGroupCalendar(group) }.fold({ DayStatusResolver.resolve(date, it) }, { null })
+        runCatching { madi.getGroupCalendar(group) }.getOrNull()?.let { DayStatusResolver.resolve(date, it) }
 
     /** Поток – одна пара с несколькими группами. */
     private fun merge(items: List<Pair<DayLesson, List<String>>>) =
@@ -585,7 +598,7 @@ internal class Answers(
         /** Сколько байт вопроса помещается в кнопку: столько даёт Telegram, приложению больше и не нужно. */
         private const val MAX_OPTION = 60
 
-        private const val UNCERTAIN = "График учебного процесса не загрузился: в праздник, каникулы или сессию этих пар может не быть."
+        private const val UNCERTAIN = "Графика учебного процесса нет: в праздник, каникулы или сессию этих пар может не быть."
 
         /** Ответы, которые от дня не зависят. */
         private val ANY_DAY = setOf(Intent.SUBJECTS, Intent.VACATION, Intent.EXAMS)

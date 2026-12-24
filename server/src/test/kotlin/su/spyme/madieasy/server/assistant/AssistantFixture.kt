@@ -75,7 +75,7 @@ open class AssistantFixture {
     val weatherCalls = mutableListOf<String>()
     var weatherBody: String? = null
 
-    fun assistant(madiKnows: Boolean = true, embedder: Embedder? = null, calendar: Boolean = true, night: ScheduleSnapshot? = snapshot, live: WeekSchedule = week, indexed: Boolean = true, exams: ExamScheduleState? = null): Assistant {
+    fun assistant(madiKnows: Boolean = true, embedder: Embedder? = null, calendar: Boolean = true, night: ScheduleSnapshot? = snapshot, live: WeekSchedule = week, indexed: Boolean = true, exams: ExamScheduleState? = null, graph: Boolean = true): Assistant {
         if (madiKnows) {
             cache.seed("groups", snapshot.groups.keys.toList())
             cache.seed("schedule:1:2бАС1", live)
@@ -86,13 +86,14 @@ open class AssistantFixture {
             WeekCalendarEntry(26, 10, 1, 11, WeekType.NUMERATOR),
         ))
         val selection = CalendarSelection(2, 26, 1, 1, 2)
-        if (calendar) for (g in snapshot.groups.keys) cache.seed("groupCalendar:${g.name}", listOf(selection))
+        if (calendar) for (g in snapshot.groups.keys) cache.seed("groupCalendar:${g.name}", if (graph) listOf(selection) else emptyList())
         cache.seed("calendar:2:26:1:1:2", AcademicCalendar(
             CalendarMeta("", "", "", "", 2, null, null), emptyList(),
             listOf(SemesterSchedule(3, listOf(
                 AcademicActivity(LocalDate(2026, 9, 1), LocalDate(2026, 12, 27), ActivityType.THEORY, ""),
                 AcademicActivity(LocalDate(2026, 12, 28), LocalDate(2027, 1, 24), ActivityType.EXAM_SESSION, ""),
                 AcademicActivity(LocalDate(2027, 1, 25), LocalDate(2027, 2, 7), ActivityType.VACATION, ""),
+                AcademicActivity(LocalDate(2027, 2, 8), LocalDate(2027, 5, 31), ActivityType.THEORY, ""),
             ))),
         ))
         val madi = offlineMadi(cache)

@@ -101,6 +101,9 @@ class CacheServiceTest {
         assertEquals("старое", failing())
         assertEquals("старое", failing())
         assertEquals(1, calls.get())
+        // Вместе со значением – что оно старое и с какого времени.
+        val cached = cache.getCached<String>("k", 1.hours) { error("не зовётся") }
+        assertEquals(Triple("старое", 1_000_000L, true), Triple(cached.value, cached.loadedAt, cached.failed))
     }
 
     @Test
@@ -115,6 +118,8 @@ class CacheServiceTest {
         started.await()
         // Ключ уже грузится – остальные не встают в очередь за медленным МАДИ.
         assertEquals("старое", withTimeout(500.milliseconds) { get() })
+        // Обычное обновление в фоне – не сбой.
+        assertEquals(false, cache.getCached("weekType", 1.hours) { "не зовётся" }.failed)
         assertEquals("старое", withTimeout(CacheService.STALE_WAIT + 1.seconds) { first.await() })
 
         release.complete(Unit)

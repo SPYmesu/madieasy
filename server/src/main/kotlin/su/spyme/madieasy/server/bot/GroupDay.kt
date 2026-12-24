@@ -27,12 +27,12 @@ import su.spyme.madieasy.data.model.weekTypeForDate
 import su.spyme.madieasy.server.rollcall.GroupRef
 import su.spyme.madieasy.server.rollcall.LessonRef
 import su.spyme.madieasy.server.service.MadiService
+import su.spyme.madieasy.server.service.savedAt
 import su.spyme.madieasy.server.service.ScheduleSnapshot
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
-import kotlin.time.Duration.Companion.hours
 
 /** Занятие в определённый день: пара, экзамен или занятие заочников (у них вид неизвестен – [LessonType.OTHER]). */
 data class DayLesson(
@@ -144,20 +144,19 @@ class GroupSchedules(
         else snapshot()?.groups?.keys?.firstOrNull { it.name == ref.name } ?: return null
         // Разом: МАДИ бывает отвечает по полминуты на запрос.
         val (loaded, calendar, weekCalendar) = coroutineScope {
-            val s = async { runCatching { madi.getSchedule(group) }.getOrNull() }
+            val s = async { runCatching { madi.getCachedSchedule(group) }.getOrNull() }
             val c = async { runCatching { madi.getGroupCalendar(group.name) } }
             val w = async { runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList()) }
             Triple(s.await(), c.await(), w.await())
         }
         // Пустое и не подтверждённое – страница техработ, а не «пар нет»: настоящее расписание пустым не бывает.
-        val live = loaded?.takeIf { it.days.isNotEmpty() || madi.isScheduleRemoved(group) }
+        val live = loaded?.takeIf { it.value.days.isNotEmpty() || madi.isScheduleRemoved(group) }
         val night = if (live == null) snapshot() else null
-        val schedule = live ?: night?.groups?.get(group)?.takeIf { it.days.isNotEmpty() }
-        val loadedAt = if (live != null) madi.scheduleLoadedAt(group) else night?.builtAt
+        val schedule = live?.value ?: night?.groups?.get(group)?.takeIf { it.days.isNotEmpty() }
         return FullTime(
             group, schedule,
-            // Запись кэша живёт полчаса; заметно старше – значит, МАДИ не отвечает.
-            savedAt = loadedAt?.takeIf { schedule != null && now() - it > 1.hours },
+            // Снимок – всегда замена несостоявшемуся ответу МАДИ.
+            savedAt = if (live != null) live.savedAt(now()) else night?.builtAt?.takeIf { schedule != null },
             calendar.getOrNull(), calendar.isSuccess, today, madi.weekTypeOrFallback(), weekCalendar,
         )
     }
