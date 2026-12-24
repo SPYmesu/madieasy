@@ -334,7 +334,8 @@ class RollcallService(
         val card = if (r.finishedAt != null || r.messageId == null) null else io { chat(r.chatId) }?.let { chat ->
             bot.edit(r.chatId, r.messageId, questionText(r), keyboard(r, chat.settings, entries))
         }
-        val result = r.resultMessageId?.let { bot.edit(r.resultChatId, it, resultText(r, entries)) }
+        // Админом могли перестать быть посреди переклички: тогда имена и ответы из личного итога убираем.
+        val result = r.resultMessageId?.let { bot.edit(r.resultChatId, it, if (isAdmin(r.chatId, r.resultChatId) == false) REVOKED else resultText(r, entries)) }
         return listOfNotNull(card, result)
     }
 
@@ -490,6 +491,7 @@ class RollcallService(
         const val MORNING_PARALLEL = 4
         val BRIEF = 2.minutes
         val TICK = 30.seconds
+        const val REVOKED = "🙋 Вы больше не админ беседы, поэтому итог переклички здесь не показывается."
         const val UNCONFIRMED = "🙋 Перекличка запущена. Проверить, что вы админ беседы, сейчас не удалось, поэтому итог смотрите в приложении."
         val STUCK = 5.minutes
         /** Перед правкой копим ответы; дальше паузы перед повторами неудавшейся. С ними же повторяем очистку. */

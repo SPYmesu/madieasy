@@ -318,6 +318,19 @@ class RollcallTest {
     }
 
     @Test
+    fun `права отозвали посреди переклички – личный итог без имён`() = runBlocking {
+        ready()
+        group(ELDER, ".п")
+        val r = store.activeRollcall(CHAT, 0)!!
+        admins -= ELDER
+        now += 6.minutes
+        service.answer(r.id, CHAT, 11, Answer.HERE)
+        fun edits() = sent.filter { it.method == "editMessageText" && it.long("chat_id") == ELDER }
+        until("итог не обновился") { edits().any { "больше не админ" in it.text } }
+        assertFalse("Фамилия1" in edits().last().text)
+    }
+
+    @Test
     fun `опоздавшая команда завершения не закрывает следующую перекличку`() = runBlocking {
         ready()
         group(ELDER, ".п")
