@@ -360,6 +360,7 @@ class AssistantTest : AssistantFixture() {
         assertFalse("ivan" in scrub("а".repeat(290) + " ivan.petrov@mail.ru"))
         assertEquals("[почта] [номер] [номер] 2бАС12 16.10.2026", scrub("иван@почта.рф +7.916.123.45.67 916.123.45.67 2бАС12 16.10.2026"))
         assertEquals("[почта]", scrub("a@b" + ".a".repeat(2046)))
+        assertEquals("помоги [ссылка]", scrub("помоги https://user@example.com:8443/reset?token=secret"))
     }
 
     @Test

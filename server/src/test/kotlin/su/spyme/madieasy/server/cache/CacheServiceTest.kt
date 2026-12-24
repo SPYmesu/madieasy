@@ -180,6 +180,14 @@ class CacheServiceTest {
         restored.save(file)
         val again = CacheService(SimpleMeterRegistry()) { time.get() }.apply { load(file) }
         assertTrue(again.getCached<List<String>>("old", 1.hours, serializer()) { listOf("не зовётся") }.failed)
+
+        // Файл прежнего формата, без времени загрузки: срок ещё не вышел, но МАДИ переспрашиваем.
+        java.util.zip.GZIPOutputStream(file.outputStream()).bufferedWriter().use { it.write("""{"a":{"expiresAt":9999999999999,"value":["старое"]}}""") }
+        fun legacy() = CacheService(SimpleMeterRegistry()) { time.get() }.apply { load(file) }
+        assertTrue(legacy().getCached<List<String>>("a", 1.hours, serializer()) { throw MadiNetworkException(RuntimeException("таймаут")) }.undated)
+        with(legacy().getCached<List<String>>("a", 1.hours, serializer()) { listOf("новое") }) {
+            assertEquals(listOf("новое") to false, value to failed)
+        }
     }
 
     @Test

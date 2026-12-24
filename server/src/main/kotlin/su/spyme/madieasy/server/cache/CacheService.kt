@@ -319,7 +319,11 @@ class CacheService(
         runCatching { json.decodeFromString<Map<String, Saved>>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
             .onSuccess { saved ->
                 synchronized(store) {
-                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.loadedAt, s.value, s.failed) }
+                    // В прежних файлах времени загрузки нет: такие записи сразу перепроверяем, а до ответа МАДИ свежими не считаем.
+                    saved.forEach { (key, s) ->
+                        val dated = s.loadedAt != null
+                        store[key] = Entry(null, if (dated) s.expiresAt else 0, s.empty, null, s.loadedAt, s.value, s.failed || !dated)
+                    }
                 }
                 log.info("Кэш: поднял ${saved.size} записей из $file")
             }
