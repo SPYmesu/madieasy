@@ -143,7 +143,7 @@ class ScheduleViewModelTest {
     }
 
     @Test
-    fun refreshPicksUpTheNewIdOfTheViewedGroup() = runBlocking {
+    fun newIdOfTheViewedGroupIsPickedUpBeforeWritingAndOnRefresh() = runBlocking {
         val store = readyStore()
         val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
         val schedules = ScheduleRepository(MadiApi(client), store)
@@ -156,9 +156,18 @@ class ScheduleViewModelTest {
                     this[stringPreferencesKey("cached_groups")] = """[{"id":1,"name":"1бАБ1"},{"id":7,"name":"2бВВ2"}]"""
                 }
             }
-            viewModel.refresh()
+            // Обновлял список другой экран: прежний id проверяется уже при записи.
+            viewModel.pinLesson(LessonPin(100000, 1, "09:00", "Z9"))
+            assertEquals(emptyList(), PinRepository(store).pinsFlow.first())
             viewModel.selectedSubject.first { it == ScheduleSubject.FullTimeGroup(7, other.name) }
             viewModel.ownerConfirmed.first { it }
+        }
+        withTimeout(10_000) {
+            store.updateData { prefs ->
+                prefs.toMutablePreferences().apply { this[stringPreferencesKey("cached_groups")] = """[{"id":9,"name":"2бВВ2"}]""" }
+            }
+            viewModel.refresh()
+            viewModel.selectedSubject.first { it == ScheduleSubject.FullTimeGroup(9, other.name) }
         }
         // Правка, открытая под прежним id, уже не пишется.
         viewModel.saveEvent(LocalDate(2026, 12, 24), "09:00", "Z9", "", DayEvent(1, "g:5", "2026-12-24", "09:00", "Z9"))

@@ -1003,8 +1003,9 @@ async function renderScheduleOf(viewed) {
 
     // Складываем то, что показываем, чтобы следующий заход начался
     // мгновенно и пережил отсутствие сети. Запись не ждём.
+    // Просмотр кэш только читает: своя группа могла смениться, пока он открыт.
     function cacheSchedule() {
-        if (!isGroup || viewOnly || unnamed() || !(state.schedule?.days || []).length) return;
+        if (!isGroup || viewOnly || viewed || unnamed() || !(state.schedule?.days || []).length) return;
         store.setJson(CACHE_KEYS.schedule, {
             groupId: selectedGroup.id,
             groupName: selectedGroup.name,

@@ -133,12 +133,16 @@ fun ScheduleScreen(
         selectedSubject !is su.spyme.madieasy.data.model.ScheduleSubject.FullTimeGroup
     val subjectDataReady = zaochLessons.isNotEmpty() || teacherWeek != null || teacherExams.isNotEmpty()
 
-    // Состояние диалога заметки.
-    var noteDialogLesson by remember { mutableStateOf<Lesson?>(null) }
-    var noteDialogDate by remember { mutableStateOf<LocalDate?>(null) }
     // Чьи записи показывать, пока не ясно, – ничьи, и добавлять их некуда.
     val ownerConfirmed by viewModel.ownerConfirmed.collectAsState()
     val noteOwner = if (ownerConfirmed) selectedSubject?.noteOwner.orEmpty() else ""
+    // В просмотре открытая правка живёт, пока владелец прежний: под новым id уже другие записи.
+    // Записи своей группы переезжают на новый id сами, и её правку не закрываем.
+    val editedOwner = if (onBack != null) noteOwner else null
+
+    // Состояние диалога заметки.
+    var noteDialogLesson by remember(editedOwner) { mutableStateOf<Lesson?>(null) }
+    var noteDialogDate by remember(editedOwner) { mutableStateOf<LocalDate?>(null) }
 
     noteDialogLesson?.let { lesson ->
         val date = noteDialogDate ?: return@let
@@ -167,8 +171,8 @@ fun ScheduleScreen(
 
     // Диалог своего события: дата страницы и правимое событие (null — новое).
     val dayEvents by viewModel.dayEvents.collectAsState()
-    var eventDialogDate by remember { mutableStateOf<LocalDate?>(null) }
-    var eventDialogEditing by remember { mutableStateOf<DayEvent?>(null) }
+    var eventDialogDate by remember(editedOwner) { mutableStateOf<LocalDate?>(null) }
+    var eventDialogEditing by remember(editedOwner) { mutableStateOf<DayEvent?>(null) }
 
     eventDialogDate?.let { date ->
         val editing = eventDialogEditing
@@ -188,14 +192,6 @@ fun ScheduleScreen(
             },
             onDismiss = { eventDialogDate = null }
         )
-    }
-
-    // Владелец перестал быть ясен – открытую правку закрываем: записать её некуда.
-    LaunchedEffect(ownerConfirmed) {
-        if (!ownerConfirmed) {
-            noteDialogLesson = null
-            eventDialogDate = null
-        }
     }
 
     // Состояние нижнего шита (детали пары).

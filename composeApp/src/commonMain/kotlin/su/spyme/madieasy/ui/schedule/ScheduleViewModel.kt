@@ -134,7 +134,6 @@ class ScheduleViewModel(
 
     /** [everyWeek] = false — заметка только на [date]. */
     fun saveNote(subject: String, date: LocalDate, text: String, everyWeek: Boolean, replacing: LessonNote?) {
-        if (!canWrite(replacing?.owner ?: noteOwner)) return
         val note = LessonNote(
             subject = subject,
             dayOfWeek = date.dayOfWeek.isoDayNumber,
@@ -144,13 +143,12 @@ class ScheduleViewModel(
             date = if (everyWeek) "" else date.toString(),
         )
         val screen = _selectedSubject.value
-        viewModelScope.launch { noteRepository.saveNote(note, replacing, screen) }
+        write(replacing?.owner ?: note.owner) { noteRepository.saveNote(note, replacing, screen) }
     }
 
     fun deleteNote(note: LessonNote) {
-        if (!canWrite(note.owner)) return
         val screen = _selectedSubject.value
-        viewModelScope.launch { noteRepository.deleteNote(note, screen) }
+        write(note.owner) { noteRepository.deleteNote(note, screen) }
     }
 
     /** Свои события всех расписаний; страница берёт события своего владельца через [eventsFor]. */
@@ -162,7 +160,6 @@ class ScheduleViewModel(
 
     /** Новое событие на [date] или правка [replacing]. */
     fun saveEvent(date: LocalDate, time: String, text: String, room: String, replacing: DayEvent?) {
-        if (!canWrite(replacing?.owner ?: noteOwner)) return
         val event = DayEvent(
             id = replacing?.id ?: Clock.System.now().toEpochMilliseconds(),
             owner = replacing?.owner ?: noteOwner,
@@ -172,12 +169,11 @@ class ScheduleViewModel(
             room = room.trim(),
         )
         val screen = _selectedSubject.value
-        viewModelScope.launch { noteRepository.saveEvent(event, screen) }
+        write(event.owner) { noteRepository.saveEvent(event, screen) }
     }
 
     fun deleteEvent(event: DayEvent) {
-        if (!canWrite(event.owner)) return
-        viewModelScope.launch { noteRepository.deleteEvent(event) }
+        write(event.owner) { noteRepository.deleteEvent(event) }
     }
 
     // Заметки, события и пины записаны под id группы. В просмотре открываем их, только если id сверен со
@@ -203,8 +199,13 @@ class ScheduleViewModel(
         _ownerConfirmed.value = confirmed
     }
 
-    /** В просмотре пишем только под сверенным id: диалог могли открыть до того, как он сменился. */
-    private fun canWrite(owner: String): Boolean = viewed == null || (_ownerConfirmed.value && owner == noteOwner)
+    /** В просмотре id сверяем и перед записью: пока диалог был открыт, список групп мог обновиться. */
+    private fun write(owner: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            confirmOwner()
+            if (viewed == null || (_ownerConfirmed.value && owner == noteOwner)) block()
+        }
+    }
 
     val lessonPins: StateFlow<List<LessonPin>> = combine(pinRepository.pinsFlow, _selectedSubject, _ownerConfirmed) { pins, subject, confirmed ->
         if (confirmed) pins.ownedBy(subject?.noteOwner.orEmpty()) else emptyList()
@@ -215,17 +216,15 @@ class ScheduleViewModel(
     )
 
     fun pinLesson(pin: LessonPin) {
-        if (!canWrite(noteOwner)) return
         val screen = _selectedSubject.value
-        viewModelScope.launch { pinRepository.pinLesson(pin.copy(owner = screen?.noteOwner.orEmpty()), screen) }
+        val owner = noteOwner
+        write(owner) { pinRepository.pinLesson(pin.copy(owner = owner), screen) }
     }
 
     fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) {
-        if (!canWrite(noteOwner)) return
         val screen = _selectedSubject.value
-        viewModelScope.launch {
-            pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, screen?.noteOwner.orEmpty(), screen)
-        }
+        val owner = noteOwner
+        write(owner) { pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, owner, screen) }
     }
 
     private val calendarAttempt = MutableStateFlow(0)
