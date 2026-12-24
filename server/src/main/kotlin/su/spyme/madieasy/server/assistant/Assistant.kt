@@ -22,8 +22,10 @@ class Ask(
     val dialog: Dialog? = null,
     /** Как выбрать группу там, где спросили, – HTML. */
     val groupHint: String = "Выберите группу.",
-    /** Откуда вопрос – только для метрики. */
+    /** Откуда вопрос – только для статистики. */
     val source: String,
+    /** Нажали вариант ответа: вопрос, на который его предложили. */
+    val choiceOf: String? = null,
 )
 
 /** Готовый ответ. [html] – разметка Telegram: простая или, если [rich], с таблицей и заголовком. */
@@ -36,6 +38,8 @@ class Reply(
     val options: List<Option> = emptyList(),
     /** Ответить не вышло: группа не выбрана. */
     val needsGroup: Boolean = false,
+    /** Вопрос понят, но такой группы, предмета или преподавателя нет. */
+    val notFound: Boolean = false,
 )
 
 /** Вариант на выбор: [ask] присылают обратно как обычный вопрос. */
@@ -44,7 +48,8 @@ class Option(val text: String, val ask: String)
 /**
  * Помощник: понимает вопрос и отвечает по расписанию или из базы знаний. Правила ([understand]) →
  * модель, если правилам не всё ясно, → варианты, если не уверена и она. О Telegram не знает и о
- * собеседнике ничего не помнит: разговор целиком в [Ask.dialog]. Тексты вопросов не логируются.
+ * собеседнике ничего не помнит: разговор целиком в [Ask.dialog]. Вопросы без сведений о спросившем
+ * идут в лог ([logQuestion]): по ним видно, чего помощник не знает.
  */
 class Assistant(
     private val schedules: GroupSchedules,
@@ -70,10 +75,19 @@ class Assistant(
         understand(text, known(group), today()).let { it.complete && it.intent != Intent.HELP && it.group == null && it.unknownGroup == null }
 
     suspend fun reply(ask: Ask): Reply {
+        val trace = Trace()
+        return respond(ask, trace).also { if (trace.by != null) logQuestion(ask, it, trace) }
+    }
+
+    /** Как нашли ответ – для статистики. */
+    internal class Trace(var intent: String = "", var by: String? = null, var closeness: Double? = null, var entry: Int? = null)
+
+    private suspend fun respond(ask: Ask, trace: Trace): Reply {
         val text = ask.text.trim().take(MAX_LENGTH)
         KB_OPTION.matchEntire(text)?.let { m ->
             val entry = knowledge.entry(m.groupValues[1].toInt())
-            count(ask, "KB", "option")
+            count(ask, trace, "KB", "option")
+            trace.entry = entry?.id
             return if (entry == null) Reply("Этой записи больше нет в базе знаний.", ask.dialog) else answers.entry(entry, ask.dialog)
         }
         if (THANKS.matches(text)) return Reply("Пожалуйста!", ask.dialog)
@@ -88,32 +102,37 @@ class Assistant(
                 else -> understand(text, known(m.group), today(), dialog)
             }
         }
-        if (meaning.intent != null && meaning.complete) return answer(ask, meaning, dialog, "rules")
+        if (meaning.intent != null && meaning.complete) return answer(ask, trace, meaning, dialog, "rules")
 
         val matches = knowledge.ranked(text)
         val guess = guess(text, meaning)
         val best = matches.firstOrNull()
+        trace.closeness = listOfNotNull(guess?.second, best?.closeness).maxOrNull()
         // Близость вопроса к примеру и к вопросу записи считает одна модель – их можно сравнивать.
         if (guess != null && guess.second >= SURE && guess.second >= (best?.closeness ?: 0.0)) {
-            return answer(ask, meaning.copy(intent = guess.first), dialog, "model")
+            return answer(ask, trace, meaning.copy(intent = guess.first), dialog, "model")
         }
-        if (embedder == null && meaning.intent != null && best == null) return answer(ask, meaning, dialog, "rules")
+        if (embedder == null && meaning.intent != null && best == null) return answer(ask, trace, meaning, dialog, "rules")
         if (best != null && best.semantic && best.score >= KB_SURE) {
-            count(ask, "KB", "model")
+            count(ask, trace, "KB", "model")
+            trace.entry = best.entry.id
             return answers.entry(best.entry, dialog)
         }
-        count(ask, "NONE", "none")
+        count(ask, trace, "NONE", "none")
         return unsure(guess?.takeIf { it.second >= MAYBE }?.first ?: meaning.intent, matches.filter { !it.semantic || it.score >= KB_MAYBE })
             .let { (html, options) -> Reply(html, dialog, options = options) }
     }
 
-    private suspend fun answer(ask: Ask, meaning: Meaning, dialog: Dialog?, by: String): Reply {
-        count(ask, meaning.intent!!.name, by)
+    private suspend fun answer(ask: Ask, trace: Trace, meaning: Meaning, dialog: Dialog?, by: String): Reply {
+        count(ask, trace, meaning.intent!!.name, by)
         return answers.answer(meaning, meaning.group ?: ask.group, ask.groupHint, dialog, ask.text)
     }
 
-    private fun count(ask: Ask, intent: String, by: String) =
+    private fun count(ask: Ask, trace: Trace, intent: String, by: String) {
+        trace.intent = intent
+        trace.by = by
         registry.counter("assistant_requests_total", "source", ask.source, "intent", intent, "by", by).increment()
+    }
 
     private fun today() = now().toLocalDateTime(TimeZone.of("Europe/Moscow")).date
 

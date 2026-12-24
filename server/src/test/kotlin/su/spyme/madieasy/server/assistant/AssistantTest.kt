@@ -1,5 +1,7 @@
 package su.spyme.madieasy.server.assistant
 
+import kotlinx.serialization.json.jsonPrimitive
+import su.spyme.madieasy.server.captureLog
 import su.spyme.madieasy.data.model.DaySchedule
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Lesson
@@ -298,6 +300,28 @@ class AssistantTest : AssistantFixture() {
         assertEquals(2, weatherCalls.size)
         assertEquals(1, weatherCalls.distinct().size)
         assertFalse(weatherCalls.any { "АС" in it || "%D0" in it })
+    }
+
+    @Test
+    fun `в лог идёт вопрос и чем кончилось, но не кто спросил`() {
+        val a = assistant()
+        fun line(q: String, group: GroupRef? = own, source: String = "private", choiceOf: String? = null) = captureLog("AssistantQuestions") {
+            runBlocking { a.reply(Ask(q, group, source = source, choiceOf = choiceOf)) }
+        }.map { l -> l.mapValues { it.value.jsonPrimitive.content } }
+
+        val known = line("что завтра").single()
+        assertEquals(listOf("что завтра", "DAY", "rules", "answered", "private"), listOf("question", "intent", "by", "outcome", "source").map(known::get))
+        assertFalse(known.values.any { "2бАС1" in it }, "$known")
+        assertEquals("no_group", line("что завтра", group = null).single()["outcome"])
+        assertEquals("not_found", line("расписание 9бас7").single()["outcome"])
+        assertEquals("choice", line("расписание 2бас").single()["outcome"])
+        assertEquals("unknown", line("секретная просьба").single()["outcome"])
+        line("kb:7", choiceOf = "нужна бумага, что я учусь").single().let { assertEquals("7" to "нужна бумага, что я учусь", it["entry"] to it["choiceOf"]) }
+        assertEquals(emptyList(), line("что завтра", source = "inline") + line("спасибо"))
+        assertEquals(
+            "напиши [имя] на [почта] или [номер], [ссылка] зачётка [номер], 2бАС1 16.10.2026",
+            scrub("напиши @ivan_1 на ivan.p@mail.ru или +7 (916) 123-45-67, https://vk.com/id1 зачётка 123456, 2бАС1 16.10.2026"),
+        )
     }
 
     @Test

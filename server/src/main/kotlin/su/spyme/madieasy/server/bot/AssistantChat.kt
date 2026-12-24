@@ -41,6 +41,11 @@ class AssistantChat(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Dialog>) = size > MAX_DIALOGS
     }
 
+    /** Вопрос, на который предложили варианты: нажатый вариант покажет, что имели в виду. */
+    private val offered = object : LinkedHashMap<Pair<Long, Long>, Pair<String, Instant>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Pair<String, Instant>>) = size > MAX_DIALOGS
+    }
+
     private fun dialog(chatId: Long, userId: Long): Dialog? = synchronized(dialogs) { dialogs[chatId to userId] }
         ?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
 
@@ -84,20 +89,24 @@ class AssistantChat(
     suspend fun callback(query: JsonObject): Boolean {
         val text = query.str("data")?.takeIf { it.startsWith(OPTION) }?.removePrefix(OPTION) ?: return false
         bot.call("answerCallbackQuery", buildJsonObject { put("callback_query_id", query.str("id")) })
-        query.obj("message")?.let { place(it, query.obj("from")) }?.let { ask(it, text) }
+        query.obj("message")?.let { place(it, query.obj("from")) }?.let { ask(it, text, choice = true) }
         return true
     }
 
-    private suspend fun ask(place: Place, text: String) {
+    private suspend fun ask(place: Place, text: String, choice: Boolean = false) {
+        val key = place.chatId to place.userId
         val saved = runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
         val group = saved.getOrNull()
         val hint = if (saved.isFailure) "Назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
         else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
         else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
-        val reply = assistant.reply(Ask(text, group, dialog(place.chatId, place.userId), hint, if (place.private) "private" else "group"))
+        val reply = assistant.reply(Ask(text, group, dialog(place.chatId, place.userId), hint, if (place.private) "private" else "group",
+            choiceOf = if (choice) synchronized(dialogs) { offered[key]?.takeIf { now() - it.second <= Assistant.DIALOG_LIFETIME }?.first } else null))
         synchronized(dialogs) {
+            offered.values.removeAll { now() - it.second > Assistant.DIALOG_LIFETIME }
+            if (reply.options.isEmpty()) { if (!choice) offered.remove(key) } else offered[key] = text to now()
             dialogs.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-            reply.dialog?.let { dialogs[place.chatId to place.userId] = it }
+            reply.dialog?.let { dialogs[key] = it }
         }
         send(place, reply)
     }

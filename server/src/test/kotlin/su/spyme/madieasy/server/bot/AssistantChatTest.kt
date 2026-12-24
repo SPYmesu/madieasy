@@ -1,5 +1,6 @@
 package su.spyme.madieasy.server.bot
 
+import su.spyme.madieasy.server.captureLog
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -119,9 +120,12 @@ class AssistantChatTest : AssistantFixture() {
     fun `кнопка варианта – тот же вопрос`() = test { say ->
         say(message("расписание 2бас"))
         val button = next().second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject
-        say("""{"update_id":2,"callback_query":{"id":"q","from":{"id":1},"data":"${button["callback_data"]!!.jsonPrimitive.content}","message":{"message_id":4,"chat":{"id":1,"type":"private"}}}}""")
-        assertEquals("answerCallbackQuery", next().first)
-        assertContains(next().text, "2бАС1")
+        val log = captureLog("AssistantQuestions") {
+            say("""{"update_id":2,"callback_query":{"id":"q","from":{"id":1},"data":"${button["callback_data"]!!.jsonPrimitive.content}","message":{"message_id":4,"chat":{"id":1,"type":"private"}}}}""")
+            assertEquals("answerCallbackQuery", next().first)
+            assertContains(next().text, "2бАС1")
+        }
+        assertEquals("расписание 2бас", log.single()["choiceOf"]!!.jsonPrimitive.content)
     }
 
     private fun inline(q: String, user: Long = 1) = """{"update_id":3,"inline_query":{"id":"i","from":{"id":$user},"query":"$q"}}"""

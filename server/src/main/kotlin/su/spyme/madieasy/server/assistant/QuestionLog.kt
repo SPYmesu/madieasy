@@ -1,0 +1,49 @@
+package su.spyme.madieasy.server.assistant
+
+import net.logstash.logback.marker.Markers
+import org.slf4j.LoggerFactory
+import java.util.Locale
+
+private val log = LoggerFactory.getLogger("AssistantQuestions")
+
+/**
+ * Вопрос помощнику строкой лога – по ним считаем статистику в Grafana и находим, чего не хватает базе
+ * знаний и примерам. Ни человека, ни беседы, ни их группы здесь нет, личное из текста вырезано ([scrub]).
+ * Что и на сколько сохраняется, обещано в политике конфиденциальности, раздел 6.
+ */
+internal fun logQuestion(ask: Ask, reply: Reply, trace: Assistant.Trace) {
+    // Inline присылает вопрос на каждую букву: о нём хватает счётчика.
+    if (ask.source == "inline") return
+    val outcome = when {
+        reply.needsGroup -> "no_group"
+        reply.notFound -> "not_found"
+        trace.by == "none" -> "unknown"
+        reply.options.isNotEmpty() && trace.intent != Intent.HELP.name -> "choice"
+        else -> "answered"
+    }
+    val fields = mapOf(
+        // Кнопка записи базы знаний – не текст человека, а её номер.
+        "question" to scrub(ask.text),
+        "choiceOf" to ask.choiceOf?.let(::scrub),
+        "source" to ask.source,
+        "intent" to trace.intent,
+        "by" to trace.by,
+        "outcome" to outcome,
+        "followUp" to (ask.dialog != null).toString(),
+        "closeness" to trace.closeness?.let { "%.2f".format(Locale.ROOT, it) },
+        "entry" to trace.entry?.toString(),
+    )
+    log.info(Markers.appendEntries(fields.filterValues { it != null }), "assistant_question")
+}
+
+private val PRIVATE = listOf(
+    Regex("""[\w.+-]+@[\w-]+(\.[\w-]+)+""") to "[почта]",
+    Regex("""(?i)(https?://|www\.|t\.me/)\S+""") to "[ссылка]",
+    Regex("""@\w+""") to "[имя]",
+    // Телефоны, номера зачёток и документов; даты и имена групп короче.
+    Regex("""\+?\d[\d\s()-]{7,}\d|\d{5,}""") to "[номер]",
+)
+
+/** Вопрос без того, по чему можно узнать человека. */
+internal fun scrub(text: String): String =
+    PRIVATE.fold(text.trim().take(300)) { s, (regex, stub) -> regex.replace(s, stub) }.replace(Regex("\\s+"), " ")

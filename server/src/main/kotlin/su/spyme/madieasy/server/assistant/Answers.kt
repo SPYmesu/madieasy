@@ -101,7 +101,7 @@ internal class Answers(
         var html = r.html
         if (!table.certain && m.intent !in ANY_DAY) html = withNote(html, r.rich, UNCERTAIN)
         table.savedAt?.let { html = withSaved(html, r.rich, it) }
-        return Reply(html, r.dialog, r.rich, r.startParam, r.options)
+        return Reply(html, r.dialog, r.rich, r.startParam, r.options, notFound = r.notFound)
     }
 
     private fun withSaved(html: String, rich: Boolean, saved: Instant): String {
@@ -120,14 +120,14 @@ internal class Answers(
             return same?.takeIf { it.toByteArray().size <= MAX_OPTION } ?: ("расписание $group" + date?.let { " ${it.dayOfMonth}.${it.monthNumber}.${it.year}" }.orEmpty())
         }
         val found = runCatching { schedules.find(name) }.getOrNull() ?: return Reply("Список групп сейчас не загружается, попробуйте позже.", dialog)
-        return if (found.isEmpty()) Reply("Группы «${escape(name)}» в расписании нет, проверьте название.", dialog)
+        return if (found.isEmpty()) Reply("Группы «${escape(name)}» в расписании нет, проверьте название.", dialog, notFound = true)
         else Reply("Какая именно группа?", dialog, options = found.take(6).map { Option(it.name, again(it.name)) })
     }
 
     private fun noSubject(word: String?, table: Timetable, dialog: Dialog?): Reply {
         val subjects = table.lessons.map { it.subject }.distinct().sorted()
         val head = if (word == null) "Не понял, о каком предмете вопрос." else "Предмета «${escape(word)}» в расписании ${escape(table.group.name)} нет."
-        return Reply(head + if (subjects.isEmpty()) "" else "\n\nЕсть: " + subjects.joinToString(", ") { escape(it) } + ".", dialog)
+        return Reply(head + if (subjects.isEmpty()) "" else "\n\nЕсть: " + subjects.joinToString(", ") { escape(it) } + ".", dialog, notFound = true)
     }
 
     // ---- Расписание группы ----
@@ -362,7 +362,7 @@ internal class Answers(
             // Экзамен бывает и по предмету, которого в недельном расписании нет: ищем слово среди экзаменов.
             val asked = m.subject ?: m.unknownSubject?.let { word -> understand(word, Known(emptyList(), emptyList(), all.orEmpty().map { it.subject }.distinct()), now.today).subject }
             if (m.unknownSubject != null && asked == null && all != null) {
-                return Reply("Экзамена «${escape(m.unknownSubject)}» в расписании $name нет." + (if (all.isEmpty()) "" else "\n\nЕсть: ${all.joinToString(", ") { escape(it.subject) }}."), base)
+                return Reply("Экзамена «${escape(m.unknownSubject)}» в расписании $name нет." + (if (all.isEmpty()) "" else "\n\nЕсть: ${all.joinToString(", ") { escape(it.subject) }}."), base, notFound = true)
             }
             val exams = all?.filter { it.date >= now.today && (asked == null || it.subject == asked) && byTeacher(it) && (if (m.week) it.date in weekDates() else m.date == null || it.date == m.date) }
             val text = when {
@@ -423,7 +423,7 @@ internal class Answers(
         val own = group?.let { schedules.load(it, now.today) }?.lessons.orEmpty().map { it.teacher }
         val all = teachers()
         val found = (listOf(m.teacher!!) + m.teacherAlso).flatMap { matchTeachers(all, it, own) }.distinct()
-        if (found.isEmpty()) return Reply("Преподавателя «${escape(m.teacher)}» в расписании нет.", asked)
+        if (found.isEmpty()) return Reply("Преподавателя «${escape(m.teacher)}» в расписании нет.", asked, notFound = true)
         if (found.size > 1) {
             val shorts = found.map { t -> t.fullTimeName ?: initials(t.displayName) }.distinct()
             return if (shorts.size < 2) Reply("Полных тёзок с такими инициалами несколько, откройте нужного в приложении: ${found.joinToString("; ") { escape(it.displayName) }}.", asked)
