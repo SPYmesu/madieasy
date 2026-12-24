@@ -49,6 +49,7 @@ import su.spyme.madieasy.data.model.weekTypeForDate
 import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
+import su.spyme.madieasy.server.rollcall.BotCommands
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
@@ -73,7 +74,7 @@ private const val LANDING_URL = "https://madieasy.ru/promo/"
 private const val MAX_INLINE_GROUPS = 8
 
 // Те же типы, что бот запрашивает в allowed_updates при setWebhook.
-private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result")
+private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result", "callback_query", "my_chat_member", "chat_member")
 
 // Бот пишет только по-русски.
 private val RU = stringsRu()
@@ -84,6 +85,7 @@ fun Route.botRoutes(
     service: MadiService,
     registry: MeterRegistry,
     zaoch: () -> ZaochPages = { ZaochPages(emptyMap(), Instant.DISTANT_PAST) },
+    commands: BotCommands? = null,
 ) {
     val promoMedia = PromoMedia(
         bot = bot,
@@ -105,7 +107,7 @@ fun Route.botRoutes(
         call.application.launch {
             runCatching {
                 val update = json.parseToJsonElement(raw).jsonObject
-                handleUpdate(update, bot, service, registry, promoMedia, zaoch, call.application)
+                handleUpdate(update, bot, service, registry, promoMedia, zaoch, call.application, commands)
             }.onFailure {
                 log.warn("Хэндлер update'а упал: ${it.message}", it)
             }
@@ -121,6 +123,7 @@ private suspend fun handleUpdate(
     promoMedia: PromoMedia,
     zaoch: () -> ZaochPages,
     background: CoroutineScope,
+    commands: BotCommands?,
 ) {
     val type = UPDATE_TYPES.firstOrNull { update[it] != null } ?: "unknown"
     registry.counter("bot_updates_total", "type", type).increment()
@@ -128,7 +131,10 @@ private suspend fun handleUpdate(
     val payload = update[type]?.jsonObject ?: return
     timed(registry, type) {
         when (type) {
-            "message" -> handleMessage(payload, bot)
+            "message" -> if (commands?.message(payload) != true) handleMessage(payload, bot)
+            "callback_query" -> commands?.callback(payload)
+            "my_chat_member" -> commands?.membership(payload, own = true)
+            "chat_member" -> commands?.membership(payload, own = false)
             "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch, background)
             "chosen_inline_result" -> handleChosenInlineResult(payload, service)
         }
@@ -598,7 +604,7 @@ private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
 internal fun datedStartParam(date: LocalDate?, param: String): String =
     if (date == null) param else "d%04d%02d%02d-%s".format(date.year, date.monthNumber, date.dayOfMonth, param)
 
-private fun openAppKeyboard(bot: TelegramBot, startParam: String): JsonObject {
+internal fun openAppKeyboard(bot: TelegramBot, startParam: String, text: String = "Открыть в приложении"): JsonObject {
     // Deep-link, который открывает основной mini app бота с
     // start_param=group-NNNN (или zgroup-… у заочной). Чтобы это работало, у бота должен быть
     // настроен «main mini app» через BotFather (/setmainminiapp). Если
@@ -609,7 +615,7 @@ private fun openAppKeyboard(bot: TelegramBot, startParam: String): JsonObject {
         put("inline_keyboard", buildJsonArray {
             add(buildJsonArray {
                 add(buildJsonObject {
-                    put("text", JsonPrimitive("Открыть в приложении"))
+                    put("text", JsonPrimitive(text))
                     put("url", JsonPrimitive(deepLink))
                 })
             })
@@ -747,7 +753,7 @@ private fun freqLabel(f: Frequency): String = when (f) {
     else -> ""
 }
 
-private fun escape(s: String): String = s
+internal fun escape(s: String): String = s
     .replace("&", "&amp;")
     .replace("<", "&lt;")
     .replace(">", "&gt;")

@@ -13,6 +13,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.client.HttpClient
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -27,6 +28,7 @@ import su.spyme.madieasy.server.api.roomRoutes
 import su.spyme.madieasy.server.api.scheduleRoutes
 import su.spyme.madieasy.server.service.RoomIndex
 import su.spyme.madieasy.server.api.teacherRoutes
+import su.spyme.madieasy.server.bot.GroupSchedules
 import su.spyme.madieasy.server.bot.botRoutes
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.kb.KnowledgeService
@@ -41,6 +43,10 @@ import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.news.newsRoutes
 import su.spyme.madieasy.server.ratings.RatingsService
 import su.spyme.madieasy.server.ratings.ratingsRoutes
+import su.spyme.madieasy.server.rollcall.BotCommands
+import su.spyme.madieasy.server.rollcall.RollcallService
+import su.spyme.madieasy.server.rollcall.RollcallStore
+import su.spyme.madieasy.server.rollcall.rollcallRoutes
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.SITE_URL
 import su.spyme.madieasy.server.webapp.schedulePagePaths
@@ -66,6 +72,7 @@ fun Application.configureRouting(
     httpClient: HttpClient,
     materials: MaterialsService = MaterialsService(null),
     knowledge: KnowledgeService = KnowledgeService(null),
+    rollcalls: RollcallStore? = null,
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
     val cspLog = LoggerFactory.getLogger("CspReport")
@@ -141,6 +148,11 @@ fun Application.configureRouting(
         navigation?.let { navigationRoutes(it, SITE_URL) }
         newsRoutes(news)
         ratingsRoutes(ratings)
+        val groupDays = GroupSchedules(service, zaoch)
+        // Переклички ведёт только экземпляр с ботом и базой, остальные пересылают запросы ему.
+        val rollcall = if (rollcalls != null && bot != null) RollcallService(rollcalls, bot, groupDays, this@configureRouting) else null
+        rollcall?.startTicking()
+        rollcallRoutes(rollcall, groupDays, config.botToken, config.notificationsUpstream, httpClient)
         notificationRoutes(notifications, config.botToken, config.notificationsUpstream, httpClient)
         materialsRoutes(materials, config.materialsUpstream, httpClient)
         knowledgeRoutes(knowledge, config.materialsUpstream, httpClient)
@@ -152,7 +164,9 @@ fun Application.configureRouting(
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
         if (bot != null) {
-            botRoutes(config, bot, service, registry, zaoch)
+            val commands = rollcall?.let { BotCommands(it, bot, groupDays) }
+            commands?.let { this@configureRouting.launch { it.publish() } }
+            botRoutes(config, bot, service, registry, zaoch, commands)
         }
 
         // Короткие ссылки «Поделиться» – главная webapp с превью под ссылку.

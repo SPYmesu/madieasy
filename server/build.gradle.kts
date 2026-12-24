@@ -67,6 +67,8 @@ dependencies {
     implementation(libs.logstash.logback.encoder)
 
     testImplementation(libs.kotlin.test)
+    // Настоящий Postgres без Docker: переклички держатся на блокировках и уникальном индексе, подменой их не проверить.
+    testImplementation(libs.embedded.postgres)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.client.mock)

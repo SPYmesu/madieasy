@@ -22,6 +22,7 @@ micrometer = "1.14.2"
 slf4jAndroid = "2.0.17-0"
 commonmark = "0.24.0"
 postgresql = "42.7.14"
+embedded-postgres = "2.2.3"
 appfunctions = "1.0.0"
 ksp = "2.3.15"
 
@@ -64,6 +65,7 @@ micrometer-registry-prometheus = { group = "io.micrometer", name = "micrometer-r
 commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
 commonmark-ext-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
 postgresql = { group = "org.postgresql", name = "postgresql", version.ref = "postgresql" }
+embedded-postgres = { group = "io.zonky.test", name = "embedded-postgres", version.ref = "embedded-postgres" }
 androidx-appfunctions = { group = "androidx.appfunctions", name = "appfunctions", version.ref = "appfunctions" }
 androidx-appfunctions-compiler = { group = "androidx.appfunctions", name = "appfunctions-compiler", version.ref = "appfunctions" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }

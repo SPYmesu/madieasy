@@ -34,6 +34,7 @@ import su.spyme.madieasy.server.plugins.configureRouting
 import su.spyme.madieasy.server.plugins.configureSerialization
 import su.spyme.madieasy.server.plugins.configureStatusPages
 import su.spyme.madieasy.server.plugins.perIp
+import su.spyme.madieasy.server.rollcall.RollcallStore
 import su.spyme.madieasy.server.service.HttpClientFactory
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.service.RoomIndex
@@ -91,6 +92,16 @@ fun main() {
     } else null
     log.info("Уведомления: ${if (notifications != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")
 
+    // Переклички – в той же базе, что уведомления.
+    val rollcalls = if (config.databaseUrl != null && config.botToken != null) {
+        RollcallStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { store ->
+            runCatching { store.migrate() }
+                .onFailure { log.warn("Postgres перекличек недоступен: ${it.message}") }
+                .isSuccess
+        }
+    } else null
+    log.info("Переклички: ${if (rollcalls != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")
+
     val bot = config.botToken?.let { token ->
         val telegramBot = TelegramBot(
             client = httpClient,
@@ -121,7 +132,7 @@ fun main() {
     }
 
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient, materials, knowledge)
+        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient, materials, knowledge, rollcalls)
     }.start(wait = true)
 }
 
@@ -137,6 +148,7 @@ fun Application.module(
     httpClient: HttpClient,
     materials: MaterialsService,
     knowledge: KnowledgeService = KnowledgeService(null),
+    rollcalls: RollcallStore? = null,
 ) {
     configureCommon()
     configureMetrics(registry)
@@ -154,6 +166,6 @@ fun Application.module(
     // а студентов из России вход в Тольятти приводит и на экземпляр с ботом.
     val rooms = RoomIndex(service, config.stateDir?.let { File(it, "rooms.json.gz") })
     rooms.start(this)
-    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient, materials, knowledge)
+    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient, materials, knowledge, rollcalls)
     if (notifications != null && bot != null) NotificationService(notifications, service, bot, registry).start(this)
 }

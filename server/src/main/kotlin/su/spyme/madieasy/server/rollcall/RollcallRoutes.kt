@@ -1,0 +1,194 @@
+package su.spyme.madieasy.server.rollcall
+
+import io.ktor.client.HttpClient
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.RoutingCall
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.method
+import io.ktor.server.routing.patch
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import kotlinx.datetime.Instant
+import kotlinx.serialization.Serializable
+import su.spyme.madieasy.server.bot.GroupSchedules
+import su.spyme.madieasy.server.notifications.forwardSigned
+import su.spyme.madieasy.server.notifications.verifiedUser
+
+@Serializable
+data class ChatDto(val id: Long, val title: String, val settings: ChatSettings, val defaultButtons: Map<Answer, String>)
+
+/** Только изменённые поля; группа – именем, как его ввели. */
+@Serializable
+data class SettingsPatch(
+    val group: String? = null,
+    val threadId: Long? = null,
+    val timer: Int? = null,
+    val message: String? = null,
+    val buttons: Map<Answer, String>? = null,
+    val birthdays: Boolean? = null,
+    val morning: Boolean? = null,
+)
+
+/** [birthdate] – «дд.мм.гггг», пустая строка убирает дату. */
+@Serializable
+data class StudentPatch(val name: String? = null, val birthdate: String? = null, val position: Int? = null)
+
+@Serializable
+data class EntryDto(val name: String, val answer: Answer?)
+
+@Serializable
+data class RollcallDto(
+    val id: Long,
+    val startedAt: Instant,
+    val finishedAt: Instant?,
+    val lesson: LessonRef?,
+    val here: Int,
+    val total: Int,
+    val entries: List<EntryDto>? = null,
+)
+
+@Serializable
+data class ErrorDto(val code: String)
+
+private fun Rollcall.dto(here: Int, total: Int, entries: List<EntryDto>? = null) =
+    RollcallDto(id, startedAt, finishedAt, lesson, here, total, entries)
+
+/**
+ * Перекличка в webapp. Кто спрашивает – из подписи соцсети ([verifiedUser]), управляет ли он беседой –
+ * проверяется на каждый запрос: скрытый пункт меню – удобство, а не защита. Реплики без бота
+ * пересылают запрос на [upstream] вместе с подписью.
+ *
+ *  - `GET   /chats` – беседы человека; пусто – раздела для него нет;
+ *  - `PATCH /chats/{chat}` – настройки;
+ *  - `GET   /chats/{chat}/students`, `PATCH` и `DELETE /chats/{chat}/students/{user}`;
+ *  - `GET   /chats/{chat}/rollcalls` – история, `POST` – провести по паре;
+ *  - `GET   /chats/{chat}/rollcalls/{id}` – кто был, `POST …/finish` – завершить.
+ */
+fun Route.rollcallRoutes(service: RollcallService?, days: GroupSchedules?, botToken: String?, upstream: String?, client: HttpClient) {
+    if (service == null || days == null || botToken == null) {
+        if (upstream != null) route("/api/rollcall/{...}") {
+            for (m in listOf(HttpMethod.Get, HttpMethod.Post, HttpMethod.Patch, HttpMethod.Delete)) {
+                method(m) { handle { call.forwardSigned(upstream, client) } }
+            }
+        }
+        return
+    }
+
+    suspend fun RoutingCall.managed(): Pair<Long, Chat>? {
+        val user = verifiedUser(botToken) ?: return null
+        val chat = parameters["chat"]?.toLongOrNull()?.let { service.managedChat(user, it) }
+        if (chat == null) respond(HttpStatusCode.Forbidden)
+        return chat?.let { user to it }
+    }
+
+    /** Перекличка этой беседы: id чужой беседы даёт 404. */
+    suspend fun RoutingCall.rollcallOf(chat: Chat): Rollcall? {
+        val r = parameters["id"]?.toLongOrNull()?.let { service.io { rollcall(it) } }?.takeIf { it.chatId == chat.id }
+        if (r == null) respond(HttpStatusCode.NotFound)
+        return r
+    }
+
+    suspend fun RoutingCall.refuse(code: String) = respond(HttpStatusCode.UnprocessableEntity, ErrorDto(code))
+
+    fun Chat.dto() = ChatDto(id, title, settings, Answer.entries.associateWith { it.button })
+
+    route("/api/rollcall/chats") {
+        get {
+            val user = call.verifiedUser(botToken) ?: return@get
+            call.respond(service.chatsOf(user).map { it.dto() })
+        }
+        route("/{chat}") {
+            patch {
+                val (_, chat) = call.managed() ?: return@patch
+                val p = call.receive<SettingsPatch>()
+                if (p.timer != null && p.timer != 0 && p.timer !in ChatSettings.TIMER_RANGE) return@patch call.refuse("bad_timer")
+                if (p.message != null && (p.message.isBlank() || p.message.length > 1000)) return@patch call.refuse("bad_text")
+                if (p.buttons?.values?.any { it.length > 60 } == true) return@patch call.refuse("bad_text")
+                val group = p.group?.let { name ->
+                    val found = runCatching { days.find(name.take(50)) }.getOrNull() ?: return@patch call.refuse("groups_unavailable")
+                    if (name.isBlank()) return@patch call.refuse("bad_group")
+                    found.singleOrNull() ?: return@patch call.refuse("bad_group")
+                }
+                if (p.morning == true && group == null && chat.settings.group == null) return@patch call.refuse("no_group")
+                service.io {
+                    updateSettings(chat.id) { s ->
+                        s.copy(
+                            group = group ?: s.group,
+                            threadId = p.threadId?.takeIf { it == 0L || it in s.topics } ?: s.threadId,
+                            timer = p.timer ?: s.timer,
+                            message = p.message?.trim() ?: s.message,
+                            buttons = p.buttons?.mapValues { it.value.trim() }?.filterValues { it.isNotEmpty() } ?: s.buttons,
+                            birthdays = p.birthdays ?: s.birthdays,
+                            morning = p.morning ?: s.morning,
+                        )
+                    }
+                }
+                val fresh = service.io { chat(chat.id) } ?: return@patch call.respond(HttpStatusCode.NotFound)
+                call.respond(fresh.dto())
+            }
+            route("/students") {
+                get {
+                    val (_, chat) = call.managed() ?: return@get
+                    call.respond(service.io { students(chat.id) })
+                }
+                patch("/{user}") {
+                    val (_, chat) = call.managed() ?: return@patch
+                    val id = call.parameters["user"]?.toLongOrNull()
+                    val student = service.io { students(chat.id) }.firstOrNull { it.userId == id }
+                        ?: return@patch call.respond(HttpStatusCode.NotFound)
+                    val p = call.receive<StudentPatch>()
+                    val name = if (p.name == null) student.name else validName(p.name) ?: return@patch call.refuse("bad_name")
+                    val birthdate = when {
+                        p.birthdate == null -> student.birthdate
+                        p.birthdate.isBlank() -> null
+                        else -> parseBirthdate(p.birthdate, service.today()) ?: return@patch call.refuse("bad_birthdate")
+                    }
+                    service.io {
+                        if (name != student.name || birthdate != student.birthdate) saveStudent(chat.id, student.copy(name = name, birthdate = birthdate))
+                        if (p.position != null) moveStudent(chat.id, student.userId, p.position)
+                    }
+                    call.respond(service.io { students(chat.id) })
+                }
+                delete("/{user}") {
+                    val (_, chat) = call.managed() ?: return@delete
+                    call.parameters["user"]?.toLongOrNull()?.let { service.io { deleteStudent(chat.id, it) } }
+                    call.respond(service.io { students(chat.id) })
+                }
+            }
+            route("/rollcalls") {
+                get {
+                    val (_, chat) = call.managed() ?: return@get
+                    call.respond(service.io { history(chat.id) }.map { it.rollcall.dto(it.here, it.total) })
+                }
+                post {
+                    val (user, chat) = call.managed() ?: return@post
+                    val lesson = call.receive<LessonRef>()
+                    if (lesson.subject.isBlank() || lesson.subject.length > 300 || lesson.time.length > 30) return@post call.refuse("bad_lesson")
+                    val r = try {
+                        service.start(chat, chat.settings.threadId, user, null, lesson)
+                    } catch (e: RollcallError) {
+                        return@post call.refuse(e.code)
+                    }
+                    call.respond(r.dto(0, service.io { entries(r.id) }.size))
+                }
+                get("/{id}") {
+                    val (_, chat) = call.managed() ?: return@get
+                    val r = call.rollcallOf(chat) ?: return@get
+                    val entries = service.io { entries(r.id) }
+                    call.respond(r.dto(entries.count { it.answer == Answer.HERE }, entries.size, entries.map { EntryDto(it.name, it.answer) }))
+                }
+                post("/{id}/finish") {
+                    val (_, chat) = call.managed() ?: return@post
+                    val r = call.rollcallOf(chat) ?: return@post
+                    service.finish(r)
+                    call.respond(HttpStatusCode.NoContent)
+                }
+            }
+        }
+    }
+}
