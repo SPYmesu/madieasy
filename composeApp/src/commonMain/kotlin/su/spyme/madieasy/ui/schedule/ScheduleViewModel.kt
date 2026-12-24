@@ -193,7 +193,11 @@ class ScheduleViewModel(
             ?: repository.getCachedGroups()?.firstOrNull { it.name == shown.name }?.takeIf { repository.isChecked(it) }
             ?: Group(shown.id, shown.name)
         // Под этим id выбрана группа с другим именем – записи под ним её, какой бы свежий ни был список.
-        val confirmed = if (selected?.id == group.id) selected.name == group.name else repository.isChecked(group)
+        // Сверенный id остаётся сверенным, пока список не скажет другого: иначе по одному лишь сроку давности
+        // списка запись отклонилась бы, а набранный текст пропал.
+        val confirmed = if (selected?.id == group.id) selected.name == group.name
+        else repository.isChecked(group) ||
+            (_ownerConfirmed.value && group.id == shown.id && group in repository.getCachedGroups().orEmpty())
         if (group.id != shown.id) {
             _ownerConfirmed.value = false
             _selectedSubject.value = ScheduleSubject.FullTimeGroup(group.id, group.name)
@@ -442,6 +446,7 @@ class ScheduleViewModel(
         // Экзамены только этой группы: кэш один на всех, а в _examState могла остаться прежняя.
         val cachedExams = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
         _examState.value = cachedExams?.state
+        examsLoadedAt = null
         val cached = repository.getCachedSchedule()
         // Пустое расписание за кэш не считаем: обычно оно осталось от
         // мёртвого id группы (МАДИ на такой отдаёт пустую таблицу), и без
@@ -661,9 +666,10 @@ class ScheduleViewModel(
             if (e is CancellationException) throw e
             // Сразу после смены группы в _examState ещё сессия прежней.
             val cached = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
-            if (viewed == null || cached != null) _examState.value = cached?.state
+            // В просмотре на экране уже кэш или загруженное после него: в общий кэш просмотр не пишет.
+            if (viewed == null) _examState.value = cached?.state
             // Прежние экзамены на экране – предупреждаем, даже если сами пары свежие.
-            if ((_examState.value as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) examsSince = cached?.cachedAt ?: examsLoadedAt
+            if ((_examState.value as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) examsSince = examsLoadedAt.takeIf { viewed != null } ?: cached?.cachedAt
             examsSince?.let { _staleSince.value = it }
         }
 
@@ -671,11 +677,12 @@ class ScheduleViewModel(
             // Кэш один на всех: после смены группы без сети в нём пары прежней,
             // и экран показал бы их под новым именем, а напоминания ушли бы по ним.
             val cached = repository.getCachedSchedule()?.takeIf { it.isOf(group) }
-            if (cached != null) {
+            val shown = viewed != null && _schedule.value?.days?.isNotEmpty() == true
+            if (cached != null && !(shown && subjectLoadedAt != null)) {
                 _schedule.value = cached.schedule
                 // Экзамены на экране бывают старше пар: плашка – по самому старому, как в webapp.
                 _staleSince.value = minOf(cached.cachedAt, examsSince ?: Long.MAX_VALUE)
-            } else if (viewed != null && _schedule.value?.days?.isNotEmpty() == true) {
+            } else if (shown) {
                 // Группа просмотра не меняется: показанное – её, оставляем с плашкой.
                 _staleSince.value = minOf(subjectLoadedAt ?: Clock.System.now().toEpochMilliseconds(), examsSince ?: Long.MAX_VALUE)
             } else {

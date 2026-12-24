@@ -30,6 +30,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.AcademicCalendar
 import su.spyme.madieasy.data.model.CachedCalendar
+import su.spyme.madieasy.data.model.CachedExamSchedule
 import su.spyme.madieasy.data.model.CalendarMeta
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.DayEvent
@@ -183,6 +184,21 @@ class ScheduleViewModelTest {
     }
 
     @Test
+    fun confirmedOwnerSurvivesTheListGettingOld() = runBlocking {
+        val store = readyStore()
+        val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        val schedules = ScheduleRepository(MadiApi(client), store)
+        schedules.saveSelectedGroup(own)
+        val viewModel = viewOf(other, store, client, schedules)
+        viewModel.awaitLoaded()
+        store.updateData { prefs -> prefs.toMutablePreferences().apply { this[longPreferencesKey("cached_groups_at")] = 1L } }
+        viewModel.pinLesson(LessonPin(100000, 1, "09:00", "Z9"))
+        withTimeout(10_000) { PinRepository(store).pinsFlow.first { it.size == 1 } }
+        viewModel.stop()
+        client.close()
+    }
+
+    @Test
     fun recordsHideWhenTheOwnGroupGetsTheViewedId() = runBlocking {
         val store = readyStore()
         val client = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
@@ -203,6 +219,12 @@ class ScheduleViewModelTest {
     fun falseNoDataKeepsTheViewedUpcomingExams() = runBlocking {
         val store = readyStore()
         val madi = HttpClient(MockEngine { respondError(HttpStatusCode.BadGateway) })
+        // Группу раньше выбирали: в общем кэше осталось её прежнее «нет данных».
+        store.updateData { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[stringPreferencesKey("cached_exams")] = Json.encodeToString(CachedExamSchedule(5, ExamScheduleState.NoData, 1, other.name))
+            }
+        }
         val known: ExamScheduleState = ExamScheduleState.Ready(listOf(Exam("Z9", LocalDateTime(2999, 1, 1, 9, 0), "", "")))
         var answer = known
         val reserveClient = HttpClient(MockEngine { request ->

@@ -51,10 +51,11 @@ export const renderSchedule = () => renderScheduleOf(null);
 
 /**
  * Расписание группы из сравнения, открытое на время: своей группы не меняет. После перезагрузки
- * страницы стек вкладки вернул бы его снова – тогда показываем своё расписание.
+ * страницы стек вкладки вернул бы его снова – тогда показываем своё расписание. Имя и id из адреса
+ * принимаем только у групп, открытых из сравнения: по имени записаны личные заметки.
  */
 export async function renderGroupView({ id, name }) {
-    if (!groupViewOpened) {
+    if (!openedViews.has(viewKey(id, name))) {
         navigate('#/schedule', { replace: true });
         return el('div');
     }
@@ -63,9 +64,10 @@ export async function renderGroupView({ id, name }) {
     return renderScheduleOf(own?.kind === 'group' && own.name === name ? own : { kind: 'group', id: Number(id), name, view: true });
 }
 
-let groupViewOpened = false;
+const openedViews = new Set();
+const viewKey = (id, name) => `${id} ${name}`;
 export function openGroupView(group) {
-    groupViewOpened = true;
+    openedViews.add(viewKey(group.id, group.name));
     navigate('#/settings/compare/group?' + new URLSearchParams({ id: group.id, name: group.name }));
 }
 
