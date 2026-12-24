@@ -71,7 +71,7 @@ class GroupSchedules(private val madi: MadiService, private val zaoch: () -> Zao
         return GroupDay(
             formatScheduleMessage(group, date, weekType, schedule, status, exams),
             lessons.isNotEmpty() || allDay, lessons, datedStartParam(date, "group-${group.id}"),
-            certain = calendar.isSuccess,
+            certain = calendar.isSuccess && (status != DayStatus.ExamSession || exams != null),
         )
     }
 }

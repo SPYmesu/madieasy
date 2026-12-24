@@ -334,6 +334,14 @@ class RollcallTest {
     }
 
     @Test
+    fun `итог большой группы умещается в сообщение и не теряет концовку`() {
+        val r = Rollcall(1, CHAT, 0, "", null, now, null, now, null, null, ELDER, null)
+        val text = resultText(r, (1L..100L).map { Entry(it, "Длиннофамильный$it Константин Константинович", if (it < 60) Answer.HERE else null, 0) })
+        assertTrue(text.length <= 4000 && text.endsWith("✅ Перекличка завершена") && "не поместился" in text, "${text.length}")
+        assertEquals(text.split("<b>").size, text.split("</b>").size)
+    }
+
+    @Test
     fun `правка удалённого студента его не возвращает`() = runBlocking {
         ready()
         store.deleteStudent(CHAT, 11)

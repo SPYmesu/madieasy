@@ -33,7 +33,6 @@ import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -70,6 +69,9 @@ internal fun pastQuestion(lesson: LessonRef, today: LocalDate): String {
     return "🙋 Кто был на паре «${lesson.subject}» $day $hours?"
 }
 
+/** Сообщение – до 4000 символов в MAX и 4096 в Telegram; остальное – запас на концовку. */
+private const val RESULT_LENGTH = 3800
+
 /** Итог переклички – сообщение старосте в личку. */
 internal fun resultText(r: Rollcall, entries: List<Entry>): String = buildString {
     append("🙋 <b>Перекличка</b> · ${r.startedAt.toLocalDateTime(MOSCOW).let { stringsRu().dayMonth(it.date) + ", %02d:%02d".format(it.hour, it.minute) }}")
@@ -86,6 +88,11 @@ internal fun resultText(r: Rollcall, entries: List<Entry>): String = buildString
     if (silent.isNotEmpty()) {
         append("\n\n<b>Не ответили: ${silent.size}</b>")
         silent.forEach { append("\n${escape(it.name)}") }
+    }
+    if (length > RESULT_LENGTH) {
+        // Разметка не выходит за строку, поэтому режем по её границе.
+        setLength(lastIndexOf("\n", RESULT_LENGTH))
+        append("\n…\n\nСписок не поместился, целиком он в приложении: «Переклички», история.")
     }
     if (r.finishedAt != null) append("\n\n✅ Перекличка завершена")
 }
@@ -431,7 +438,7 @@ class RollcallService(
     private companion object {
         val ADMIN_TTL = 5.minutes
         val RESTART_GRACE = 2.minutes
-        val CLOSE_RETRY = 1.hours
+        val CLOSE_RETRY = 1.days
         val MORNING_BUDGET = 3.minutes
         const val MORNING_PARALLEL = 4
         val BRIEF = 2.minutes

@@ -54,7 +54,7 @@ class MaxBot(
     /** Подписывает вебхук в фоне; MAX недоступен – повторяет час, как у Telegram. */
     fun start(webhookUrl: String, scope: CoroutineScope) = scope.launch {
         repeat(60) {
-            val ok = resolveUsername() != null && subscribe(webhookUrl)
+            val ok = subscribe(webhookUrl) && resolveUsername() != null
             log.info("Регистрация webhook MAX: ${if (ok) "ok" else "FAILED"} → $webhookUrl")
             if (ok) return@launch
             delay(1.minutes)
