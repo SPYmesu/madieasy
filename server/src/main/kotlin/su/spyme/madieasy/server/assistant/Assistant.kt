@@ -104,7 +104,7 @@ class Assistant(
 
     private suspend fun answer(ask: Ask, meaning: Meaning, dialog: Dialog?, by: String): Reply {
         count(ask, meaning.intent!!.name, by)
-        return answers.answer(meaning, meaning.group ?: ask.group, ask.groupHint, dialog)
+        return answers.answer(meaning, meaning.group ?: ask.group, ask.groupHint, dialog, ask.text)
     }
 
     private fun count(ask: Ask, intent: String, by: String) =

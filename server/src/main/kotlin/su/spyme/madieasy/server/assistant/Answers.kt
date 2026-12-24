@@ -20,9 +20,11 @@ import su.spyme.madieasy.data.model.Teacher
 import su.spyme.madieasy.data.model.WEEKDAY_NAMES
 import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.examSession
+import su.spyme.madieasy.data.model.latinToCyrillic
 import su.spyme.madieasy.data.model.lessonMinutes
 import su.spyme.madieasy.data.model.matchTeachers
 import su.spyme.madieasy.data.model.mergeTeachers
+import su.spyme.madieasy.data.model.normalizeRoom
 import su.spyme.madieasy.data.model.normalizeTeacherKey
 import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.data.model.weekTypeForDate
@@ -69,9 +71,9 @@ internal class Answers(
         val minute = local.time.hour * 60 + local.time.minute
     }
 
-    suspend fun answer(m: Meaning, group: GroupRef?, groupHint: String, dialog: Dialog?): Reply {
+    suspend fun answer(m: Meaning, group: GroupRef?, groupHint: String, dialog: Dialog?, text: String): Reply {
         val now = Now()
-        val base = Dialog(now.instant, m.intent!!, m.date, m.subject, m.type, m.teacher, m.group, m.pair)
+        val base = Dialog(now.instant, m.intent!!, m.date, m.subject, m.type, m.teacher, m.group, m.pair, week = m.week)
         when (m.intent) {
             Intent.WEEK_TYPE -> return weekType(m, now, base)
             Intent.BELLS -> return Reply(bells().withIndex().joinToString("\n", "<b>Звонки</b>\n") { (i, b) -> "${i + 1} пара: ${dash(b)}" }, base)
@@ -81,7 +83,7 @@ internal class Answers(
             else return Reply("Напишите фамилию преподавателя, например: <i>где Иванов в среду</i>.", dialog)
             else -> Unit
         }
-        m.unknownGroup?.let { return unknownGroup(it, dialog) }
+        m.unknownGroup?.let { return unknownGroup(it, m.date, text, dialog) }
         if (group == null) return Reply("Не знаю вашу группу. $groupHint", dialog, needsGroup = true)
         val notLoaded = Reply("Расписание группы ${escape(group.name)} сейчас не загружается, попробуйте позже.", dialog)
         val table = schedules.load(group, now.today) ?: return notLoaded
@@ -105,10 +107,18 @@ internal class Answers(
 
     private fun withNote(html: String, rich: Boolean, note: String) = if (rich) "$html<p><i>$note</i></p>" else "$html\n\n<i>$note</i>"
 
-    private suspend fun unknownGroup(name: String, dialog: Dialog?): Reply {
+    /** [text] – сам вопрос: кнопка повторяет его с точным именем группы, не теряя ни дня, ни сути. */
+    private suspend fun unknownGroup(name: String, date: LocalDate?, text: String, dialog: Dialog?): Reply {
+        fun again(group: String): String {
+            val parts = text.trim().split(Regex("\\s+"))
+            val i = parts.indexOfFirst { p -> listOf(p, latinToCyrillic(p)).any { normalizeRoom(it).trim('?', '!', ',', ';', ':') == name } }
+            val same = if (i < 0) null else parts.toMutableList().also { it[i] = group }.joinToString(" ")
+            // Кнопка вмещает немного: длинный вопрос сокращаем до расписания на тот же день.
+            return same?.takeIf { it.toByteArray().size <= MAX_OPTION } ?: ("расписание $group" + date?.let { " ${it.dayOfMonth}.${it.monthNumber}.${it.year}" }.orEmpty())
+        }
         val found = runCatching { schedules.find(name) }.getOrNull() ?: return Reply("Список групп сейчас не загружается, попробуйте позже.", dialog)
         return if (found.isEmpty()) Reply("Группы «${escape(name)}» в расписании нет, проверьте название.", dialog)
-        else Reply("Какая именно группа?", dialog, options = found.take(6).map { Option(it.name, "расписание ${it.name}") })
+        else Reply("Какая именно группа?", dialog, options = found.take(6).map { Option(it.name, again(it.name)) })
     }
 
     private fun noSubject(word: String?, table: Timetable, dialog: Dialog?): Reply {
@@ -123,7 +133,29 @@ internal class Answers(
 
         private val name = escape(table.group.name)
 
-        suspend fun reply(): Reply = when (m.intent!!) {
+        private fun weekDates(): List<LocalDate> = monday(m.date ?: now.today).let { from -> (0..6).map { from.plus(it, DateTimeUnit.DAY) } }
+
+        /** Ответ за неделю: по строке на день с парами. */
+        private suspend fun byDay(title: String, text: (GroupDay) -> String?): Reply {
+            val rows = weekDates().map { table.day(it) ?: return notLoaded() }.filter { it.items.isNotEmpty() }
+                .mapNotNull { day -> text(day)?.let { "${shortDay(day.date)}: $it" } }
+            val dates = weekDates().let { "${RU.dayMonth(it.first())} – ${RU.dayMonth(it.last())}" }
+            return Reply("<b>$title</b>, $dates\n" + if (rows.isEmpty()) "На этой неделе нет." else rows.joinToString("\n"), base)
+        }
+
+        suspend fun reply(): Reply = when {
+            !m.week -> single()
+            m.intent == Intent.START -> byDay("Начало пар") { d -> "с ${d.items.minOf { it.time.take(5) }}" }
+            m.intent == Intent.END -> byDay("Конец пар") { d -> "до ${hhmm(d.items.maxOf { span(it).second })}" }
+            m.intent == Intent.COUNT -> byDay("Пары за неделю") { d -> plural(slots(d.items).size, "пара", "пары", "пар") }
+            m.intent == Intent.WINDOWS -> byDay("Окна") { d -> gaps(d).ifEmpty { null }?.joinToString(", ") { (from, to) -> "${hhmm(from)}–${hhmm(to)}" } }
+            m.intent == Intent.WHEN -> byDay(what.cap()) { d ->
+                d.items.filter(::fits).ifEmpty { null }?.joinToString("") { "\n" + line(it) }
+            }
+            else -> single()
+        }
+
+        private suspend fun single(): Reply = when (m.intent!!) {
             Intent.WEEK -> week()
             Intent.NEXT -> next()
             Intent.NOW, Intent.LEFT -> current()
@@ -222,9 +254,11 @@ internal class Answers(
             return Reply(html, base.shown(slot))
         }
 
+        private fun gaps(day: GroupDay): List<Pair<Int, Int>> = slots(day.items).map { span(it[0]) }
+            .zipWithNext().map { (a, b) -> a.second to b.first }.filter { it.second - it.first > WINDOW_MINUTES }
+
         private fun windows(day: GroupDay): String {
-            val slots = slots(day.items).map { span(it[0]) }
-            val gaps = slots.zipWithNext().map { (a, b) -> a.second to b.first }.filter { it.second - it.first > WINDOW_MINUTES }
+            val gaps = gaps(day)
             return if (gaps.isEmpty()) "${on(day.date).cap()} окон нет." else "Окна ${on(day.date)}:\n" +
                 gaps.joinToString("\n") { (from, to) -> "${hhmm(from)}–${hhmm(to)}, ${duration(to - from)}" }
         }
@@ -280,7 +314,9 @@ internal class Answers(
                 else l.teacher.ifBlank { "преподаватель не указан" }
                 "<b>${escape(value)}</b> – ${escape(l.subject)}${kind(l)}, ${dash(l.time)}"
             }
-            return Reply("${on(items[0].date).cap()}\n$rows", if (m.about != null) keep else base.shown(items))
+            // День не называли – разговор о паре, и «а потом?» – следующая за ней, а не завтра.
+            val next = if (m.about != null) keep else if (m.date == null) base.shown(items).copy(date = null) else base.copy(shown = slots(items).singleOrNull()?.shown())
+            return Reply("${on(items[0].date).cap()}\n$rows", next)
         }
 
         private fun vacation(): Reply {
@@ -298,7 +334,7 @@ internal class Answers(
 
         private suspend fun exams(): Reply {
             val session = table.calendar?.examSession(now.today)?.let { "Сессия по графику: ${RU.dayMonth(it.start)} – ${RU.dayMonth(it.end)}." }
-            val exams = table.exams()?.filter { it.date >= now.today && fits(it) && (m.date == null || it.date == m.date) }
+            val exams = table.exams()?.filter { it.date >= now.today && fits(it) && (if (m.week) it.date in weekDates() else m.date == null || it.date == m.date) }
             val text = when {
                 !exams.isNullOrEmpty() -> exams.joinToString("\n\n") { "<b>${RU.dayMonth(it.date)}</b>\n${line(it)}" }
                 exams != null -> "Впереди таких экзаменов в расписании нет."
@@ -309,10 +345,12 @@ internal class Answers(
 
         private suspend fun freeDays(): Reply {
             val from = m.date?.let(::monday)?.let { maxOf(it, now.today) } ?: now.today
-            val days = (0..13).map { table.day(from.plus(it, DateTimeUnit.DAY)) ?: return notLoaded() }.filter { !it.busy }
+            val dates = if (m.week) weekDates().filter { it >= now.today } else (0..13).map { from.plus(it, DateTimeUnit.DAY) }
+            val days = dates.map { table.day(it) ?: return notLoaded() }.filter { !it.busy }
+            val span = if (m.week) "за неделю" else "на две недели"
             return Reply(
-                if (days.isEmpty()) "В ближайшие две недели свободных дней нет."
-                else "Дни без пар на две недели:\n" + days.joinToString("\n") { "${shortDay(it.date)} – ${reason(it)}" },
+                if (days.isEmpty()) "Свободных дней $span нет."
+                else "Дни без пар $span:\n" + days.joinToString("\n") { "${shortDay(it.date)} – ${reason(it)}" },
                 base,
             )
         }
@@ -355,6 +393,16 @@ internal class Answers(
         }
         val teacher = found.single()
         val name = escape(teacher.displayName)
+        if (m.week) {
+            val from = monday(m.date ?: now.today)
+            val rows = (0..5).mapNotNull { n ->
+                val day = teacherDay(teacher, from.plus(n, DateTimeUnit.DAY), now) ?: return Reply("Расписание преподавателя сейчас не загружается, попробуйте позже.", base)
+                day.items.ifEmpty { null }?.joinToString("\n", "<b>${shortDay(from.plus(n, DateTimeUnit.DAY))}</b>\n") { (l, groups) ->
+                    "${dash(l.time)} ${escape(l.subject)}${kind(l)}${room(l)}" + if (groups.isEmpty()) "" else " · ${escape(groups.joinToString(", "))}"
+                }
+            }
+            return Reply("<b>$name</b>, ${RU.dayMonth(from)} – ${RU.dayMonth(from.plus(5, DateTimeUnit.DAY))}\n\n" + if (rows.isEmpty()) "Пар нет." else rows.joinToString("\n\n"), base)
+        }
         // День не назван – сегодня, а если там всё прошло, ближайший с парами.
         val from = m.after?.date?.plus(1, DateTimeUnit.DAY) ?: now.today
         var savedAt: Instant? = null
@@ -369,7 +417,7 @@ internal class Answers(
                     "${escape(l.subject)}${kind(l)}" + if (groups.isEmpty()) "" else " · ${escape(groups.joinToString(", "))}"
             }
             val html = "<b>$name</b>, ${onDate(date, now.today)}\n\n$rows"
-            return Reply(day.savedAt?.let { withSaved(html, false, it) } ?: html, base.copy(date = date, shown = Shown(date, left.last().first.time)))
+            return Reply(day.savedAt?.let { withSaved(html, false, it) } ?: html, base.copy(shown = Shown(date, left.last().first.time)))
         }
         val html = "<b>$name</b>: " + if (m.date != null) "${onDate(m.date, now.today)} пар нет." else "в ближайшие две недели пар нет."
         return Reply(savedAt?.let { withSaved(html, false, it) } ?: html, base)
@@ -427,10 +475,16 @@ internal class Answers(
     }
 
     private suspend fun weather(m: Meaning, now: Now, base: Dialog): Reply {
+        val source = "\n\n<i>Данные ${Weather.SOURCE}</i>"
+        if (m.week) {
+            val from = maxOf(monday(m.date ?: now.today), now.today)
+            val rows = (0..6).map { from.plus(it, DateTimeUnit.DAY) }.mapNotNull { d -> weather.brief(d)?.let { "${shortDay(d)}: $it" } }
+            return Reply(if (rows.isEmpty()) "Прогноз сейчас не загружается, попробуйте позже." else "<b>Погода у МАДИ</b>\n" + rows.joinToString("\n") + source, base)
+        }
         val date = m.date ?: now.today
         val text = weather.describe(date, now.today)
             ?: return Reply(if (date !in now.today..now.today.plus(15, DateTimeUnit.DAY)) "Прогноз есть только на две недели вперёд." else "Прогноз сейчас не загружается, попробуйте позже.", base)
-        return Reply("<b>Погода у МАДИ</b>, ${onDate(date, now.today)}\n$text\n\n<i>Данные ${Weather.SOURCE}</i>", base.copy(date = date))
+        return Reply("<b>Погода у МАДИ</b>, ${onDate(date, now.today)}\n$text$source", base.copy(date = date))
     }
 
     fun entry(e: KbEntry, dialog: Dialog?): Reply {
@@ -461,6 +515,9 @@ internal class Answers(
 
     companion object {
         private const val MAX_ANSWER = 3000
+
+        /** Сколько байт вопроса помещается в кнопку: столько даёт Telegram, приложению больше и не нужно. */
+        private const val MAX_OPTION = 60
 
         private const val UNCERTAIN = "График учебного процесса не загрузился: в праздник, каникулы или сессию этих пар может не быть."
 

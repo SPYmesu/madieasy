@@ -67,6 +67,15 @@ class Weather(private val client: HttpClient, private val now: () -> Instant = {
         ).joinToString("\n")
     }
 
+    /** Одной строкой для прогноза на неделю. */
+    suspend fun brief(date: LocalDate): String? {
+        val daily = forecast()?.daily ?: return null
+        val i = daily.time.indexOf(date).takeIf { it >= 0 } ?: return null
+        val min = daily.min.getOrNull(i) ?: return null
+        val max = daily.max.getOrNull(i) ?: return null
+        return "от ${degrees(min)} до ${degrees(max)}, ${sky(daily.code.getOrNull(i) ?: 0)}"
+    }
+
     private suspend fun forecast(): Forecast? = lock.withLock {
         loaded?.takeIf { now() - it.first < 30.minutes }?.let { return it.second }
         if (now() < retryAt) return null

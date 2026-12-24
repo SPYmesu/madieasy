@@ -115,6 +115,24 @@ class UnderstandingTest {
         "через сколько следующая пара" to Meaning(Intent.NEXT),
         "через сколько конец пары" to Meaning(Intent.LEFT),
         "какие предметы завтра" to Meaning(Intent.DAY, day(1)),
+        // Целая неделя – не один её день.
+        "сколько пар на этой неделе" to Meaning(Intent.COUNT, week = true),
+        "экзамены на следующей неделе" to Meaning(Intent.EXAMS, day(7), week = true),
+        "окна на неделе" to Meaning(Intent.WINDOWS, week = true),
+        "физика на следующей неделе" to Meaning(Intent.WHEN, day(7), subject = PHYSICS, week = true),
+        "где Кашин на этой неделе" to Meaning(Intent.TEACHER, teacher = "Кашин", week = true),
+        "погода на неделю" to Meaning(Intent.WEATHER, week = true),
+        "в пятницу на следующей неделе" to Meaning(Intent.DAY, day(11)),
+        // «Осталось» – не всегда до конца пары.
+        "сколько осталось до каникул" to Meaning(Intent.VACATION),
+        "сколько осталось до сессии" to Meaning(Intent.EXAMS),
+        "сколько осталось до следующей пары" to Meaning(Intent.NEXT),
+        "сколько осталось до конца пары" to Meaning(Intent.LEFT),
+        "сколько осталось" to Meaning(Intent.LEFT),
+        "что после завтра" to Meaning(Intent.DAY, day(2)),
+        "расписание на ближайшую пятницу" to Meaning(Intent.DAY, day(4)),
+        "ближайшая пара" to Meaning(Intent.NEXT),
+        "прогноз на завтра" to Meaning(Intent.WEATHER, day(1)),
         // Фамилии, начинающиеся со слов расписания.
         "где Неделькин" to Meaning(Intent.TEACHER, teacher = "Неделькин"),
         "где Субботин в субботу" to Meaning(Intent.TEACHER, day(5), teacher = "Субботин"),
@@ -136,7 +154,7 @@ class UnderstandingTest {
         val foreign = listOf(
             "как получить справку?", "когда дадут стипендию", "где взять студенческий билет", "сколько стоит общежитие",
             "кто выдаёт пропуск в общагу", "как откосить от практики", "что будет, если завалить экзамен", "где завтрак",
-            "долго ещё сидеть?", "что надеть?", "как пересдать физику", "wifi", "во сколько закрывается столовая",
+            "долго ещё сидеть?", "что надеть?", "как пересдать физику", "wifi", "во сколько закрывается столовая", "что будет за прогулы", "когда матч", "какой курс",
         )
         assertEquals(emptyList(), foreign.filter { understand(it, known, today).complete })
     }
@@ -170,6 +188,10 @@ class UnderstandingTest {
         assertEquals(Intent.TEACHER_OF to PHYSICS, next("а физика?", after(Intent.TEACHER_OF, subject = MATAN)).let { it.intent to it.subject })
         assertEquals(Intent.DAY to day(4), next("а в пятницу?", after(Intent.WEEK, today)).let { it.intent to it.date })
         assertEquals(Intent.WEEK to day(7), next("а через неделю", after(Intent.WEEK, today)).let { it.intent to it.date })
+        // Сдвиг в полном вопросе – от сегодня, а не от того, о чём говорили.
+        assertEquals(day(2), next("погода через два дня", after(Intent.DAY, day(5))).date)
+        assertEquals(day(2), next("а через два дня", after(Intent.WEEK, today)).date)
+        assertEquals(Triple(Intent.COUNT, day(7), true), next("а на следующей неделе?", after(Intent.COUNT).copy(week = true)).let { Triple(it.intent, it.date, it.week) })
         // Полный вопрос прошлого не наследует.
         assertEquals(Intent.DAY to null, next("что завтра", after(Intent.WHEN, subject = PHYSICS)).let { it.intent to it.subject })
     }

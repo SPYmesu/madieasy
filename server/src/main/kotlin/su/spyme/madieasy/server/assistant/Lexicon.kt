@@ -6,7 +6,7 @@ import kotlin.math.abs
 internal enum class Word {
     TODAY, TOMORROW, AFTER_TOMORROW, YESTERDAY, BEFORE_YESTERDAY, EVE,
     MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY,
-    NOW, NEXT, LATER, THROUGH, DAY, WEEK, WITHOUT, UNTIL, SINCE, IN,
+    NOW, NEXT, NEAREST, LATER, THROUGH, DAY, WEEK, WITHOUT, UNTIL, SINCE, IN,
     PAIR, SCHEDULE, WHERE, ROOM, WHO, WHEN, HOW_MANY, WHAT, WHICH, TIME, LEFT, START, END,
     WINDOW, EXAM, VACATION, BELL, FREE, SUBJECTS, WEEK_TYPE, WEATHER, LECTURE, PRACTICE, LAB, HELP,
     FIRST, SECOND, THIRD, FOURTH, FIFTH, SIXTH, SEVENTH, EIGHTH, LAST,
@@ -35,7 +35,8 @@ internal object Lexicon {
         Word.SATURDAY to "суббот* сб субб",
         Word.SUNDAY to "воскресень* вс воскр",
         Word.NOW to "сейчас щас ща счас сичас идёт идут текущ* данный",
-        Word.NEXT to "следующ* след некст next ближайш* некс",
+        Word.NEXT to "следующ* след некст next некс",
+        Word.NEAREST to "ближайш*",
         Word.LATER to "потом после дальше далее затем позже",
         Word.THROUGH to "через",
         Word.DAY to "день дня дни дней дню",
@@ -64,7 +65,7 @@ internal object Lexicon {
         Word.FREE to "свободн* выходн*",
         Word.SUBJECTS to "предметы предметов дисциплины дисциплин",
         Word.WEEK_TYPE to "числител* знаменател* числ знам чётн* нечётн*",
-        Word.WEATHER to "погод* дожд* градус* температур* снег",
+        Word.WEATHER to "погод* прогноз* дожд* градус* температур* снег",
         Word.LECTURE to "лекци* лек лекц лекций",
         Word.PRACTICE to "семинар* сем практическ*",
         Word.LAB to "лаб лаба лабы лабу лабе лабораторн* лабор лабораторка лабораторки",
@@ -128,13 +129,19 @@ internal fun distance(a: String, b: String): Int {
     return d[a.length][b.length]
 }
 
+private val SHORT_ENDINGS = setOf("", "а", "у", "е", "ы", "и", "ой", "ою", "я", "ю", "ей")
+
+/** Подходит ли слово под сокращение: у коротких – только падежи («прогу», но не «прогул»), у прочих до трёх букв. */
+internal fun fitsAlias(token: String, short: String): Boolean = token.startsWith(short) &&
+    if (short.length <= 4) token.removePrefix(short) in SHORT_ENDINGS else token.length <= short.length + 3
+
 /**
- * Предметы, как их называют студенты: начало слова (дальше не больше трёх букв окончания) → как
+ * Предметы, как их называют студенты: начало слова ([fitsAlias]) → как
  * предмет пишется в расписании. Справа – начала слов названия, варианты через «|», берётся первый подошедший.
  */
 internal val SUBJECT_ALIASES: List<Pair<String, String>> = listOf(
     "матан" to "математическ анализ|математик", "вышмат" to "математическ анализ|математик", "вышк" to "математическ анализ|математик",
-    "мат" to "математик|математическ анализ", "матем" to "математик|математическ анализ", "математик" to "математик|математическ анализ",
+    "мат" to "математик|математическ анализ", "матеш" to "математик|математическ анализ", "матем" to "математик|математическ анализ", "математик" to "математик|математическ анализ",
     "линал" to "линейн алгебр|алгебр", "дискр" to "дискретн", "тервер" to "вероятност", "теорвер" to "вероятност", "матстат" to "статистик",
     "физр" to "физическ культур", "физкульт" to "физическ культур", "физ" to "физик", "физик" to "физик", "хим" to "хими", "хими" to "хими",
     "инглиш" to "иностранн|английск", "англ" to "иностранн|английск", "английск" to "иностранн|английск", "инъяз" to "иностранн",

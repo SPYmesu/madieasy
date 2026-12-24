@@ -70,6 +70,40 @@ class AssistantTest : AssistantFixture() {
     }
 
     @Test
+    fun `день не назван – листает занятия, а не дни`() {
+        val a = assistant()
+        // Завтра и до конца недели у Кашина пар нет.
+        val teacher = a.ask("где Кашин")
+        assertContains(a.ask("а потом?", teacher.dialog).plain, "в понедельник, 19 октября")
+        val room = a.ask("в какой аудитории пара")
+        assertContains(room.plain, "214")
+        assertContains(a.ask("а потом?", room.dialog).plain, "Потом, сегодня: 15:35–17:05")
+        val subject = a.ask("где физика")
+        assertContains(a.ask("а потом?", subject.dialog).plain, "115л")
+    }
+
+    @Test
+    fun `отвечает за целую неделю`() {
+        val a = assistant()
+        val expected = listOf(
+            "сколько пар на этой неделе" to "Пн, 12 октября: 2 пары Вт, 13 октября: 1 пара Пт, 16 октября: 1 пара",
+            "сколько пар на следующей неделе" to "Ср, 21 октября: 1 пара", "окна на неделе" to "Пн, 12 октября: 13:05–15:35",
+            "физика на следующей неделе" to "Ср, 21 октября: 09:55–11:25", "до скольки на этой неделе" to "Пт, 16 октября: до 15:25",
+            "где Кашин на следующей неделе" to "Ср, 21 октября 09:55–11:25 Физика", "дни без пар на этой неделе" to "Дни без пар за неделю: Ср, 14 октября",
+        )
+        assertEquals(emptyList(), expected.mapNotNull { (q, part) -> a.ask(q).plain.takeIf { part !in it }?.let { "«$q» – нет «$part»: $it" } })
+    }
+
+    @Test
+    fun `выбор группы не теряет ни дня, ни вопроса`() {
+        val a = assistant()
+        assertEquals("до скольки 2бАС1 в пятницу", a.ask("до скольки 2бас в пятницу").options.first().ask)
+        assertContains(a.ask(a.ask("до скольки 2бас в пятницу").options.first().ask).plain, "до 15:25")
+        // Длинный вопрос в кнопку не влезает – остаётся день.
+        assertEquals("расписание 2бАС1 16.10.2026", a.ask("покажи пожалуйста расписание группы 2бас на пятницу").options.first().ask)
+    }
+
+    @Test
     fun `через четверть часа разговор забыт`() {
         val a = assistant()
         val dialog = a.ask("что завтра").dialog
@@ -131,8 +165,13 @@ class AssistantTest : AssistantFixture() {
         assertEquals("kb:7", r.options.last().ask)
     }
 
+    @Test
+    fun `сбой модели не роняет ответ`() {
+        assertContains(assistant(embedder = Silent).ask("сбой: справку об обучении").options.map { it.ask }, "kb:7")
+    }
+
     private object Silent : Embedder {
-        override fun query(text: String) = FloatArray(2)
+        override fun query(text: String): FloatArray = if (text.startsWith("сбой")) error("ONNX") else FloatArray(2)
         override fun document(text: String) = FloatArray(2)
     }
 

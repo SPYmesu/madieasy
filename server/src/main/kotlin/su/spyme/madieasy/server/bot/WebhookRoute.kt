@@ -250,11 +250,13 @@ private suspend fun handleInlineQuery(
     // «1бИТСн3 24.10» — расписание на дату, просто «1бИТСн3» — на сегодня и завтра.
     val (name, date) = parseInlineQuery(q, today)
 
+    // «зав» – расписание своей группы. Ответ личный, групповые карточки идут после него. Долго ждать его
+    // нельзя, запрос протухнет: не успел – догрузится в фоне и прогреет кэш к следующему нажатию.
+    val userId = (query["from"] as? JsonObject)?.get("id")?.let { (it as? JsonPrimitive)?.content?.toLongOrNull() }
+    val pending = assistant?.let { background.async { runCatching { it.inline(q, userId) }.getOrNull() } }
     val groups = runCatching { service.getGroups() }.getOrDefault(emptyList())
     val (matches, extramural) = findGroups(name, groups, zaoch, MAX_INLINE_GROUPS)
-
-    // «зав» – расписание своей группы. Ответ личный, групповые карточки идут после него.
-    val answer = assistant?.inline(q, (query["from"] as? JsonObject)?.get("id")?.let { (it as? JsonPrimitive)?.content?.toLongOrNull() })
+    val answer = withTimeoutOrNull(SESSION_INFO_BUDGET) { pending?.await() }
     if (answer != null && matches.isEmpty() && extramural.isEmpty()) {
         registry.counter("bot_inline_query_results_total", "outcome", "assistant").increment()
         bot.answerInlineQuery(queryId, buildJsonArray { answer.article?.let { add(it) } }, cacheTimeSec = 10, personal = true, button = answer.button)

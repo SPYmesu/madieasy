@@ -19,6 +19,7 @@ import su.spyme.madieasy.server.assistant.Assistant
 import su.spyme.madieasy.server.assistant.Dialog
 import su.spyme.madieasy.server.assistant.Reply
 import su.spyme.madieasy.server.rollcall.GroupRef
+import su.spyme.madieasy.server.rollcall.parseCommand
 
 private fun JsonObject.obj(key: String) = this[key] as? JsonObject
 private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -54,9 +55,9 @@ class AssistantChat(
         )
     }
 
-    /** Вопрос текстом; карточка, отправленная через самого бота, – не вопрос. */
+    /** Вопрос текстом: не команда («.пв» ответом на перекличку – тоже команда); карточка, отправленная через самого бота, – не вопрос. */
     private fun question(message: JsonObject): String? = message.str("text")
-        ?.takeIf { message.obj("via_bot") == null && !it.startsWith("/") }
+        ?.takeIf { message.obj("via_bot") == null && !it.startsWith("/") && parseCommand(it, bot.username) == null }
 
     /** true – сообщение беседы обращено к боту: упоминание или ответ ему посреди разговора. */
     suspend fun inGroup(message: JsonObject): Boolean {
@@ -90,7 +91,7 @@ class AssistantChat(
     private suspend fun ask(place: Place, text: String) {
         val saved = runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
         val group = saved.getOrNull()
-        val hint = if (saved.isFailure) "Сохранённая сейчас недоступна, назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
+        val hint = if (saved.isFailure) "Назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
         else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
         else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
         val reply = assistant.reply(Ask(text, group, dialog(place.chatId, place.userId), hint, if (place.private) "private" else "group"))

@@ -81,7 +81,7 @@ class AssistantChatTest : AssistantFixture() {
     @Test
     fun `база недоступна – просит назвать группу, а inline ищет группы как раньше`() = test { say ->
         say(message("что завтра", user = BROKEN))
-        assertContains(next().text, "назовите её в вопросе")
+        assertContains(next().text, "Назовите её в вопросе")
         say(message("расписание 2бас1 на завтра", user = BROKEN))
         assertContains(next().text, "115л")
         say(inline("зав", user = BROKEN))
@@ -107,6 +107,9 @@ class AssistantChatTest : AssistantFixture() {
         assertContains(next().text, "14 октября")
         say(message("а потом?", user = 2, chatId = CHAT, extra = reply))
         assertContains(next().text, "Потом, завтра")
+        // Команда ответом на сообщение бота – всё равно команда.
+        say(message(".перекличкавсё", chatId = CHAT, extra = reply))
+        silence()
         // Кто с помощником не говорил, отвечает не ему – например, на перекличку.
         say(message("я опоздаю", user = 3, chatId = CHAT, extra = reply))
         silence()

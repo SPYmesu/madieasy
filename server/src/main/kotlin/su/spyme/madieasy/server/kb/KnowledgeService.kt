@@ -121,7 +121,8 @@ class KnowledgeService(dir: File?) {
         val words = pool.map { bm25(docs[it], terms) }
         val best = words.maxOrNull() ?: return emptyList()
         val v = vectors
-        val q = v?.embedder?.query(query)
+        // Сбой модели не должен ронять поиск: остаются слова.
+        val q = v?.runCatching { embedder.query(query) }?.onFailure { log.warn("База знаний: модель не ответила: ${it.javaClass.simpleName}") }?.getOrNull()
         val question = pool.map { i -> if (q == null) 0.0 else (v.question[i] dot q).toDouble() }
         val meaning = pool.mapIndexed { n, i -> if (q == null) 0.0 else (question[n] + (v.whole[i] dot q)) / 2 }
         val closeEnough = maxOf(MIN_CLOSE, (meaning.maxOrNull() ?: 0.0) * 0.6)

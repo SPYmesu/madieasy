@@ -191,8 +191,12 @@ fun Application.configureRouting(
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
         if (bot != null) {
             val assistant = Assistant(groupDays, service, knowledge, Weather(httpClient), registry, embedder, snapshot)
-            val saved = telegramCommands?.service
-            val chat = AssistantChat(assistant, bot, { id -> saved?.io { userGroup(id) } }, { id -> saved?.io { chat(id) }?.settings?.group })
+            val chat = AssistantChat(
+                assistant, bot,
+                // Без базы группу не вспомнить – бот попросит назвать её в вопросе.
+                { id -> checkNotNull(telegramCommands).service.io { userGroup(id) } },
+                { id -> checkNotNull(telegramCommands).service.io { chat(id) }?.settings?.group },
+            )
             botRoutes(config, bot, service, registry, zaoch, telegramCommands, chat)
         }
         maxRoutes(maxBot, service, registry, config.notificationsUpstream, httpClient, maxCommands, zaoch)
