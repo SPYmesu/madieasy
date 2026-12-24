@@ -59,7 +59,8 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
-            _examState.value = scheduleRepository.getCachedExamSchedule()?.state
+            _examState.value = scheduleRepository.getCachedExamSchedule()
+                ?.takeIf { it.isOf(scheduleRepository.getSelectedGroup()) }?.state
         }
     }
 
@@ -138,7 +139,7 @@ class SettingsViewModel(
         put("schedule", cachedSchedule?.let {
             "group=${it.group.id} days=${it.schedule.days.size} cachedAt=${it.cachedAt}"
         } ?: "none")
-        put("weekType", scheduleRepository.getCachedWeekType().name)
+        put("weekType", scheduleRepository.getCachedWeekTypeFor(su.spyme.madieasy.data.model.madiToday()).name)
         put("weekCalendar", scheduleRepository.getCachedWeekCalendar()?.size ?: 0)
 
         put("calendar", cachedCalendar.value?.let {
@@ -149,7 +150,7 @@ class SettingsViewModel(
             "year=${it.curriculum.meta.year} disciplines=${it.curriculum.disciplines.size} " +
                 "yearId=${it.selection.yearId}"
         } ?: "none")
-        put("autoSetupGroup", runCatching { settingsRepository.getAutoSetupGroup() }.getOrNull() ?: "none")
+        put("autoSetupGroup", runCatching { settingsRepository.getAutoSetupGroup() }.getOrNull().orEmpty().ifEmpty { "none" })
 
         return lines.joinToString("\n")
     }

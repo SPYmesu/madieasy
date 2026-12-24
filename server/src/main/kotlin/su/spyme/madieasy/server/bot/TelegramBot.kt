@@ -9,7 +9,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import kotlinx.serialization.json.Json
@@ -105,16 +107,24 @@ class TelegramBot(
             put("parse_mode", JsonPrimitive("HTML"))
             if (replyMarkup != null) put("reply_markup", replyMarkup)
         }
-        var forbidden = false
-        val ok = postJson("sendMessage", body) { code -> forbidden = code == 403 }
-        return when {
-            ok != null -> SendResult.OK
-            forbidden -> SendResult.FORBIDDEN
-            else -> SendResult.FAILED
+        // Ответа с кодом не было: сообщение могло и дойти.
+        var result = SendResult.UNCLEAR
+        val ok = postJson("sendMessage", body) { code ->
+            result = when {
+                code == 403 -> SendResult.FORBIDDEN
+                // 401 и 404 – не принят токен самого бота, получатель ни при чём.
+                code != null && code in 400..499 && code !in setOf(401, 404, 429) -> SendResult.REJECTED
+                else -> SendResult.FAILED
+            }
         }
+        return if (ok != null) SendResult.OK else result
     }
 
-    enum class SendResult { OK, FORBIDDEN, FAILED }
+    /**
+     * [SendResult.FAILED] – не доставлено, но повтор может помочь; [SendResult.REJECTED] – отказ
+     * навсегда (нет чата, плохой запрос); [SendResult.UNCLEAR] – ответ потерялся (таймаут, обрыв).
+     */
+    enum class SendResult { OK, FORBIDDEN, FAILED, REJECTED, UNCLEAR }
 
     suspend fun answerInlineQuery(queryId: String, results: JsonElement, cacheTimeSec: Int = 60): Boolean {
         val body = buildJsonObject {
@@ -170,7 +180,14 @@ class TelegramBot(
                 setBody(json.encodeToString(JsonObject.serializer(), body))
             }
             val text = response.bodyAsText()
-            val parsed = json.parseToJsonElement(text).jsonObject
+            val parsed = runCatching { json.parseToJsonElement(text).jsonObject }.getOrElse {
+                // Ответил не Telegram, а шлюз перед ним: его код – не отказ получателя, повтор
+                // поможет. После 200 и 504 сообщение могло и дойти.
+                log.warn("Telegram API $method: не JSON, HTTP ${response.status.value}")
+                outcome = "bad_response"
+                if (!response.status.isSuccess() && response.status != HttpStatusCode.GatewayTimeout) onErrorCode(null)
+                return null
+            }
             return if ((parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
                 parsed
             } else {
@@ -186,6 +203,8 @@ class TelegramBot(
             // Сообщения исключений клиента несут URL запроса, а в нём токен бота.
             log.warn("Telegram API $method упал с исключением: ${redactTelegramToken(e.message.orEmpty())}")
             outcome = "exception"
+            // Соединения не было – запрос точно не ушёл.
+            if (e is java.net.ConnectException || e is java.net.NoRouteToHostException || e is java.net.UnknownHostException) onErrorCode(null)
             return null
         } finally {
             registry.counter("bot_send_total", "method", method, "outcome", outcome).increment()

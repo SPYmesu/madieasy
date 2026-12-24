@@ -17,6 +17,12 @@ expect fun copyText(text: String)
 
 expect fun requestNotificationPermission()
 
+/** Разрешены ли приложению уведомления в системе (запрос мог быть отклонён). */
+expect suspend fun notificationsAllowed(): Boolean
+
+/** Открывает системные настройки уведомлений приложения. */
+expect fun openNotificationSettings()
+
 expect fun refreshWidget()
 
 expect fun openUrl(url: String)

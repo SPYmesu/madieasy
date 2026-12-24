@@ -37,6 +37,21 @@ actual fun requestNotificationPermission() {
     }
 }
 
+actual suspend fun notificationsAllowed(): Boolean {
+    val nm = androidx.core.app.NotificationManagerCompat.from(appContext)
+    // Выключенный канал напоминаний глушит их так же, как общий запрет; ещё не созданный – нет.
+    val channel = nm.getNotificationChannelCompat(NotificationReceiver.CHANNEL_ID)
+    return nm.areNotificationsEnabled() && channel?.importance != androidx.core.app.NotificationManagerCompat.IMPORTANCE_NONE
+}
+
+actual fun openNotificationSettings() {
+    val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)
+        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { appContext.startActivity(intent) }
+}
+
 private var currentActivity: android.app.Activity? = null
 
 fun setCurrentActivity(activity: android.app.Activity?) {

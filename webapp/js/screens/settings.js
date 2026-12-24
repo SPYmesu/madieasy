@@ -13,7 +13,7 @@ import { notificationsAvailable, loadNotificationSettings, saveNotificationSetti
 import { openBugReportDialog } from '../bug-report.js';
 import { isTabRoot, centerInfo, openCenterActionSheet } from '../tab-bar.js';
 import { subjectDisplayName } from '../subject.js';
-import { store, CACHE_KEYS } from '../cache.js';
+import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
 import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth, madiNow } from '../dateutil.js';
 
 const DONATE_URL = 'https://boosty.to/spy_me/donate';
@@ -59,7 +59,7 @@ export async function renderSettings() {
                         close();
                         // Через openLink, а не window.open: во встроенном браузере
                         // Telegram всплывающее окно блокируется молча.
-                        openLink(api.scheduleIcsUrl(sg.id, sg.name, calendar ? cachedCalendar.selection : null));
+                        openLink(api.scheduleIcsUrl(sg, calendar ? cachedCalendar.selection : null));
                     },
                 }, t('icsExportConfirm')),
             ),
@@ -69,7 +69,7 @@ export async function renderSettings() {
     const [cachedCalendar, cachedCurriculum, cachedSchedule, theme] = await Promise.all([
         store.getJson(CACHE_KEYS.calendar, null).catch(() => null),
         store.getJson(CACHE_KEYS.curriculum, null).catch(() => null),
-        store.getJson(CACHE_KEYS.schedule, null).catch(() => null),
+        cachedScheduleOf(appState.selectedGroup.get()),
         loadTheme(),
     ]);
     // Состояние сессии, графика и плана видно сразу под пунктом — без захода внутрь.
@@ -77,7 +77,7 @@ export async function renderSettings() {
     // Вместо «Настроен» — что идёт сейчас: студент ничего не настраивал,
     // а «сейчас занятия, до 29 декабря» ему полезно.
     const calendarSubtitle = cachedCalendar
-        ? (periodText(cachedCalendar.calendar, new Date()) || t('academicCalendarConfigured'))
+        ? (periodText(cachedCalendar.calendar, madiNow()) || t('academicCalendarConfigured'))
         : t('academicCalendarNotConfigured');
     const curriculumSubtitle = cachedCurriculum
         ? (cachedCurriculum.curriculum?.meta?.courseSemester || t('academicCalendarConfigured'))

@@ -89,7 +89,9 @@ export function switchTab(tab) {
 /** Новый корень вкладки (сменили действие кнопки в центре). */
 export function resetTab(tab, hash) {
     tabs.setRoot(tab, hash);
+    // Не текущая вкладка: show() не вызовется, а перезагрузка иначе вернёт старый корень.
     if (tabs.tab === tab) show(tabs.select(tab));
+    else try { sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs)); } catch {}
 }
 
 /** Экран сам уточнил свой адрес (маршрут навигатора) — без перерисовки. */
@@ -193,6 +195,9 @@ let currentEl = null;
 // вкладкам. Тогда мы получаем два монтирования подряд, и последним в DOM
 // остаётся тот, чей рендер завершился позже, а не тот, куда ушёл роут.
 let renderSeq = 0;
+
+/** Номер показа: меняется с любым переходом, даже на тот же адрес. По нему экран узнаёт, что из него ушли. */
+export const currentVisit = () => renderSeq;
 
 async function renderCurrent() {
     const seq = ++renderSeq;

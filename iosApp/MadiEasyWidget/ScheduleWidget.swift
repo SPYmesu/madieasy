@@ -12,6 +12,18 @@ struct Snapshot: Decodable {
     let light: Palette
     let dark: Palette
     let entries: [Entry]
+    // Нет в старых снимках – декодируются как nil.
+    let validUntil: Int64?
+    let expiredLabel: String?
+
+    /// Снимок с единственной записью «Откройте приложение»: показываем, когда посчитанные дни кончились.
+    var expired: Snapshot {
+        let end = validUntil ?? 0
+        let text = expiredLabel ?? ""
+        let entry = Entry(at: end, day: "", week: "", lessons: [], focus: -1, ongoing: false, message: text, detail: nil)
+        return Snapshot(group: group, nowLabel: nowLabel, nextLabel: nextLabel, light: light, dark: dark,
+                        entries: [entry], validUntil: nil, expiredLabel: nil)
+    }
 }
 
 struct Palette: Decodable {
@@ -74,13 +86,23 @@ struct Provider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<WEntry>) -> Void) {
         let entries = timeline()
-        // Без снимка ждём, пока приложение его запишет и перезагрузит виджет.
-        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: .atEnd))
+        // Без снимка и с истёкшим ждём, пока приложение запишет новый и перезагрузит виджет: `.atEnd`
+        // просил бы ленту снова и снова.
+        let hasNext = entries.last.map { $0.date > Date() } ?? false
+        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: hasNext ? .atEnd : .never))
     }
 
     private func timeline() -> [WEntry] {
         guard let s = Store.load(), !s.entries.isEmpty else { return [] }
         let now = Date()
+        // Снимок посчитан на ограниченный срок: после него «последняя запись» уже неактуальна.
+        if let end = s.validUntil, end > 0 {
+            if now >= date(end) { return [WEntry(date: now, snapshot: s.expired, index: 0)] }
+            let current = s.entries.lastIndex { date($0.at) <= now } ?? 0
+            return (current..<s.entries.count).map { i in
+                WEntry(date: i == current ? now : date(s.entries[i].at), snapshot: s, index: i)
+            } + [WEntry(date: date(end), snapshot: s.expired, index: 0)]
+        }
         let current = s.entries.lastIndex { date($0.at) <= now } ?? 0
         return (current..<s.entries.count).map { i in
             WEntry(date: i == current ? now : date(s.entries[i].at), snapshot: s, index: i)

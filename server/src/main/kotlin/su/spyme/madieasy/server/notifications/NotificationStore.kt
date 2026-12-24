@@ -1,5 +1,6 @@
 package su.spyme.madieasy.server.notifications
 
+import kotlinx.datetime.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.data.model.CalendarSelection
@@ -19,6 +20,10 @@ data class NotificationState(
     val group: Group,
     val calendar: CalendarSelection? = null,
 )
+
+/** Чьи пары и по какому графику: это приложение переносит само, без участия пользователя. */
+@Serializable
+data class NotificationTarget(val group: Group, val calendar: CalendarSelection?)
 
 /**
  * Настройки уведомлений в Postgres у единственного экземпляра с ботом.
@@ -63,7 +68,7 @@ open class NotificationStore(private val url: String, user: String, password: St
         }
     }
 
-    fun get(userId: Long): NotificationState? = db { c ->
+    open fun get(userId: Long): NotificationState? = db { c ->
         c.prepareStatement("SELECT state FROM notification_users WHERE tg_user_id = ?").use { st ->
             st.setLong(1, userId)
             st.executeQuery().use { rs -> if (rs.next()) json.decodeFromString<NotificationState>(rs.getString(1)) else null }
@@ -83,9 +88,46 @@ open class NotificationStore(private val url: String, user: String, password: St
         }
     }
 
+    /**
+     * Меняет только группу и только если она всё ещё [old]: не затирает настройки
+     * и группу, которые пользователь поменял за время тика. Имя сверяется вместе с id:
+     * пользователь мог выбрать как раз ту группу, которой этот id отдали.
+     */
+    // updated_at не трогаем: по нему [deleteUnchanged] узнаёт правку самого пользователя.
+    open fun updateGroup(userId: Long, old: Group, group: Group) = db { c ->
+        c.prepareStatement(
+            "UPDATE notification_users SET state = jsonb_set(state, '{group}', ?::jsonb) " +
+                "WHERE tg_user_id = ? AND (state->'group'->>'id')::int = ? AND state->'group'->>'name' = ?"
+        ).use { st ->
+            st.setString(1, json.encodeToString(Group.serializer(), group))
+            st.setLong(2, userId)
+            st.setInt(3, old.id)
+            st.setString(4, old.name)
+            st.executeUpdate()
+        }
+    }
+
+    /** Меняет группу и график включённой подписки. Выключенную не создаёт и сами настройки не трогает. */
+    open fun updateTarget(userId: Long, target: NotificationTarget) = db { c ->
+        c.prepareStatement("UPDATE notification_users SET state = state || ?::jsonb, updated_at = now() WHERE tg_user_id = ?").use { st ->
+            st.setString(1, json.encodeToString(NotificationTarget.serializer(), target))
+            st.setLong(2, userId)
+            st.executeUpdate()
+        }
+    }
+
     open fun delete(userId: Long) = db { c ->
         c.prepareStatement("DELETE FROM notification_users WHERE tg_user_id = ?").use { st ->
             st.setLong(1, userId)
+            st.executeUpdate()
+        }
+    }
+
+    /** Удаляет, только если запись не меняли с [since]: подписку могли включить заново. */
+    open fun deleteUnchanged(userId: Long, since: Instant) = db { c ->
+        c.prepareStatement("DELETE FROM notification_users WHERE tg_user_id = ? AND updated_at < ?").use { st ->
+            st.setLong(1, userId)
+            st.setTimestamp(2, java.sql.Timestamp(since.toEpochMilliseconds()))
             st.executeUpdate()
         }
     }

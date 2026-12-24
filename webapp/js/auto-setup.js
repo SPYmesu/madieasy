@@ -20,15 +20,30 @@ import {
 } from './year-transition.js';
 import { madiNow } from './dateutil.js';
 
-export async function tryAutoSetupCalendar(groupName) {
+/** Для какой группы собраны график и план в кэше. */
+export const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
+
+/**
+ * Кладёт календарь группы в кэш; false – не нашёлся. Кэш один на всех: пока искали, группу могли
+ * сменить, и `isCurrent` не даёт записать прежнюю поверх новой.
+ */
+export async function tryAutoSetupCalendar(groupName, isCurrent) {
+    const found = await findCalendar(groupName);
+    if (!found || !isCurrent()) return false;
+    await store.setJson(CACHE_KEYS.calendar, { ...found, group: groupName, cachedAt: Date.now() });
+    return true;
+}
+
+/** Ищет календарь по имени группы, не трогая кэш: { selection, calendar } или null. */
+export async function findCalendar(groupName) {
     const D = (s) => window.__push?.('cal-auto: ' + s);
     D('start "' + groupName + '"');
     const info = parseGroupName(groupName);
-    if (!info) { D('parseGroupName=null'); return false; }
+    if (!info) { D('parseGroupName=null'); return null; }
     D(`parsed level=${info.level} course=${info.course} form=${info.form} spec=${info.specialtyCode}`);
 
     const levelId = LEVEL_ID[info.level];
-    if (levelId == null) { D('no levelId'); return false; }
+    if (levelId == null) { D('no levelId'); return null; }
 
     let selectors;
     try {
@@ -36,12 +51,12 @@ export async function tryAutoSetupCalendar(groupName) {
         selectors = await api.calendarSelectors(levelId);
     } catch (e) {
         D('selectors FAIL ' + (e?.message || e));
-        return false;
+        return null;
     }
     D(`got selectors: years=${selectors.years?.length} forms=${selectors.forms?.length} spec=${selectors.specialties?.length} courses=${selectors.courses?.length}`);
 
     const common = resolveCommonFields(selectors, info);
-    if (!common) { D('no spec match (code=' + info.specialtyCode + ')'); return false; }
+    if (!common) { D('no spec match (code=' + info.specialtyCode + ')'); return null; }
     D(`form=${common.formId} spec=${common.specialtyIds} course=${common.courseNo}`);
 
     for (const year of (selectors.years || []).slice(0, 2)) for (const specialtyId of common.specialtyIds) {
@@ -54,13 +69,11 @@ export async function tryAutoSetupCalendar(groupName) {
                 specialtyId,
                 courseNo: common.courseNo,
             });
-            await store.setJson(CACHE_KEYS.calendar, {
+            D('OK year=' + year.id);
+            return {
                 selection: { levelId, yearId: year.id, formId: common.formId, specialtyId, courseNo: common.courseNo },
                 calendar,
-                cachedAt: Date.now(),
-            });
-            D('OK year=' + year.id);
-            return true;
+            };
         } catch (e) {
             // Любая ошибка, не только 404, — повод попробовать следующую
             // программу или предыдущий год: мобильные tryAutoSetup поступают
@@ -71,10 +84,10 @@ export async function tryAutoSetupCalendar(groupName) {
         }
     }
     D('all years 404');
-    return false;
+    return null;
 }
 
-export async function tryAutoSetupCurriculum(groupName) {
+export async function tryAutoSetupCurriculum(groupName, isCurrent) {
     const D = (s) => window.__push?.('cur-auto: ' + s);
     const info = parseGroupName(groupName);
     if (!info) return false;
@@ -111,6 +124,7 @@ export async function tryAutoSetupCurriculum(groupName) {
                 crsNo: course.id,
                 crsSem: course.displayName,
             });
+            if (!isCurrent()) return false;
             await store.setJson(CACHE_KEYS.curriculum, {
                 selection: { levelId, yearId: year.id, formId, specialtyId: specialty.id, crsNo: course.id, crsSem: course.displayName },
                 curriculum,

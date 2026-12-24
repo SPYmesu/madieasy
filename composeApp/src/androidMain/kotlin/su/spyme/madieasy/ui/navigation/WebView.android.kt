@@ -1,12 +1,15 @@
 package su.spyme.madieasy.ui.navigation
 
+import android.app.Activity
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -15,7 +18,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,6 +45,27 @@ private class WebViewHolder : ViewModel() {
     }
 }
 
+/** Сколько страниц на экране: при переходе новая появляется раньше, чем уходит прежняя. */
+private var resizing = 0
+
+/**
+ * До Android 11 отступ под клавиатуру приходит, только если окно под неё ужимается. Включаем это лишь
+ * на время страницы: остальным экранам там помогает сдвиг окна системой.
+ */
+@Composable
+private fun ResizeForKeyboard() {
+    val window = (LocalContext.current as? Activity)?.window
+    if (window == null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return
+    DisposableEffect(window) {
+        resizing++
+        @Suppress("DEPRECATION")
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        onDispose {
+            if (--resizing == 0) window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED)
+        }
+    }
+}
+
 @Composable
 actual fun MadiWebView(
     url: String,
@@ -48,9 +74,15 @@ actual fun MadiWebView(
     backState: WebViewBackState?,
     bridge: WebBridge?,
 ) {
+    if (bridge != null) ResizeForKeyboard()
     val holder = viewModel { WebViewHolder() }
     holder.onError = onError
     holder.bridge = bridge
+    // WebView живёт во ViewModel дольше экрана: без этого она держит Activity через baseContext.
+    val appContext = LocalContext.current.applicationContext
+    DisposableEffect(holder) {
+        onDispose { (holder.webView?.context as? MutableContextWrapper)?.baseContext = appContext }
+    }
     AndroidView(
         modifier = modifier,
         factory = { context ->

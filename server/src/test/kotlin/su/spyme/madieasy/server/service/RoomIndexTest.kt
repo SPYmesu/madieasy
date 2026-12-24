@@ -1,5 +1,10 @@
 package su.spyme.madieasy.server.service
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.client.engine.mock.respondOk
+import io.ktor.http.HttpStatusCode
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
@@ -9,6 +14,7 @@ import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.Lesson
 import su.spyme.madieasy.data.model.LessonType
 import su.spyme.madieasy.data.model.WeekSchedule
+import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.offlineMadi
 import su.spyme.madieasy.server.seed
@@ -49,7 +55,7 @@ class RoomIndexTest {
     private fun index(groups: List<Group>, schedules: Map<Group, WeekSchedule> = emptyMap()): RoomIndex {
         val cache = CacheService(SimpleMeterRegistry())
         cache.seed("groups", groups)
-        schedules.forEach { (g, w) -> cache.seed("schedule:${g.id}", w) }
+        schedules.forEach { (g, w) -> cache.seed("schedule:${g.id}:${g.name}", w) }
         return RoomIndex(offlineMadi(cache), file, pause = 0.seconds)
     }
 
@@ -124,6 +130,136 @@ class RoomIndexTest {
 
         assertEquals(listOf("111z"), index.search("111z", 5)?.map { it.room })
         assertEquals(emptyList(), index.search("999z", 5))
+    }
+
+    @Test
+    fun `расписание прежней группы из кэша не публикуется под группой, получившей её id`() = runBlocking {
+        val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_NEW"))
+        val index = index(groups, mapOf(groups[0] to week("111z"), Group(2, "Z9_OLD") to week("888z")))
+
+        index.crawl()
+
+        assertEquals(listOf("111z"), index.search("111z", 5)?.map { it.room })
+        assertEquals(emptyList(), index.search("888z", 5))
+    }
+
+    @Test
+    fun `не ответившая группа остаётся в индексе с прежним расписанием`() = runBlocking {
+        val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_B"))
+        val index = index(groups, mapOf(groups[0] to week("111z")))
+        index.save(ScheduleSnapshot(mapOf(groups[0] to week("999z"), groups[1] to week("888z")), good.builtAt))
+        index.load()
+
+        index.crawl()
+
+        assertEquals(listOf("111z"), index.search("111z", 5)?.map { it.room })
+        assertEquals(listOf("888z"), index.search("888z", 5)?.map { it.room })
+    }
+
+    @Test
+    fun `пустые расписания не затирают прежних`() = runBlocking {
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        index(emptyList()).save(good)
+        val empty = WeekSchedule(emptyList())
+        val rooms = index(listOf(group), mapOf(group to empty))
+        rooms.load()
+        rooms.crawl()
+        assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
+
+        // Остальные ответили – группа без записи в кэше всё равно не пропадает.
+        val other = Group(2, "Z9_OTHER")
+        val partly = index(listOf(group, other), mapOf(group to empty, other to week("998z")))
+        partly.load()
+        partly.crawl()
+        assertEquals<List<WeekSchedule?>?>(listOf(good.groups[group], week("998z")), partly.snapshot?.groups?.values?.toList())
+
+        // Прежнего нет – пустота не публикуется: через пару минут обход повторится.
+        file.delete()
+        val fresh = index(listOf(group), mapOf(group to empty))
+        fresh.crawl()
+        assertNull(fresh.snapshot)
+    }
+
+    @Test
+    fun `расписание, которое МАДИ снял, уходит из индекса через три дня`() = runBlocking {
+        index(emptyList()).save(good)
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        val other = Group(2, "Z9_OTHER")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group, other) }
+        cache.getOrLoad("schedule:2:Z9_OTHER", 1000.hours) { week("998z") }
+        var up = true
+        val api = MadiApi(HttpClient(MockEngine { if (up) respondOk("<html>Пусто</html>") else respondError(HttpStatusCode.BadGateway) }))
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
+        rooms.load()
+
+        rooms.crawl()
+        assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
+        time += CacheService.EMPTY_GRACE.inWholeMilliseconds
+        // Срок вышел, но МАДИ лежит: сбой пустоту не подтверждает.
+        up = false
+        rooms.crawl()
+        assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
+        up = true
+        time += CacheService.EMPTY_TTL.inWholeMilliseconds
+        rooms.crawl()
+        assertEquals(WeekSchedule(emptyList()), rooms.snapshot?.groups?.get(group))
+    }
+
+    @Test
+    fun `сняты расписания всех групп – индекс пустеет`() = runBlocking {
+        index(emptyList()).save(good)
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group) }
+        val api = MadiApi(HttpClient(MockEngine { respondOk("<html>Пусто</html>") }))
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
+        rooms.load()
+        rooms.crawl()
+        assertEquals(good.groups, rooms.snapshot?.groups)
+        time += CacheService.EMPTY_GRACE.inWholeMilliseconds
+        rooms.crawl()
+        assertEquals(mapOf(group to WeekSchedule(emptyList())), rooms.snapshot?.groups)
+    }
+
+    @Test
+    fun `подтверждённое снятие переживает вытеснение записи из кэша за время обхода`() = runBlocking {
+        index(emptyList()).save(good)
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        val other = Group(2, "Z9_OTHER")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group, other) }
+        var evict = false
+        val api = MadiApi(HttpClient(MockEngine {
+            // Первым за обход спрашивают group: к запросу other его запись уже в кэше.
+            if (evict && cache.isEmptyConfirmed("schedule:1:Z9_TEST_NONEXISTENT")) repeat(10_001) { i -> cache.getOrLoad("z9:$i", 1000.hours) { i } }
+            respondOk("<html>Пусто</html>")
+        }))
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
+        rooms.load()
+        rooms.crawl()
+        time += CacheService.EMPTY_GRACE.inWholeMilliseconds
+        evict = true
+        // Пустота other началась позже и не подтверждена.
+        cache.invalidate("schedule:2:Z9_OTHER")
+        rooms.crawl()
+        assertEquals(false, cache.isEmptyConfirmed("schedule:1:Z9_TEST_NONEXISTENT"))
+        assertEquals(WeekSchedule(emptyList()), rooms.snapshot?.groups?.get(group))
+    }
+
+    @Test
+    fun `группа, получившая чужой прежний id и не ответившая, не получает чужое расписание`() = runBlocking {
+        val groups = listOf(Group(1, "Z9_A"), Group(2, "Z9_NEW"))
+        val index = index(groups, mapOf(groups[0] to week("111z")))
+        index.save(ScheduleSnapshot(mapOf(groups[0] to week("999z"), Group(2, "Z9_OLD") to week("888z")), good.builtAt))
+        index.load()
+
+        index.crawl()
+
+        assertEquals(emptyList(), index.search("888z", 5))
     }
 
     @Test

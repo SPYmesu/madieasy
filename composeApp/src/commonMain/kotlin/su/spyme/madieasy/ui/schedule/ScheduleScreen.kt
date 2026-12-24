@@ -40,11 +40,13 @@ import su.spyme.madieasy.ui.winter.isWinterSeason
 import su.spyme.madieasy.ui.winter.snowSurface
 import su.spyme.madieasy.ui.winter.garland
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -128,7 +130,7 @@ fun ScheduleScreen(
     val teacherExams by viewModel.teacherExams.collectAsState()
     val nonGroupSubject = selectedSubject != null &&
         selectedSubject !is su.spyme.madieasy.data.model.ScheduleSubject.FullTimeGroup
-    val subjectDataReady = zaochLessons.isNotEmpty() || teacherWeek != null
+    val subjectDataReady = zaochLessons.isNotEmpty() || teacherWeek != null || teacherExams.isNotEmpty()
 
     // Состояние диалога заметки.
     var noteDialogLesson by remember { mutableStateOf<Lesson?>(null) }
@@ -211,6 +213,7 @@ fun ScheduleScreen(
     val today = remember(currentTime) {
         currentTime.toLocalDateTime(MadiTimeZone).date
     }
+    LaunchedEffect(today) { viewModel.onDay(today) }
 
     // Тип недели для страницы пейджера, которая сейчас показывается
     // (числитель и знаменатель чередуются неделя через неделю).
@@ -432,26 +435,9 @@ fun ScheduleScreen(
 
             when {
                 isLoading && schedule == null && !subjectDataReady -> LoadingIndicator()
-                error != null && schedule == null && !subjectDataReady -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = s.resolveErrorText(error),
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyLarge,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(onClick = viewModel::refresh) {
-                                Text(s.retry)
-                            }
-                        }
-                    }
-                }
-                schedule != null || nonGroupSubject -> {
+                // Ошибка без расписания тоже листается по дням: свои события живут
+                // локально и видны без сети.
+                schedule != null || nonGroupSubject || error != null -> {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize()
@@ -472,7 +458,27 @@ fun ScheduleScreen(
                             onOpenRoute = if (navAvailable) onOpenRoute else null,
                         )
 
-                        if (nonGroupSubject) {
+                        // У очной группы без расписания рисовать нечего, даже если на экране
+                        // ещё не убраны данные прежнего субъекта.
+                        if (error != null && schedule == null && !(nonGroupSubject && subjectDataReady)) WithDayEvents(events, s) {
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = s.resolveErrorText(error),
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Button(onClick = viewModel::refresh) {
+                                        Text(s.retry)
+                                    }
+                                }
+                            }
+                        } else if (nonGroupSubject) {
                             // Заочные сессии и экзамены препода кладём на их даты
                             // мимо календарных статусов (сессии бывают по выходным),
                             // а очные занятия препода — только в учебные дни.
@@ -486,7 +492,7 @@ fun ScheduleScreen(
                                 // сетку препода (не только заочные даты), и
                                 // календарь (каникулы/сессия) с числ/знам.
                                 val nextDate = remember(
-                                    date, zaochLessons, teacherWeek, teacherExams, calendar, weekType
+                                    date, today, zaochLessons, teacherWeek, teacherExams, calendar, weekType, weekCalendarEntries
                                 ) {
                                     var d = date.plus(1, DateTimeUnit.DAY)
                                     var result: LocalDate? = null
@@ -596,7 +602,7 @@ fun ScheduleScreen(
                                 DayStatus.Regular -> Unit
                             }
                         } else {
-                            val daySchedule = schedule!!.dayFor(date)
+                            val daySchedule = schedule?.dayFor(date) ?: DaySchedule(s.daysFull[dayIndex], emptyList())
                             val pageWeekType = weekTypeForDate(today, date, weekType, weekCalendarEntries)
                             DayPage(
                                 daySchedule = daySchedule,
@@ -647,10 +653,17 @@ private fun WeekStrip(
     val monday = selected.minus(dayOfWeekIndex(selected), DateTimeUnit.DAY)
     var dragged by remember { mutableFloatStateOf(0f) }
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
+    // Снег прежней недели осыпается до сдвига полосы: в конце анимации плитки стоят уже на чужих местах.
+    val snow = LocalSnowfall.current
+    DisposableEffect(snow, monday) {
+        onDispose { for (i in 0..6) snow?.shake(monday.plus(i, DateTimeUnit.DAY), 1f) }
+    }
+    // Справа налево следующая неделя – слева.
+    val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     AnimatedContent(
         targetState = monday,
         transitionSpec = {
-            val dir = if (targetState > initialState) 1 else -1
+            val dir = if (targetState > initialState) forward else -forward
             (slideInHorizontally(tween(STRIP_ANIM_MS)) { it / 4 * dir } + fadeIn(tween(STRIP_ANIM_MS))) togetherWith
                 (slideOutHorizontally(tween(STRIP_ANIM_MS)) { -it / 4 * dir } + fadeOut(tween(STRIP_ANIM_MS / 2)))
         },
@@ -660,7 +673,7 @@ private fun WeekStrip(
                 state = rememberDraggableState { dragged += it },
                 orientation = Orientation.Horizontal,
                 onDragStarted = { dragged = 0f },
-                onDragStopped = { if (abs(dragged) > threshold) onWeekSwipe(if (dragged < 0) 1 else -1) },
+                onDragStopped = { if (abs(dragged) > threshold) onWeekSwipe(if (dragged < 0) forward else -forward) },
             ),
     ) { weekStart ->
         // Отступы внутри ряда: гирлянда тянется до краёв экрана и въезжает вместе с неделей.
@@ -1628,6 +1641,20 @@ private fun dateForPage(today: LocalDate, page: Int): LocalDate {
 }
 
 /**
+ * Пин слота – последний из поставленных на неделю того же типа (чётная разница недель)
+ * не позже этой, иначе любой того же типа. У числителя и знаменателя своя ротация,
+ * а более свежий пин перебивает старый.
+ */
+private fun findPin(pins: List<LessonPin>, weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String): LessonPin? {
+    val same = pins.filter {
+        it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot &&
+            ((weekStartEpochDays - it.weekStartEpochDays) / 7) % 2 == 0
+    }
+    return same.filter { it.weekStartEpochDays <= weekStartEpochDays }.maxByOrNull { it.weekStartEpochDays }
+        ?: same.firstOrNull()
+}
+
+/**
  * Если на один и тот же временной слот в МАДИ висит несколько пар
  * (так бывает с парами «1 раз в месяц»), пользователь может закрепить
  * одну из них «пином» — и тогда мы показываем ровно её.
@@ -1649,10 +1676,7 @@ private fun applyPins(
     val byTime = lessons.groupBy { it.time }
     return byTime.flatMap { (timeSlot, group) ->
         if (group.size <= 1) return@flatMap group
-        // Берём любой пин для этого дня + слота, неважно с какой недели.
-        val pin = pins.find {
-            it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == timeSlot
-        } ?: return@flatMap group
+        val pin = findPin(pins, weekStartEpochDays, dayOfWeekIso, timeSlot) ?: return@flatMap group
 
         val weeksDiff = (weekStartEpochDays - pin.weekStartEpochDays) / 7
         // Применяем только в неделях того же типа, что и неделя пина
@@ -1679,9 +1703,7 @@ private fun isLessonPinned(
     dayOfWeekIso: Int
 ): Boolean {
     if (allAtTime.size <= 1) return false
-    val pin = pins.find {
-        it.dayOfWeekIso == dayOfWeekIso && it.timeSlot == lesson.time
-    } ?: return false
+    val pin = findPin(pins, weekStartEpochDays, dayOfWeekIso, lesson.time) ?: return false
 
     val weeksDiff = (weekStartEpochDays - pin.weekStartEpochDays) / 7
     if (weeksDiff % 2 != 0) return false
@@ -1717,9 +1739,7 @@ private fun LessonBottomSheet(
     }
     val weekStart = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY).toEpochDays()
     val dayIso = date.dayOfWeek.isoDayNumber
-    val existingPin = pins.find {
-        it.dayOfWeekIso == dayIso && it.timeSlot == lesson.time
-    }
+    val existingPin = findPin(pins, weekStart, dayIso, lesson.time)
     // Проверяем: именно эта пара показывается на этой неделе по ротации?
     val isPinnedHere = if (existingPin != null) {
         isLessonPinned(lesson, conflicts, pins, weekStart, dayIso)

@@ -25,8 +25,9 @@ export async function renderGroupSelection() {
         groups: [],       // GroupChoice[] { name, fullTimeId, isExtramural }
         teachers: [],     // { displayName, fullTimeId, fullTimeName, extramuralKey }
         teachersLoaded: false,
-        loading: true,
-        error: null,
+        loading: { student: false, teacher: false },
+        // Ошибка у каждой роли своя: сбой одной не прячет и не стирает другую.
+        errors: { student: null, teacher: null },
     };
 
     const listEl = el('div.group-list');
@@ -42,7 +43,7 @@ export async function renderGroupSelection() {
             const items = q
                 ? state.teachers.filter(x => searchMatches(x.displayName, q))
                 : state.teachers;
-            if (items.length === 0 && !state.loading) {
+            if (items.length === 0 && !state.loading[state.role]) {
                 listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
                 return;
             }
@@ -51,7 +52,7 @@ export async function renderGroupSelection() {
             const items = q
                 ? state.groups.filter(g => searchMatches(g.name, q))
                 : state.groups;
-            if (items.length === 0 && !state.loading) {
+            if (items.length === 0 && !state.loading[state.role]) {
                 listEl.appendChild(emptyState({ subtitle: t('nothingFound') }));
                 return;
             }
@@ -60,7 +61,8 @@ export async function renderGroupSelection() {
     }
 
     function groupCard(g) {
-        return el('div.card.clickable.group-card', {
+        return el('button.card.clickable.group-card', {
+            type: 'button',
             onClick: () => {
                 try { analyticsEvent('group_selected', 'GroupSelection', { groupName: g.name, extramural: g.isExtramural }); } catch {}
                 appState.selectedSubject.set(g.isExtramural
@@ -69,7 +71,7 @@ export async function renderGroupSelection() {
                 navigate('#/schedule', { replace: true });
             },
         },
-            el('div.group-card-col', null,
+            el('span.group-card-col', null,
                 el('span.group-name', null, g.name),
                 g.isExtramural ? el('span.group-sub', null, t('educationExtramural')) : null,
             ),
@@ -77,7 +79,8 @@ export async function renderGroupSelection() {
     }
 
     function teacherCard(teacher) {
-        return el('div.card.clickable.group-card', {
+        return el('button.card.clickable.group-card', {
+            type: 'button',
             onClick: () => {
                 try { analyticsEvent('teacher_selected', 'GroupSelection', { teacher: teacher.displayName }); } catch {}
                 appState.selectedSubject.set({
@@ -94,15 +97,15 @@ export async function renderGroupSelection() {
 
     function rerenderShell() {
         errorBox.replaceChildren();
-        if (state.loading) {
+        if (state.loading[state.role]) {
             loader.style.display = '';
             listEl.style.display = 'none';
-        } else if (state.error) {
+        } else if (state.errors[state.role]) {
             loader.style.display = 'none';
             listEl.style.display = 'none';
             errorBox.appendChild(emptyState({
                 title: t('loadingError'),
-                subtitle: state.error,
+                subtitle: state.errors[state.role],
                 action: button({ label: t('retry'), onClick: load }),
             }));
         } else {
@@ -113,8 +116,8 @@ export async function renderGroupSelection() {
     }
 
     async function loadGroups() {
-        state.loading = true;
-        state.error = null;
+        state.loading.student = true;
+        state.errors.student = null;
         rerenderShell();
         try {
             const [fullTime, extramural] = await Promise.all([
@@ -123,24 +126,24 @@ export async function renderGroupSelection() {
             ]);
             state.groups = mergeGroupChoices(fullTime, extramural);
         } catch (e) {
-            state.error = errorText(e);
+            state.errors.student = errorText(e);
         } finally {
-            state.loading = false;
+            state.loading.student = false;
             rerenderShell();
         }
     }
 
     async function loadTeachers() {
-        state.loading = true;
-        state.error = null;
+        state.loading.teacher = true;
+        state.errors.teacher = null;
         rerenderShell();
         try {
             state.teachers = await loadAllTeachers(api);
             state.teachersLoaded = true;
         } catch (e) {
-            state.error = errorText(e);
+            state.errors.teacher = errorText(e);
         } finally {
-            state.loading = false;
+            state.loading.teacher = false;
             rerenderShell();
         }
     }
@@ -151,7 +154,7 @@ export async function renderGroupSelection() {
         placeholder: t('searchGroupHint'),
         onInput: (v) => {
             state.query = v;
-            if (!state.loading && !state.error) rerenderList();
+            if (!state.loading[state.role]) rerenderList();
         },
     });
 
@@ -175,7 +178,7 @@ export async function renderGroupSelection() {
         if (title) title.textContent = selectionTitle();
         renderRoleTabs();
         // Преподавателей грузим лениво при первом переключении.
-        if (isTeacher() && !state.teachersLoaded) load();
+        if (isTeacher() && !state.teachersLoaded && !state.loading.teacher) load();
         else rerenderShell();
     }
 

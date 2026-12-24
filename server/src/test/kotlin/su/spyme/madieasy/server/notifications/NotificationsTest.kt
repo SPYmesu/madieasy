@@ -3,6 +3,7 @@ package su.spyme.madieasy.server.notifications
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -13,6 +14,7 @@ import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.put
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
@@ -109,6 +111,7 @@ class NotificationsTest {
         // Запись и удаление закрыты так же, как чтение.
         val put = client.put("/api/notifications/me") { contentType(ContentType.Application.Json); setBody("{}") }
         assertEquals(HttpStatusCode.Unauthorized, put.status)
+        assertEquals(HttpStatusCode.Unauthorized, client.patch("/api/notifications/me") { contentType(ContentType.Application.Json); setBody("{}") }.status)
         assertEquals(HttpStatusCode.Unauthorized, client.delete("/api/notifications/me").status)
         assertEquals(HttpStatusCode.Unauthorized, client.put("/api/notifications/me") {
             header(INIT_DATA_HEADER, otherToken)
@@ -124,6 +127,7 @@ class NotificationsTest {
                 routing {
                     get("/api/notifications/me") { call.respondText("""{"echo":"${call.request.headers[INIT_DATA_HEADER]}"}""") }
                     put("/api/notifications/me") { call.respondText(call.receiveText(), status = HttpStatusCode.Accepted) }
+                    patch("/api/notifications/me") { call.respondText(call.receiveText(), status = HttpStatusCode.Accepted) }
                     delete("/api/notifications/me") { call.respondText("", status = HttpStatusCode.NoContent) }
                 }
             }
@@ -135,6 +139,8 @@ class NotificationsTest {
         val put = client.put("/api/notifications/me") { contentType(ContentType.Application.Json); setBody("""{"x":1}""") }
         assertEquals(HttpStatusCode.Accepted, put.status)
         assertEquals("""{"x":1}""", put.bodyAsText())
+        val patch = client.patch("/api/notifications/me") { contentType(ContentType.Application.Json); setBody("""{"x":2}""") }
+        assertEquals("""{"x":2}""", patch.bodyAsText())
         assertEquals(HttpStatusCode.NoContent, client.delete("/api/notifications/me").status)
     }
 }

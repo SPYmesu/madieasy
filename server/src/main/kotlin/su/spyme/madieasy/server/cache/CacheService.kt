@@ -26,6 +26,7 @@ import java.nio.file.StandardCopyOption
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -55,18 +56,31 @@ import kotlin.time.Duration.Companion.seconds
  */
 class CacheService(
     private val registry: MeterRegistry,
+    /** Текущее время в миллисекундах; подменяется в тестах. */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
-    /** [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. */
+    /**
+     * [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. [empty] –
+     * МАДИ отвечает по этому ключу пустым; null – последний ответ был непустым.
+     */
     private class Entry(
         val value: Any?,
         val expiresAtMillis: Long,
+        val empty: EmptySpan?,
         val serializer: KSerializer<*>?,
         val json: JsonElement? = null,
     )
 
+    /** Первый и последний из идущих подряд пустых ответов. Сбои между ними ничего не подтверждают. */
     @Serializable
-    private class Saved(val expiresAt: Long, val value: JsonElement)
+    private class EmptySpan(val first: Long, val last: Long) {
+        /** Дольше EMPTY_GRACE: это уже не техработы. */
+        val confirmed get() = last - first >= EMPTY_GRACE.inWholeMilliseconds
+    }
+
+    @Serializable
+    private class Saved(val expiresAt: Long, val value: JsonElement, val empty: EmptySpan? = null)
 
     private val log = LoggerFactory.getLogger(CacheService::class.java)
 
@@ -98,11 +112,16 @@ class CacheService(
             .register(registry)
     }
 
-    /** [serializer] задан — запись попадает в файл [save] и переживает перезапуск. */
+    /**
+     * [serializer] задан — запись попадает в файл [save] и переживает перезапуск. [isEmpty] – так
+     * разбирается страница техработ с кодом 200: известное таким ответом не затираем
+     * EMPTY_GRACE (дольше – МАДИ и правда всё снял), а сам он живёт EMPTY_TTL, а не [ttl].
+     */
     suspend fun <T : Any> getOrLoad(
         key: String,
         ttl: Duration,
         serializer: KSerializer<T>? = null,
+        isEmpty: (T) -> Boolean = { false },
         loader: suspend () -> T,
     ): T {
         val prefix = key.substringBefore(':')
@@ -122,12 +141,12 @@ class CacheService(
         val mutex = globalMutex.withLock {
             keyMutexes.getOrPut(key) { Mutex() }
         }
-        if (stale == null) return load(key, ttl, prefix, serializer, mutex, loader)
+        if (stale == null) return load(key, ttl, prefix, serializer, mutex, isEmpty, loader)
         // Есть протухшая запись: медленный МАДИ не должен держать запрос. Пока ключ уже
         // грузится, отдаём старое сразу; сами ждём загрузку не дольше STALE_WAIT, дальше
         // она идёт в фоне и обновит кэш, когда МАДИ наконец ответит.
         if (!mutex.isLocked) {
-            val loading = background.async { load(key, ttl, prefix, serializer, mutex, loader) }
+            val loading = background.async { load(key, ttl, prefix, serializer, mutex, isEmpty, loader) }
             withTimeoutOrNull(STALE_WAIT) { loading.await() }?.let { return it }
         }
         registry.counter("cache_stale_served_total", "prefix", prefix).increment()
@@ -141,10 +160,11 @@ class CacheService(
         prefix: String,
         serializer: KSerializer<T>?,
         mutex: Mutex,
+        isEmpty: (T) -> Boolean,
         loader: suspend () -> T,
     ): T {
         try {
-            return loadLocked(key, ttl, prefix, serializer, mutex, loader)
+            return loadLocked(key, ttl, prefix, serializer, mutex, isEmpty, loader)
         } finally {
             // Мьютекс нужен только на время загрузки: иначе карта растёт на каждый
             // когда-либо запрошенный ключ. Если кто-то успел взять ссылку и ещё не
@@ -163,6 +183,7 @@ class CacheService(
         prefix: String,
         serializer: KSerializer<T>?,
         mutex: Mutex,
+        isEmpty: (T) -> Boolean,
         loader: suspend () -> T,
     ): T {
         return mutex.withLock {
@@ -206,16 +227,19 @@ class CacheService(
                 // попытка — через STALE_RETRY: иначе каждый запрос ждал бы таймаут МАДИ заново.
                 registry.counter("cache_stale_served_total", "prefix", prefix).increment()
                 synchronized(store) {
-                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, serializer)
+                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.empty, serializer)
                 }
                 @Suppress("UNCHECKED_CAST")
                 return@withLock stale.value as T
             }
             upstreamDownUntil = 0L
-            synchronized(store) {
-                store[key] = Entry(loaded, now() + ttl.inWholeMilliseconds, serializer)
-            }
-            loaded
+            // Срок – от первого пустого ответа, а не от последнего удачного: запись могли долго не спрашивать.
+            val empty = if (isEmpty(loaded)) EmptySpan(stale?.empty?.first ?: now(), now()) else null
+            @Suppress("UNCHECKED_CAST")
+            val value = if (empty != null && stale != null && !empty.confirmed) stale.value as T else loaded
+            val expiresAt = now() + (if (empty != null) minOf(ttl, EMPTY_TTL) else ttl).inWholeMilliseconds
+            synchronized(store) { store[key] = Entry(value, expiresAt, empty, serializer) }
+            value
         }
     }
 
@@ -231,8 +255,16 @@ class CacheService(
             store.remove(key)
             return null
         }
-        return Entry(value, entry.expiresAtMillis, serializer).also { store[key] = it }
+        return Entry(value, entry.expiresAtMillis, entry.empty, serializer).also { store[key] = it }
     }
+
+    /** Последнее известное значение по ключу, даже протухшее; null – нет. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> peek(key: String, serializer: KSerializer<T>): T? =
+        synchronized(store) { current(key, serializer)?.value as T? }
+
+    /** По ключу ничего нет, и МАДИ это подтвердил: пустые ответы шли дольше EMPTY_GRACE. */
+    fun isEmptyConfirmed(key: String): Boolean = synchronized(store) { store[key]?.empty?.confirmed == true }
 
     fun invalidate(key: String) {
         val removed = synchronized(store) { store.remove(key) != null }
@@ -250,7 +282,7 @@ class CacheService(
             val value = e.json ?: (e.serializer as KSerializer<Any>?)?.let { s ->
                 runCatching { json.encodeToJsonElement(s, e.value!!) }.getOrNull()
             }
-            value?.let { key to Saved(e.expiresAtMillis, it) }
+            value?.let { key to Saved(e.expiresAtMillis, it, e.empty) }
         }.toMap()
         runCatching {
             val tmp = File(file.path + ".tmp")
@@ -264,7 +296,7 @@ class CacheService(
         runCatching { json.decodeFromString<Map<String, Saved>>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
             .onSuccess { saved ->
                 synchronized(store) {
-                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, null, s.value) }
+                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.value) }
                 }
                 log.info("Кэш: поднял ${saved.size} записей из $file")
             }
@@ -283,10 +315,16 @@ class CacheService(
         }
     }
 
-    private fun now(): Long = System.currentTimeMillis()
+    private fun now(): Long = clock()
 
     internal companion object {
         val STALE_RETRY = 1.minutes
+
+        /** Не минута: летом пусты расписания всех групп, а тик уведомлений спрашивает их ежеминутно. */
+        val EMPTY_TTL = 10.minutes
+
+        /** Техработы дольше не идут, а по снятому расписанию бот слал бы напоминания всё лето. */
+        val EMPTY_GRACE = 3.days
 
         /** Сколько запрос с протухшей записью ждёт МАДИ, прежде чем ответить старым. */
         val STALE_WAIT = 2.seconds

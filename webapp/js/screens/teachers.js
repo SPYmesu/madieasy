@@ -93,7 +93,8 @@ export async function renderTeacherSearch(params) {
     }
 
     function makeTeacherCard(teacher, isFav) {
-        return el('div.card.clickable.group-card', {
+        return el('button.card.clickable.group-card', {
+            type: 'button',
             onClick: () => navigate(teacherHref(teacher)),
         },
             isFav ? el('span.fav-star', null, icons.star()) : null,
@@ -153,6 +154,9 @@ export async function renderTeacherSchedule(params) {
     const state = {
         mode: 'schedule', // 'schedule' | 'exams'
         schedule: null,
+        retakes: [],   // null – график пересдач недоступен
+        loadedRetakes: null, // последний удачный ответ: сбой обновления его не прячет
+        retakesSeq: 0, // ответ прежнего обновления не затирает свежий
         zaoch: [],
         exams: null,
         loaded: false,
@@ -239,10 +243,11 @@ export async function renderTeacherSchedule(params) {
     }
 
     async function ensureExams() {
-        if (state.mode !== 'exams' || state.exams || !hasFullTime) return;
+        if (state.mode !== 'exams' || !hasFullTime) return;
+        // Не ответили в прошлый раз – спрашиваем снова, хотя сами экзамены уже есть.
+        if (!state.exams || state.retakes === null) loadRetakes();
+        if (state.exams) return;
         state.loading = true; render();
-        // Пересдачи — с нашего сервера; не ответил — блока просто нет.
-        api.retakes({ teacher: fullTimeName }).then(list => { state.retakes = list || []; render(); }).catch(() => {});
         try {
             state.exams = await api.teacherExams(fullTimeId, fullTimeName);
         } catch (e) {
@@ -250,6 +255,16 @@ export async function renderTeacherSchedule(params) {
         } finally {
             state.loading = false; render();
         }
+    }
+
+    function loadRetakes() {
+        // Пересдачи с нашего сервера. Не ответил (503): «недоступны», а не «пересдач нет».
+        const seq = ++state.retakesSeq;
+        api.retakes({ teacher: fullTimeName }).then(list => list || [], () => null).then(list => {
+            if (seq !== state.retakesSeq) return;
+            state.retakes = state.loadedRetakes = list ?? state.loadedRetakes;
+            render();
+        });
     }
 
     // Пара внутри карточки дня — зеркало mobile TeacherLessonRow.

@@ -183,13 +183,13 @@ object AppDependencies {
         Json.parseToJsonElement(resp.bodyAsText()).jsonArray.map { it.jsonObject.getValue("kafedra").jsonPrimitive.content }
     }.getOrDefault(emptyList())
 
-    /** Будущие пересдачи группы или преподавателя из графиков МАДИ. Пусто — нет или сервер не ответил. */
-    suspend fun retakes(group: String? = null, teacher: String? = null): List<Retake> = runCatching {
+    /** Будущие пересдачи группы или преподавателя из графиков МАДИ. Пусто – пересдач нет, null – сервер не ответил или график недоступен (503). */
+    suspend fun retakes(group: String? = null, teacher: String? = null): List<Retake>? = runCatching {
         val query = listOfNotNull(group?.let { "group=" + it.encodeURLParameter() }, teacher?.let { "teacher=" + it.encodeURLParameter() })
         val resp = httpClient.get("$PROD_BASE_URL/api/retakes?" + query.joinToString("&"))
-        if (!resp.status.isSuccess()) return emptyList()
+        if (!resp.status.isSuccess()) return null
         lenientJson.decodeFromString<List<Retake>>(resp.bodyAsText())
-    }.getOrDefault(emptyList())
+    }.getOrNull()
 
     private val lenientJson = Json { ignoreUnknownKeys = true }
 

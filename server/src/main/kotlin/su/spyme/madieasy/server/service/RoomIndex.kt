@@ -78,16 +78,30 @@ class RoomIndex(
     internal suspend fun crawl() {
         val groups = service.getGroups()
         val schedules = LinkedHashMap<Group, WeekSchedule>()
+        // По id вместе с именем: прежний id МАДИ мог выдать другой группе.
+        val previous = snapshot?.groups.orEmpty()
+        // Запоминаем сразу: к концу обхода запись могла вытесниться из кэша вместе с подтверждением.
+        val removed = mutableSetOf<Group>()
+        var answered = 0
         for (group in groups) {
-            runCatching { service.getSchedule(group.id) }.onSuccess { schedules[group] = it }
+            runCatching { service.getSchedule(group) }
+                .onSuccess {
+                    if (service.isScheduleRemoved(group)) removed += group
+                    // Пустое – возможно, техработы, а в кэше группы нет: прежнее держим, пока пустота не подтвердится.
+                    val known = previous[group]?.takeIf { _ -> it.days.isEmpty() && group !in removed }
+                    schedules[group] = known ?: it
+                    answered++
+                }
+                // Не ответившая группа остаётся с прежним расписанием, а не пропадает из индекса.
+                .onFailure { previous[group]?.let { old -> schedules[group] = old } }
             // МАДИ один на всех: идём по группам по одной и с паузой.
             delay(pause)
         }
         // Если МАДИ лежал половину обхода, лучше оставить вчерашний индекс. Обход без единого
-        // расписания (пустой список групп, МАДИ не отвечал) не публикуется никогда: он стёр бы
-        // и снимок в памяти, и файл на диске.
-        if (schedules.isEmpty() || (schedules.size * 2 < groups.size && rooms != null)) {
-            log.warn("Занятость аудиторий: ответили ${schedules.size} из ${groups.size} групп, оставляю прежнюю")
+        // расписания (пустой список групп, МАДИ не отвечал) не публикуется: он стёр бы и снимок
+        // в памяти, и файл на диске. Другое дело, если МАДИ расписания и правда снял.
+        if (schedules.none { (group, week) -> week.days.isNotEmpty() || group in removed } || (answered * 2 < groups.size && rooms != null)) {
+            log.warn("Занятость аудиторий: ответили $answered из ${groups.size} групп, оставляю прежнюю")
             return
         }
         val s = ScheduleSnapshot(schedules, Clock.System.now())

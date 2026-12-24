@@ -30,5 +30,10 @@ sealed class ExamScheduleState {
 data class CachedExamSchedule(
     val groupId: Int,
     val state: ExamScheduleState,
-    val cachedAt: Long
-)
+    val cachedAt: Long,
+    /** null – записано версией без имени. */
+    val groupName: String? = null,
+) {
+    /** Экзамены группы [other], как [CachedSchedule.isOf]. */
+    fun isOf(other: Group?) = other != null && (groupName?.let { it == other.name } ?: (groupId == other.id))
+}

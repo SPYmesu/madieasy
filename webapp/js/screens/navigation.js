@@ -452,6 +452,9 @@ function renderRoute(params) {
     let disposed = false;
 
     function rebuild() {
+        // Номер берём до раннего выхода: очистка поля тоже отменяет ответ уже
+        // летящего запроса, иначе он перерисовал бы маршрут поверх пустого экрана.
+        const seq = ++routeSeq;
         if (!state.from || !state.to) {
             showEmpty(t('navFromHint') + ' · ' + t('navToHint'));
             return;
@@ -463,7 +466,6 @@ function renderRoute(params) {
 
         // Ответ устарел, если за это время запросили другой маршрут или ушли
         // с экрана: иначе он перетёр бы новый маршрут или адрес чужой вкладки.
-        const seq = ++routeSeq;
         const stale = () => seq !== routeSeq || disposed;
         api.navigation.route(state.from, state.to).then(route => {
             if (stale()) return;

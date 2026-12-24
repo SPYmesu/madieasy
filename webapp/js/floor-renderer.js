@@ -51,6 +51,10 @@ export function createFloorRenderer(container) {
         const text = await fetch(svgUrl).then(r => {
             if (!r.ok) throw new Error(`SVG ${svgUrl}: ${r.status}`);
             return r.text();
+        }).catch(e => {
+            // Ошибка устаревшего показа не должна стереть карту нового.
+            if (seq !== showSeq) return null;
+            throw e;
         });
         if (seq !== showSeq) return;
         container.innerHTML = text;

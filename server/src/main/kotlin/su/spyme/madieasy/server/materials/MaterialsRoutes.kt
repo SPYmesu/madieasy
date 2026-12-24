@@ -17,6 +17,8 @@ import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.utils.io.copyTo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -68,7 +70,13 @@ fun Route.materialsRoutes(service: MaterialsService, upstream: String?, client: 
     get("/api/retakes") {
         val p = call.request.queryParameters
         val today = Clock.System.now().toLocalDateTime(MOSCOW).date
-        call.respond(service.retakes(p["group"], p["teacher"], today))
+        // Пустой список клиент примет за «пересдач нет», поэтому битый файл – явная ошибка.
+        val list = try {
+            withContext(Dispatchers.IO) { service.retakes(p["group"], p["teacher"], today) }
+        } catch (_: RetakesUnavailableException) {
+            return@get call.respond(HttpStatusCode.ServiceUnavailable)
+        }
+        call.respond(list)
     }
 }
 

@@ -43,7 +43,7 @@ class ExamScheduleViewModel(
     // её не показываем, ждём загрузки для выбранной.
     val state: StateFlow<ExamScheduleState?> =
         combine(repository.cachedExamScheduleFlow(), selectedGroup) { cached, group ->
-            cached?.takeIf { group != null && it.groupId == group.id }?.state
+            cached?.takeIf { it.isOf(group) }?.state
         }
             .stateIn(
                 scope = viewModelScope,
@@ -59,20 +59,26 @@ class ExamScheduleViewModel(
     val loadFailed: StateFlow<Boolean> = _loadFailed
 
     /** Будущие пересдачи группы из графиков МАДИ — с нашего сервера, без кэша. */
-    private val _retakes = MutableStateFlow<List<Retake>>(emptyList())
-    val retakes: StateFlow<List<Retake>> = _retakes
+    private val _retakes = MutableStateFlow<List<Retake>?>(emptyList())
+    val retakes: StateFlow<List<Retake>?> = _retakes
 
     init {
         viewModelScope.launch {
-            val groupId = repository.getSelectedGroup()?.id
-            if (repository.getCachedExamSchedule()?.groupId != groupId) refresh() else loadRetakes()
+            val group = repository.getSelectedGroup()
+            val cached = repository.getCachedExamSchedule()
+            // Id сменился – кэш свой, но прежний: показываем и обновляем.
+            if (cached == null || !cached.isOf(group) || cached.groupId != group?.id) refresh() else loadRetakes()
         }
     }
+
+    // Последний удачный ответ и его группа: сбой обновления не прячет показанное.
+    private var loadedRetakes: Pair<String, List<Retake>>? = null
 
     private fun loadRetakes() {
         viewModelScope.launch {
             val group = repository.getSelectedGroup() ?: return@launch
-            _retakes.value = AppDependencies.retakes(group = group.name)
+            AppDependencies.retakes(group = group.name)?.let { loadedRetakes = group.name to it }
+            _retakes.value = loadedRetakes?.takeIf { it.first == group.name }?.second
         }
     }
 
@@ -82,7 +88,7 @@ class ExamScheduleViewModel(
             val group = repository.getSelectedGroup() ?: return@launch
             _isLoading.value = true
             try {
-                repository.refreshExamSchedule(group.id)
+                repository.refreshExamSchedule(group)
                 _loadFailed.value = false
             } catch (_: Exception) {
                 _loadFailed.value = true

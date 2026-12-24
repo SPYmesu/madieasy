@@ -5,7 +5,7 @@ import { isTabRoot } from '../tab-bar.js';
 import { back } from '../router.js';
 import { appState } from '../main.js';
 import { searchMatches } from '../subject.js';
-import { store, CACHE_KEYS } from '../cache.js';
+import { cachedScheduleOf } from '../cache.js';
 import { findDaySchedule, shouldShowLesson, currentWeekType } from '../dateutil.js';
 import { icons } from '../icons.js';
 
@@ -37,12 +37,10 @@ export async function renderCompare() {
     async function scheduleFor(group) {
         const my = appState.selectedGroup.get();
         if (my && my.id === group.id) {
-            const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
-            if (cached && cached.groupId === group.id && (cached.schedule?.days || []).length > 0) {
-                return cached.schedule;
-            }
+            const cached = await cachedScheduleOf(group);
+            if ((cached?.schedule?.days || []).length > 0) return cached.schedule;
         }
-        return api.schedule(group.id);
+        return api.schedule(group);
     }
 
     function describeError(e) {
@@ -66,20 +64,21 @@ export async function renderCompare() {
     }
 
     async function chooseGroup(index, group) {
-        state.sides[index] = { group, schedule: null };
+        // Загрузка – у стороны: крестик или новый выбор её отменяет, ответ достанется уже снятой.
+        const side = state.sides[index] = { group, schedule: null, loading: true };
         state.query = '';
-        state.loading = true;
         state.error = null;
         render();
         try {
-            state.sides[index].schedule = await scheduleFor(group);
+            side.schedule = await scheduleFor(group);
         } catch (e) {
             // Группу оставляем выбранной: иначе экран отбрасывает назад и
             // непонятно, что именно не загрузилось.
-            state.error = describeError(e);
+            if (state.sides[index] === side) state.error = describeError(e);
         } finally {
-            state.loading = false;
-            render();
+            side.loading = false;
+            // Сторону уже сняли – человек, может быть, печатает в поиске: поле не пересоздаём.
+            if (state.sides[index] === side) render();
         }
     }
 
@@ -98,7 +97,7 @@ export async function renderCompare() {
     function render() {
         closeBtn.hidden = !state.sides[1].group;
         body.replaceChildren();
-        if (state.loading) {
+        if (state.loading || state.sides.some(s => s.loading)) {
             body.appendChild(el('div.center-pad', null, spinner()));
             return;
         }
@@ -115,20 +114,21 @@ export async function renderCompare() {
         if (picking >= 0) {
             if (state.error) body.appendChild(el('div.error-banner', null, state.error));
             const search = textField({
+                value: state.query,
                 placeholder: t('compareSearchHint'),
                 onInput: v => { state.query = v; renderList(); },
             });
             const list = el('div.group-list');
             body.appendChild(search);
             body.appendChild(list);
-            const taken = state.sides.map(s => s.group?.id).filter(id => id != null);
+            const taken = state.sides.map(s => s.group?.name).filter(Boolean);
             const renderList = () => {
                 list.replaceChildren();
                 const q = state.query.trim().toLowerCase();
                 const items = (q ? state.groups.filter(g => searchMatches(g.name, q)) : state.groups)
-                    .filter(g => !taken.includes(g.id));
+                    .filter(g => !taken.includes(g.name));
                 for (const g of items) {
-                    list.appendChild(el('div.card.clickable.group-card', { onClick: () => chooseGroup(picking, g) },
+                    list.appendChild(el('button.card.clickable.group-card', { type: 'button', onClick: () => chooseGroup(picking, g) },
                         el('span.group-name', null, g.name)));
                 }
             };

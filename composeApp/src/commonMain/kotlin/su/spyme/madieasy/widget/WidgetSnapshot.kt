@@ -73,6 +73,9 @@ data class WidgetSnapshot(
     val light: CustomThemeColors,
     val dark: CustomThemeColors,
     val entries: List<WidgetEntry>,
+    /** Epoch ms конца последнего посчитанного дня; после него iOS показывает [expiredLabel]. 0 – без срока. */
+    val validUntil: Long = 0,
+    val expiredLabel: String = "",
 )
 
 /** Исходные данные виджета; без чтения хранилища, чтобы считать в тестах. */
@@ -255,16 +258,19 @@ suspend fun loadWidgetInput(): WidgetInput {
     // Кэш один на всех и при смене группы не чистится: после перехода на другую
     // группу, преподавателя или заочку виджет показывал бы пары прежней группы.
     val selected = repo.getSelectedGroup()
-    val cached = repo.getCachedSchedule()?.takeIf { selected != null && it.group.id == selected.id }
-    val cachedExams = repo.getCachedExamSchedule()?.takeIf { selected != null && it.groupId == selected.id }
+    val cached = repo.getCachedSchedule()?.takeIf { it.isOf(selected) }
+    val cachedExams = repo.getCachedExamSchedule()?.takeIf { it.isOf(selected) }
     val weekCalendar = repo.getCachedWeekCalendar()
-    val cachedType = repo.getCachedWeekType()
+    // Тип недели в кэше относится к неделе, когда его записали.
+    val today = su.spyme.madieasy.data.model.madiToday()
+    val todayType = repo.getCachedWeekTypeFor(today)
     return WidgetInput(
         schedule = cached?.schedule,
         calendar = AppDependencies.calendarRepository.getCachedCalendar()?.calendar,
         exams = (cachedExams?.state as? ExamScheduleState.Ready)?.exams.orEmpty(),
+        // Даты вне календаря недель сдвигаем по чётности от сегодняшней.
         weekType = { date ->
-            if (!weekCalendar.isNullOrEmpty()) repo.getWeekTypeFromCalendar(date, weekCalendar) else cachedType
+            su.spyme.madieasy.data.model.weekTypeForDate(today, date, todayType, weekCalendar.orEmpty())
         },
         strings = strings,
         tz = su.spyme.madieasy.data.model.MadiTimeZone,
@@ -292,5 +298,8 @@ suspend fun loadWidgetSnapshot(now: Instant = Clock.System.now(), days: Int = 7)
         light = light,
         dark = dark,
         entries = input.timeline(now, days),
+        validUntil = now.toLocalDateTime(input.tz).date.plus(days + 1, DateTimeUnit.DAY)
+            .atStartOfDayIn(input.tz).toEpochMilliseconds(),
+        expiredLabel = strings.text("widgetExpired"),
     )
 }

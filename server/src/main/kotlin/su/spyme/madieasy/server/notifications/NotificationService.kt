@@ -1,9 +1,12 @@
 package su.spyme.madieasy.server.notifications
 
 import io.micrometer.core.instrument.MeterRegistry
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +72,15 @@ class NotificationService(
     // минуты, пока он шёл, не попадали ни в одно окно. Дубли отсекает markSent.
     private var lastWindowEnd: Instant? = null
 
+    // С какого момента окно надо пройти заново: сообщение не ушло или план не посчитался.
+    // Настройки – те, при которых это случилось: сменил их пользователь – долг не его.
+    private class Owed(val from: Instant, val state: NotificationState)
+    private var owed = emptyMap<Long, Owed>()
+
+    // Уведомления с потерянным ответом Telegram: повторяем один раз. Пропуск хуже дубля,
+    // но без предела при долгих таймаутах копия уходила бы каждую минуту.
+    private val unclearOnce = mutableSetOf<String>()
+
     fun start(scope: CoroutineScope) = scope.launch {
         while (isActive) {
             val now = Clock.System.now()
@@ -83,39 +95,60 @@ class NotificationService(
             ?: (now - 60.seconds)
         lastWindowEnd = now + 5.seconds
         if (users.isEmpty()) return
-        val weekType = runCatching { madi.getWeekType() }.getOrDefault(WeekType.UNKNOWN)
+        val failed = mutableMapOf<Long, Owed>()
+        val weekType = madi.weekTypeOrFallback()
         val weekCalendar = runCatching { madi.getWeekCalendar() }.getOrDefault(emptyList())
         for ((userId, saved) in users) {
             var state = saved
+            val userFrom = owed[userId]?.takeIf { it.state == saved }?.let { minOf(it.from, from) }?.coerceAtLeast(now - MAX_CATCH_UP) ?: from
             runCatching {
-                var schedule = madi.getSchedule(state.group.id)
-                // МАДИ к новому учебному году переназначает id групп: старый
-                // отдаёт пустое расписание, а группа с тем же именем — под новым.
-                if (schedule.days.isEmpty()) {
-                    madi.getGroups().firstOrNull { it.name == state.group.name && it.id != state.group.id }?.let { fresh ->
-                        state = state.copy(group = fresh)
-                        io { store.put(userId, state) }
-                        schedule = madi.getSchedule(fresh.id)
-                    }
+                // МАДИ к новому учебному году переназначает id групп. Группы больше нет – слать нечего.
+                val group = madi.currentGroup(state.group.id, state.group.name)
+                if (group != null && group.id != state.group.id) {
+                    val fresh = state.group.copy(id = group.id)
+                    io { store.updateGroup(userId, state.group, fresh) }
+                    state = state.copy(group = fresh)
                 }
+                val schedule = group?.let { madi.getSchedule(it) } ?: WeekSchedule(days = emptyList())
                 val calendar = state.calendar?.let { runCatching { madi.getCalendar(it) }.getOrNull() }
-                for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now, from)) {
+                for (n in dueNotifications(schedule, weekType, weekCalendar, calendar, state.settings, now, userFrom)) {
+                    // Настройки могли сменить, пока шёл тик: план по прежним уже не нужен,
+                    // а обычное окно по новым пройдёт следующий тик.
+                    val current = io { store.get(userId) }
+                    if (current != state) {
+                        current?.let { failed[userId] = Owed(from, it) }
+                        break
+                    }
                     val occurrenceId = "${n.triggerAtMillis}:${n.title}"
                     if (!io { store.markSent(userId, occurrenceId) }) continue
                     val result = bot.send(userId, notificationText(n))
                     registry.counter("notifications_sent_total", "outcome", result.name.lowercase()).increment()
                     when (result) {
                         // Заблокировал бота — слать больше некому.
-                        TelegramBot.SendResult.FORBIDDEN -> io { store.delete(userId) }
+                        TelegramBot.SendResult.FORBIDDEN -> io { store.deleteUnchanged(userId, since = now) }
                         // Не дошло (лимит, сеть, 5xx): отметку снимаем, и следующий тик
                         // в пределах окна отправит уведомление снова.
-                        TelegramBot.SendResult.FAILED -> io { store.unmarkSent(userId, occurrenceId) }
-                        TelegramBot.SendResult.OK -> Unit
+                        TelegramBot.SendResult.FAILED, TelegramBot.SendResult.UNCLEAR -> {
+                            if (result == TelegramBot.SendResult.UNCLEAR && !unclearOnce.add("$userId:$occurrenceId")) continue
+                            io { store.unmarkSent(userId, occurrenceId) }
+                            // На миллисекунду раньше: иначе строгое «срабатывание > from» отбросит его.
+                            val before = Instant.fromEpochMilliseconds(n.triggerAtMillis - 1)
+                            failed[userId] = Owed(minOf(failed[userId]?.from ?: before, before), state)
+                        }
+                        // Отказ навсегда не повторяем: отметка остаётся.
+                        TelegramBot.SendResult.OK, TelegramBot.SendResult.REJECTED -> Unit
                     }
                 }
-            }.onFailure { log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}") }
+            }.onFailure {
+                currentCoroutineContext().ensureActive()
+                log.warn("Уведомления для ${state.group.name} не посчитаны: ${it.message}")
+                // Следующий тик пройдёт это окно заново; отправленное отсечёт markSent.
+                failed[userId] = Owed(userFrom, state)
+            }
         }
+        owed = failed
         if (now.epochSeconds / 60 % 60 == 0L) io { store.cleanupSent() }
+        unclearOnce.removeAll { it.substringBefore(':').toLong() !in failed }
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }

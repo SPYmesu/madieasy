@@ -1,19 +1,25 @@
 package su.spyme.madieasy.data.repository
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.datetime.LocalDate
+import kotlin.concurrent.Volatile
 import su.spyme.madieasy.data.model.*
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.data.network.MadiNetworkException
+import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.data.network.ReserveApi
 import su.spyme.madieasy.data.network.madiOrReserve
 import su.spyme.madieasy.data.parser.ExamScheduleParser
@@ -27,6 +33,7 @@ class ScheduleRepository(
     private val api: MadiApi,
     private val dataStore: DataStore<Preferences>,
     private val reserve: ReserveApi? = null,
+    private val nowMillis: () -> Long = { kotlinx.datetime.Clock.System.now().toEpochMilliseconds() },
 ) {
     companion object {
         private val SELECTED_SUBJECT = stringPreferencesKey("selected_subject")
@@ -42,22 +49,54 @@ class ScheduleRepository(
         // Столько же, сколько сервер держит список групп в своём кэше.
         private const val GROUPS_TTL_MILLIS = 12L * 60 * 60 * 1000
         private val CACHED_WEEK_TYPE = stringPreferencesKey("cached_week_type")
+        // Московский день записи типа недели: тип относится к той неделе, а не к сегодняшней.
+        private val CACHED_WEEK_TYPE_DAY = longPreferencesKey("cached_week_type_day")
         private val CACHED_EXAMS = stringPreferencesKey("cached_exams")
         private val CACHED_WEEK_CALENDAR = stringPreferencesKey("cached_week_calendar")
+
+        /**
+         * Владелец записи, которую сохраняют с экрана субъекта [screen]: если его группа уже получила
+         * новый id, а экран этого ещё не увидел, – новый. Иначе [owner]. Зовут внутри `dataStore.edit`.
+         */
+        internal fun ownerNow(prefs: Preferences, screen: ScheduleSubject?, owner: String): String {
+            val selected = prefs.decode<ScheduleSubject>(SELECTED_SUBJECT) as? ScheduleSubject.FullTimeGroup
+            return if (screen is ScheduleSubject.FullTimeGroup && selected?.name == screen.name) selected.noteOwner else owner
+        }
     }
 
     // ----- Числитель/знаменатель -----
 
-    suspend fun getCachedWeekType(): WeekType {
-        val prefs = dataStore.data.first()
+    private fun weekTypeOf(prefs: Preferences): WeekType {
         val raw = prefs[CACHED_WEEK_TYPE] ?: return WeekType.UNKNOWN
         return runCatching { WeekType.valueOf(raw) }.getOrDefault(WeekType.UNKNOWN)
     }
 
     suspend fun refreshWeekType(): WeekType {
+        val asked = madiToday()
         val type = reserve.madiOrReserve({ weekType() }) { ScheduleParser.parseWeekType(api.getWeekType()) }
-        dataStore.edit { it[CACHED_WEEK_TYPE] = type.name }
-        return type
+        // Полночь застала запрос: к какой неделе относится ответ, не узнать.
+        if (madiToday() != asked) return WeekType.UNKNOWN
+        // Нераспознанный ответ (страница техработ с кодом 200) не затирает известный тип.
+        if (type != WeekType.UNKNOWN) dataStore.edit {
+            it[CACHED_WEEK_TYPE] = type.name
+            it[CACHED_WEEK_TYPE_DAY] = asked.toEpochDays().toLong()
+        }
+        // Запись тоже могла дождаться полуночи: сохранено верно, а сегодня неделя уже другая.
+        return if (madiToday() == asked) type else WeekType.UNKNOWN
+    }
+
+    /**
+     * Тип недели [date] по сохранённому: сначала календарь недель, он точнее. Сам тип относится к
+     * неделе записи, а не к сегодняшней; дня записи нет у прежних версий. Не сохраняли ни разу – считаем сами, иначе показались бы пары обеих недель.
+     */
+    suspend fun getCachedWeekTypeFor(date: LocalDate): WeekType {
+        val prefs = dataStore.data.first()
+        val byCalendar = getWeekTypeFromCalendar(date, prefs.decode<List<WeekCalendarEntry>>(CACHED_WEEK_CALENDAR).orEmpty())
+        if (byCalendar != WeekType.UNKNOWN) return byCalendar
+        val type = weekTypeOf(prefs)
+        if (type == WeekType.UNKNOWN) return fallbackWeekType(date)
+        val savedOn = prefs[CACHED_WEEK_TYPE_DAY]?.let { LocalDate.fromEpochDays(it.toInt()) }
+        return weekTypeForDate(savedOn ?: date, date, type)
     }
 
     // ----- Группы -----
@@ -66,12 +105,28 @@ class ScheduleRepository(
         return dataStore.data.first().decode<List<Group>>(CACHED_GROUPS)
     }
 
+    // Список резервного сервера и когда получен. Сохранённый от МАДИ он не заменяет, но без него
+    // тот, у кого МАДИ не открывается, качал бы список при каждом обращении.
+    @Volatile
+    private var reserveGroups: Pair<Long, List<Group>>? = null
+
+    private fun recentReserveGroups(): List<Group>? =
+        reserveGroups?.takeIf { nowMillis() - it.first < ReserveApi.MADI_RETRY_MS }?.second
+
     suspend fun refreshGroups(): List<Group> {
-        val groups = reserve.madiOrReserve({ groups() }) { ScheduleParser.parseGroups(api.getGroupsHtml()) }
-        dataStore.edit {
-            it[CACHED_GROUPS] = repoJson.encodeToString(groups)
-            it[CACHED_GROUPS_AT] = nowMillis()
+        var fromMadi = false
+        val groups = reserve.madiOrReserve({ groups() }) {
+            // Пустой список после 200 – заглушка МАДИ: пусть ответит резервный сервер.
+            ScheduleParser.parseGroups(api.getGroupsHtml())
+                .also { check(it.isNotEmpty()) { "МАДИ вернул пустой список групп" } }
+                .also { fromMadi = true }
         }
+        dataStore.edit {
+            // Список резервного сервера бывает старше нашего: сохранённый от МАДИ он не заменяет.
+            if (fromMadi || it[CACHED_GROUPS_AT] == null) it[CACHED_GROUPS] = repoJson.encodeToString(groups)
+            if (fromMadi) it[CACHED_GROUPS_AT] = nowMillis()
+        }
+        reserveGroups = if (fromMadi) null else nowMillis() to groups
         return groups
     }
 
@@ -84,6 +139,7 @@ class ScheduleRepository(
     suspend fun getGroups(): List<Group> {
         val cached = getCachedGroups()
         if (!cached.isNullOrEmpty() && groupsCacheAgeMillis() < GROUPS_TTL_MILLIS) return cached
+        recentReserveGroups()?.let { return it }
         return try {
             refreshGroups()
         } catch (e: Exception) {
@@ -100,50 +156,107 @@ class ScheduleRepository(
         return dataStore.data.first().decode<CachedSchedule>(CACHED_SCHEDULE)
     }
 
-    suspend fun refreshSchedule(groupId: Int): WeekSchedule {
+    suspend fun refreshSchedule(group: Group): WeekSchedule {
         // Группу запроса определяем до сети: пока он идёт, выбор могут сменить, и
         // расписание одной группы легло бы в кэш под именем другой.
-        var requested = getSelectedGroup()?.takeIf { it.id == groupId }
-            ?: getCachedGroups()?.firstOrNull { it.id == groupId }
-        var schedule = fetchSchedule(groupId)
-        val selected = getSelectedGroup()
-        // МАДИ каждый учебный год заводит группы заново: id меняются все
-        // разом, а на прошлогодний id отдаёт пустую таблицу, а не ошибку.
-        // Список групп у нас лежит в кэше, поэтому пустое расписание —
-        // повод перечитать его и найти свою группу по имени. Иначе
-        // человек видит «нет занятий», пока не сотрёт данные приложения.
-        if (schedule.days.isEmpty() && selected != null && selected.id == groupId) {
-            val fresh = runCatching { refreshGroups() }.getOrDefault(emptyList())
-                .firstOrNull { it.name == selected.name }
-            if (fresh != null && fresh.id != groupId) {
-                saveSelectedGroup(fresh)
+        // Своя – по имени: новый id ей мог уже записать другой экран.
+        val own = getSelectedGroup()?.takeIf { it.name == group.name }
+        val loaded = loadSchedule(own ?: group)
+        val current = loaded?.first
+        var requested = current ?: group
+        // null – группы больше нет: под её id – чужие пары.
+        var schedule = loaded?.second ?: WeekSchedule(days = emptyList())
+        // На прошлогодний id МАДИ отдаёт пустую таблицу, а не ошибку. Список групп у нас из кэша,
+        // поэтому пустое расписание – повод перечитать его. Иначе человек видит «нет занятий»,
+        // пока не сотрёт данные приложения. Несверенный id loadChecked уже перепроверил.
+        if (schedule.days.isEmpty() && current != null && (reserve == null || isChecked(current))) {
+            val fresh = renewed(current, recheck = true)
+            if (fresh != null && fresh.id != current.id) {
                 requested = fresh
-                schedule = fetchSchedule(fresh.id)
+                schedule = requestSchedule(fresh)
             }
         }
         // Пустой ответ при 200 — заглушка техработ или пустая таблица, а не
         // «пар нет»: настоящее расписание у группы не бывает пустым. Кэш с
         // парами им не затираем — вызывающий покажет его как устаревший.
-        if (schedule.days.isEmpty() && requested != null) {
+        if (schedule.days.isEmpty()) {
             val old = getCachedSchedule()
-            if (old != null && old.group.id == requested.id && old.schedule.days.isNotEmpty()) {
+            if (old != null && old.isOf(requested) && old.schedule.days.isNotEmpty()) {
                 throw EmptyScheduleException()
             }
         }
-        if (requested != null) {
-            val cached = CachedSchedule(
-                group = requested,
-                schedule = schedule,
-                cachedAt = nowMillis()
-            )
-            dataStore.edit { it[CACHED_SCHEDULE] = repoJson.encodeToString(cached) }
-        }
+        val cached = CachedSchedule(
+            group = requested,
+            schedule = schedule,
+            cachedAt = nowMillis()
+        )
+        dataStore.edit { if (own != null && isSelected(it, group)) it[CACHED_SCHEDULE] = repoJson.encodeToString(cached) }
         return schedule
     }
 
-    /** Расписание группы без кэша и проверок — для сравнения расписаний. */
-    suspend fun fetchSchedule(groupId: Int): WeekSchedule =
-        reserve.madiOrReserve({ schedule(groupId) }) { ScheduleParser.parseSchedule(api.getScheduleHtml(groupId)) }
+    // Кэш – только для группы, выбранной и до запроса (иначе её id не сверен), и после:
+    // поздний ответ для прежней вытеснил бы данные новой.
+    private fun isSelected(prefs: Preferences, group: Group): Boolean =
+        (selectedSubject(prefs) as? ScheduleSubject.FullTimeGroup)?.name == group.name
+
+    /**
+     * Выбранная группа [own] под нынешним id: МАДИ каждый учебный год заводит группы заново, а
+     * прежний id отдаёт другой. Новый id сразу попадает в выбор. null – группы с таким именем
+     * больше нет. [recheck] – не верить и свежему сохранённому списку.
+     */
+    private suspend fun renewed(own: Group, recheck: Boolean = false): Group? {
+        val trusted = !recheck && isChecked(own)
+        if (!trusted && (recheck || recentReserveGroups() == null)) runCatching { refreshGroups() }
+        // Именно сохранённый: ответ резервного сервера мог быть старым, а расписание оттуда придёт по имени.
+        val groups = getCachedGroups().orEmpty()
+        // Список старый или не от МАДИ – выбранный id бывает новее, а группы в нём могло ещё не быть.
+        if (own in groups || groupsCacheAgeMillis() >= GROUPS_TTL_MILLIS) return own
+        val current = groups.firstOrNull { it.name == own.name } ?: return null
+        dataStore.edit { prefs ->
+            // Пока шёл запрос, могли выбрать другую.
+            if (selectedSubject(prefs) == own.toSubject()) select(prefs, current.toSubject())
+        }
+        return current
+    }
+
+    /** Id группы [own] сверен: она есть в свежем списке МАДИ. */
+    private suspend fun isChecked(own: Group): Boolean =
+        groupsCacheAgeMillis() < GROUPS_TTL_MILLIS && own in getCachedGroups().orEmpty()
+
+    /**
+     * Загрузка для группы [asked]. МАДИ отвечает по id, а его могли отдать другой группе, поэтому
+     * несверенный id туда не уходит: данные берутся с резервного сервера, он находит группу по
+     * имени. [isEmpty] – так же он отвечает и на незнакомое имя. null – такой группы больше нет.
+     */
+    private suspend fun <T> loadChecked(
+        asked: Group,
+        byName: suspend ReserveApi.(Group) -> T,
+        isEmpty: (T) -> Boolean,
+        load: suspend (Group) -> T,
+    ): Pair<Group, T>? {
+        var group = renewed(asked) ?: return null
+        val server = reserve
+        if (server != null && !isChecked(group)) {
+            val answer = runCatching { server.byName(group) }
+            currentCoroutineContext().ensureActive()
+            answer.getOrNull()?.takeUnless(isEmpty)?.let { return group to it }
+            // Пустой ответ – не сбой: «нет экзаменов» приходит весь семестр, список ради него заново не качаем.
+            group = renewed(group, recheck = answer.isFailure) ?: return null
+            // Ошибка – как у МАДИ: её текст экран показывает по-человечески.
+            if (!isChecked(group)) return group to answer.getOrElse { throw it as? MadiApiException ?: MadiNetworkException(it) }
+        }
+        return group to load(group)
+    }
+
+    private suspend fun requestSchedule(group: Group): WeekSchedule =
+        reserve.madiOrReserve({ schedule(group.id, group.name) }) { ScheduleParser.parseSchedule(api.getScheduleHtml(group.id)) }
+
+    private suspend fun loadSchedule(group: Group): Pair<Group, WeekSchedule>? =
+        loadChecked(group, { schedule(it.id, it.name) }, { it.days.isEmpty() }, ::requestSchedule)
+
+    /** Расписание группы без кэша – для сравнения расписаний. */
+    suspend fun fetchSchedule(groupId: Int, name: String): WeekSchedule =
+        loadSchedule(Group(groupId, name))?.second ?: WeekSchedule(days = emptyList())
 
     // ----- Расписание экзаменов -----
 
@@ -162,14 +275,29 @@ class ScheduleRepository(
     fun cachedExamScheduleFlow(): Flow<CachedExamSchedule?> =
         dataStore.data.map { it.decode<CachedExamSchedule>(CACHED_EXAMS) }
 
-    suspend fun refreshExamSchedule(groupId: Int): ExamScheduleState {
-        val state = reserve.madiOrReserve({ exams(groupId) }) { ExamScheduleParser.parse(api.getExamScheduleHtml(groupId)) }
+    suspend fun refreshExamSchedule(group: Group): ExamScheduleState {
+        val own = getSelectedGroup()?.takeIf { it.name == group.name }
+        val (requested, state) = loadChecked(own ?: group, { exams(it.id, it.name) }, { it is ExamScheduleState.NoData }) { g ->
+            reserve.madiOrReserve({ exams(g.id, g.name) }) { ExamScheduleParser.parse(api.getExamScheduleHtml(g.id)) }
+        } ?: throw EmptyScheduleException()
+        val id = requested.id
+        // «Нет данных» приходит и на заглушку техработ, и когда группы нет в списке резервного сервера.
+        // Пока впереди известные экзамены или день их публикации, ему не верим. Зеркало keepsKnownExams в webapp.
+        if (state is ExamScheduleState.NoData) {
+            val upcoming = when (val known = getCachedExamSchedule()?.takeIf { it.isOf(group) }?.state) {
+                is ExamScheduleState.Ready -> known.exams.any { it.date >= madiToday() }
+                is ExamScheduleState.NotYet -> known.availableFrom >= madiToday()
+                else -> false
+            }
+            if (upcoming) throw EmptyScheduleException()
+        }
         val cached = CachedExamSchedule(
-            groupId = groupId,
+            groupId = id,
             state = state,
-            cachedAt = nowMillis()
+            cachedAt = nowMillis(),
+            groupName = group.name,
         )
-        dataStore.edit { it[CACHED_EXAMS] = repoJson.encodeToString(cached) }
+        dataStore.edit { if (own != null && isSelected(it, group)) it[CACHED_EXAMS] = repoJson.encodeToString(cached) }
         return state
     }
 
@@ -202,26 +330,45 @@ class ScheduleRepository(
     // ----- Выбранный субъект расписания (группа очная/заочная / препод) -----
 
     suspend fun saveSelectedSubject(subject: ScheduleSubject) {
-        dataStore.edit { prefs ->
-            prefs[SELECTED_SUBJECT] = repoJson.encodeToString(subject)
-            // Легаси-ключи группы держим актуальными — их читают виджет,
-            // сравнение расписаний, экзамены и календарь (очные фичи).
-            if (subject is ScheduleSubject.FullTimeGroup) {
-                prefs[SELECTED_GROUP_ID] = subject.id
-                prefs[SELECTED_GROUP_NAME] = subject.name
-            } else {
-                prefs.remove(SELECTED_GROUP_ID)
-                prefs.remove(SELECTED_GROUP_NAME)
-            }
-            prefs.remove(EDUCATION_FORM)
+        dataStore.edit { select(it, subject) }
+    }
+
+    private fun select(prefs: MutablePreferences, subject: ScheduleSubject) {
+        // Та же группа под новым id (МАДИ заводит их заново каждый год): заметки, события и
+        // пины переходят к нему одной записью с выбором – прерваться посередине нечему.
+        val previous = selectedSubject(prefs) as? ScheduleSubject.FullTimeGroup
+        if (subject is ScheduleSubject.FullTimeGroup && previous?.name == subject.name && previous.id != subject.id) {
+            NoteRepository.moveOwner(prefs, previous.noteOwner, subject.noteOwner)
+            PinRepository.moveOwner(prefs, previous.noteOwner, subject.noteOwner)
         }
+        // В кэше экзаменов прежних версий имени нет, а id мог достаться другой группе. Пока выбрана
+        // та же группа, подписываем кэш её именем, иначе убираем.
+        prefs.decode<CachedExamSchedule>(CACHED_EXAMS)?.takeIf { it.groupName == null }?.let { exams ->
+            if (previous != null && exams.groupId == previous.id && previous.name == (subject as? ScheduleSubject.FullTimeGroup)?.name) {
+                prefs[CACHED_EXAMS] = repoJson.encodeToString(exams.copy(groupName = previous.name))
+            } else prefs.remove(CACHED_EXAMS)
+        }
+        prefs[SELECTED_SUBJECT] = repoJson.encodeToString(subject)
+        // Легаси-ключи группы держим актуальными – их читают виджет,
+        // сравнение расписаний, экзамены и календарь (очные фичи).
+        if (subject is ScheduleSubject.FullTimeGroup) {
+            prefs[SELECTED_GROUP_ID] = subject.id
+            prefs[SELECTED_GROUP_NAME] = subject.name
+        } else {
+            prefs.remove(SELECTED_GROUP_ID)
+            prefs.remove(SELECTED_GROUP_NAME)
+        }
+        prefs.remove(EDUCATION_FORM)
     }
 
     fun selectedSubjectFlow(): Flow<ScheduleSubject?> = dataStore.data
-        .map { prefs ->
-            prefs.decode<ScheduleSubject>(SELECTED_SUBJECT) ?: migrateLegacySubject(prefs)
-        }
+        .map(::selectedSubject)
         .distinctUntilChanged()
+
+    private fun selectedSubject(prefs: Preferences): ScheduleSubject? =
+        prefs.decode<ScheduleSubject>(SELECTED_SUBJECT) ?: migrateLegacySubject(prefs)
+
+    private fun Group.toSubject() = ScheduleSubject.FullTimeGroup(id, name)
 
     // Переносит старое состояние (до единого субъекта) на новую модель.
     private fun migrateLegacySubject(prefs: Preferences): ScheduleSubject? {
@@ -237,7 +384,7 @@ class ScheduleRepository(
 
     // Выбор очной группы — частный случай субъекта (для старых вызовов).
     suspend fun saveSelectedGroup(group: Group) =
-        saveSelectedSubject(ScheduleSubject.FullTimeGroup(group.id, group.name))
+        saveSelectedSubject(group.toSubject())
 
     // Легаси-доступ к очной группе: очные фичи (виджет/сравнение/экзамены/
     // календарь) работают с очной группой, для заочки/препода её нет.
@@ -249,7 +396,4 @@ class ScheduleRepository(
         .distinctUntilChanged()
 
     suspend fun getSelectedGroup(): Group? = selectedGroupFlow().first()
-
-    private fun nowMillis(): Long =
-        kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
 }

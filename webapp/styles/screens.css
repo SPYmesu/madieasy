@@ -444,6 +444,9 @@
     overflow: hidden;
     touch-action: pan-y;       /* разрешаем вертикальную прокрутку, перехватываем горизонталь */
     min-height: 60vh;
+    /* Раскладка трека и translateX считаются от левого края; dir=rtl с html
+       прижимал бы трек к правому и разворачивал слоты. */
+    direction: ltr;
 }
 .day-pager-track {
     display: flex;
@@ -457,6 +460,9 @@
     width: 33.3333%;
     min-height: 60vh;
 }
+/* RTL: следующий день слева, как в полосе дней; текст внутри слота остаётся rtl. */
+html[dir="rtl"] .day-pager-track { flex-direction: row-reverse; }
+html[dir="rtl"] .day-page-slot { direction: rtl; }
 
 /* «Нет занятий» — по центру экрана под полосой дней, как в приложении. */
 .status-page {

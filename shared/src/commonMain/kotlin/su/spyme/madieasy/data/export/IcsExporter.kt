@@ -31,10 +31,25 @@ object IcsExporter {
     /**
      * До какого дня выгружаем: конец теории, а без учебного графика — конец
      * календарного полугодия (30 июня или 31 декабря), не раньше [today].
+     * Если сегодня идёт семестр без интервалов, теория следующего семестра
+     * не продлевает выгрузку: она кончается за день до его начала, но не позже
+     * полугодия – в январе сессия, а не пары.
      */
-    fun exportEnd(today: LocalDate, calendar: AcademicCalendar?): LocalDate =
-        theoryEnd(today, calendar)
-            ?: if (today.monthNumber >= 7) LocalDate(today.year, 12, 31) else LocalDate(today.year, 6, 30)
+    fun exportEnd(today: LocalDate, calendar: AcademicCalendar?): LocalDate {
+        if (calendar != null && DayStatusResolver.inSemesterWithoutRanges(today, calendar)) {
+            val nextStart = DayStatusResolver.semesterStarts(calendar).firstOrNull { it > today }
+            val theory = calendar.semesters.flatMap { it.activities }
+                .filter { it.type == ActivityType.THEORY && (it.end ?: return@filter false) >= today }
+                .minByOrNull { it.start }
+            if (nextStart != null && (theory == null || theory.start >= nextStart)) {
+                return minOf(nextStart.minus(1, DateTimeUnit.DAY), halfYearEnd(today))
+            }
+        }
+        return theoryEnd(today, calendar) ?: halfYearEnd(today)
+    }
+
+    private fun halfYearEnd(today: LocalDate): LocalDate =
+        if (today.monthNumber >= 7) LocalDate(today.year, 12, 31) else LocalDate(today.year, 6, 30)
 
     fun export(
         schedule: WeekSchedule,
@@ -87,8 +102,14 @@ object IcsExporter {
                     lines += "TRANSP:TRANSPARENT"
                     lines += "END:VEVENT"
                 }
-                schedule.lessonsOn(date, weekType).forEachIndexed { index, lesson ->
-                    val (from, to) = lessonMinutes(lesson.time) ?: return@forEachIndexed
+                val sameStart = mutableMapOf<Int, Int>()
+                schedule.lessonsOn(date, weekType).forEach { lesson ->
+                    val (from, to) = lessonMinutes(lesson.time) ?: return@forEach
+                    // Индекс считается только среди пар с тем же началом: удаление
+                    // более ранней пары не меняет UID следующих. До 1.1.3 включительно индекс шёл по всему дню,
+                    // и повторный импорт поверх такого файла даст дубли – разрыв принят осознанно.
+                    val index = sameStart[from] ?: 0
+                    sameStart[from] = index + 1
                     val start = LocalDateTime(date, LocalTime(from / 60, from % 60))
                     val description = listOfNotNull(
                         lesson.teacher.takeIf { it.isNotEmpty() }?.let { "Преподаватель: $it" },
@@ -99,8 +120,8 @@ object IcsExporter {
                         },
                     ).joinToString("\n")
                     lines += "BEGIN:VEVENT"
-                    // UID постоянный для дня, времени и места пары в дне: повторный
-                    // импорт обновляет события, а не дублирует их.
+                    // UID постоянный для дня, времени и номера среди пар с тем же
+                    // началом: повторный импорт обновляет события, а не дублирует их.
                     lines += "UID:${formatDateTime(start)}-$index-$uidGroup@madieasy.spyme.su"
                     lines += "DTSTAMP:$dtStamp"
                     lines += "DTSTART;TZID=$TZ:${formatDateTime(start)}"
