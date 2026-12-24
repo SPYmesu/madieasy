@@ -135,6 +135,7 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
     async function apply() {
         if (!canApply()) return;
         wiz.applying = true; wiz.error = null; render();
+        const here = location.hash;
         try {
             const sel = selection({
                 levelId: wiz.levelId,
@@ -147,9 +148,11 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
             const data = await fetch(sel);
             // Пока грузилось, группу сменили: график прежней лёг бы под именем новой.
             if (groupName() !== group) return;
-            await store.setJson(cacheKey, { selection: sel, [field]: data, group, cachedAt: Date.now() });
+            const saved = await store.setJson(cacheKey, { selection: sel, [field]: data, group, cachedAt: Date.now() });
+            if (!saved) throw new Error(t('loadingError'));
             if (cacheKey === CACHE_KEYS.calendar) syncNotifications();
-            back();
+            // Из мастера уже ушли – «назад» снял бы следующий экран. Адрес меняется сразу, body уходит после анимации.
+            if (body.isConnected && location.hash === here) back();
         } catch (e) {
             wiz.error = (e instanceof ApiError && e.status === 404)
                 ? t('noDataForSelection')
