@@ -4,6 +4,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.server.assistant.Embedder
+import su.spyme.madieasy.server.assistant.dot
 import su.spyme.madieasy.server.materials.MaterialsService
 import java.io.File
 import kotlin.math.ln
@@ -28,11 +30,21 @@ data class KbCategory(val category: String, val count: Int)
  * База знаний: вопросы студентов с ответами. Лежит в каталоге материалов
  * (`MATERIALS_DIR/kb.jsonl`). Поиск – BM25 по вопросу и ответу: слова запроса не
  * обязаны найтись все, выше записи с редкими словами запроса в вопросе.
- * Тот же [search] потом даст выдержки для модели, отвечающей сразу.
+ * Когда готовы вектора ([index]), к словам добавляется близость по смыслу. Помощник бота
+ * берёт готовый ответ отсюда же, через [ranked].
  */
 class KnowledgeService(dir: File?) {
 
     private val log = LoggerFactory.getLogger(KnowledgeService::class.java)
+
+    /** Запись, итоговая оценка для порядка и близость самого вопроса к вопросу записи (без модели – 0). */
+    class Match(val entry: KbEntry, val score: Double, val closeness: Double)
+
+    /** Вектора вопроса и вопроса с ответом на каждую запись [docs]. */
+    private class Vectors(val embedder: Embedder, val question: List<FloatArray>, val whole: List<FloatArray>)
+
+    @Volatile
+    private var vectors: Vectors? = null
 
     private class Doc(val entry: KbEntry, val tf: Map<String, Int>, val len: Int)
 
@@ -67,38 +79,72 @@ class KnowledgeService(dir: File?) {
 
     val available: Boolean get() = docs.isNotEmpty()
 
+    /** Считает вектора записей – десятки секунд, поэтому в фоне; до конца счёта ищет один BM25. */
+    fun index(embedder: Embedder) {
+        if (!available) return
+        val question = docs.map { embedder.document(it.entry.question) }
+        val whole = docs.map { embedder.document(it.entry.question + "\n" + plain(it.entry.answer)) }
+        vectors = Vectors(embedder, question, whole)
+        log.info("База знаний: поиск по смыслу готов")
+    }
+
     fun entry(id: Int): KbEntry? = byId[id]
 
     fun categories(): List<KbCategory> =
         docs.groupingBy { it.entry.category }.eachCount().map { KbCategory(it.key, it.value) }.sortedByDescending { it.count }
 
     /**
-     * Пустой запрос – вся категория или, без неё, свежие вопросы. Иначе –
-     * лучшие по BM25; хвост слабее трети лучшего отрезаем: там совпадения
-     * по одному частому слову.
+     * Пустой запрос – вся категория или, без неё, свежие вопросы. Иначе – лучшие по словам и смыслу.
      */
     fun search(query: String, category: String? = null, limit: Int = 20, exclude: Int? = null): List<KbEntry> {
-        val pool = docs.filter { (category.isNullOrBlank() || it.entry.category == category) && it.entry.id != exclude }
-        val terms = queryTerms(query)
-        if (terms.isEmpty()) {
-            val recent = pool.sortedByDescending { it.entry.date }.map { it.entry }
+        val pool = docs.indices.filter { i ->
+            docs[i].entry.let { (category.isNullOrBlank() || it.category == category) && it.id != exclude }
+        }
+        if (queryTerms(query).isEmpty()) {
+            val recent = pool.map { docs[it].entry }.sortedByDescending { it.date }
             // Категорию – целиком, но с потолком: длинный список всё равно никто не листает.
             return recent.take(if (category.isNullOrBlank()) limit else CATEGORY_LIMIT)
         }
-        val scored = pool.map { d ->
-            d to terms.entries.sumOf { (t, weight) ->
-                val f = d.tf[t] ?: return@sumOf 0.0
-                weight * idf.getValue(t) * f * (K1 + 1) / (f + K1 * (1 - B + B * d.len / avgLen))
+        return ranked(query, pool).take(limit).map { it.entry }
+    }
+
+    /**
+     * Записи под [query], лучшие первыми. По словам – не слабее трети лучшей: дальше совпадения по
+     * одному частому слову; по смыслу – не дальше [MIN_CLOSE] и не слишком позади лучшей. Веса подобраны на наборе вопросов с
+     * известными ответами: BM25 ставит верную запись первой в 39 % случаев, вместе со смыслом – в 79 %.
+     */
+    fun ranked(query: String, pool: List<Int> = docs.indices.toList()): List<Match> {
+        val terms = queryTerms(query)
+        val words = pool.map { bm25(docs[it], terms) }
+        val best = words.maxOrNull() ?: return emptyList()
+        val v = vectors
+        val q = v?.embedder?.query(query)
+        val question = pool.map { i -> if (q == null) 0.0 else (v.question[i] dot q).toDouble() }
+        val meaning = pool.mapIndexed { n, i -> if (q == null) 0.0 else (question[n] + (v.whole[i] dot q)) / 2 }
+        val closeEnough = maxOf(MIN_CLOSE, (meaning.maxOrNull() ?: 0.0) * 0.6)
+        return pool.indices.filter { n -> (words[n] > 0 && words[n] >= best / 3) || meaning[n] >= closeEnough }
+            .map { n ->
+                val score = if (q == null) words[n] else meaning[n] + WORDS_WEIGHT * minOf(words[n] / WORDS_SCALE, 1.5)
+                Match(docs[pool[n]].entry, score, question[n])
             }
-        }.filter { it.second > 0 }.sortedByDescending { it.second }
-        val best = scored.firstOrNull()?.second ?: return emptyList()
-        return scored.takeWhile { it.second >= best / 3 }.take(limit).map { it.first.entry }
+            .sortedByDescending { it.score }
+    }
+
+    private fun bm25(d: Doc, terms: Map<String, Double>): Double = terms.entries.sumOf { (t, weight) ->
+        val f = d.tf[t] ?: return@sumOf 0.0
+        weight * idf.getValue(t) * f * (K1 + 1) / (f + K1 * (1 - B + B * d.len / avgLen))
     }
 
     internal companion object {
         private const val K1 = 1.2
         private const val B = 0.75
         private const val CATEGORY_LIMIT = 300
+
+        private const val MIN_CLOSE = 0.26
+        private const val WORDS_WEIGHT = 0.08
+
+        /** Хорошее совпадение по словам в нашей базе – 10–15 баллов BM25. */
+        private const val WORDS_SCALE = 12.0
 
         /**
          * Основа слова – первые 5 букв: «экзамена» и «экзамены», «преподу» и

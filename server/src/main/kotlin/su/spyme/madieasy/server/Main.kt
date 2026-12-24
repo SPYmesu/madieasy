@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
 import su.spyme.madieasy.server.bot.MAX_WEBHOOK_PATH
 import su.spyme.madieasy.server.bot.MaxBot
+import su.spyme.madieasy.server.assistant.OnnxEmbedder
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.kb.KnowledgeService
@@ -89,6 +90,10 @@ fun main() {
     log.info("Материалы МАДИ: ${if (materials.available) "свой каталог" else config.materialsUpstream?.let { "у $it" } ?: "выключены"}")
 
     val knowledge = KnowledgeService(config.materialsDir)
+    // Одна модель на поиск по базе и на вопросы боту; без файла оба обходятся без неё.
+    val embedder = OnnxEmbedder.load(config.materialsDir?.let { File(it, "model") })
+    log.info("Модель помощника: ${if (embedder != null) "загружена" else "нет, поиск по словам"}")
+    if (embedder != null) CoroutineScope(Dispatchers.Default + SupervisorJob()).launch { knowledge.index(embedder) }
 
     val ratings = RatingsService(httpClient, config.lokiUrl, config.ratingsUpstream, File(config.newsDir, "donors.txt"))
     log.info("Рейтинги: ${config.lokiUrl?.let { "Loki $it" } ?: config.ratingsUpstream?.let { "у $it" } ?: "выключены"}")
