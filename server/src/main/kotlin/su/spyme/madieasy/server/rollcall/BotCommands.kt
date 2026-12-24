@@ -108,7 +108,7 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
         when (command.name) {
             in START -> {
                 reporting(chatId, thread) {
-                    val r = service.start(chat, thread, userId, command.args.take(MAX_TEXT), null)
+                    val r = service.start(chat, thread, userId, command.args.take(MAX_TEXT), null, confirmed = confirmed != null)
                     // Тема первой переклички – для запусков из приложения, пока там не выбрали другую.
                     service.io { updateSettings(chatId) { it.copy(threadId = it.threadId ?: thread) } }
                     service.linkToCurrentLesson(chat, r)

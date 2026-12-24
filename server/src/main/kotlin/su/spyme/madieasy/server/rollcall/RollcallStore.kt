@@ -285,6 +285,8 @@ class RollcallStore(private val url: String, private val user: String, private v
         c.query("SELECT 1 FROM bot_chats WHERE platform = ? AND chat_id = ? FOR UPDATE", platform, to) { true }
         c.mergeChat(source = to, target = from)
         c.exec("UPDATE bot_chats SET chat_id = ?, left_at = NULL WHERE platform = ? AND chat_id = ?", to, platform, from)
+        // Иначе сегодняшнее расписание и поздравления ушли бы второй раз.
+        c.exec("INSERT INTO bot_sent (platform, chat_id, kind, day) SELECT platform, ?, kind, day FROM bot_sent WHERE platform = ? AND chat_id = ? ON CONFLICT DO NOTHING", to, platform, from)
     }
 
     /**

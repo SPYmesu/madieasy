@@ -126,6 +126,11 @@ suspend fun BotCommands.telegramMessage(message: JsonObject): Boolean {
         service.io { migrateChat(chatId, to) }
         return true
     }
+    // О переезде Telegram пишет в обе беседы: потеряется одно событие, перенесёт второе.
+    message.long("migrate_from_chat_id")?.let { from ->
+        service.io { migrateChat(from, chatId) }
+        return true
+    }
     val reply = message.obj("reply_to_message")
     val topicCreated = reply?.obj("forum_topic_created")
     return message(Incoming(

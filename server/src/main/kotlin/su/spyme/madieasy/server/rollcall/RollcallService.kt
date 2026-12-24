@@ -232,8 +232,9 @@ class RollcallService(
     /**
      * Запускает перекличку от имени [userId]: итог ему в личку, упоминание всех и сообщение с
      * кнопками в тему [threadId]. [text] `null` – текст из настроек или вопрос о прошедшей паре.
+     * Не [confirmed] – права админа соцсеть не подтвердила: вместо итога с именами только отсылка к приложению.
      */
-    suspend fun start(chat: Chat, threadId: Long, userId: Long, text: String?, lesson: LessonRef?): Rollcall {
+    suspend fun start(chat: Chat, threadId: Long, userId: Long, text: String?, lesson: LessonRef?, confirmed: Boolean = true): Rollcall {
         val now = now()
         if (lesson != null) {
             val span = lesson.span() ?: throw RollcallError("bad_lesson", "Не разобрать время пары")
@@ -250,6 +251,7 @@ class RollcallService(
             ?: throw RollcallError("already_active", "Здесь уже идёт перекличка. Сначала завершите её: <code>.пв</code>")
 
         val tagIds = mutableListOf<String>()
+        var privateId: String? = null
         var resultId: String? = null
         var messageId: String? = null
         // id пишем после каждой отправки: остановят процесс посреди запуска – их будет чем убрать.
@@ -257,16 +259,17 @@ class RollcallService(
         // Сообщения убираем только вслед за записью: без карточки в оставшуюся перекличку не ответить. false – база не ответила.
         suspend fun undo(): Boolean {
             val deleted = guarded("отмена переклички ${r.id}") { io { deleteUnanswered(r.id) } } ?: return false
-            if (deleted) retract(listOfNotNull(messageId?.let { chat.id to it }, resultId?.let { userId to it }) + tagIds.map { chat.id to it })
+            if (deleted) retract(listOfNotNull(messageId?.let { chat.id to it }, privateId?.let { userId to it }) + tagIds.map { chat.id to it })
             // Вопрос уже увидели и ответили – перекличка остаётся, её можно завершить как обычно.
             else guarded("сообщения переклички ${r.id}") { save() }
             return true
         }
         try {
             val entries = io { entries(r.id) }
-            val result = bot.sendPrivately(userId, resultText(r, entries))
-            resultId = result.messageId ?: throw if (!result.outcome.settled) noAnswer()
+            val result = bot.sendPrivately(userId, if (confirmed) resultText(r, entries) else UNCONFIRMED)
+            privateId = result.messageId ?: throw if (!result.outcome.settled) noAnswer()
                 else RollcallError("no_private", "Не получилось прислать вам итог. Напишите боту в личку и попробуйте снова")
+            if (confirmed) resultId = privateId
             save()
             for (text in tags(chat.id, students.map { it.userId to it.name })) {
                 tagIds += say(chat.id, threadId, text).messageId ?: throw SEND_FAILED()
@@ -487,6 +490,7 @@ class RollcallService(
         const val MORNING_PARALLEL = 4
         val BRIEF = 2.minutes
         val TICK = 30.seconds
+        const val UNCONFIRMED = "🙋 Перекличка запущена. Проверить, что вы админ беседы, сейчас не удалось, поэтому итог смотрите в приложении."
         val STUCK = 5.minutes
         /** Перед правкой копим ответы; дальше паузы перед повторами неудавшейся. С ними же повторяем очистку. */
         val RENDER_PAUSES = listOf(2.seconds, 5.seconds, 30.seconds)

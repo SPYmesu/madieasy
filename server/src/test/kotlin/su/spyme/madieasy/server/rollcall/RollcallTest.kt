@@ -302,7 +302,9 @@ class RollcallTest {
         broken += listOf("getChatMember", "getChatAdministrators")
         assertEquals(HttpStatusCode.ServiceUnavailable, ask(HttpMethod.Get, "", signed(ELDER)).status)
         group(ELDER, ".п")
-        assertNotNull(store.activeRollcall(CHAT, 0))
+        assertNull(assertNotNull(store.activeRollcall(CHAT, 0)).resultMessageId)
+        // Вдруг он уже не админ: имена и ответы в личку не уходят.
+        assertFalse("Фамилия1" in lastText(ELDER), lastText(ELDER))
         group(11, ".пв")
         assertNotNull(store.activeRollcall(CHAT, 0))
         // Состав и чужую перекличку без подтверждённых прав не трогаем, свою завершить можно.
@@ -551,9 +553,12 @@ class RollcallTest {
     fun `беседа, ставшая супергруппой, сохраняет студентов и историю`() = runBlocking {
         ready()
         group(ELDER, ".п")
-        commands.telegramMessage(json("""{"chat":{"id":$CHAT,"type":"group"},"migrate_to_chat_id":-777}"""))
+        store.markSent(CHAT, "morning", LocalDate(2026, 10, 12))
+        // Событие из прежней беседы потерялось, пришло второе – из новой.
+        commands.telegramMessage(json("""{"chat":{"id":-777,"type":"supergroup"},"migrate_from_chat_id":$CHAT}"""))
         assertEquals(2, store.students(-777).size)
         assertNotNull(store.activeRollcall(-777, 0))
+        assertFalse(store.markSent(-777, "morning", LocalDate(2026, 10, 12)))
         assertNull(store.chat(CHAT))
     }
 
