@@ -158,8 +158,8 @@ export function findDaySchedule(weekSchedule, dayIdx) {
 }
 
 /**
- * С какого из показанных дней ([days] — индексы от понедельника по порядку) открыть неделю:
- * сегодня или ближайший следующий с парами; до конца недели пар нет — с начала. Зеркало startDayPosition в Compose.
+ * С какого из показанных дней ([days] – индексы от понедельника по порядку) открыть неделю:
+ * сегодня или ближайший следующий с парами; до конца недели пар нет – с начала. Зеркало startDayPosition в Compose.
  */
 export function startDayPosition(days, today) {
     return Math.max(0, days.findIndex(d => d >= today));

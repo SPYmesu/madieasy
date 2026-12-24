@@ -3,13 +3,16 @@ package su.spyme.madieasy.ui.schedule
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -69,5 +72,9 @@ class ScheduleViewModelTest {
 
         assertEquals(ScheduleSubject.FullTimeGroup(other.id, other.name), viewModel.selectedSubject.value)
         assertEquals(own, schedules.getSelectedGroup())
+
+        // Недогруженное не должно проснуться после resetMain.
+        viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
+        client.close()
     }
 }

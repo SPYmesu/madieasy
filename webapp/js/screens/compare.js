@@ -139,6 +139,8 @@ export async function renderCompare() {
 
         const picking = pickingSide();
         if (picking >= 0) {
+            // Сравнение могло быть прокручено до сегодня: поиск и избранное остались бы выше экрана.
+            window.scrollTo(0, 0);
             if (state.error) body.appendChild(el('div.error-banner', null, state.error));
             const search = textField({
                 value: state.query,
@@ -175,8 +177,9 @@ export async function renderCompare() {
                 'aria-haspopup': 'dialog',
             }, side.group.name)),
         ));
+        // Ошибка – в закреплённой шапке: под неё прокрутка до сегодня её спрятала бы.
+        if (state.error) head.appendChild(el('div.error-banner', null, state.error));
         body.appendChild(head);
-        if (state.error) body.appendChild(el('div.error-banner', null, state.error));
 
         const shown = []; // [индекс дня, карточка]
         for (const idx of DAY_INDEXES) {
@@ -204,7 +207,7 @@ export async function renderCompare() {
             shown.push([idx, dayBlock]);
         }
 
-        // Текущая неделя открывается на сегодняшнем дне, другая — с начала.
+        // Текущая неделя открывается на сегодняшнем дне, другая – с начала.
         const start = state.weekType === state.currentWeekType
             ? startDayPosition(shown.map(([idx]) => idx), dayIndex(todayLocal())) : 0;
         const startBlock = shown[start]?.[1];

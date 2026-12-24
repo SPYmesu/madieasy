@@ -1,4 +1,4 @@
-// Список групп со звёздочками — зеркало mobile GroupList + FavoriteGroupRepository.
+// Список групп со звёздочками – зеркало mobile GroupList + FavoriteGroupRepository.
 import { el, iconButton } from './components.js';
 import { store } from './cache.js';
 import { t } from './i18n.js';
@@ -6,7 +6,7 @@ import { icons } from './icons.js';
 
 const FAVORITES_KEY = 'app.favoriteGroups';
 
-/** Имена избранных групп. id не храним: у очной группы он может смениться, актуальный — в списке групп. */
+/** Имена избранных групп. id не храним: у очной группы он может смениться, актуальный – в списке групп. */
 export async function loadFavoriteGroups() {
     return new Set(await store.getJson(FAVORITES_KEY, []).catch(() => []) || []);
 }

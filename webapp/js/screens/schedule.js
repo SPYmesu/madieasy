@@ -58,7 +58,9 @@ export async function renderGroupView({ id, name }) {
         navigate('#/schedule', { replace: true });
         return el('div');
     }
-    return renderScheduleOf({ kind: 'group', id: Number(id), name, view: true });
+    // Своя группа – с её кэшем и графиком: они есть и без сети.
+    const own = appState.selectedSubject.get();
+    return renderScheduleOf(own?.kind === 'group' && own.name === name ? own : { kind: 'group', id: Number(id), name, view: true });
 }
 
 let groupViewOpened = false;
@@ -912,9 +914,8 @@ async function renderScheduleOf(viewed) {
         if (nonGroup || !weekTypeTextEl) return;
         const s = currentStrings();
         const wt = weekTypeForDate(today, pivot, state.weekType, state.weekCalendar);
-        weekTypeTextEl.textContent =
-            wt === 'NUMERATOR' ? s.numerator :
-            wt === 'DENOMINATOR' ? s.denominator : '';
+        const week = wt === 'NUMERATOR' ? s.numerator : wt === 'DENOMINATOR' ? s.denominator : '';
+        weekTypeTextEl.textContent = [week, viewed ? t('temporaryView') : ''].filter(Boolean).join(' · ');
     }
 
     function refresh() {
@@ -1292,7 +1293,7 @@ async function renderScheduleOf(viewed) {
         ? el('div', null, titleEl)
         : el('div', null,
             titleEl,
-            el('div.topbar-title-sub', null, weekTypeTextEl, viewed ? ` · ${t('temporaryView')}` : null),
+            el('div.topbar-title-sub', null, weekTypeTextEl),
         );
     const homeBtn = iconButton({
         label: t('today'),

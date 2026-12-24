@@ -237,6 +237,8 @@ async function renderCurrent() {
         root.replaceChildren(next);
     }
     currentEl = next;
+    // Листается окно, оно общее: без сброса новый экран открылся бы прокрученным, как прежний.
+    window.scrollTo(0, 0);
     updateBackButton();
     // Зеркалит мобильный TrackScreenView — одно событие на каждую
     // навигацию, чтобы панель «Использование разделов» в аналитике

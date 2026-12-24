@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -193,6 +194,8 @@ class ScheduleViewModel(
         }
     }
 
+    private val calendarAttempt = MutableStateFlow(0)
+
     val academicCalendar: StateFlow<AcademicCalendar?> =
         (if (viewed == null) calendarRepository.cachedCalendarFlow.map { it?.calendar } else viewedCalendar(viewed))
             .stateIn(
@@ -201,10 +204,14 @@ class ScheduleViewModel(
                 initialValue = null
             )
 
-    // Сохранённый график – своей группы, для другой ищем по имени.
+    // Сохранённый график – своей группы, для другой ищем по имени. Не нашли – «Обновить» ищет снова:
+    // без графика в сессию и каникулы показались бы обычные пары.
     private fun viewedCalendar(group: Group): Flow<AcademicCalendar?> = flow {
         if (repository.getSelectedGroup()?.name == group.name) emitAll(calendarRepository.cachedCalendarFlow.map { it?.calendar })
-        else emit(runCatching { calendarRepository.findCalendar(group.name) }.getOrNull())
+        else emitAll(
+            calendarAttempt.map { runCatching { calendarRepository.findCalendar(group.name) }.getOrNull() }
+                .transformWhile { emit(it); it == null }
+        )
     }
 
     private val _allGroups = MutableStateFlow<List<Group>>(emptyList())
@@ -530,6 +537,7 @@ class ScheduleViewModel(
         refreshJob?.cancel()
         // До замка: пока первая загрузка держит его, кнопка иначе выглядела бы мёртвой.
         _isLoading.value = true
+        calendarAttempt.value++
         refreshJob = viewModelScope.launch {
             // После первой загрузки субъекта, а не параллельно: её поздний ответ иначе
             // лёг бы поверх обновлённых данных. Субъект читаем уже под замком – загрузка
