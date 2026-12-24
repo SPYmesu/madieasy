@@ -30,6 +30,12 @@ import su.spyme.madieasy.server.service.redactTelegramToken
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
+/** Секрет вебхука из токена бота: HMAC-SHA256 в hex. */
+internal fun webhookSecretOf(token: String): String = Mac.getInstance("HmacSHA256")
+    .apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
+    .doFinal("webhook-secret".toByteArray())
+    .joinToString("") { "%02x".format(it) }
+
 /**
  * Минимальная обёртка над Telegram Bot API. Здесь только те методы,
  * которые нам реально нужны. Сама обработка вебхука и inline-режим —
@@ -70,10 +76,7 @@ class TelegramBot(
      * допустимые для Telegram символы), поэтому отдельной настройки не требует,
      * а после каждого старта setWebhook регистрирует тот же секрет.
      */
-    val webhookSecret: String = Mac.getInstance("HmacSHA256")
-        .apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
-        .doFinal("webhook-secret".toByteArray())
-        .joinToString("") { "%02x".format(it) }
+    val webhookSecret: String = webhookSecretOf(token)
 
     suspend fun setWebhook(url: String): Boolean {
         val body = buildJsonObject {

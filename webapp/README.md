@@ -1,14 +1,15 @@
-# webapp/ — мультиплатформенный WebApp (Telegram · VK · браузер)
+# webapp/ — мультиплатформенный WebApp (Telegram · VK · MAX · браузер)
 
 Фронтенд на чистом JS + CSS, повторяющий мобильное приложение MadiEasy.
 Раздаётся напрямую из этой папки модулем `:server` (Ktor) — без сборки и
 транспиляции. ES-модули, CSS custom properties.
 
-**Один и тот же бандл работает в трёх средах:**
+**Один и тот же бандл работает в четырёх средах:**
 
 - **Telegram WebApp** — `window.Telegram.WebApp` (SDK `telegram-web-app.js`);
 - **VK Mini App** — VK Bridge (`window.vkBridge`), грузится условно, когда в
   query-строке есть `vk_app_id`;
+- **мини-приложение MAX** — MAX Bridge (`window.WebApp`, `max-web-app.js`);
 - **обычный браузер** — без SDK, всё в localStorage.
 
 Различия SDK спрятаны за адаптером `js/platform.js`. Остальной код зовёт
@@ -33,7 +34,7 @@
   зарегистрировать в `webapp/js/main.js`, добавить маршрут в `router.js`.
 - Тронули что-то, специфичное для мессенджера (хранилище, кнопка «назад»,
   хаптик, открытие ссылки, тема, deep-link) — править **только**
-  `js/platform.js`, чтобы не расходились Telegram и VK.
+  `js/platform.js`, чтобы не расходились Telegram, VK и MAX.
 
 Намеренное исключение: временный просмотр чужой группы (`viewSubject`, ссылки бота
 `group-…` и `zgroup-…`) есть только здесь. Эти ссылки открываются в Mini App, приложение
@@ -103,7 +104,7 @@ Android — `MadiEasyApp`, iOS — `messageHandlers.madiEasy`). `back=1` — у
 - `styles/` — `reset.css`, `theme.css` (CSS-переменные, заполняются `theme.js`),
   `components.css`, `screens.css`.
 - `js/` — `main.js` (бутстрап, состояние, маршруты), `platform.js` (адаптер
-  Telegram/VK/браузера), `api.js` (обёртка над `/api/*`), `cache.js`
+  Telegram/VK/MAX/браузера), `api.js` (обёртка над `/api/*`), `cache.js`
   (облако платформы + localStorage), `i18n.js`, `theme.js`, `state.js`
   (`atom`/`derived`), `router.js` (hash-роутер), `components.js`,
   `dateutil.js`, и экраны в `js/screens/`.
@@ -112,16 +113,16 @@ Android — `MadiEasyApp`, iOS — `messageHandlers.madiEasy`). `back=1` — у
 
 ## `js/platform.js` — что абстрагировано
 
-| Возможность | Telegram | VK Mini App | Браузер |
-|---|---|---|---|
-| инициализация `ready()` | `ready()` + `expand()` | `VKWebAppInit` + свайп-назад | — |
-| облако `cloud` | `CloudStorage` (таймаут) | `VKWebAppStorage*` (ключи `.`→`_`) | нет → localStorage |
-| `backButton` | нативная BackButton | no-op (стрелка в topBar) | no-op |
-| `haptic()` | `HapticFeedback` | `VKWebAppTapticImpactOccurred` | — |
-| `openLink()` | `tg.openLink` | `window.open` | `window.open` |
-| `userId()` | `initDataUnsafe.user.id` | `vk_user_id` | — |
-| `startParam()` | `start_param` | `#group-NNNN` во фрагменте | `?group=` в query |
-| `colorScheme()` | media query | `vk_appearance` + `VKWebAppUpdateConfig` | media query |
+| Возможность | Telegram | VK Mini App | MAX | Браузер |
+|---|---|---|---|---|
+| инициализация `ready()` | `ready()` + `expand()` | `VKWebAppInit` + свайп-назад | `ready()` | — |
+| облако `cloud` | `CloudStorage` (таймаут) | `VKWebAppStorage*` (ключи `.`→`_`) | нет → localStorage | нет → localStorage |
+| `backButton` | нативная BackButton | no-op (стрелка в topBar) | нативная BackButton | no-op |
+| `haptic()` | `HapticFeedback` | `VKWebAppTapticImpactOccurred` | `HapticFeedback` | — |
+| `openLink()` | `tg.openLink` | `window.open` | `WebApp.openLink` | `window.open` |
+| `userId()` | `initDataUnsafe.user.id` | `vk_user_id` | `initDataUnsafe.user.id` | — |
+| `startParam()` | `start_param` | `#group-NNNN` во фрагменте | `start_param` | `?group=` в query |
+| `colorScheme()` | media query | `vk_appearance` + `VKWebAppUpdateConfig` | media query | media query |
 
 Ключи VK-storage допускают только `[a-zA-Z0-9_-]` (точки запрещены) — адаптер
 санитизирует их сам. VK-storage доступен только при реальном запуске внутри

@@ -13,6 +13,8 @@ import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.minutes
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.server.bot.MAX_WEBHOOK_PATH
+import su.spyme.madieasy.server.bot.MaxBot
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.kb.KnowledgeService
@@ -132,8 +134,13 @@ fun main() {
         telegramBot
     }
 
+    // Адрес webapp, а не WEBHOOK_BASE_URL: до того хоста из России не достучаться, копии перешлют событие сами.
+    val maxBot = config.maxBotToken?.let { MaxBot(httpClient, it, config.maxApiUrl, registry) }
+    log.info("Бот MAX: ${if (maxBot == null) "выключен (MAX_BOT_TOKEN не задан)" else "включён"}")
+    maxBot?.start(config.webappUrl.trimEnd('/') + MAX_WEBHOOK_PATH, CoroutineScope(Dispatchers.IO + SupervisorJob()))
+
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient, materials, knowledge, rollcalls)
+        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient, materials, knowledge, rollcalls, maxBot)
     }.start(wait = true)
 }
 
@@ -150,6 +157,7 @@ fun Application.module(
     materials: MaterialsService,
     knowledge: KnowledgeService = KnowledgeService(null),
     rollcalls: RollcallStore? = null,
+    maxBot: MaxBot? = null,
 ) {
     configureCommon()
     configureMetrics(registry)
@@ -167,6 +175,6 @@ fun Application.module(
     // а студентов из России вход в Тольятти приводит и на экземпляр с ботом.
     val rooms = RoomIndex(service, config.stateDir?.let { File(it, "rooms.json.gz") })
     rooms.start(this)
-    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient, materials, knowledge, rollcalls)
+    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient, materials, knowledge, rollcalls, maxBot)
     if (notifications != null && bot != null) NotificationService(notifications, service, bot, registry).start(this)
 }
