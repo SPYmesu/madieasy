@@ -26,7 +26,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
-import su.spyme.madieasy.server.service.redactTelegramToken
+import su.spyme.madieasy.server.service.redactSecrets
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -170,7 +170,7 @@ class TelegramBot(
             json.parseToJsonElement(response.bodyAsText()).jsonObject
         }.getOrElse {
             if (it is CancellationException) throw it
-            log.warn("Telegram API sendPhoto упал с исключением: ${redactTelegramToken(it.message.orEmpty())}")
+            log.warn("Telegram API sendPhoto упал с исключением: ${redactSecrets(it.message.orEmpty())}")
             return null
         }
         val result = parsed["result"] as? JsonObject
@@ -218,7 +218,7 @@ class TelegramBot(
             throw e
         } catch (e: Throwable) {
             // Сообщения исключений клиента несут URL запроса, а в нём токен бота.
-            log.warn("Telegram API $method упал с исключением: ${redactTelegramToken(e.message.orEmpty())}")
+            log.warn("Telegram API $method упал с исключением: ${redactSecrets(e.message.orEmpty())}")
             outcome = "exception"
             // Соединения не было – запрос точно не ушёл.
             if (e is java.net.ConnectException || e is java.net.NoRouteToHostException || e is java.net.UnknownHostException) onErrorCode(null)

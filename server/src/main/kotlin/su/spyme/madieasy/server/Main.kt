@@ -134,7 +134,7 @@ fun main() {
         telegramBot
     }
 
-    // Адрес webapp, а не WEBHOOK_BASE_URL: до того хоста из России не достучаться, копии перешлют событие сами.
+    // Вебхук MAX – на адресе webapp, а не на WEBHOOK_BASE_URL.
     val maxBot = config.maxBotToken?.let { MaxBot(httpClient, it, config.maxApiUrl, registry) }
     log.info("Бот MAX: ${if (maxBot == null) "выключен (MAX_BOT_TOKEN не задан)" else "включён"}")
     maxBot?.start(config.webappUrl.trimEnd('/') + MAX_WEBHOOK_PATH, CoroutineScope(Dispatchers.IO + SupervisorJob()))

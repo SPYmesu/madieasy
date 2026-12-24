@@ -81,9 +81,11 @@ class MaxRollcallTest {
     private val admins: MutableSet<Long> = ConcurrentHashMap.newKeySet<Long>().apply { add(ELDER) }
     private val ids = AtomicInteger()
     /** Чем MAX отвечает вместо обычного: «метод путь» → код и сколько раз. */
-    private val failures = ConcurrentHashMap<String, Pair<HttpStatusCode, AtomicInteger>>()
+    private val failures = ConcurrentHashMap<String, Triple<HttpStatusCode, AtomicInteger, String>>()
 
-    private fun fail(call: String, status: HttpStatusCode, times: Int = Int.MAX_VALUE) { failures[call] = status to AtomicInteger(times) }
+    private fun fail(call: String, status: HttpStatusCode, times: Int = Int.MAX_VALUE, body: String = """{"code":"z9","message":"z9"}""") {
+        failures[call] = Triple(status, AtomicInteger(times), body)
+    }
 
     private fun member(id: Long) = """{"user_id":$id,"first_name":"Имя$id","last_name":"Профиль","is_bot":false,"is_owner":false,"is_admin":${id in admins}}"""
 
@@ -91,7 +93,7 @@ class MaxRollcallTest {
         val path = request.url.encodedPath
         val call = "${request.method.value} $path"
         val params = request.url.parameters.names().associateWith { request.url.parameters[it]!! }
-        failures[call]?.takeIf { it.second.getAndDecrement() > 0 }?.let { return@MockEngine respond("""{"code":"z9","message":"z9"}""", it.first) }
+        failures[call]?.takeIf { it.second.getAndDecrement() > 0 }?.let { return@MockEngine respond(it.third, it.first) }
         val json = when {
             path == "/me" -> """{"username":"z9_bot"}"""
             path == "/chats/$CHAT" -> """{"chat_id":$CHAT,"title":"Беседа"}"""
@@ -222,9 +224,20 @@ class MaxRollcallTest {
         assertNull(chat.isAdmin(CHAT, ELDER))
         fail("GET /chats/$CHAT/members", HttpStatusCode.Forbidden)
         assertEquals(false, chat.isAdmin(CHAT, ELDER))
+        // 403 от защиты перед MAX – страница, а не ответ API.
+        fail("GET /chats/$CHAT/members", HttpStatusCode.Forbidden, body = "<html>")
+        assertNull(chat.isAdmin(CHAT, ELDER))
         failures.clear()
         fail("POST /messages", HttpStatusCode.TooManyRequests, times = 1)
         assertTrue(chat.send(CHAT, 0, "текст").messageId != null)
+    }
+
+    @Test
+    fun `название беседы не загрузилось – узнаём его со следующей командой`() = runBlocking {
+        fail("GET /chats/$CHAT", HttpStatusCode.InternalServerError, times = 1)
+        ready()
+        group(ELDER, ".все")
+        assertEquals("Беседа", store.chat(CHAT)!!.title)
     }
 
     @Test

@@ -94,7 +94,7 @@ class BotCommands(internal val service: RollcallService, private val bot: ChatBo
         val saved = service.io { chat(chatId) }
         // Соцсеть не ответила – верим сохранённому списку: команда меняет беседу, но данных не открывает.
         if (!(service.isAdmin(chatId, userId) ?: (saved != null && userId in saved.admins))) return
-        val stale = saved == null || userId !in saved.admins || message.title != null && message.title != saved.title
+        val stale = saved == null || saved.title.isEmpty() || userId !in saved.admins || message.title != null && message.title != saved.title
         val chat = (if (stale) service.refreshChat(chatId, message.title) else saved) ?: saved ?: return
         rememberThread(chatId, thread, message.threadName)
         val messageId = message.messageId

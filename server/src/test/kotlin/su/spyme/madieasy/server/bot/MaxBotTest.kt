@@ -32,6 +32,7 @@ import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.offlineMadi
 import su.spyme.madieasy.server.rollcall.maxMessage
 import su.spyme.madieasy.server.seed
+import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
 import java.util.concurrent.CopyOnWriteArrayList
@@ -96,6 +97,20 @@ class MaxBotTest {
         val message = answer("итс 08.09")
         assertEquals(listOf("1бИТС3 08.09.2026", "1бИТС3у 08.09.2026"), message.choices)
         assertEquals(InlineQuery("1бИТС3", LocalDate(2026, 9, 8)), parseInlineQuery(message.choices.first(), monday))
+    }
+
+    @Test
+    fun `точное имя находится и среди множества похожих, а список МАДИ не загрузился – так и говорим`() {
+        val many = offlineMadi(CacheService(SimpleMeterRegistry()).apply {
+            seed("groups", (1..30).map { Group(it, "1бИТС3к$it") } + Group(99, "1бИТС3"))
+            seed("schedule:99:1бИТС3", schedule)
+            seed("weekType", WeekType.NUMERATOR)
+        })
+        fun ask(text: String, from: MadiService) = runBlocking { coroutineScope { answerMax(text, from, zaoch, this, monday) } }
+        assertEquals("d20260907-group-99", ask("1битс3 07.09", many).startParam)
+        val cut = ask("итс3", many)
+        assertTrue(cut.choices.size == 20 && "не все" in cut.html, cut.html)
+        assertTrue("не загружается" in ask("1битс3", offlineMadi(CacheService(SimpleMeterRegistry()))).html)
     }
 
     @Test

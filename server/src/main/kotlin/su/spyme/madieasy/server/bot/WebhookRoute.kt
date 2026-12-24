@@ -74,6 +74,7 @@ private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.mad
 // Лендинг лежит в webapp/promo и отдаётся той же статикой, что и приложение.
 private const val LANDING_URL = "https://madieasy.ru/promo/"
 
+/** На очную группу делаем до 2 карточек (сегодня + завтра); лимит Telegram – 50 результатов. */
 private const val MAX_INLINE_GROUPS = 8
 
 // Те же типы, что бот запрашивает в allowed_updates при setWebhook.
@@ -232,7 +233,8 @@ private suspend fun handleInlineQuery(
     // «1бИТСн3 24.10» — расписание на дату, просто «1бИТСн3» — на сегодня и завтра.
     val (name, date) = parseInlineQuery(q, today)
 
-    val (matches, extramural) = findGroups(name, service, zaoch)
+    val groups = runCatching { service.getGroups() }.getOrDefault(emptyList())
+    val (matches, extramural) = findGroups(name, groups, zaoch, MAX_INLINE_GROUPS)
 
     if (matches.isEmpty() && extramural.isEmpty()) {
         registry.counter("bot_inline_query_results_total", "outcome", "no_match").increment()
@@ -266,21 +268,19 @@ private suspend fun handleInlineQuery(
     bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
 }
 
-/** Очные и заочные группы, в имени которых есть [name]; вместе не больше [MAX_INLINE_GROUPS]. */
-internal suspend fun findGroups(
+/** Очные ([groups]) и заочные группы, в имени которых есть [name]; вместе не больше [limit]. */
+internal fun findGroups(
     name: String,
-    service: MadiService,
+    groups: List<Group>,
     zaoch: () -> ZaochPages,
+    limit: Int,
 ): Pair<List<Group>, List<Map.Entry<String, List<ZaochLesson>>>> {
     if (name.isBlank()) return emptyList<Group>() to emptyList()
-    // На очную группу делаем до 2 карточек (сегодня + завтра); лимит Telegram — 50 результатов.
-    val matches = runCatching { service.getGroups() }.getOrDefault(emptyList())
-        .filter { it.name.contains(name, ignoreCase = true) }
-        .take(MAX_INLINE_GROUPS)
+    val matches = groups.filter { it.name.contains(name, ignoreCase = true) }.take(limit)
     // Заочных групп у МАДИ в списке нет — они из статики скрапера, как на страницах /groups.
     val extramural = runCatching { zaoch().groups }.getOrDefault(emptyMap())
         .filterKeys { it.contains(name, ignoreCase = true) }
-        .toSortedMap().entries.take(MAX_INLINE_GROUPS - matches.size)
+        .toSortedMap().entries.take(limit - matches.size)
     return matches to extramural
 }
 

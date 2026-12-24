@@ -49,6 +49,8 @@ private const val HOW_TO_SEARCH = "Напиши группу, например <
 private val GREETING = MaxMessage(
     "Привет! Я бот <b>MadiEasy</b> с расписанием МАДИ. Всё расписание, экзамены и навигатор – по кнопке ниже.\n\n$HOW_TO_SEARCH",
 )
+private val UNAVAILABLE = MaxMessage("Список групп сейчас не загружается, попробуй позже.")
+private const val MAX_CHOICES = 20
 private val NOT_FOUND = MaxMessage("Не нашёл такую группу.\n\n$HOW_TO_SEARCH")
 
 /**
@@ -116,7 +118,8 @@ internal suspend fun answerMax(
     today: LocalDate = Clock.System.now().toLocalDateTime(MOSCOW_TZ).date,
 ): MaxMessage {
     val (name, date) = parseInlineQuery(text, today)
-    val (matches, extramural) = findGroups(name, service, zaoch)
+    val groups = runCatching { service.getGroups() }.getOrNull()
+    val (matches, extramural) = findGroups(name, groups.orEmpty(), zaoch, Int.MAX_VALUE)
     // «1бИТС3» целиком подходит и под «1бИТС3у»: точное имя важнее.
     val group = matches.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: matches.singleOrNull()?.takeIf { extramural.isEmpty() }
     if (group != null) return fullTimeAnswer(group, date, today, service, background)
@@ -127,9 +130,10 @@ internal suspend fun answerMax(
         return MaxMessage(maxHtml(formatZaochMessage(zaochName, shown, lessons)), datedStartParam(shown, zaochStartParam(zaochName)))
     }
     val names = matches.map { it.name } + extramural.map { it.key }
-    if (names.isEmpty()) return NOT_FOUND
+    if (names.isEmpty()) return if (groups == null) UNAVAILABLE else NOT_FOUND
     val suffix = date?.let { " %02d.%02d.%d".format(it.dayOfMonth, it.monthNumber, it.year) }.orEmpty()
-    return MaxMessage("Подходит несколько групп, выбери свою:", choices = names.map { it + suffix })
+    val more = if (names.size > MAX_CHOICES) " Показаны не все: если твоей нет, напиши название полнее." else ""
+    return MaxMessage("Подходит несколько групп, выбери свою.$more", choices = names.take(MAX_CHOICES).map { it + suffix })
 }
 
 private suspend fun fullTimeAnswer(

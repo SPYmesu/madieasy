@@ -27,13 +27,14 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.server.bot.TelegramBot.SendResult
+import su.spyme.madieasy.server.service.redactSecrets
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.UnknownHostException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** Обёртка над Bot API мессенджера MAX: только нужные методы. Обработка событий — в [maxRoutes]. */
+/** Обёртка над Bot API мессенджера MAX: только нужные методы. Обработка событий – в [maxRoutes]. */
 class MaxBot(
     private val client: HttpClient,
     private val token: String,
@@ -50,7 +51,7 @@ class MaxBot(
     @Volatile var username: String? = null
         private set
 
-    /** Подписывает вебхук в фоне; MAX недоступен — повторяет час, как у Telegram. */
+    /** Подписывает вебхук в фоне; MAX недоступен – повторяет час, как у Telegram. */
     fun start(webhookUrl: String, scope: CoroutineScope) = scope.launch {
         repeat(60) {
             val ok = resolveUsername() != null && subscribe(webhookUrl)
@@ -139,21 +140,23 @@ class MaxBot(
                 if ((result["success"] as? JsonPrimitive)?.booleanOrNull != false) return CallResult(SendResult.OK, result) to status
             }
             outcome = "api_error"
+            // Отвечает не MAX, а шлюз перед ним: его код – не отказ получателя.
+            val fromMax = runCatching { json.parseToJsonElement(text) is JsonObject }.getOrDefault(false)
             log.warn("MAX API $path: HTTP ${status.value} ${text.take(300)}")
             return CallResult(when {
                 status.isSuccess() -> SendResult.REJECTED
-                status == HttpStatusCode.Forbidden -> SendResult.FORBIDDEN
-                // 401 – не принят токен самого бота, получатель ни при чём.
-                status.value in 400..499 && status != HttpStatusCode.Unauthorized && status != HttpStatusCode.TooManyRequests -> SendResult.REJECTED
                 // Ответа ждал шлюз, а не мы: сообщение могло и дойти.
                 status == HttpStatusCode.GatewayTimeout -> SendResult.UNCLEAR
+                !fromMax || status in RETRYABLE -> SendResult.FAILED
+                status == HttpStatusCode.Forbidden -> SendResult.FORBIDDEN
+                status.value in 400..499 -> SendResult.REJECTED
                 else -> SendResult.FAILED
             }, null) to status
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             outcome = "exception"
-            log.warn("MAX API $path упал с исключением: ${e.message}")
+            log.warn("MAX API $path упал с исключением: ${redactSecrets(e.message.orEmpty())}")
             // Соединения не было – запрос точно не ушёл; иначе сообщение могло и дойти.
             val unsent = e is ConnectException || e is NoRouteToHostException || e is UnknownHostException
             return CallResult(if (unsent) SendResult.FAILED else SendResult.UNCLEAR, null) to null
@@ -165,11 +168,13 @@ class MaxBot(
 
     private companion object {
         val CHAT_ID = Regex("-?\\d+")
+        // 401 – не принят токен самого бота, получатель ни при чём.
+        val RETRYABLE = setOf(HttpStatusCode.Unauthorized, HttpStatusCode.RequestTimeout, HttpStatusCode.TooManyRequests)
     }
 }
 
 /**
- * Ответ бота MAX. [choices] — кнопки с готовым текстом запроса, [startParam] —
- * что откроет мини-приложение (`group-1234`), `null` — главный экран.
+ * Ответ бота MAX. [choices] – кнопки с готовым текстом запроса, [startParam] –
+ * что откроет мини-приложение (`group-1234`), `null` – главный экран.
  */
 data class MaxMessage(val html: String, val startParam: String? = null, val choices: List<String> = emptyList())
