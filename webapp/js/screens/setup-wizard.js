@@ -7,8 +7,10 @@ import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '.
 import { isTabRoot } from '../tab-bar.js';
 import { ApiError, errorText } from '../api.js';
 import { t } from '../i18n.js';
-import { back, navigate } from '../router.js';
-import { store } from '../cache.js';
+import { back, navigate, currentVisit } from '../router.js';
+import { appState } from '../main.js';
+import { store, CACHE_KEYS } from '../cache.js';
+import { syncNotifications } from '../notifications.js';
 import { icons } from '../icons.js';
 import { LEVEL_ID, FORM_ID } from '../year-transition.js';
 
@@ -29,7 +31,7 @@ const STUDY_FORMS = [
  * и «Изменить» в верхней панели.
  *
  * @param {object} o
- * @param {string} o.cacheKey     ключ кэша `{ selection, [field], cachedAt }`
+ * @param {string} o.cacheKey     ключ кэша `{ selection, [field], group, cachedAt }`
  * @param {string} o.field        поле с данными в кэше
  * @param {string} o.setupHref    роут мастера
  * @param {Function} o.fetch      запрос данных по выборке
@@ -68,8 +70,15 @@ export async function renderSelectionScreen({ cacheKey, field, setupHref, fetch,
         refreshBtn.disabled = true;
         try {
             const data = await fetch(cached.selection);
-            cached = { ...cached, [field]: data, cachedAt: Date.now() };
-            await store.setJson(cacheKey, cached);
+            const now = await store.getJson(cacheKey, null);
+            // Пока грузилось, мастер или автонастройка могли записать другую выборку – прежней её не затираем.
+            // Та же выборка бывает и у новой группы, поэтому остальное берём из записанного.
+            if (now && JSON.stringify(now.selection) !== JSON.stringify(cached.selection)) cached = now;
+            else {
+                cached = { ...(now || cached), [field]: data, cachedAt: Date.now() };
+                // Записи нет: её удалили или она не прочиталась. Показываем свежее, но не пишем.
+                if (now) await store.setJson(cacheKey, cached);
+            }
         } catch { /* не вышло — оставляем прежние данные */ }
         refreshing = false;
         refreshBtn.disabled = false;
@@ -84,6 +93,9 @@ export async function renderSelectionScreen({ cacheKey, field, setupHref, fetch,
         children: [body],
     });
 }
+
+/** Номер последнего «Применить» по ключу кэша: ответ более раннего новый выбор не затирает. */
+const applySeq = new Map();
 
 /**
  * Мастер выборки. Курс у графика — номер, у плана — пара «курс/семестр»,
@@ -104,6 +116,7 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
         applying: false,
     };
     const body = el('div');
+    const visit = currentVisit();
 
     const canApply = () => wiz.levelId != null && wiz.yearId != null && wiz.formId != null &&
                            wiz.specialtyId != null && wiz.course != null;
@@ -133,6 +146,8 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
     async function apply() {
         if (!canApply()) return;
         wiz.applying = true; wiz.error = null; render();
+        const seq = (applySeq.get(cacheKey) || 0) + 1;
+        applySeq.set(cacheKey, seq);
         try {
             const sel = selection({
                 levelId: wiz.levelId,
@@ -140,9 +155,16 @@ export async function renderSetupWizard({ cacheKey, field, fetch, title, loadLev
                 formId: wiz.formId,
                 specialtyId: wiz.specialtyId,
             }, wiz.course);
+            const groupName = () => appState.selectedGroup.get()?.name;
+            const group = groupName();
             const data = await fetch(sel);
-            await store.setJson(cacheKey, { selection: sel, [field]: data, cachedAt: Date.now() });
-            back();
+            // Пока грузилось, группу сменили: график прежней лёг бы под именем новой.
+            if (groupName() !== group || applySeq.get(cacheKey) !== seq) return;
+            const saved = await store.setJson(cacheKey, { selection: sel, [field]: data, group, cachedAt: Date.now() });
+            if (!saved) throw new Error(t('loadingError'));
+            if (cacheKey === CACHE_KEYS.calendar) syncNotifications();
+            // Из мастера уже ушли – «назад» снял бы другой экран, в том числе заново открытый мастер.
+            if (currentVisit() === visit) back();
         } catch (e) {
             wiz.error = (e instanceof ApiError && e.status === 404)
                 ? t('noDataForSelection')

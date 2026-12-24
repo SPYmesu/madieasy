@@ -24,7 +24,8 @@ export async function markSeenYear(year) {
  *               | { kind: 'Graduation', currentGroup, year }}
  */
 export function detectYearTransition({ today, currentGroup, calendar, allGroups, lastSeenYear }) {
-    if (!currentGroup || !calendar) return null;
+    // Без списка групп следующий курс не найти, а выпускной поздравлять рано.
+    if (!currentGroup || !calendar || !allGroups?.length) return null;
     const year = calendar.meta?.year || '';
     if (year && year === lastSeenYear) return null;
 
@@ -41,7 +42,7 @@ export function detectYearTransition({ today, currentGroup, calendar, allGroups,
     const info = parseGroupName(currentGroup.name);
     if (!info) return null;
     const nextName = currentGroup.name.replace(new RegExp(`^${info.course}`), String(info.course + 1));
-    const nextGroup = (allGroups || []).find(g => g.name === nextName);
+    const nextGroup = allGroups.find(g => g.name === nextName);
 
     if (nextGroup) return { kind: 'NextCourse', currentGroup, nextGroup, year };
     return { kind: 'Graduation', currentGroup, year };

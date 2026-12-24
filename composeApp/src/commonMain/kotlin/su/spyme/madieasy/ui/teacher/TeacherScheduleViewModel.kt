@@ -69,15 +69,27 @@ class TeacherScheduleViewModel(
 
     fun toggleExams() {
         _showExams.value = !_showExams.value
-        if (_showExams.value && _examState.value == null && hasFullTime) loadExams()
+        if (!_showExams.value || !hasFullTime) return
+        // Не ответили в прошлый раз – спрашиваем снова, хотя сами экзамены уже есть.
+        if (_examState.value == null || _retakes.value == null) loadRetakes()
+        if (_examState.value == null) loadExams()
     }
 
     /** Будущие пересдачи преподавателя из графиков МАДИ — с нашего сервера. */
-    private val _retakes = MutableStateFlow<List<Retake>>(emptyList())
-    val retakes: StateFlow<List<Retake>> = _retakes
+    private val _retakes = MutableStateFlow<List<Retake>?>(emptyList())
+    val retakes: StateFlow<List<Retake>?> = _retakes
+
+    // Последний удачный ответ: сбой обновления не прячет показанное.
+    private var loadedRetakes: List<Retake>? = null
+
+    private fun loadRetakes() {
+        viewModelScope.launch {
+            AppDependencies.retakes(teacher = fullTimeName)?.let { loadedRetakes = it }
+            _retakes.value = loadedRetakes
+        }
+    }
 
     private fun loadExams() {
-        viewModelScope.launch { _retakes.value = AppDependencies.retakes(teacher = fullTimeName) }
         viewModelScope.launch {
             try {
                 _examState.value = repository.getExamSchedule(fullTimeId, fullTimeName)

@@ -83,6 +83,14 @@ class ScheduleMessageTest {
     }
 
     @Test
+    fun `не загрузившееся расписание не выдаётся за «Нет занятий»`() {
+        val html = formatScheduleMessage(group, LocalDate(2026, 9, 7), WeekType.NUMERATOR, null)
+
+        assertTrue("не загрузилось" in html, html)
+        assertTrue("Нет занятий" !in html, html)
+    }
+
+    @Test
     fun `в воскресенье пар нет`() {
         val html = formatScheduleMessage(group, LocalDate(2026, 9, 6), WeekType.NUMERATOR, schedule)
 

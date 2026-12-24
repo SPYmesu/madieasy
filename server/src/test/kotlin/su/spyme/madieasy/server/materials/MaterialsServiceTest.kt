@@ -5,6 +5,7 @@ import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -67,6 +68,37 @@ class MaterialsServiceTest {
         assertEquals(byGroup, service.retakes(null, "Виноградов Б. А.", today))
         assertTrue(service.retakes("1бСТРн1", null, today).isEmpty(), "прошедшая пересдача не показывается")
         assertTrue(service.retakes(null, null, today).isEmpty())
+    }
+
+    @Test
+    fun `список кафедры без запроса не обрезается`() {
+        val docs = (1..300).joinToString(",", "[", "]") {
+            """{"id":"d$it","title":"Документ $it","kafedra":"Физика","section":"","ext":"pdf","size":1,"source":"https://madi.ru/$it.pdf"}"""
+        }
+        val big = createTempDirectory("materials-big").toFile().apply { resolve("index.json").writeText(docs) }
+        assertEquals(300, MaterialsService(big).search("", "Физика").size)
+    }
+
+    @Test
+    fun `пересдачи перечитываются при смене файла, битый файл – ошибка, нет файла – пусто`() {
+        val today = LocalDate(2026, 10, 24)
+        val d = createTempDirectory("materials-retakes").toFile().apply { resolve("index.json").writeText("[]") }
+        val file = d.resolve("retakes.json")
+        val s = MaterialsService(d)
+        assertTrue(s.retakes("3бдвс1", null, today).isEmpty(), "файла нет – данных нет")
+
+        file.writeText("[]")
+        file.setLastModified(1_000_000)
+        assertTrue(s.retakes("3бдвс1", null, today).isEmpty(), "пустой валидный файл")
+
+        file.writeText("не json")
+        file.setLastModified(2_000_000)
+        assertFailsWith<RetakesUnavailableException> { s.retakes("3бдвс1", null, today) }
+        assertFailsWith<RetakesUnavailableException> { s.retakes("3бдвс1", null, today) }
+
+        file.writeText(dir.resolve("retakes.json").readText())
+        file.setLastModified(3_000_000)
+        assertEquals(1, s.retakes("3бдвс1", null, today).size)
     }
 
     @Test

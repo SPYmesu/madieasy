@@ -22,7 +22,8 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       new: ${{ steps.v.outputs.new }}
-      build: ${{ steps.v.outputs.build }}
+      android: ${{ steps.v.outputs.android }}
+      ios: ${{ steps.v.outputs.ios }}
     steps:
       - uses: actions/checkout@v7
       - id: v
@@ -34,26 +35,28 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           if assets=$(gh release view "v$ver" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null); then
               echo "new=false" >> "$GITHUB_OUTPUT"
-              if [ "$(grep -cxE "madieasy-$ver\.(apk|ipa)" <<<"$assets")" = 2 ]; then
-                  echo "Релиз v$ver уже есть, пропускаю"
-                  echo "build=false" >> "$GITHUB_OUTPUT"
-              else
-                  echo "В релизе v$ver нет APK или ipa – собираю их из $GITHUB_SHA"
-                  echo "build=true" >> "$GITHUB_OUTPUT"
-              fi
           else
+              assets=
               echo "new=true" >> "$GITHUB_OUTPUT"
-              echo "build=true" >> "$GITHUB_OUTPUT"
           fi
+          # Уже опубликованный файл не пересобираем: его могли скачать.
+          for pair in android:apk ios:ipa; do
+              if grep -qxF "madieasy-$ver.${pair#*:}" <<<"$assets"; then
+                  echo "${pair%:*}=false" >> "$GITHUB_OUTPUT"
+              else
+                  echo "В релизе v$ver нет ${pair#*:} – собираю из $GITHUB_SHA"
+                  echo "${pair%:*}=true" >> "$GITHUB_OUTPUT"
+              fi
+          done
 
   test:
     needs: check
-    if: needs.check.outputs.build == 'true'
+    if: needs.check.outputs.android == 'true' || needs.check.outputs.ios == 'true'
     uses: ./.github/workflows/build.yml
 
   android:
     needs: [check, test]
-    if: needs.check.outputs.build == 'true'
+    if: needs.check.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -84,7 +87,7 @@ jobs:
 
   ios:
     needs: [check, test]
-    if: needs.check.outputs.build == 'true'
+    if: needs.check.outputs.ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -180,25 +183,29 @@ jobs:
                   -f event_type=app-release -f "client_payload[tag]=v${{ needs.check.outputs.version }}"
           fi
 
-  # APK и ipa докладываются в уже вышедший релиз. Если сборка упала: сбой
-  # раннера чинит «Re-run failed jobs», ошибку в коде – push исправления с той
-  # же версией (check увидит релиз без APK или ipa и соберёт только их).
+  # APK и ipa докладываются в уже вышедший релиз независимо: упала одна
+  # платформа – вторая всё равно попадает в релиз. Если сборка упала: сбой
+  # раннера чинит «Re-run failed jobs», ошибку в самой сборке – push исправления
+  # с той же версией (check увидит релиз без APK или ipa и соберёт только их).
+  # Менялся код приложения – поднять версию, иначе APK и ipa разойдутся.
   # publish пропущен, когда релиз уже был (new=false).
   binaries:
     needs: [check, publish, android, ios]
     if: >
-      always() && needs.android.result == 'success' && needs.ios.result == 'success' &&
+      always() && (needs.android.result == 'success' || needs.ios.result == 'success') &&
       (needs.publish.result == 'success' || needs.check.outputs.new == 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - if: needs.android.result == 'success'
+        uses: actions/download-artifact@v4
         with:
           name: android
           path: assets
-      - uses: actions/download-artifact@v4
+      - if: needs.ios.result == 'success'
+        uses: actions/download-artifact@v4
         with:
           name: ios
           path: assets
@@ -208,14 +215,22 @@ jobs:
         run: |
           ver="${{ needs.check.outputs.version }}"
           ls -l assets
-          gh release upload "v$ver" --repo "$GITHUB_REPOSITORY" --clobber \
-              "assets/madieasy-$ver.apk" "assets/madieasy-$ver.ipa"
+          gh release upload "v$ver" --repo "$GITHUB_REPOSITORY" --clobber assets/madieasy-"$ver".*
+      # Потребитель требует в релизе оба файла: уведомление только когда они на месте.
+      # Если вторая платформа догонит позже (повторный запуск), задание отработает снова.
       - name: Уведомление
         env:
+          GH_TOKEN: ${{ github.token }}
           HOOK_TOKEN: ${{ secrets.DEPLOY_HOOK_TOKEN }}
           HOOK_REPO: ${{ secrets.DEPLOY_HOOK_REPO }}
         run: |
+          ver="${{ needs.check.outputs.version }}"
+          assets=$(gh release view "v$ver" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          if [ "$(grep -cxE "madieasy-$ver\.(apk|ipa)" <<<"$assets")" != 2 ]; then
+              echo "В релизе v$ver пока не оба файла – уведомление отложено"
+              exit 0
+          fi
           if [ -n "$HOOK_TOKEN" ] && [ -n "$HOOK_REPO" ]; then
               GH_TOKEN="$HOOK_TOKEN" gh api "repos/$HOOK_REPO/dispatches" \
-                  -f event_type=app-binaries -f "client_payload[tag]=v${{ needs.check.outputs.version }}"
+                  -f event_type=app-binaries -f "client_payload[tag]=v$ver"
           fi

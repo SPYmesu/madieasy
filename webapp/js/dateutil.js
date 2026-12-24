@@ -23,10 +23,10 @@ try {
  * дата и время. Сравнивать её можно с такими же «наивными» датами (полночь
  * todayLocal, `exam.dateTime` без пояса), но не с моментами вроде Date.now().
  */
-export function madiNow() {
-    if (!moscowParts) return new Date();
+export function madiNow(moment = new Date()) {
+    if (!moscowParts) return new Date(moment);
     const p = {};
-    for (const { type, value } of moscowParts.formatToParts(new Date())) p[type] = +value;
+    for (const { type, value } of moscowParts.formatToParts(moment)) p[type] = +value;
     return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
 }
 
@@ -163,6 +163,11 @@ export function dayIndexOfName(name) {
     return RU_DAY_NAMES_LC.findIndex(n => lower.includes(n));
 }
 
+/** Тип недели на [today] по кэшу расписания: тип в нём относится к неделе записи, а не к сегодняшней. */
+export function cachedWeekType(cached, today) {
+    return weekTypeForDate(madiNow(new Date(cached.cachedAt || Date.now())), today, cached.weekType || 'UNKNOWN', cached.weekCalendar);
+}
+
 /**
  * Тип текущей недели для экранов без своей загрузки (сравнение, преподаватель):
  * из кэша экрана расписания, сдвинутый от дня записи к сегодняшнему. Кэша нет
@@ -171,9 +176,7 @@ export function dayIndexOfName(name) {
 export async function currentWeekType() {
     const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
     const today = madiNow();
-    const wt = cached
-        ? weekTypeForDate(new Date(cached.cachedAt || Date.now()), today, cached.weekType || 'UNKNOWN', cached.weekCalendar)
-        : 'UNKNOWN';
+    const wt = cached ? cachedWeekType(cached, today) : 'UNKNOWN';
     return wt === 'UNKNOWN' ? fallbackWeekType(today) : wt;
 }
 
@@ -243,11 +246,22 @@ export function isoDate(date) {
  */
 export function exportEnd(today, calendar) {
     const iso = isoDate(today);
+    const halfYear = today.getMonth() + 1 >= 7 ? new Date(today.getFullYear(), 11, 31) : new Date(today.getFullYear(), 5, 30);
     const theory = (calendar?.semesters || []).flatMap(s => s.activities || [])
         .filter(a => a.type === 'THEORY' && a.end && a.end >= iso)
         .sort((a, b) => a.start.localeCompare(b.start))[0];
+    // Сегодня идёт семестр без интервалов: теория следующего семестра не продлевает
+    // выгрузку, она кончается за день до его начала, но не позже полугодия: в январе сессия.
+    if (calendar && inSemesterWithoutRanges(iso, calendar)) {
+        const nextStart = semesterStarts(calendar).find(s => s > iso);
+        if (nextStart && (!theory || theory.start >= nextStart)) {
+            const d = dateFromIso(nextStart);
+            d.setDate(d.getDate() - 1);
+            return d < halfYear ? d : halfYear;
+        }
+    }
     if (theory) return dateFromIso(theory.end);
-    return today.getMonth() + 1 >= 7 ? new Date(today.getFullYear(), 11, 31) : new Date(today.getFullYear(), 5, 30);
+    return halfYear;
 }
 
 export function shouldShowLesson(lesson, weekType) {

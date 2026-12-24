@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.model.Retake
 import java.io.File
+import kotlin.concurrent.Volatile
 
 /** Документ каталога, как его пишет `tools/madi-materials/build.py`. */
 @Serializable
@@ -39,6 +40,9 @@ data class MaterialHit(
 @Serializable
 data class KafedraCount(val kafedra: String, val count: Int)
 
+/** `retakes.json` есть, но не читается или не разбирается. */
+class RetakesUnavailableException : RuntimeException("retakes.json не читается")
+
 /**
  * «Материалы МАДИ»: методички, лабораторные, вопросы к сессии, графики
  * пересдач — копия с сайта университета, собранная `tools/madi-materials`.
@@ -53,10 +57,15 @@ class MaterialsService(private val dir: File?) {
 
     private val entries: List<Entry>
     private val subjects: Map<String, List<String>>
-    private val retakes: List<Retake>
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** Разобранные пересдачи для файла с временем изменения [mtime]; [list] = null – файл не разобрался. */
+    private class RetakesState(val mtime: Long, val list: List<Retake>?)
+
+    @Volatile
+    private var retakesState: RetakesState? = null
 
     init {
-        val json = Json { ignoreUnknownKeys = true }
         fun <T> read(name: String, parse: (String) -> T, empty: T): T =
             dir?.let { File(it, name) }?.takeIf { it.isFile }
                 ?.let { f -> runCatching { parse(f.readText()) }.onFailure { log.warn("Материалы: не прочитал $f: ${it.message}") }.getOrNull() }
@@ -65,8 +74,26 @@ class MaterialsService(private val dir: File?) {
             Entry(it.copy(text = ""), norm(it.title), norm("${it.kafedra} ${it.section}"), norm(it.text))
         }
         subjects = read("subjects.json", { json.decodeFromString<Map<String, List<String>>>(it) }, emptyMap())
-        retakes = read("retakes.json", { json.decodeFromString<List<Retake>>(it) }, emptyList())
-        if (dir != null) log.info("Материалы: ${entries.size} документов, ${retakes.size} строк пересдач из $dir")
+        if (dir != null) log.info("Материалы: ${entries.size} документов, ${runCatching { loadRetakes().size }.getOrDefault(0)} строк пересдач из $dir")
+    }
+
+    /**
+     * Файл перечитывается только при смене mtime: битый не разбирается и не логируется на каждый запрос.
+     * Нет файла – пустой список (данных пока нет); файл есть, но не читается – [RetakesUnavailableException].
+     */
+    private fun loadRetakes(): List<Retake> {
+        val f = dir?.let { File(it, "retakes.json") }?.takeIf { it.isFile } ?: return emptyList()
+        val mtime = f.lastModified()
+        retakesState?.takeIf { it.mtime == mtime }?.let { return it.list ?: throw RetakesUnavailableException() }
+        // Ошибка чтения (права, файл в записи) не запоминается: mtime при её исправлении может не смениться.
+        val text = runCatching { f.readText() }.getOrElse {
+            log.warn("Материалы: не прочитал $f: ${it.message}")
+            throw RetakesUnavailableException()
+        }
+        val list = runCatching { json.decodeFromString<List<Retake>>(text) }
+            .onFailure { log.warn("Материалы: не разобрал $f: ${it.message}") }.getOrNull()
+        retakesState = RetakesState(mtime, list)
+        return list ?: throw RetakesUnavailableException()
     }
 
     /** Есть ли свой каталог; без него запросы уходят на другой экземпляр. */
@@ -85,7 +112,9 @@ class MaterialsService(private val dir: File?) {
         if (words.isEmpty()) {
             return if (kafedra.isNullOrBlank()) emptyList()
             // Сначала свежие: вопросы и графики прошлых лет студенту нужны реже.
-            else pool.sortedWith(compareByDescending<Entry> { it.doc.date.orEmpty() }.thenBy { it.doc.title }).take(limit * 4).map { it.hit() }
+            // ponytail: потолок с запасом на самую большую кафедру; станет мал – постраничная выдача.
+            else pool.sortedWith(compareByDescending<Entry> { it.doc.date.orEmpty() }.thenBy { it.doc.title })
+                .take(KAFEDRA_LIMIT).map { it.hit() }
         }
         return pool.mapNotNull { e ->
             var score = 0
@@ -126,7 +155,7 @@ class MaterialsService(private val dir: File?) {
         val g = group?.let(::key)?.takeIf { it.isNotEmpty() }
         val t = teacher?.let(::key)?.takeIf { it.isNotEmpty() }
         if (g == null && t == null) return emptyList()
-        return retakes.asSequence()
+        return loadRetakes().asSequence()
             .filter { r -> (g == null || r.groups.any { key(it) == g }) && (t == null || key(r.teacher) == t) }
             .mapNotNull { r -> r.dates.filter { it >= from }.takeIf { it.isNotEmpty() }?.let { r.copy(dates = it) } }
             // Одна пересдача бывает и в графике кафедры, и в сводном графике факультета.
@@ -138,6 +167,9 @@ class MaterialsService(private val dir: File?) {
     private fun Entry.hit() = MaterialHit(doc.id, doc.title, doc.kafedra, doc.section, doc.ext, doc.size, doc.date, doc.source)
 
     internal companion object {
+        /** Документов кафедры без поискового запроса: прежние 240 резали большие кафедры. */
+        const val KAFEDRA_LIMIT = 2000
+
         /** Нижний регистр, «ё» как «е», всё кроме букв и цифр — пробел. */
         fun norm(s: String): String =
             s.lowercase().replace('ё', 'е').replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()

@@ -5,12 +5,13 @@
  */
 import { applyTheme, loadTheme, paletteFromParam } from './theme.js';
 import { initI18n, loadBundle, setLanguage } from './i18n.js';
-import { store } from './cache.js';
 import { atom } from './state.js';
+import { bootSettings } from './boot-settings.js';
+import { rememberSubject } from './notes-pins.js';
 import { initRouter, navigate, onBeforeRoute, parseHash, registerScreen } from './router.js';
 import { initAnalytics } from './analytics.js';
 import { api } from './api.js';
-import { loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
+import { groupFromLink, linkMissed, loadAllTeachers, teacherHashFromQuery, teacherHref } from './subject.js';
 import { parseShareLink, findLinkedTeacher } from './share-link.js';
 import {
     platformName, isVkMobile, isAppWebView, ready, startParam, colorScheme, onColorSchemeChange, setVerticalSwipes,
@@ -61,64 +62,15 @@ export const appState = {
     // первом показе открывается на ней, а не на сегодня. Одноразовая —
     // экран расписания её забирает и сбрасывает. Не сохраняется.
     openDate:        atom(null),
+    // Чужая группа из ссылки бота, открытая на время: `{ kind: 'group', id, name, view: true }`.
+    // Расписание показывает её вместо выбранного субъекта, но свой выбор, кэш и записи своей
+    // группы не трогает: заметки, события и пины к чужой паре ложатся под имя чужой группы и
+    // видны снова, когда её откроют. Заочная группа из ссылки – `{ kind: 'extramural', name, view: true }`.
+    // Сбрасывается при уходе с расписания. Не сохраняется.
+    viewSubject:     atom(null),
+    // Справочник групп, по которому открытое расписание исправляет группу из ссылки. Не сохраняется.
+    linkGroups:      atom(null),
 };
-
-const STORE_KEYS = {
-    settings: 'app.settings',
-    customColors: 'app.customColors',
-    selectedSubject: 'app.selectedSubject',
-    selectedGroup: 'app.selectedGroup',
-};
-
-/** Субъект → очная группа {id,name} либо null (для производного атома). */
-function deriveGroup(subject) {
-    return subject && subject.kind === 'group' && Number.isFinite(subject.id)
-        ? { id: subject.id, name: subject.name } : null;
-}
-
-async function bootSettings() {
-    const s = await store.getJson(STORE_KEYS.settings, null);
-    if (s) appState.settings.set(s);
-
-    const cc = await store.getJson(STORE_KEYS.customColors, null);
-    if (cc) appState.customColors.set(cc);
-
-    // Субъект. Если его ещё нет — миграция со старой модели
-    // (selectedGroup + educationForm/zaochSelection).
-    let subject = await store.getJson(STORE_KEYS.selectedSubject, null);
-    if (!subject) {
-        const ef = await store.getJson('app.educationForm', null);
-        const zs = await store.getJson('app.zaochSelection', null);
-        const oldGroup = await store.getJson(STORE_KEYS.selectedGroup, null);
-        if (ef === 'extramural' && zs?.group) {
-            subject = { kind: 'extramural', name: zs.group };
-        } else if (oldGroup && Number.isFinite(oldGroup.id)) {
-            subject = { kind: 'group', id: oldGroup.id, name: oldGroup.name };
-        }
-        if (subject) await store.setJson(STORE_KEYS.selectedSubject, subject);
-    }
-    if (subject) appState.selectedSubject.set(subject);
-    appState.selectedGroup.set(deriveGroup(subject));
-
-    // Сохраняем в store на каждое изменение.
-    appState.settings.subscribe(v => store.setJson(STORE_KEYS.settings, v));
-    appState.customColors.subscribe(v => {
-        if (v) store.setJson(STORE_KEYS.customColors, v);
-        else   store.remove(STORE_KEYS.customColors);
-    });
-    appState.selectedSubject.subscribe(v => {
-        if (v) store.setJson(STORE_KEYS.selectedSubject, v);
-        else   store.remove(STORE_KEYS.selectedSubject);
-        // Держим производный атom в синхроне.
-        appState.selectedGroup.set(deriveGroup(v));
-    });
-    // Производную группу тоже персистим — на неё смотрит analytics
-    // (app_started читает app.selectedGroup для панели «Топ групп»).
-    appState.selectedGroup.subscribe(v => {
-        if (v) store.setJson(STORE_KEYS.selectedGroup, v);
-        else   store.remove(STORE_KEYS.selectedGroup);
-    });
-}
 
 // Палитра приложения, когда webapp открыт в его WebView (`palette=`): экран
 // навигатора красится так же, как остальные экраны приложения.
@@ -239,7 +191,7 @@ async function main() {
     if (isVkMobile) document.body.classList.add('vk-mobile');
 
     dbg.step(`${envInfo} — bootSettings…`);
-    await withTimeout('bootSettings', 8000, bootSettings());
+    await withTimeout('bootSettings', 8000, bootSettings(appState));
     // Язык приложения, открывшего нас в своём WebView.
     const appLanguage = isAppWebView && launchParams.get('lang');
     if (appLanguage) appState.settings.update(s => ({ ...s, language: appLanguage }));
@@ -303,10 +255,16 @@ async function main() {
     const groupId = parseInt(urlParams.get('group'), 10);
     const groupName = urlParams.get('name');
     const groupFromUrl = Number.isFinite(groupId) && !!groupName;
-    if (groupFromUrl) {
-        // URLSearchParams уже раскодировал: второй decodeURIComponent падал на `%` в имени.
-        appState.selectedSubject.set({ kind: 'group', id: groupId, name: groupName });
-    }
+    // Имя из ссылки не проверено: выдуманным подменяли группу. До ответа справочника – `#<id>`.
+    // Ссылка на свою же группу (иконка на главном экране) ничего не меняет, даже если id в ней прежний.
+    const chosen = appState.selectedSubject.get();
+    // Явно, до смены выбора: подписка отдаёт текущее значение только в микрозадаче.
+    rememberSubject(chosen);
+    appState.selectedSubject.subscribe(s => rememberSubject(s));
+    // Справочник – параллельно с пробой навигации: экраны сразу открываются с нужной группой.
+    const linkedGroup = groupFromUrl && !(chosen?.kind === 'group' && chosen.name === groupName)
+        ? withTimeout('linkedGroup', 3000, api.groups()).then(all => groupFromLink(all, groupId, groupName) || chosen).catch(() => null)
+        : undefined;
 
     // Навигация показывается (стрелки в расписании и экзаменах, кнопка в поиске
     // аудиторий, экран /nav), когда backend отдал каталог корпусов.
@@ -314,6 +272,13 @@ async function main() {
     const navTo = shared?.kind === 'nav' ? shared.to : legacy.get('to');
     appState.navAvailable.set(await withTimeout('navProbe', 3000, navProbe).catch(() => false));
     if (!appState.navAvailable.get()) retryNav(navProbe, 5000);
+    if (linkedGroup) {
+        const found = await linkedGroup;
+        // Такой группы нет – своя остаётся. Справочник молчит – свою помним в заглушке, до его ответа.
+        if (!found || found !== chosen) appState.selectedSubject.set(found
+            ? { kind: 'group', id: found.id, name: found.name }
+            : { kind: 'group', id: groupId, name: '#' + groupId, linkName: groupName, previous: chosen && 'previous' in chosen ? chosen.previous : chosen });
+    }
     // Навигация не ответила: маршрут короткой ссылки – в `?from=&to=`, как у старых ссылок,
     // чтобы перезагрузка его открыла (путь `/link/…` уже снят).
     if (shared?.kind === 'nav' && !appState.navAvailable.get()) {
@@ -370,15 +335,20 @@ async function main() {
     let deepLink = shared ? null : startParam();
     const dated = /^d(\d{4})(\d{2})(\d{2})-/.exec(deepLink || '');
     if (dated) deepLink = deepLink.slice(dated[0].length);
-    // Группа из ссылки: выставляем, если своей ещё нет. Дату применяем,
-    // только если в итоге выбрана именно эта группа — иначе человек из
-    // другой группы увидел бы своё расписание на чужую дату.
+    // Группа из ссылки: выставляем, если своей ещё нет; если своя другая – показываем
+    // ссылочную на время, не меняя домашнюю. Дату применяем, только если на экране
+    // именно эта группа – иначе человек из другой группы увидел бы своё расписание
+    // на чужую дату.
     let linked = null;
     if (deepLink && deepLink.startsWith('group-')) {
         const id = parseInt(deepLink.slice('group-'.length), 10);
         if (Number.isFinite(id)) {
             linked = s => s?.kind === 'group' && s.id === id;
-            if (!appState.selectedSubject.get()) appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
+            const own = appState.selectedSubject.get();
+            if (!own) appState.selectedSubject.set({ kind: 'group', id, name: '#' + id });
+            // Имя-заглушка: справочник групп экран расписания грузит сам, подставит имя
+            // и вернёт свою группу, если такого id нет. Старт его не ждёт.
+            else if (!linked(own)) appState.viewSubject.set({ kind: 'group', id, name: '#' + id, view: true });
         }
     }
     // Заочная группа со страницы /raspisanie: имя кириллическое, а Telegram
@@ -389,11 +359,13 @@ async function main() {
             const name = new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
             if (name) {
                 linked = s => s?.kind === 'extramural' && s.name === name;
-                if (!appState.selectedSubject.get()) appState.selectedSubject.set({ kind: 'extramural', name });
+                const own = appState.selectedSubject.get();
+                if (!own) appState.selectedSubject.set({ kind: 'extramural', name });
+                else if (!linked(own)) appState.viewSubject.set({ kind: 'extramural', name, view: true });
             }
         } catch { /* битая ссылка — открываем как обычно */ }
     }
-    if (dated && linked?.(appState.selectedSubject.get())) {
+    if (dated && linked?.(appState.viewSubject.get() ?? appState.selectedSubject.get())) {
         const date = new Date(+dated[1], +dated[2] - 1, +dated[3]);
         if (date.getDate() === +dated[3]) appState.openDate.set(date);
     }
@@ -414,15 +386,21 @@ async function main() {
     startNotificationSync();
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
+    // Чужая группа из ссылки живёт, пока открыто расписание; ушёл – вернётся своя.
+    onBeforeRoute(route => {
+        if (['/', '/schedule'].includes(route.path) || !appState.viewSubject.get()) return;
+        appState.viewSubject.set(null);
+        // Дата из ссылки относилась к чужой группе – своей её не подставлять.
+        appState.openDate.set(null);
+    });
     initTabBar();
     initRouter();
     // Гость, попавший на /nav по QR, группы не выбирал — лезть за
     // списком групп ему бессмысленно.
     if (groupFromUrl || !(location.hash.startsWith('#/nav') && appState.navAvailable.get())) {
         // Fire-and-forget самоисцеление: имя вида `#NNNN` означает, что
-        // мы получили id из deep-link или из старого state, а настоящего
-        // имени у нас нет. Имя из `?group=&name=` тоже не проверено:
-        // ссылкой с выдуманным именем подменяли группу. Берём имя из
+        // мы получили id из ссылки или из старого state, а настоящего
+        // имени у нас нет. Берём имя из
         // /api/groups; если id не существует, сбрасываем выбор и кидаем
         // пользователя на GroupSelection.
         healPlaceholderGroup(groupFromUrl);
@@ -430,6 +408,10 @@ async function main() {
     dbg.clear();
 }
 
+/**
+ * `fromUrl` – группу из ссылки проверяем, даже если она совпала с выбранной. Группы из ссылки
+ * не существует – возвращается выбор до неё (`previous`), хоть бы и на следующем запуске.
+ */
 function healPlaceholderGroup(fromUrl) {
     const subj = appState.selectedSubject.get();
     if (!subj || subj.kind !== 'group' || typeof subj.name !== 'string') return;
@@ -437,16 +419,27 @@ function healPlaceholderGroup(fromUrl) {
     api.groups().then(groups => {
         // Пока шёл запрос, выбрали другое – ответ про старую группу ему не указ.
         if (appState.selectedSubject.get() !== subj) return;
-        const found = groups.find(g => g.id === subj.id);
+        // Имя известно – группа та, что под ним: её id мог смениться и достаться другой.
+        const unnamed = subj.name.startsWith('#');
+        const same = groups.filter(g => g.name === subj.name);
+        const found = unnamed ? groupFromLink(groups, subj.id, subj.linkName) : same.find(g => g.id === subj.id) || same[0];
+        // Своя группа на экране: поверх чужой из ссылки ничего не перестраиваем.
+        const shown = ['/', '/schedule'].includes(parseHash().path) && !appState.viewSubject.get();
         if (found?.name) {
-            if (found.name !== subj.name) appState.selectedSubject.set({ kind: 'group', id: subj.id, name: found.name });
-        } else {
-            appState.selectedSubject.set(null);
-            // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
-            // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
-            // Путь – как его видит роутер: в Telegram хэш занят `#tgWebAppData=…`, это тоже корень.
-            if (['/', '/schedule'].includes(parseHash().path)) navigate('#/groups');
+            // Открытое расписание перестроит себя само (applyLinkName): оно знает выбранный день.
+            if (unnamed && shown && linkMissed(subj, found)) return appState.linkGroups.set(groups);
+            if (found.id !== subj.id || found.name !== subj.name) {
+                appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
+            }
+            return;
         }
+        // Известную группу не сбрасываем: при сбое МАДИ список бывает неполным.
+        const previous = unnamed && subj.previous;
+        if (unnamed) appState.selectedSubject.set(previous || null);
+        // Уводим только с расписания пропавшей группы: открытую ссылку (вопрос, маршрут)
+        // или экран, куда человек успел уйти, пока шёл запрос, не перебиваем.
+        // Путь – как его видит роутер: в Telegram хэш занят `#tgWebAppData=…`, это тоже корень.
+        if (shown) navigate(previous ? '#/schedule' : '#/groups', { replace: !!previous });
     }).catch(() => {});
 }
 

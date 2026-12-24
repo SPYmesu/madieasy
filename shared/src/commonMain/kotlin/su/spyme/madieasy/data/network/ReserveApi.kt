@@ -27,6 +27,9 @@ import su.spyme.madieasy.data.model.*
  * Первым всегда идёт МАДИ — если лежат наши серверы, приложение работает от
  * МАДИ. Не ответил МАДИ — берём с нашего сервера, и [MADI_RETRY_MS] сразу
  * идём сюда, не дожидаясь таймаута МАДИ на каждом экране.
+ *
+ * Исключение – расписание и экзамены группы, id которой не сверен со списком МАДИ: их берём
+ * только здесь, по имени (`ScheduleRepository.loadChecked`). По такому id МАДИ отдал бы чужие пары.
  */
 class ReserveApi(
     private val client: HttpClient,
@@ -90,8 +93,11 @@ class ReserveApi(
     }
 
     suspend fun groups(): List<Group> = get("/groups")
-    suspend fun schedule(groupId: Int): WeekSchedule = get("/groups/$groupId/schedule")
-    suspend fun exams(groupId: Int): ExamScheduleState = get("/groups/$groupId/exams")
+
+    // С именем сервер находит группу, даже если её id в его списке другой.
+    suspend fun schedule(groupId: Int, name: String): WeekSchedule = get("/groups/$groupId/schedule", "name" to name)
+    suspend fun exams(groupId: Int, name: String): ExamScheduleState = get("/groups/$groupId/exams", "name" to name)
+
     suspend fun weekCalendar(): List<WeekCalendarEntry> = get("/week-calendar")
     suspend fun weekType(): WeekType = WeekType.valueOf(get<WeekTypeDto>("/week-type").type)
 

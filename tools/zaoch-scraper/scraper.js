@@ -75,6 +75,8 @@ async function execUrl(ctx, taskId) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
 
   const index = { generatedAt: new Date().toISOString(), year: null, sections: {} };
+  let prevIndex = null;
+  try { prevIndex = JSON.parse(fs.readFileSync(path.join(OUT, 'index.json'), 'utf8')); } catch {}
 
   for (const [taskId, meta] of Object.entries(TASKS)) {
     const url = await execUrl(ctx, taskId);
@@ -96,6 +98,14 @@ async function execUrl(ctx, taskId) {
       const keys = norm(await callRetry(frame, page, 'getList', [year, period]));
       index.sections[taskId].periods[period] = keys;
       const tables = {};
+      // Таблица ключа, не скачавшегося сейчас, берётся из прошлого прохода.
+      const prevFile = path.join(OUT, `${taskId}_${period}.json`);
+      let prev = {};
+      // Таблица прошлого учебного года под новой секцией выглядела бы актуальной.
+      if (prevIndex?.sections?.[taskId]?.year === year) {
+        try { prev = JSON.parse(fs.readFileSync(prevFile, 'utf8')); } catch {}
+      }
+      const lost = new Set();
       let n = 0, failed = 0;
       for (const key of keys) {
         try {
@@ -104,11 +114,14 @@ async function execUrl(ctx, taskId) {
           if (Array.isArray(t) && t.length > 1) tables[key] = t;
         } catch (e) {
           failed++;
+          if (prev[key]) tables[key] = prev[key]; else lost.add(key);
           console.error(`  ! task${taskId} p${period} "${key}": ${e.message}`);
         }
         if (++n % 20 === 0) console.error(`  task${taskId} p${period}: ${n}/${keys.length}`);
       }
       if (failed > keys.length / 2) throw new Error(`task${taskId} p${period}: не ответили ${failed} из ${keys.length}`);
+      // Ключ без таблицы клиент показал бы как группу с пустым расписанием.
+      index.sections[taskId].periods[period] = keys.filter(k => !lost.has(k));
       fs.writeFileSync(path.join(TMP, `${taskId}_${period}.json`), JSON.stringify(tables));
       console.error(`task${taskId} p${period}: ${Object.keys(tables).length}/${keys.length} tables written`);
     }

@@ -4,6 +4,9 @@ import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
 import su.spyme.madieasy.data.model.*
@@ -88,39 +91,69 @@ class MadiService(
 
     suspend fun getGroups(): List<Group> =
         cache.getOrLoad("groups", 12.hours, serializer()) {
-            timedUpstream("groups") { ScheduleParser.parseGroups(api.getGroupsHtml()) }
+            // Пустой справочник после 200 – сбой МАДИ, а не «групп нет»: иначе он осел бы в кэше
+            // на 12 ч и любая группа считалась бы выдуманной. Ошибка включает прежний кэш и снимок.
+            timedUpstream("groups") {
+                ScheduleParser.parseGroups(api.getGroupsHtml()).ifEmpty { throw MadiApiException("Пустой список групп") }
+            }
         }
 
-    private suspend fun knownGroup(groupId: Int) = known { getGroups().any { it.id == groupId } }
+    /**
+     * Группа запроса по справочнику: МАДИ каждый год меняет id и отдаёт прежний другой группе,
+     * поэтому решает имя, а [id] – подсказка. Имени нет (`#<id>` – webapp его ещё не узнал) – по id;
+     * справочник при этом недоступен – id как есть, с пустым именем. null – такой группы нет.
+     * @throws MadiApiException имя есть, а сверить его не с чем: под этим id могла быть уже другая.
+     */
+    suspend fun currentGroup(id: Int, name: String?): Group? {
+        if (name.isNullOrBlank() || name.startsWith("#")) {
+            val groups = try { getGroups() } catch (_: MadiApiException) { return Group(id, "") }
+            return groups.firstOrNull { it.id == id }
+        }
+        val same = getGroups().filter { it.name == name }
+        return same.firstOrNull { it.id == id } ?: same.firstOrNull()
+    }
 
-    suspend fun getSchedule(groupId: Int): WeekSchedule {
-        if (!knownGroup(groupId)) return WeekSchedule(days = emptyList())
-        return cache.getOrLoad("schedule:$groupId", 30.minutes, serializer()) {
-            timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(groupId)) }
+    // В ключе id вместе с именем: прежний id МАДИ отдаёт другой группе, а протухшая запись при
+    // сбое живёт дальше. [group] – из справочника (getGroups, currentGroup), а не из запроса.
+    private fun groupKey(kind: String, group: Group) = "$kind:${group.id}:${group.name}"
+
+    suspend fun getSchedule(group: Group): WeekSchedule {
+        // Настоящее расписание у группы пустым не бывает – так же считают приложение и webapp.
+        return cache.getOrLoad(groupKey("schedule", group), 30.minutes, serializer(), { it.days.isEmpty() }) {
+            timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(group.id)) }
         }
     }
 
-    suspend fun getExamSchedule(groupId: Int): ExamScheduleState {
-        if (!knownGroup(groupId)) return ExamScheduleState.NoData
-        return cache.getOrLoad("exams:$groupId", 30.minutes, serializer()) {
-            timedUpstream("exams") { ExamScheduleParser.parse(api.getExamScheduleHtml(groupId)) }
+    /** Пустое расписание группы подтвердилось: МАДИ его снял, а не отдаёт страницу техработ. */
+    fun isScheduleRemoved(group: Group): Boolean = cache.isEmptyConfirmed(groupKey("schedule", group))
+
+    suspend fun getExamSchedule(group: Group): ExamScheduleState {
+        return cache.getOrLoad(groupKey("exams", group), 30.minutes, serializer()) {
+            timedUpstream("exams") { ExamScheduleParser.parse(api.getExamScheduleHtml(group.id)) }
         }
     }
 
-    suspend fun getWeekType(): WeekType =
-        cache.getOrLoad("weekType", 30.minutes, serializer()) {
+    suspend fun getWeekType(): WeekType {
+        // Понедельник в ключе: тип недели меняется на границе недели, а кэш на 30 минут пережил бы её.
+        // Внутри недели при сбое МАДИ остаётся прежнее значение этой же недели.
+        return cache.getOrLoad(weekTypeCacheKey(), 30.minutes, serializer(), { it == WeekType.UNKNOWN }) {
             timedUpstream("weekType") { ScheduleParser.parseWeekType(api.getWeekType()) }
         }
+    }
+
+    /** Для напоминаний, бота и .ics: МАДИ не ответил – считаем сами, иначе вышли бы пары обеих недель. */
+    suspend fun weekTypeOrFallback(): WeekType =
+        runCatching { getWeekType() }.getOrNull()?.takeIf { it != WeekType.UNKNOWN } ?: fallbackWeekType(madiToday())
 
     suspend fun getWeekCalendar(): List<WeekCalendarEntry> =
-        cache.getOrLoad("weekCalendar", 12.hours, serializer()) {
+        cache.getOrLoad("weekCalendar", 12.hours, serializer(), { it.isEmpty() }) {
             timedUpstream("weekCalendar") { WeekCalendarParser.parse(api.getWeekCalendarHtml()) }
         }
 
     // ---- Календарь учебного процесса ----
 
     suspend fun getCalendarLevels(): List<EducationLevel> =
-        cache.getOrLoad("calendarLevels", 12.hours, serializer()) {
+        cache.getOrLoad("calendarLevels", 12.hours, serializer(), { it.isEmpty() }) {
             timedUpstream("calendarLevels") {
                 CalendarParser.parseEducationLevels(api.getCalendarLevelsHtml())
             }
@@ -129,7 +162,7 @@ class MadiService(
     suspend fun getCalendarSelectors(levelId: Int): CalendarSelectors {
         // Уровни у МАДИ фиксированные, их же знает и парсер уровней.
         if (EducationLevel.fromId(levelId) == null) return CalendarSelectors(emptyList(), emptyList(), emptyList(), emptyList())
-        return cache.getOrLoad("calendarSelectors:$levelId", 12.hours, serializer()) {
+        return cache.getOrLoad("calendarSelectors:$levelId", 12.hours, serializer(), { it.years.isEmpty() }) {
             timedUpstream("calendarSelectors") {
                 CalendarParser.parseSelectors(api.getCalendarSelectorsHtml(levelId))
             }
@@ -146,7 +179,8 @@ class MadiService(
         }
         if (!valid) return null
         val key = "calendar:${selection.levelId}:${selection.yearId}:${selection.formId}:${selection.specialtyId}:${selection.courseNo}"
-        val result = cache.getOrLoad(key, 12.hours, serializer<AcademicCalendar>()) {
+        val isEmpty = { c: AcademicCalendar -> c.semesters.isEmpty() && c.meta.standard.isEmpty() }
+        val result = cache.getOrLoad(key, 12.hours, serializer(), isEmpty) {
             timedUpstream("calendar") {
                 val html = api.getCalendarHtml(
                     levelId = selection.levelId,
@@ -166,7 +200,7 @@ class MadiService(
         // МАДИ отдаёт пустую страницу. Эту пустоту в кэше не держим,
         // чтобы следующая попытка снова пошла в МАДИ — вдруг данные
         // появились или пользователь выбрал что-то осмысленное.
-        if (result.semesters.isEmpty() && result.meta.standard.isEmpty()) {
+        if (isEmpty(result)) {
             cache.invalidate(key)
             return null
         }
@@ -180,8 +214,12 @@ class MadiService(
      * Сбой сети до кэша не доходит — исключение летит наверх.
      */
     suspend fun getGroupCalendar(groupName: String): AcademicCalendar? {
-        val selection = cache.getOrLoad("groupCalendar:$groupName", 12.hours, serializer<List<CalendarSelection>>()) {
+        val key = "groupCalendar:$groupName"
+        val selection = cache.getOrLoad(key, 12.hours, serializer<List<CalendarSelection>>()) {
+            // Во время техработ график не находится: прежний выбор этим не затираем. Срок полный –
+            // у групп без графика поиск каждый раз стоил бы нескольких запросов.
             listOfNotNull(findGroupCalendar(groupName, ::getCalendarSelectors, ::getCalendar))
+                .ifEmpty { cache.peek(key, serializer<List<CalendarSelection>>()).orEmpty() }
         }.firstOrNull() ?: return null
         return getCalendar(selection)
     }
@@ -189,7 +227,7 @@ class MadiService(
     // ---- Учебный план (curriculum) ----
 
     suspend fun getCurriculumLevels(): List<EducationLevel> =
-        cache.getOrLoad("curriculumLevels", 12.hours, serializer()) {
+        cache.getOrLoad("curriculumLevels", 12.hours, serializer(), { it.isEmpty() }) {
             timedUpstream("curriculumLevels") {
                 // HTML здесь точно такой же, как у уровней календаря, —
                 // удобно переиспользовать тот же парсер.
@@ -199,7 +237,7 @@ class MadiService(
 
     suspend fun getCurriculumSelectors(levelId: Int): CurriculumSelectors {
         if (EducationLevel.fromId(levelId) == null) return CurriculumSelectors(emptyList(), emptyList(), emptyList(), emptyList())
-        return cache.getOrLoad("curriculumSelectors:$levelId", 12.hours, serializer()) {
+        return cache.getOrLoad("curriculumSelectors:$levelId", 12.hours, serializer(), { it.years.isEmpty() }) {
             timedUpstream("curriculumSelectors") {
                 CurriculumParser.parseSelectors(api.getCurriculumSelectorsHtml(levelId))
             }
@@ -215,7 +253,8 @@ class MadiService(
         }
         if (!valid) return null
         val key = "curriculum:${selection.levelId}:${selection.yearId}:${selection.formId}:${selection.specialtyId}:${selection.crsNo}:${selection.crsSem}"
-        val result = cache.getOrLoad(key, 12.hours, serializer<Curriculum>()) {
+        val isEmpty = { c: Curriculum -> c.disciplines.isEmpty() && c.meta.standard.isEmpty() }
+        val result = cache.getOrLoad(key, 12.hours, serializer(), isEmpty) {
             timedUpstream("curriculum") {
                 val html = api.getCurriculumHtml(
                     levelId = selection.levelId,
@@ -231,7 +270,7 @@ class MadiService(
                 )
             }
         }
-        if (result.disciplines.isEmpty() && result.meta.standard.isEmpty()) {
+        if (isEmpty(result)) {
             cache.invalidate(key)
             return null
         }
@@ -246,7 +285,7 @@ class MadiService(
     private data class TeacherDirectory(val teachers: List<Teacher>, val term: AcademicTerm)
 
     private suspend fun teacherDirectory(): TeacherDirectory =
-        cache.getOrLoad("teachers", 12.hours, serializer()) {
+        cache.getOrLoad("teachers", 12.hours, serializer(), { it.teachers.isEmpty() }) {
             timedUpstream("teachers") {
                 val html = api.getTeacherListHtml()
                 TeacherDirectory(
@@ -266,7 +305,7 @@ class MadiService(
         val term = directory.term
         val name = directory.teachers.firstOrNull { it.id == prId }?.name
             ?: return TeacherSchedule(days = emptyList())
-        return cache.getOrLoad("teacherSchedule:$prId", 30.minutes, serializer()) {
+        return cache.getOrLoad("teacherSchedule:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer(), { it.days.isEmpty() }) {
             timedUpstream("teacherSchedule") {
                 TeacherScheduleParser.parseSchedule(
                     api.getTeacherScheduleHtml(prId, name, term.yearId, term.semNo),
@@ -280,7 +319,7 @@ class MadiService(
         val term = directory.term
         val name = directory.teachers.firstOrNull { it.id == prId }?.name
             ?: return ExamScheduleState.NoData
-        return cache.getOrLoad("teacherExams:$prId", 30.minutes, serializer()) {
+        return cache.getOrLoad("teacherExams:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer()) {
             timedUpstream("teacherExams") {
                 // У преподавательской таблицы своя раскладка колонок:
                 // без флага в «дисциплину» попадает группа.
@@ -318,4 +357,10 @@ class MadiService(
             throw e
         }
     }
+}
+
+/** Ключ кэша типа недели – понедельник текущей московской недели. */
+internal fun weekTypeCacheKey(): String {
+    val today = madiToday()
+    return "weekType:${today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)}"
 }

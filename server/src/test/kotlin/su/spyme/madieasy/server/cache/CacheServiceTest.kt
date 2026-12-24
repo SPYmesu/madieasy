@@ -13,6 +13,7 @@ import su.spyme.madieasy.data.network.MadiApiException
 import su.spyme.madieasy.data.network.MadiNetworkException
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -23,7 +24,9 @@ import kotlin.time.Duration.Companion.seconds
 class CacheServiceTest {
 
     private val registry = SimpleMeterRegistry()
-    private val cache = CacheService(registry)
+    // Ручные часы: срок записей истекает сдвигом времени, без реальных пауз.
+    private val time = AtomicLong(1_000_000)
+    private val cache = CacheService(registry) { time.get() }
 
     private fun size() = registry.get("cache_size").gauge().value()
 
@@ -83,7 +86,7 @@ class CacheServiceTest {
 
         assertEquals("v1", get())
         assertEquals("v1", get())
-        delay(200.milliseconds)
+        time.addAndGet(200)
         assertEquals("v2", get())
         assertEquals(2, calls.get())
     }
@@ -92,7 +95,7 @@ class CacheServiceTest {
     fun `при сбое загрузки отдаётся протухшая запись и попытка не повторяется сразу`() = runBlocking {
         val calls = AtomicInteger()
         cache.getOrLoad("k", 50.milliseconds) { "старое" }
-        delay(100.milliseconds)
+        time.addAndGet(100)
 
         suspend fun failing() = cache.getOrLoad<String>("k", 1.hours) { calls.incrementAndGet(); error("МАДИ не ответил") }
         assertEquals("старое", failing())
@@ -103,7 +106,7 @@ class CacheServiceTest {
     @Test
     fun `медленный МАДИ не держит запросы с протухшей записью, но обновляет кэш`() = runBlocking {
         cache.getOrLoad("weekType", 50.milliseconds) { "старое" }
-        delay(100.milliseconds)
+        time.addAndGet(100)
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         suspend fun get() = cache.getOrLoad("weekType", 1.hours) { started.complete(Unit); release.await(); "новое" }
@@ -122,7 +125,7 @@ class CacheServiceTest {
     fun `после сетевого сбоя другие протухшие ключи отдаются без запроса к МАДИ`() = runBlocking {
         cache.getOrLoad("a", 50.milliseconds) { "старое a" }
         cache.getOrLoad("b", 50.milliseconds) { "старое b" }
-        delay(100.milliseconds)
+        time.addAndGet(100)
         cache.getOrLoad<String>("a", 1.hours) { throw MadiNetworkException(RuntimeException("таймаут")) }
 
         val calls = AtomicInteger()
@@ -133,7 +136,7 @@ class CacheServiceTest {
     @Test
     fun `после сетевого сбоя ключ без кэша падает сразу, не дожидаясь МАДИ`() = runBlocking {
         cache.getOrLoad("a", 50.milliseconds) { "старое a" }
-        delay(100.milliseconds)
+        time.addAndGet(100)
         cache.getOrLoad<String>("a", 1.hours) { throw MadiNetworkException(RuntimeException("таймаут")) }
 
         val calls = AtomicInteger()
@@ -155,10 +158,10 @@ class CacheServiceTest {
         cache.getOrLoad("fresh", 1.hours, serializer<List<String>>()) { listOf("свежее") }
         cache.getOrLoad("old", 50.milliseconds, serializer<List<String>>()) { listOf("старое") }
         cache.getOrLoad("nosave", 1.hours) { listOf("без сериализатора") }
-        delay(100.milliseconds)
+        time.addAndGet(100)
         cache.save(file)
 
-        val restored = CacheService(SimpleMeterRegistry()).apply { load(file) }
+        val restored = CacheService(SimpleMeterRegistry()) { time.get() }.apply { load(file) }
         suspend fun get(key: String, value: String) =
             restored.getOrLoad(key, 1.hours, serializer<List<String>>()) { listOf(value) }
 

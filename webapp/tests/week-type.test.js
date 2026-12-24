@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 // Каждый тестовый файл идёт в своём процессе, так что заглушки никому не мешают.
 globalThis.window = {};
 globalThis.location = { search: '' };
-const { weekTypeForDate, fallbackWeekType } = await import('../js/dateutil.js');
+const { weekTypeForDate, fallbackWeekType, cachedWeekType } = await import('../js/dateutil.js');
 
 const N = 'NUMERATOR';
 const D = 'DENOMINATOR';
@@ -85,4 +85,11 @@ test('fallbackWeekType: неделя с 1 сентября — числител�
     // 05.01.2026: от недели 01.09.2025 прошло 18 недель.
     assert.equal(fallbackWeekType(d(2026, 1, 5)), N);
     assert.equal(fallbackWeekType(d(2026, 1, 12)), D);
+});
+
+test('тип из кэша относится к неделе записи: через неделю он другой', () => {
+    const cached = { weekType: N, cachedAt: Date.UTC(2025, 9, 15, 9), weekCalendar: [] };
+    assert.equal(cachedWeekType(cached, today), N);
+    assert.equal(cachedWeekType(cached, d(2025, 10, 20)), D);
+    assert.equal(cachedWeekType({ ...cached, weekType: undefined }, today), 'UNKNOWN');
 });

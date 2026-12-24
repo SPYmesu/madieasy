@@ -8,7 +8,9 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
+import su.spyme.madieasy.data.model.DayEvent
 import su.spyme.madieasy.data.model.LessonNote
 import su.spyme.madieasy.data.model.LessonPin
 import su.spyme.madieasy.data.model.ScheduleSubject
@@ -85,6 +87,79 @@ class StoredFormatTest {
             repo.claimLegacyPins("g:9")
 
             assertEquals(LessonPin(100000, 1, "09:00", "Химия", owner = "g:9"), repo.pinsFlow.first().single())
+        }
+    }
+
+    @Test
+    fun pinSurvivesSemesterForRotation() = runBlocking {
+        TestStore().use { store ->
+            // Понедельник 5 апреля 2027: весенний семестр идёт с недели 1 февраля.
+            val week = LocalDate(2027, 4, 5).toEpochDays()
+            val repo = PinRepository(store.dataStore) { LocalDate(2027, 4, 7) }
+            repo.pinLesson(LessonPin(week - 21, 1, "10:00", "Три недели назад", "g:1"))
+            repo.pinLesson(LessonPin(week - 70, 1, "08:15", "Прошлый семестр", "g:1"))
+            repo.pinLesson(LessonPin(week, 1, "12:00", "Сейчас", "g:1"))
+
+            assertEquals(listOf("10:00", "12:00"), repo.pinsFlow.first().map { it.timeSlot })
+        }
+    }
+
+    @Test
+    fun recordsFollowGroupToNewId() = runBlocking {
+        TestStore().use { store ->
+            val notes = NoteRepository(store.dataStore)
+            val pins = PinRepository(store.dataStore) { LocalDate(2026, 10, 19) }
+            val repo = subjectRepo(store)
+            val event = DayEvent(id = 5, owner = "g:1", date = "2026-10-20", time = "12:00", text = "Было")
+            repo.saveSelectedSubject(ScheduleSubject.FullTimeGroup(1, "1бИТС1"))
+            notes.saveEvent(event)
+            notes.saveNote(LessonNote("Химия", 1, "сдать", 0L, "g:1"), null)
+            pins.pinLesson(LessonPin(LocalDate(2026, 10, 19).toEpochDays(), 1, "10:00", "Химия", "g:1"))
+
+            repo.saveSelectedSubject(ScheduleSubject.FullTimeGroup(9, "1бИТС1"))
+            // Правка из диалога, открытого до смены id.
+            notes.saveEvent(event.copy(text = "Стало"))
+
+            assertEquals(listOf("g:9" to "Стало"), notes.eventsFlow.first().map { it.owner to it.text })
+            assertEquals(listOf("g:9"), notes.notesFlow.first().map { it.owner })
+            assertEquals(listOf("g:9"), pins.pinsFlow.first().map { it.owner })
+
+            // Экран ещё показывает прежний id, а записи уже у нового: правка заменяет их, а не ложится рядом.
+            val screen = ScheduleSubject.FullTimeGroup(1, "1бИТС1")
+            val note = LessonNote("Химия", 1, "сдано", 0L, "g:1")
+            notes.saveNote(note, note, screen)
+            notes.saveEvent(event.copy(id = 6), screen)
+            assertEquals(listOf("g:9" to "сдано"), notes.notesFlow.first().map { it.owner to it.text })
+            assertEquals(listOf("g:9", "g:9"), notes.eventsFlow.first().map { it.owner })
+            pins.unpinLesson(LocalDate(2026, 10, 19).toEpochDays(), 1, "10:00", "g:1", screen)
+            assertEquals(emptyList(), pins.pinsFlow.first())
+
+            // Другая группа своих записей не получает.
+            repo.saveSelectedSubject(ScheduleSubject.FullTimeGroup(2, "2бИТС1"))
+            assertEquals(listOf("g:9"), notes.notesFlow.first().map { it.owner })
+        }
+    }
+
+    @Test
+    fun pinCutoffFollowsSemesters() {
+        fun cutoff(y: Int, m: Int, d: Int) = LocalDate.fromEpochDays(PinRepository.pinCutoff(LocalDate(y, m, d)))
+        assertEquals(LocalDate(2026, 8, 31), cutoff(2026, 12, 23))
+        assertEquals(LocalDate(2026, 8, 31), cutoff(2027, 1, 20))
+        assertEquals(LocalDate(2027, 2, 1), cutoff(2027, 6, 1))
+        // Первая неделя семестра: прошлая неделя ещё нужна.
+        assertEquals(LocalDate(2026, 8, 24), cutoff(2026, 9, 1))
+    }
+
+    @Test
+    fun unpinRemovesOlderPinsOfSameWeekType() = runBlocking {
+        TestStore().use { store ->
+            val week = LocalDate(2026, 10, 19).toEpochDays()
+            val repo = PinRepository(store.dataStore) { LocalDate(2026, 10, 19) }
+            for (w in listOf(week - 14, week - 7, week)) repo.pinLesson(LessonPin(w, 1, "10:00", "Химия", "g:1"))
+
+            repo.unpinLesson(week, 1, "10:00", "g:1")
+
+            assertEquals(listOf(week - 7), repo.pinsFlow.first().map { it.weekStartEpochDays })
         }
     }
 

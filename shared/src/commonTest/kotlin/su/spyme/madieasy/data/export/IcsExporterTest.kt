@@ -132,6 +132,32 @@ class IcsExporterTest {
     }
 
     @Test
+    fun semesterWithoutTheoryEndsBeforeNextSemesterStart() {
+        // В осеннем семестре нет интервалов, весенняя теория начинается 1 февраля:
+        // выгрузка не должна тянуться до её конца, а январь – сессия.
+        val bareAutumn = calendar.copy(semesters = listOf(SemesterSchedule(2, listOf(
+            AcademicActivity(LocalDate(2027, 2, 1), null, ActivityType.SEMESTER_START, "Начало 2-го семестра"),
+            AcademicActivity(LocalDate(2027, 2, 1), LocalDate(2027, 6, 3), ActivityType.THEORY, "Теория"),
+        ))))
+        assertEquals(LocalDate(2026, 12, 31), IcsExporter.exportEnd(LocalDate(2026, 10, 7), bareAutumn))
+        assertEquals(LocalDate(2027, 1, 31), IcsExporter.exportEnd(LocalDate(2027, 1, 10), bareAutumn))
+        // Весной теория своего семестра по-прежнему задаёт конец.
+        assertEquals(LocalDate(2027, 6, 3), IcsExporter.exportEnd(LocalDate(2027, 3, 1), bareAutumn))
+    }
+
+    @Test
+    fun uidOfLaterLessonSurvivesRemovingEarlierOne() {
+        fun uids(vararg lessons: Lesson) = IcsExporter.export(
+            WeekSchedule(listOf(DaySchedule("Понедельник", lessons.toList()))), "2бИВТ1",
+            today = LocalDate(2026, 10, 7), currentWeekType = WeekType.DENOMINATOR,
+            weekCalendar = emptyList(), calendar = calendar, stamp = Instant.parse("2026-10-07T09:00:00Z"),
+        ).lines().filter { it.startsWith("UID:") }.toSet()
+        val early = lesson("08:15 - 09:45", "Ранняя", Frequency.WEEKLY)
+        val late = lesson("09:55 - 11:25", "Поздняя", Frequency.WEEKLY)
+        assertEquals(uids(late), uids(early, late).filter { "T0955" in it }.toSet())
+    }
+
+    @Test
     fun withoutCalendarInJuneStillExportsLessons() {
         val ics = IcsExporter.export(
             schedule, "2бИВТ1", today = LocalDate(2026, 6, 15), currentWeekType = WeekType.NUMERATOR,

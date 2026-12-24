@@ -5,7 +5,10 @@ import androidx.lifecycle.viewModelScope
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
@@ -13,12 +16,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
@@ -64,6 +69,8 @@ class ScheduleViewModel(
     val schedule: StateFlow<WeekSchedule?> = _schedule
 
     private val _weekType = MutableStateFlow(WeekType.UNKNOWN)
+    // День, к неделе которого он относится.
+    private var weekTypeDay = madiToday()
     val weekType: StateFlow<WeekType> = _weekType
 
     private val _selectedGroup = MutableStateFlow<Group?>(null)
@@ -122,11 +129,13 @@ class ScheduleViewModel(
             owner = noteOwner,
             date = if (everyWeek) "" else date.toString(),
         )
-        viewModelScope.launch { noteRepository.saveNote(note, replacing) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch { noteRepository.saveNote(note, replacing, screen) }
     }
 
     fun deleteNote(note: LessonNote) {
-        viewModelScope.launch { noteRepository.deleteNote(note) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch { noteRepository.deleteNote(note, screen) }
     }
 
     /** Свои события всех расписаний; страница берёт события своего владельца через [eventsFor]. */
@@ -146,7 +155,8 @@ class ScheduleViewModel(
             text = text.trim(),
             room = room.trim(),
         )
-        viewModelScope.launch { noteRepository.saveEvent(event) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch { noteRepository.saveEvent(event, screen) }
     }
 
     fun deleteEvent(event: DayEvent) {
@@ -162,11 +172,15 @@ class ScheduleViewModel(
     )
 
     fun pinLesson(pin: LessonPin) {
-        viewModelScope.launch { pinRepository.pinLesson(pin.copy(owner = noteOwner)) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch { pinRepository.pinLesson(pin.copy(owner = screen?.noteOwner.orEmpty()), screen) }
     }
 
     fun unpinLesson(weekStartEpochDays: Int, dayOfWeekIso: Int, timeSlot: String) {
-        viewModelScope.launch { pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, noteOwner) }
+        val screen = _selectedSubject.value
+        viewModelScope.launch {
+            pinRepository.unpinLesson(weekStartEpochDays, dayOfWeekIso, timeSlot, screen?.noteOwner.orEmpty(), screen)
+        }
     }
 
     val academicCalendar: StateFlow<AcademicCalendar?> =
@@ -230,36 +244,26 @@ class ScheduleViewModel(
 
         viewModelScope.launch {
             // Достаём из кэша тип недели и календарь.
-            _weekType.value = repository.getCachedWeekType()
+            setWeekType(repository.getCachedWeekTypeFor(madiToday()))
             _weekCalendar.value = repository.getCachedWeekCalendar().orEmpty()
-            val today = madiToday()
-            // Календарь точнее, чем простой endpoint, — используем его,
-            // если он у нас есть.
-            if (_weekCalendar.value.isNotEmpty()) {
-                val calType = repository.getWeekTypeFromCalendar(today, _weekCalendar.value)
-                if (calType != WeekType.UNKNOWN) _weekType.value = calType
-            }
-            // Если ничего не удалось узнать — считаем «руками» (см.
-            // fallbackWeekType). Иначе UI показывал бы одновременно
-            // занятия и из числителя, и из знаменателя.
-            if (_weekType.value == WeekType.UNKNOWN) {
-                _weekType.value = fallbackWeekType(today)
-            }
-            // Кэш списка групп — нужен для подсказки о переходе на
-            // следующий курс (year transition).
-            _allGroups.value = repository.getCachedGroups().orEmpty()
-            // Кэш расписания экзаменов.
-            val cachedExams = repository.getCachedExamSchedule()
-            if (cachedExams != null) _examState.value = cachedExams.state
-
-            repository.selectedSubjectFlow().collect { subject ->
-                _selectedSubject.value = subject
-                // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
-                if (subject != null) {
-                    noteRepository.claimLegacyNotes(subject.noteOwner)
-                    pinRepository.claimLegacyPins(subject.noteOwner)
+            // Latest: новый выбор не ждёт, пока догрузится прежний. Так же приходит и новый id той же
+            // группы, найденный посреди её загрузки.
+            repository.selectedSubjectFlow().collectLatest { subject ->
+                // Обновление прежнего субъекта не должно записать его пары поверх нового.
+                if (refreshJob?.isActive == true) {
+                    refreshJob?.cancel()
+                    _isLoading.value = false
                 }
-                loadSubject(subject)
+                // Весь переход под замком: «Обновить» посреди него взяло бы прежнюю группу.
+                loadMutex.withLock {
+                    _selectedSubject.value = subject
+                    // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
+                    if (subject != null) {
+                        noteRepository.claimLegacyNotes(subject.noteOwner)
+                        pinRepository.claimLegacyPins(subject.noteOwner)
+                    }
+                    loadSubject(subject)
+                }
                 _isReady.value = true
             }
         }
@@ -269,19 +273,28 @@ class ScheduleViewModel(
     // путём (кэш/сеть недельной сетки); заочная группа и преподаватель —
     // сессионные пары по датам (+ очная недельная сетка препода).
     private suspend fun loadSubject(subject: ScheduleSubject?) {
+        // Пары прежнего субъекта убираем сразу: при ошибке загрузки они остались бы под новым именем.
+        _zaochLessons.value = emptyList()
+        _teacherWeek.value = null
+        _teacherExams.value = emptyList()
+        _staleSince.value = null
+        subjectLoadedAt = null
+        // Прерванная загрузка прежнего субъекта флаг за собой не сняла.
+        _isLoading.value = false
         when (subject) {
             is ScheduleSubject.FullTimeGroup -> {
-                _zaochLessons.value = emptyList()
-                _teacherWeek.value = null
-                _teacherExams.value = emptyList()
-                _selectedGroup.value = Group(subject.id, subject.name)
-                loadFromCacheOrFetch(subject.id)
+                // То же имя – та же группа под новым id, её пары на экране верные.
+                if (_selectedGroup.value?.name != subject.name) _schedule.value = null
+                val group = Group(subject.id, subject.name)
+                // Список групп – для подсказки о переходе на следующий курс. На первом запуске он
+                // появляется только с выбором группы.
+                _allGroups.value = repository.getCachedGroups().orEmpty()
+                _selectedGroup.value = group
+                loadFromCacheOrFetch(group)
             }
             is ScheduleSubject.ExtramuralGroup -> {
                 _selectedGroup.value = null
                 _schedule.value = null
-                _teacherWeek.value = null
-                _teacherExams.value = emptyList()
                 loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name)
             }
             is ScheduleSubject.Teacher -> {
@@ -292,44 +305,73 @@ class ScheduleViewModel(
             null -> {
                 _selectedGroup.value = null
                 _schedule.value = null
-                _zaochLessons.value = emptyList()
-                _teacherWeek.value = null
-                _teacherExams.value = emptyList()
             }
         }
     }
 
-    private suspend fun loadZaoch(sections: List<String>, key: String) {
+    // Когда загружены пары заочной группы или преподавателя на экране.
+    private var subjectLoadedAt: Long? = null
+
+    private fun subjectLoaded() {
+        subjectLoadedAt = Clock.System.now().toEpochMilliseconds()
+        _staleSince.value = null
+    }
+
+    /** Загруженное раньше остаётся на экране с плашкой, как у очной группы. */
+    private fun subjectFailed() {
+        if (_zaochLessons.value.isEmpty() && _teacherWeek.value == null && _teacherExams.value.isEmpty()) return
+        _staleSince.value = subjectLoadedAt ?: Clock.System.now().toEpochMilliseconds()
+    }
+
+    private suspend fun loadZaoch(sections: List<String>, key: String, fresh: Boolean = false) {
         _isLoading.value = true
         _error.value = null
         try {
-            _zaochLessons.value = zaochRepository.getLessons(sections, key)
+            _zaochLessons.value = zaochRepository.getLessons(sections, key, fresh)
+            subjectLoaded()
         } catch (e: Exception) {
+            // Отменённое обновление прежнего субъекта не пишет свою ошибку новому.
+            if (e is CancellationException) throw e
             _error.value = e.message
+            subjectFailed()
         }
         _isLoading.value = false
     }
 
-    private suspend fun loadTeacherSubject(subject: ScheduleSubject.Teacher) {
+    private suspend fun loadTeacherSubject(subject: ScheduleSubject.Teacher, fresh: Boolean = false) {
+        // Недельная сетка преподавателя тоже делится на числитель и знаменатель.
+        refreshWeekTypeInBackground()
         _isLoading.value = true
         _error.value = null
-        try {
-            _zaochLessons.value = subject.extramuralKey
-                ?.let { zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, it) }
-                .orEmpty()
-            val ftId = subject.fullTimeId
-            val ftName = subject.fullTimeName
-            if (ftId != null && ftName != null) {
-                _teacherWeek.value = teacherRepository.getSchedule(ftId, ftName)
-                _teacherExams.value =
-                    (teacherRepository.getExamSchedule(ftId, ftName) as? ExamScheduleState.Ready)
-                        ?.exams.orEmpty()
-            } else {
-                _teacherWeek.value = null
-                _teacherExams.value = emptyList()
-            }
+        // Источники независимы: сбой одного не прячет остальные и не стирает загруженное.
+        var failure: Exception? = null
+        suspend fun <T> part(load: suspend () -> T): T? = try {
+            load()
         } catch (e: Exception) {
-            _error.value = e.message
+            if (e is CancellationException) throw e
+            failure = e
+            null
+        }
+        subject.extramuralKey?.let { key ->
+            part { zaochRepository.getLessons(ZaochRepository.ZAOCH_TEACHER_SECTIONS, key, fresh) }
+                ?.let { _zaochLessons.value = it }
+        }
+        val ftId = subject.fullTimeId
+        val ftName = subject.fullTimeName
+        if (ftId != null && ftName != null) {
+            // Удачный пустой ответ очищает сетку, сбой – оставляет прежнюю.
+            part { _teacherWeek.value = teacherRepository.getSchedule(ftId, ftName) }
+            val failed = failure
+            part { teacherRepository.getExamSchedule(ftId, ftName) }?.let {
+                _teacherExams.value = (it as? ExamScheduleState.Ready)?.exams.orEmpty()
+            }
+            // Без экзаменов расписание не устаревшее, а вот прежние экзамены на экране – да.
+            if (_teacherExams.value.isEmpty()) failure = failed
+        }
+        val error = failure
+        if (error == null) subjectLoaded() else {
+            _error.value = error.message
+            subjectFailed()
         }
         _isLoading.value = false
     }
@@ -373,20 +415,29 @@ class ScheduleViewModel(
     }
 
     /** Показывает расписание из кэша, а если кэша нет — идёт в сеть. */
-    private suspend fun loadFromCacheOrFetch(groupId: Int) {
+    private suspend fun loadFromCacheOrFetch(group: Group) {
+        // Экзамены только этой группы: кэш один на всех, а в _examState могла остаться прежняя.
+        val cachedExams = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
+        _examState.value = cachedExams?.state
         val cached = repository.getCachedSchedule()
         // Пустое расписание за кэш не считаем: обычно оно осталось от
         // мёртвого id группы (МАДИ на такой отдаёт пустую таблицу), и без
         // похода в сеть починить его некому — см. refreshSchedule.
-        if (cached != null && cached.group.id == groupId && cached.schedule.days.isNotEmpty()) {
+        // Имя то же, а id другой – группа переехала, и пары в кэше прежние: идём в сеть.
+        if (cached != null && cached.group == group && cached.schedule.days.isNotEmpty()) {
             _schedule.value = cached.schedule
             _error.value = null
-            // Расписание экзаменов — то же самое: кэш или сеть.
-            val cachedExams = repository.getCachedExamSchedule()
-            if (cachedExams != null && cachedExams.groupId == groupId) {
-                _examState.value = cachedExams.state
-            } else {
-                runCatching { _examState.value = repository.refreshExamSchedule(groupId) }
+            // Показать уже есть что: заставка сеть не ждёт.
+            _isReady.value = true
+            // Экзаменов в кэше нет или они записаны под прежним id – из сети.
+            if (cachedExams?.groupId != group.id) {
+                try {
+                    _examState.value = repository.refreshExamSchedule(group)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    // На экране остались прежние экзамены.
+                    if ((cachedExams?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) _staleSince.value = cachedExams.cachedAt
+                }
             }
             // Тип недели обновляем в фоне — чтобы при переходе с одной
             // недели на другую UI не висел на старом.
@@ -397,47 +448,52 @@ class ScheduleViewModel(
             // loadAll(): если в кэше пустая заглушка от МАДИ — надо
             // попробовать ещё раз. Иначе пользователь так и будет
             // вечно видеть пустые экраны «Учебный план» и «Календарь».
-            ensureAutoSetup(groupId)
+            ensureAutoSetup(group.name)
             return
         }
         // Кэша нет — одна загрузка из сети.
-        refreshFromNetwork(groupId, autoSetupCalendar = true)
+        refreshFromNetwork(group, autoSetupCalendar = true)
     }
 
     /**
-     * Помним, для какого groupId уже пробовали авто-настройку в
+     * Помним, для какой группы уже пробовали авто-настройку в
      * текущем процессе. Иначе тяжёлые походы к МАДИ полетели бы при
      * каждом вызове loadFromCacheOrFetch — а коллектор ScheduleViewModel
      * крутится постоянно из-за cachedExamScheduleFlow и обычных
      * emit'ов DataStore.
      */
-    @Volatile private var autoSetupAttemptedForGroup: Int? = null
+    @Volatile private var autoSetupAttemptedForGroup: String? = null
+    private var autoSetupJob: Job? = null
 
     /**
      * Фоновое fire-and-forget обновление авто-определённого учебного
      * плана и календаря — когда в кэше пусто (или лежит заглушка МАДИ).
-     * Запускается ОДИН раз на groupId за жизнь процесса. Чтобы дёрнуть
+     * Запускается ОДИН раз на группу за жизнь процесса. Чтобы дёрнуть
      * заново, нужен либо перезапуск приложения, либо явный выбор
      * другой группы в настройках. Каждый шаг логируется отдельным
      * событием аналитики — в дашборде «Использование» по нему видно,
      * реально ли МАДИ нам отдаёт что-то осмысленное.
      */
-    private fun ensureAutoSetup(groupId: Int) {
-        if (autoSetupAttemptedForGroup == groupId) return
-        val group = _selectedGroup.value ?: return
-        autoSetupAttemptedForGroup = groupId
-        viewModelScope.launch {
+    private fun ensureAutoSetup(groupName: String) {
+        if (autoSetupAttemptedForGroup == groupName) return
+        autoSetupAttemptedForGroup = groupName
+        // Поздний ответ для прежней группы лёг бы поверх плана и графика новой.
+        autoSetupJob?.cancel()
+        autoSetupJob = viewModelScope.launch {
             // Кэш, собранный под другую группу, пересобирается целиком,
             // даже когда он заполнен: план и график зависят от курса, а
             // курс меняется вместе с группой — иначе после перехода на
             // следующий курс оба экрана показывают прошлый учебный год.
             val groupChanged = runCatching { settingsRepository.getAutoSetupGroup() }
-                .getOrNull() != group.name
+                .getOrNull() != groupName
+            // Прервут посередине – план и график останутся ничьими, и следующий заход соберёт их заново.
+            if (groupChanged) runCatching { settingsRepository.setAutoSetupGroup("") }
             runCatching {
                 val cachedCal = calendarRepository.getCachedCalendar()
                 if (groupChanged || !hasUsefulCalendar(cachedCal?.calendar)) {
                     if (cachedCal != null) runCatching { calendarRepository.clearCache() }
-                    val ok = runCatching { calendarRepository.tryAutoSetup(group.name) }.getOrDefault(false)
+                    val ok = runCatching { calendarRepository.tryAutoSetup(groupName) }.getOrDefault(false)
+                    ensureActive()
                     reportAutoSetup("calendar", ok)
                 }
             }
@@ -445,11 +501,12 @@ class ScheduleViewModel(
                 val cachedCur = curriculumRepository.getCachedCurriculum()
                 if (groupChanged || !hasUsefulCurriculum(cachedCur?.curriculum)) {
                     if (cachedCur != null) runCatching { curriculumRepository.clearCache() }
-                    val ok = runCatching { curriculumRepository.tryAutoSetup(group.name) }.getOrDefault(false)
+                    val ok = runCatching { curriculumRepository.tryAutoSetup(groupName) }.getOrDefault(false)
+                    ensureActive()
                     reportAutoSetup("curriculum", ok)
                 }
             }
-            runCatching { settingsRepository.setAutoSetupGroup(group.name) }
+            runCatching { settingsRepository.setAutoSetupGroup(groupName) }
         }
     }
 
@@ -462,12 +519,29 @@ class ScheduleViewModel(
         }
     }
 
+    private fun setWeekType(type: WeekType) {
+        weekTypeDay = madiToday()
+        _weekType.value = type
+    }
+
+    /** Наступил день [today]: тип прошлой недели к новой не относится, а приложение могли не закрывать. */
+    fun onDay(today: LocalDate) {
+        if (today == weekTypeDay) return
+        val type = weekTypeForDate(weekTypeDay, today, _weekType.value, _weekCalendar.value)
+        weekTypeDay = today
+        _weekType.value = type
+        refreshWeekTypeInBackground()
+    }
+
     /** Тихо обновляет тип недели и календарь в фоне, чтобы при смене недели UI не показывал старое значение. */
     private fun refreshWeekTypeInBackground() {
         viewModelScope.launch {
             try {
-                _weekType.value = repository.refreshWeekType()
-            } catch (_: Exception) { }
+                val newType = repository.refreshWeekType()
+                if (newType != WeekType.UNKNOWN) setWeekType(newType)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            }
             refreshWeekCalendar()
             runCatching { refreshWidget() }
         }
@@ -477,22 +551,44 @@ class ScheduleViewModel(
     private suspend fun refreshWeekCalendar() {
         try {
             val cal = repository.refreshWeekCalendar()
+            // Пусто приходит и на страницу техработ: известный календарь она не стирает.
+            if (cal.isEmpty()) return
             _weekCalendar.value = cal
-            val today = madiToday()
-            val calType = repository.getWeekTypeFromCalendar(today, cal)
-            if (calType != WeekType.UNKNOWN) _weekType.value = calType
-        } catch (_: Exception) { }
-    }
-
-    /** Принудительный поход в сеть — за этим скрывается кнопка «Обновить» на тулбаре. */
-    fun refresh() {
-        val group = _selectedGroup.value ?: return
-        viewModelScope.launch {
-            refreshFromNetwork(group.id, autoSetupCalendar = false)
+            val calType = repository.getWeekTypeFromCalendar(madiToday(), cal)
+            if (calType != WeekType.UNKNOWN) setWeekType(calType)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
         }
     }
 
-    private suspend fun refreshFromNetwork(groupId: Int, autoSetupCalendar: Boolean) {
+    private var refreshJob: Job? = null
+    private val loadMutex = Mutex()
+
+    /** Принудительный поход в сеть — за этим скрывается кнопка «Обновить» на тулбаре. */
+    fun refresh() {
+        refreshJob?.cancel()
+        // До замка: пока первая загрузка держит его, кнопка иначе выглядела бы мёртвой.
+        _isLoading.value = true
+        refreshJob = viewModelScope.launch {
+            // После первой загрузки субъекта, а не параллельно: её поздний ответ иначе
+            // лёг бы поверх обновлённых данных. Субъект читаем уже под замком – загрузка
+            // только что выбранного могла ещё не выставить _selectedGroup.
+            loadMutex.withLock {
+                // Заочная группа и преподаватель живут без _selectedGroup – их перезагружаем по типу субъекта.
+                val subject = _selectedSubject.value
+                val group = _selectedGroup.value
+                when {
+                    group != null -> refreshFromNetwork(group, autoSetupCalendar = false)
+                    subject is ScheduleSubject.ExtramuralGroup ->
+                        loadZaoch(ZaochRepository.ZAOCH_GROUP_SECTIONS, subject.name, fresh = true)
+                    subject is ScheduleSubject.Teacher -> loadTeacherSubject(subject, fresh = true)
+                    else -> _isLoading.value = false
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshFromNetwork(group: Group, autoSetupCalendar: Boolean) {
         _isLoading.value = true
         _error.value = null
         try {
@@ -500,8 +596,10 @@ class ScheduleViewModel(
             // Если сервер вернул UNKNOWN (а у нас уже было нормальное
             // значение), не затираем — лучше показать чуть устаревшее,
             // чем «не знаю».
-            if (newType != WeekType.UNKNOWN) _weekType.value = newType
-        } catch (_: Exception) { }
+            if (newType != WeekType.UNKNOWN) setWeekType(newType)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+        }
 
         refreshWeekCalendar()
 
@@ -509,31 +607,39 @@ class ScheduleViewModel(
         // считаем тип недели «руками» из даты (см. fallbackWeekType).
         if (_weekType.value == WeekType.UNKNOWN) {
             val today = madiToday()
-            _weekType.value = fallbackWeekType(today)
+            setWeekType(fallbackWeekType(today))
         }
 
         var scheduleError: Exception? = null
         try {
-            _schedule.value = repository.refreshSchedule(groupId)
+            _schedule.value = repository.refreshSchedule(group)
             _staleSince.value = null
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             scheduleError = e
         }
 
+        var examsSince: Long? = null
         try {
-            _examState.value = repository.refreshExamSchedule(groupId)
-        } catch (_: Exception) {
+            _examState.value = repository.refreshExamSchedule(group)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
             // Сразу после смены группы в _examState ещё сессия прежней.
-            _examState.value = repository.getCachedExamSchedule()?.takeIf { it.groupId == groupId }?.state
+            val cached = repository.getCachedExamSchedule()?.takeIf { it.isOf(group) }
+            _examState.value = cached?.state
+            // Прежние экзамены на экране – предупреждаем, даже если сами пары свежие.
+            if ((cached?.state as? ExamScheduleState.Ready)?.exams?.isNotEmpty() == true) examsSince = cached.cachedAt
+            examsSince?.let { _staleSince.value = it }
         }
 
         if (scheduleError != null) {
             // Кэш один на всех: после смены группы без сети в нём пары прежней,
             // и экран показал бы их под новым именем, а напоминания ушли бы по ним.
-            val cached = repository.getCachedSchedule()?.takeIf { it.group.id == groupId }
+            val cached = repository.getCachedSchedule()?.takeIf { it.isOf(group) }
             if (cached != null) {
                 _schedule.value = cached.schedule
-                _staleSince.value = cached.cachedAt
+                // Экзамены на экране бывают старше пар: плашка – по самому старому, как в webapp.
+                _staleSince.value = minOf(cached.cachedAt, examsSince ?: Long.MAX_VALUE)
             } else {
                 _schedule.value = null
                 _error.value = scheduleError.message
@@ -548,7 +654,7 @@ class ScheduleViewModel(
         if (autoSetupCalendar) {
             // Дёргаем тот же `ensureAutoSetup`, что и в ветке с кэшем —
             // чтобы понятие «пусто» определялось в одном месте.
-            ensureAutoSetup(groupId)
+            ensureAutoSetup(group.name)
         }
     }
 
@@ -586,21 +692,5 @@ class ScheduleViewModel(
         viewModelScope.launch {
             settingsRepository.markYearTransitionSeen(year)
         }
-    }
-
-    /**
-     * Считает тип недели «руками», когда ни endpoint, ни календарь не
-     * помогли. Якорь — 1 сентября, считается неделей 1 (числитель).
-     * Дальше отсчитываем целые недели (от понедельника) до нужной
-     * даты и смотрим чётность. Это лучше, чем разом показать и
-     * числитель, и знаменатель.
-     */
-    private fun fallbackWeekType(date: LocalDate): WeekType {
-        val academicYear = if (date.monthNumber >= 9) date.year else date.year - 1
-        val sep1 = LocalDate(academicYear, 9, 1)
-        val mondayOfSep1 = sep1.minus(sep1.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-        val mondayOfDate = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
-        val weeks = mondayOfSep1.daysUntil(mondayOfDate) / 7
-        return if (weeks % 2 == 0) WeekType.NUMERATOR else WeekType.DENOMINATOR
     }
 }

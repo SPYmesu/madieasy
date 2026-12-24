@@ -41,8 +41,9 @@ class ZaochRepository(
     // Свой замок: запрос ФИО держит его до ответа, и висящий не должен задерживать индекс.
     private val fullNamesMutex = Mutex()
 
-    suspend fun getIndex(): ZaochIndex = mutex.withLock {
-        index ?: repoJson.decodeFromString<ZaochIndex>(
+    /** [fresh] – сходить в сеть. Не вышло – прежний индекс остаётся в памяти для обычных чтений. */
+    suspend fun getIndex(fresh: Boolean = false): ZaochIndex = mutex.withLock {
+        index?.takeUnless { fresh } ?: repoJson.decodeFromString<ZaochIndex>(
             client.get("$base/index.json").bodyAsText()
         ).also { index = it }
     }
@@ -57,40 +58,44 @@ class ZaochRepository(
         ).also { fullNames = it }
     }
 
-    /** Все таблицы секции за период: ключ (группа/препод) → таблица. */
-    suspend fun getTables(section: String, period: String): Map<String, ZaochTable> {
+    // Номер обновления: ответ, запрошенный до него, в память не кладётся.
+    private var generation = 0
+
+    /** Все таблицы секции за период: ключ (группа/препод) → таблица. [fresh] – как в [getIndex]. */
+    suspend fun getTables(section: String, period: String, fresh: Boolean = false): Map<String, ZaochTable> {
         val key = "${section}_$period"
-        mutex.withLock { tables[key] }?.let { return it }
+        val gen = mutex.withLock {
+            if (fresh) generation++ else tables[key]?.let { return it }
+            generation
+        }
         val loaded: Map<String, ZaochTable> =
             repoJson.decodeFromString(client.get("$base/$key.json").bodyAsText())
-        mutex.withLock { tables[key] = loaded }
+        mutex.withLock { if (generation == gen) tables[key] = loaded }
         return loaded
     }
 
-    /** Уникальные ключи секции по обоим периодам (для списков выбора). */
-    private suspend fun keysOf(section: String): List<String> {
-        val periods = getIndex().sections[section]?.periods ?: return emptyList()
-        return periods.values.flatten().distinct()
-            .sortedBy { su.spyme.madieasy.data.model.ruSortKey(it) }
-    }
+    /** Ключи секций для списков выбора. */
+    private suspend fun keysOf(sections: List<String>): List<String> =
+        getIndex().keysOf(sections, su.spyme.madieasy.data.model.madiToday())
 
-    /** Заочные группы (секция 17). */
-    suspend fun getGroupKeys(): List<String> = keysOf(ZAOCH_GROUP_SECTIONS.first())
+    /** Заочные группы (секции 17 и 18). */
+    suspend fun getGroupKeys(): List<String> = keysOf(ZAOCH_GROUP_SECTIONS)
 
-    /** Заочные преподаватели (секция 15). */
-    suspend fun getTeacherKeys(): List<String> = keysOf(ZAOCH_TEACHER_SECTIONS.first())
+    /** Заочные преподаватели (секции 15 и 16). */
+    suspend fun getTeacherKeys(): List<String> = keysOf(ZAOCH_TEACHER_SECTIONS)
 
     /**
      * Все заочные пары ключа по указанным секциям и обоим периодам.
      * Секции за прошлый учебный год пропускаются целиком.
+     * [fresh] – для кнопки «Обновить»: мимо памяти.
      */
-    suspend fun getLessons(sections: List<String>, key: String): List<ZaochLesson> {
-        val index = getIndex()
+    suspend fun getLessons(sections: List<String>, key: String, fresh: Boolean = false): List<ZaochLesson> {
+        val index = getIndex(fresh)
         val today = su.spyme.madieasy.data.model.madiToday()
         val out = mutableListOf<ZaochLesson>()
         for (section in sections) for (period in listOf("1", "2")) {
             if (index.isStale(section, today)) continue
-            val table = getTables(section, period)[key] ?: continue
+            val table = getTables(section, period, fresh)[key] ?: continue
             out += parseZaochLessons(table, isExam = section in EXAM_SECTIONS)
         }
         return out

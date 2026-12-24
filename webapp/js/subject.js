@@ -31,6 +31,17 @@ export function normalizeTeacherKey(name) {
     return surname + '|' + initials;
 }
 
+// Группа из ссылки по справочнику: сначала по имени – id в старой ссылке мог достаться другой группе.
+// Имени в справочнике нет – верим id.
+export function groupFromLink(groups, id, name) {
+    const named = groups.filter(g => g.name === name);
+    return named.find(g => g.id === id) || named[0] || groups.find(g => g.id === id) || null;
+}
+
+// Справочник назвал не ту группу, которую просила ссылка: загруженное по ней – не про эту группу.
+export const linkMissed = (subject, found) =>
+    found.id !== subject.id || (!!subject.linkName && subject.linkName !== found.name);
+
 // Очные (api.groups(): {id,name}) + заочные имена → единый список выбора.
 export function mergeGroupChoices(fullTime, extramural) {
     const known = new Set(fullTime.map(g => g.name));
@@ -142,20 +153,25 @@ const EXAM_SECTIONS = new Set(['18', '16']);
 
 // Уникальные ключи секции по обоим периодам — зеркало
 // ZaochRepository.keysOf. index.sections[section].periods = { period: [key] }.
-function zaochKeysOf(index, section) {
-    const periods = index?.sections?.[section]?.periods || {};
+// Ключ может быть только в сессионной секции: к основной (всегда, чтобы список не пустел,
+// пока новый год не выложен) добавляются неустаревшие остальные.
+function zaochKeysOf(index, sections) {
     const set = new Set();
-    for (const arr of Object.values(periods)) for (const k of (arr || [])) set.add(k);
+    for (const [i, section] of sections.entries()) {
+        if (i > 0 && isZaochSectionStale(index, section)) continue;
+        const periods = index?.sections?.[section]?.periods || {};
+        for (const arr of Object.values(periods)) for (const k of (arr || [])) set.add(k);
+    }
     return [...set].sort((a, b) => a.localeCompare(b, 'ru'));
 }
 
 // Заочные группы (секция 17) и преподаватели (секция 15) — для единых
 // списков выбора. При отсутствии индекса возвращают пустой список.
 export async function loadZaochGroupKeys(api) {
-    try { return zaochKeysOf(await api.zaochIndex(), ZAOCH_GROUP_SECTIONS[0]); } catch { return []; }
+    try { return zaochKeysOf(await api.zaochIndex(), ZAOCH_GROUP_SECTIONS); } catch { return []; }
 }
 export async function loadZaochTeacherKeys(api) {
-    try { return zaochKeysOf(await api.zaochIndex(), ZAOCH_TEACHER_SECTIONS[0]); } catch { return []; }
+    try { return zaochKeysOf(await api.zaochIndex(), ZAOCH_TEACHER_SECTIONS); } catch { return []; }
 }
 
 /**

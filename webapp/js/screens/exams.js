@@ -8,16 +8,19 @@ import { attachPullRefresh } from '../pull-refresh.js';
 import { dateFromIso, formatDateDot, examSession, isoDate, madiNow } from '../dateutil.js';
 import { icons } from '../icons.js';
 import { DEFAULT_NAV_FROM } from '../nav-helpers.js';
-import { store, CACHE_KEYS } from '../cache.js';
+import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
+import { keepsKnownExams } from '../schedule-fresh-or-cached.js';
 import { examCard, sessionSummary, rangeText, untilText, retakesBlock } from '../exam-card.js';
 
 export async function renderExamSchedule() {
-    const selectedGroup = appState.selectedGroup.get();
+    let selectedGroup = appState.selectedGroup.get();
     const body = el('div');
     let loading = true;
     let error = null;
     let state = null;
     let retakes = [];
+    let loadedRetakes = null;   // последний удачный ответ: сбой обновления его не прячет
+    let loadSeq = 0;   // ответ прежнего обновления не затирает свежий
     // Сроки сессии по графику учебного процесса — пока МАДИ не выложил
     // экзамены, их видно хотя бы так.
     const cachedCalendar = await store.getJson(CACHE_KEYS.calendar, null).catch(() => null);
@@ -31,35 +34,37 @@ export async function renderExamSchedule() {
             render();
             return;
         }
+        const seq = ++loadSeq;
         loading = true;
         error = null;
         render();
         // Сессию показываем из кэша, а сеть догоняет — как в мобилке, где
         // экран подписан на кэш и без него экзамены офлайн не открыть.
         if (!state) {
-            const cached = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
-            if (cached && cached.groupId === selectedGroup.id && cached.examState) {
+            const cached = await cachedScheduleOf(selectedGroup);
+            if (seq !== loadSeq) return;
+            if (cached?.examState) {
                 state = cached.examState;
                 loading = false;
                 render();
             }
         }
-        // Пересдачи — с нашего сервера, не с МАДИ; не ответил — блока просто нет.
-        api.retakes({ group: selectedGroup.name }).then(list => {
-            retakes = list || [];
+        // Пересдачи с нашего сервера, не с МАДИ. Не ответил (503): «недоступны», а не «пересдач нет».
+        api.retakes({ group: selectedGroup.linkName || selectedGroup.name }).then(list => list || [], () => null).then(list => {
+            if (seq !== loadSeq) return;
+            retakes = loadedRetakes = list ?? loadedRetakes;
             if (!loading) render();
-        }).catch(() => {});
+        });
         try {
-            state = await api.exams(selectedGroup.id);
+            const exams = await api.exams(selectedGroup);
+            if (seq === loadSeq && !keepsKnownExams(state, exams, isoDate(madiNow()))) state = exams;
         } catch (e) {
             // Ошибку показываем, только когда показать больше нечего.
-            if (!state) {
-                error = errorText(e, 'examsMadiUnavailable');
-            }
-        } finally {
-            loading = false;
-            render();
+            if (seq === loadSeq && !state) error = errorText(e, 'examsMadiUnavailable');
         }
+        if (seq !== loadSeq) return;
+        loading = false;
+        render();
     }
 
     // Дата, с которой появится расписание, — в том же формате, что в
@@ -143,10 +148,11 @@ export async function renderExamSchedule() {
     // раньше в webapp расписание сессии обновлялось только потягиванием.
     const refreshBtn = iconButton({ label: t('refresh'), glyph: icons.refresh(), onClick: load });
 
+    const groupNameEl = el('span', null, selectedGroup?.name);
     const screen = scaffold({
         topBar: topBar({
             title: t('examScheduleTitle'),
-            subtitle: selectedGroup?.name,
+            subtitle: selectedGroup && groupNameEl,
             onBack: isTabRoot() ? null : back,
             actions: [refreshBtn],
         }),
@@ -156,6 +162,17 @@ export async function renderExamSchedule() {
     queueMicrotask(() => {
         const scrollEl = screen.querySelector('.screen-body');
         if (scrollEl && selectedGroup) attachPullRefresh(scrollEl, load);
+    });
+
+    // Справочник назвал группу из ссылки – экзамены и пересдачи нужны уже под этим именем.
+    screen.dispose = appState.selectedGroup.subscribe(group => {
+        if (!group || !selectedGroup || group.name === selectedGroup.name) return;
+        selectedGroup = group;
+        groupNameEl.textContent = group.name;
+        state = null;
+        retakes = [];
+        loadedRetakes = null;
+        load();
     });
 
     load();

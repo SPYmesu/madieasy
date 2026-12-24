@@ -16,6 +16,8 @@ import su.spyme.madieasy.data.link.ShareLink
 import su.spyme.madieasy.data.link.parseShareLink
 import su.spyme.madieasy.data.model.Teacher
 import su.spyme.madieasy.data.model.ZaochIndex
+import su.spyme.madieasy.data.model.academicYearStart
+import su.spyme.madieasy.data.model.madiToday
 import su.spyme.madieasy.data.model.mergeTeachers
 import su.spyme.madieasy.data.repository.ZaochRepository
 import su.spyme.madieasy.server.kb.KnowledgeService
@@ -107,17 +109,19 @@ private val zaochJson = Json { ignoreUnknownKeys = true }
 private val previewLoads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 private val teachersLoad = AtomicReference<Deferred<List<Teacher>>?>(null)
 
-// Превью строится на каждое открытие ссылки, а индекс меняется только при выкладке – держим по mtime.
+// Превью строится на каждое открытие ссылки, а индекс меняется только при выкладке – держим
+// по mtime и учебному году: с 1 сентября прошлогодняя секция устаревает без выкладки.
 @Volatile
-private var zaochKeys: Pair<Long, List<String>>? = null
+private var zaochKeys: Pair<Pair<Long, Int>, List<String>>? = null
 
 private fun extramuralTeacherKeys(zaochDir: File): List<String> {
     val file = File(zaochDir, "index.json").takeIf { it.isFile } ?: return emptyList()
-    val mtime = file.lastModified()
-    zaochKeys?.takeIf { it.first == mtime }?.let { return it.second }
+    val today = madiToday()
+    val version = file.lastModified() to academicYearStart(today)
+    zaochKeys?.takeIf { it.first == version }?.let { return it.second }
     val index = zaochJson.decodeFromString<ZaochIndex>(file.readText())
-    val keys = index.sections[ZaochRepository.ZAOCH_TEACHER_SECTIONS.first()]?.periods?.values?.flatten()?.distinct().orEmpty()
-    zaochKeys = mtime to keys
+    val keys = index.keysOf(ZaochRepository.ZAOCH_TEACHER_SECTIONS, today)
+    zaochKeys = version to keys
     return keys
 }
 

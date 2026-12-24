@@ -32,7 +32,8 @@ object YearTransitionDetector {
         allGroups: List<Group>,
         lastSeenYear: String?
     ): YearTransitionPrompt? {
-        if (currentGroup == null || calendar == null) return null
+        // Без списка групп следующий курс не найти, а выпускной поздравлять рано.
+        if (currentGroup == null || calendar == null || allGroups.isEmpty()) return null
         if (calendar.meta.year.isNotEmpty() && calendar.meta.year == lastSeenYear) return null
 
         // Берём самую позднюю дату окончания среди «учебных» активностей

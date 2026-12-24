@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,14 @@ class TestStore : AutoCloseable {
 
     suspend fun put(key: String, raw: String) {
         dataStore.edit { it[stringPreferencesKey(key)] = raw }
+    }
+
+    /** Список групп, полученный от МАДИ в момент [at]. */
+    suspend fun putGroups(raw: String, at: Long = System.currentTimeMillis()) {
+        dataStore.edit {
+            it[stringPreferencesKey("cached_groups")] = raw
+            it[longPreferencesKey("cached_groups_at")] = at
+        }
     }
 
     suspend fun raw(key: String): String? = dataStore.data.first()[stringPreferencesKey(key)]

@@ -83,4 +83,16 @@ class WeekCalendarTest {
         assertEquals(WeekType.UNKNOWN, type(today, today, WeekType.UNKNOWN))
         assertEquals(num, type(LocalDate(2026, 10, 2), today, WeekType.UNKNOWN, madi))
     }
+
+    @Test
+    fun `без сведений МАДИ неделя 1 сентября – числитель, счёт идёт до следующего сентября`() {
+        // 1 сентября 2026 – вторник, понедельник этой недели – 31 августа, ещё прошлый учебный год.
+        assertEquals(num, fallbackWeekType(LocalDate(2026, 9, 1)))
+        assertEquals(num, fallbackWeekType(LocalDate(2026, 9, 6)))
+        assertEquals(den, fallbackWeekType(LocalDate(2026, 9, 7)))
+        assertEquals(num, fallbackWeekType(LocalDate(2026, 12, 24)))
+        assertEquals(den, fallbackWeekType(LocalDate(2027, 1, 3)))
+        assertEquals(num, fallbackWeekType(LocalDate(2027, 1, 4)))
+        assertEquals(num, fallbackWeekType(LocalDate(2026, 8, 31)))
+    }
 }

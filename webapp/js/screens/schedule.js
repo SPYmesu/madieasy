@@ -2,18 +2,18 @@ import { el, topBar, scaffold, spinner, emptyState, button, iconButton } from '.
 import { api, ApiError, errorText } from '../api.js';
 import { t, currentStrings, formatDuration } from '../i18n.js';
 import { appState } from '../main.js';
-import { navigate } from '../router.js';
+import { navigate, parseHash } from '../router.js';
 import {
     todayLocal, addDays, dayIndex, isSameDate, parseTimeRange,
-    currentMinutes, weekTypeForDate, findDaySchedule, shouldShowLesson,
+    currentMinutes, weekTypeForDate, cachedWeekType, findDaySchedule, shouldShowLesson,
     resolveDayStatus, epochDays, startOfWeek, isoDayNumber, fallbackWeekType,
     formatDateDot, dateFromIso, isoDate, dayMonth, hhmm, plusYear,
 } from '../dateutil.js';
-import { store, CACHE_KEYS } from '../cache.js';
-import { freshOrCachedSchedule } from '../schedule-fresh-or-cached.js';
+import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
+import { freshOrCachedSchedule, keepsKnownExams } from '../schedule-fresh-or-cached.js';
 import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
-    bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner, claimLegacyNotes, claimLegacyPins,
+    bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner,
     applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
 } from '../notes-pins.js';
 import { openLessonSheet, openDayEventDialog } from '../lesson-sheet.js';
@@ -23,23 +23,26 @@ import {
 import { attachPullRefresh } from '../pull-refresh.js';
 import { haptic } from '../platform.js';
 import { icons } from '../icons.js';
-import { tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
+import { AUTO_SETUP_GROUP_KEY, findCalendar, tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
+import { syncNotifications } from '../notifications.js';
 import { event as analyticsEvent } from '../analytics.js';
 import { winterEnabled, attachSnow, garlandEl } from '../winter.js';
 import {
     loadZaochLessons, ZAOCH_GROUP_SECTIONS, ZAOCH_TEACHER_SECTIONS,
+    groupFromLink, linkMissed,
 } from '../subject.js';
 
 // Группа, под которую собраны кэши календаря и учебного плана. План и
 // график зависят от курса, а курс меняется вместе с группой, поэтому
 // кэш от другой группы — всегда чужой учебный год, даже заполненный.
-const AUTO_SETUP_GROUP_KEY = 'app.autoSetupGroup';
 // Группа, для которой автонастройку графика и плана уже пробовали в этой
 // сессии. Зеркалит `autoSetupAttemptedForGroup` из ScheduleViewModel.
 let autoSetupTriedFor = null;
 const LONG_PRESS_MS = 450;
 const SWIPE_THRESHOLD_PX = 60;
 const PAGE_ANIM_MS = 280;
+// В RTL соседние дни меняются местами: следующий день слева (см. .day-pager-track).
+const isRtl = () => document.documentElement.dir === 'rtl';
 // Свайп по полосе недели длиннее этого — соседняя неделя.
 const WEEK_SWIPE_PX = 48;
 
@@ -71,18 +74,25 @@ export async function renderSchedule() {
         teacherExams: [],
     };
 
-    const subject = appState.selectedSubject.get();
+    const subject = appState.viewSubject.get() ?? appState.selectedSubject.get();
     if (!subject) {
         navigate('#/groups');
         return el('div');
     }
     const isGroup = subject.kind === 'group';
+    // Чужая группа из ссылки бота рисуется как обычная очная, но без побочных эффектов
+    // выбора: кэша расписания и календаря, автонастройки, переезда на новый id, смены года.
+    const viewOnly = isGroup && !!subject.view;
+    // Владелец заметок, пинов и событий – субъект экрана: выбор другой группы при открытой
+    // шторке его не меняет. null – имя группы ещё не проверено, добавлять записи некуда.
+    const owner = () => noteOwner(subject);
     const nonGroup = !isGroup;
     // Очная группа рендерится прежней логикой из state.schedule; заочка и
     // преподаватель — через subjectLessonsForDate по датам.
-    const selectedGroup = isGroup ? { id: subject.id, name: subject.name } : null;
+    const selectedGroup = isGroup ? { id: subject.id, name: subject.name, linkName: subject.linkName } : null;
     const subjectTitle = subject.kind === 'teacher' ? subject.displayName : subject.name;
-    const subjectDataReady = () => state.zaochLessons.length > 0 || state.teacherWeek != null;
+    const subjectDataReady = () => state.zaochLessons.length > 0 || state.teacherWeek != null
+        || state.teacherExams.length > 0;
 
     // Берём начало из первой половины строки: у заочных экзаменов время
     // одиночное («16:00»), без диапазона, и parseTimeRange на нём молчит —
@@ -180,7 +190,7 @@ export async function renderSchedule() {
         if (dir) {
             tabsTrackEl.classList.remove('week-in-next', 'week-in-prev');
             void tabsTrackEl.offsetWidth;
-            tabsTrackEl.classList.add(dir > 0 ? 'week-in-next' : 'week-in-prev');
+            tabsTrackEl.classList.add((dir > 0) !== isRtl() ? 'week-in-next' : 'week-in-prev');
         }
     }
 
@@ -191,7 +201,7 @@ export async function renderSchedule() {
         const freqFiltered = day?.lessons?.filter(l => shouldShowLesson(l, pageWeekType)) ?? [];
         const dayIso = isoDayNumber(date);
         const weekStart = epochDays(startOfWeek(date));
-        const pins = pinsFor(noteOwner(appState.selectedSubject.get()));
+        const pins = pinsFor(owner());
         const lessons = applyPinRotation(freqFiltered, pins, weekStart, dayIso);
         const allDay = (day?.allDay || []).filter(a => shouldShowLesson(a, pageWeekType));
         return { freqFiltered, lessons, allDay, pins, weekStart, dayIso };
@@ -247,7 +257,7 @@ export async function renderSchedule() {
                 ),
             );
         }
-        if (isGroup && !state.academicCalendar) {
+        if (isGroup && !viewOnly && !state.academicCalendar) {
             bannerHostEl.appendChild(
                 el('div.banner.banner-info.clickable', {
                     onClick: () => navigate('#/settings/calendar/setup'),
@@ -269,17 +279,13 @@ export async function renderSchedule() {
 
         const onAccept = async () => {
             if (isNext) {
+                // Отметку не ждём: облако медленное, а человек мог уйти на другую вкладку.
+                // Новый экран прочитает её уже записанной – ключ идёт через очередь.
+                markSeenYear(prompt.year).catch(() => {});
                 appState.selectedSubject.set({ kind: 'group', id: prompt.nextGroup.id, name: prompt.nextGroup.name });
-                await markSeenYear(prompt.year);
-                // Кэши календаря и плана пересобирает loadAll: он видит смену
-                // группы по метке AUTO_SETUP_GROUP_KEY и чистит оба одинаково,
-                // откуда бы группу ни поменяли. Здесь снимаем только показанный
-                // календарь, чтобы баннер не остался с прошлым курсом на экране.
-                state.academicCalendar = null;
-                state.yearTransitionPrompt = null;
-                state.yearTransitionSeen = prompt.year;
-                refresh();
-                loadAll(true);
+                // Экран построен под прежнюю группу – строим заново. Кэши календаря и плана
+                // пересоберёт его loadAll: смену группы он видит по метке AUTO_SETUP_GROUP_KEY.
+                navigate('#/schedule', { replace: true });
             } else {
                 await markSeenYear(prompt.year);
                 state.yearTransitionSeen = prompt.year;
@@ -305,6 +311,7 @@ export async function renderSchedule() {
     }
 
     function recomputeYearTransition() {
+        if (viewOnly) return;
         state.yearTransitionPrompt = detectYearTransition({
             today,
             currentGroup: selectedGroup,
@@ -333,7 +340,7 @@ export async function renderSchedule() {
             ),
             el('div.lesson-subject', null, event.text),
         );
-        card.addEventListener('click', () => openDayEventDialog({ date, event }));
+        card.addEventListener('click', () => openDayEventDialog({ date, event, owner }));
         return card;
     }
 
@@ -341,16 +348,16 @@ export async function renderSchedule() {
         return el('button.day-event-add', {
             'aria-label': t('dayEventAdd'),
             title: t('dayEventAdd'),
-            onClick: () => openDayEventDialog({ date }),
+            onClick: () => openDayEventDialog({ date, owner }),
         }, icons.msAdd());
     }
 
     /** Страница без списка пар: свои события и «+» под ней. */
     function withDayEvents(page, date) {
-        const events = eventsFor(noteOwner(appState.selectedSubject.get()), date);
+        const events = eventsFor(owner(), date);
         page.appendChild(el('div.day-events', null,
             ...events.map(e => dayEventCard(e, date, DEFAULT_NAV_FROM)),
-            addEventButton(date),
+            owner() != null && addEventButton(date),
         ));
         return page;
     }
@@ -360,7 +367,7 @@ export async function renderSchedule() {
      * перед парой, которая начинается позже них, `finish()` — оставшиеся и «+».
      */
     function dayEventsInList(list, date, lessons) {
-        const events = eventsFor(noteOwner(appState.selectedSubject.get()), date);
+        const events = eventsFor(owner(), date);
         let shown = 0;
         const put = e => list.appendChild(
             dayEventCard(e, date, pickNavFromForEvent(eventStartMinutes(e), e.room, lessons)));
@@ -371,7 +378,7 @@ export async function renderSchedule() {
             },
             finish() {
                 events.slice(shown).forEach(put);
-                list.appendChild(addEventButton(date));
+                if (owner() != null) list.appendChild(addEventButton(date));
             },
         };
     }
@@ -500,7 +507,7 @@ export async function renderSchedule() {
         );
 
         const openSheet = () => openLessonSheet({
-            lesson, date, conflicts, pins: pinsFor(noteOwner(appState.selectedSubject.get())),
+            lesson, date, conflicts, pins: pinsFor(owner()), owner,
         });
         let longPressedAt = 0;
         attachLongPress(card, () => { longPressedAt = Date.now(); openSheet(); });
@@ -519,11 +526,11 @@ export async function renderSchedule() {
         const s = currentStrings();
         if (state.loading && !subjectDataReady()) return el('div.center-pad', null, spinner());
         if (state.error && !subjectDataReady()) {
-            return emptyState({
+            return withDayEvents(emptyState({
                 title: t('loadingError'),
                 subtitle: state.error,
                 action: button({ label: t('retry'), onClick: () => loadAll(true) }),
-            });
+            }), date);
         }
         const status = resolveDayStatus(date, state.academicCalendar);
         const pageWeekType = weekTypeForDate(today, date, state.weekType, state.weekCalendar);
@@ -562,7 +569,7 @@ export async function renderSchedule() {
 
     function subjectLessonList(date, lessons) {
         const s = currentStrings();
-        const owner = noteOwner(appState.selectedSubject.get());
+        const ownerKey = owner();
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
         const dayIso = isoDayNumber(date);
@@ -579,7 +586,7 @@ export async function renderSchedule() {
                     el('span', null, `${s.lessonGap} ${formatDuration(range.start - prevEnd)}`)));
             }
             events.before(range?.start);
-            const note = findNote(owner, lesson.subject, date)?.text || null;
+            const note = findNote(ownerKey, lesson.subject, date)?.text || null;
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow, isLessonToday: isToday, isFirstUpcoming: index === firstUpcomingIdx,
                 conflicts: [lesson], isPinned: false, note, previousLesson: lessons[index - 1] || null,
@@ -598,11 +605,11 @@ export async function renderSchedule() {
             return el('div.center-pad', null, spinner());
         }
         if (state.error && !state.schedule) {
-            return emptyState({
+            return withDayEvents(emptyState({
                 title: t('loadingError'),
                 subtitle: state.error,
                 action: button({ label: t('retry'), onClick: () => loadAll(true) }),
-            });
+            }), date);
         }
 
         const status = resolveDayStatus(date, state.academicCalendar);
@@ -633,7 +640,7 @@ export async function renderSchedule() {
             return withDayEvents(page, date);
         }
 
-        const owner = noteOwner(appState.selectedSubject.get());
+        const ownerKey = owner();
         const isToday = isSameDate(date, today);
         const dayMinutesNow = state.currentMinute;
         // Как в мобилке: подсказку "Через N" получает только первая ещё не начавшаяся пара.
@@ -659,7 +666,7 @@ export async function renderSchedule() {
             events.before(range?.start);
             const conflicts = freqFiltered.filter(l => l.time === lesson.time);
             const isPinned = isLessonPinned(lesson, conflicts, pins, weekStart, dayIso);
-            const note = findNote(owner, lesson.subject, date)?.text || null;
+            const note = findNote(ownerKey, lesson.subject, date)?.text || null;
             list.appendChild(renderLessonCard(lesson, date, {
                 dayMinutesNow,
                 isLessonToday: isToday,
@@ -704,7 +711,7 @@ export async function renderSchedule() {
         }
 
         pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
-        pagerTrack.style.transform = direction > 0
+        pagerTrack.style.transform = (direction > 0) !== isRtl()
             ? 'translateX(-66.6666%)'
             : 'translateX(0)';
 
@@ -742,12 +749,14 @@ export async function renderSchedule() {
         pivot = newDate;
         pagerTrack.style.transition = 'none';
         const oldCenterNode = Math.abs(delta) === 1 ? slotCenter.firstChild : null;
+        // Обновление посреди анимации возвращает слоту соседний день: тогда страницу рисуем заново.
+        const target = direction > 0 ? slotNext : slotPrev;
+        const newCenterNode = +target._date === +newDate && target.firstChild || renderPageContent(newDate);
         if (direction > 0) {
             // slotNext (где уже отрендерен newDate) становится новым
             // центром, slotCenter (старый pivot) — новым prev'ом.
-            const newCenterNode = slotNext.firstChild;
             const prevDate = addDays(newDate, -1);
-            slotCenter.replaceChildren(...(newCenterNode ? [newCenterNode] : []));
+            slotCenter.replaceChildren(newCenterNode);
             slotCenter._date = +newDate;
             slotPrev.replaceChildren(oldCenterNode || renderPageContent(prevDate));
             slotPrev._date = +prevDate;
@@ -755,9 +764,8 @@ export async function renderSchedule() {
             slotNext.replaceChildren(renderPageContent(nextDate));
             slotNext._date = +nextDate;
         } else {
-            const newCenterNode = slotPrev.firstChild;
             const nextDate = addDays(newDate, 1);
-            slotCenter.replaceChildren(...(newCenterNode ? [newCenterNode] : []));
+            slotCenter.replaceChildren(newCenterNode);
             slotCenter._date = +newDate;
             slotNext.replaceChildren(oldCenterNode || renderPageContent(nextDate));
             slotNext._date = +nextDate;
@@ -807,7 +815,7 @@ export async function renderSchedule() {
             if (!tracking) return;
             tracking = false;
             if (Math.abs(dx) > SWIPE_THRESHOLD_PX) {
-                animateTo(addDays(pivot, dx < 0 ? 1 : -1));
+                animateTo(addDays(pivot, (dx < 0) !== isRtl() ? 1 : -1));
             } else {
                 pagerTrack.style.transition = `transform ${PAGE_ANIM_MS}ms cubic-bezier(.2,.7,.2,1)`;
                 pagerTrack.style.transform = 'translateX(-33.3333%)';
@@ -846,7 +854,7 @@ export async function renderSchedule() {
             startX = null;
             if (!tracking) return;
             tracking = false;
-            if (Math.abs(dx) > WEEK_SWIPE_PX) animateTo(addDays(pivot, dx < 0 ? 7 : -7), 'strip');
+            if (Math.abs(dx) > WEEK_SWIPE_PX) animateTo(addDays(pivot, (dx < 0) !== isRtl() ? 7 : -7), 'strip');
         };
         tabsRowEl.addEventListener('pointerup', end);
         tabsRowEl.addEventListener('pointercancel', () => { startX = null; tracking = false; });
@@ -896,9 +904,22 @@ export async function renderSchedule() {
         updateHomeBtnVisibility();
     }
 
+    // Когда показанное загружено в этот заход – для плашки «сохранённое от…».
+    let loadedAt = 0;
+    // Когда получены экзамены группы на экране: они могут быть старше самих пар.
+    let examsAt = 0;
+    // Плашка, если экзамены обновить не вышло, а прежние остались на экране.
+    const KEPT = 'kept';   // сервер ответил, но экзамены остались прежние
+    const examsStale = e => e && state.examState?.exams?.length
+        ? { since: examsAt || Date.now(), offline: e !== KEPT && !(e instanceof ApiError) } : null;
+
+    // Номер загрузки: опоздавший ответ (или сбой) прежней не затирает свежую.
+    let loadSeq = 0;
+
     // Загрузка данных субъекта (заочка/препод): пары по датам + при
     // наличии очного источника — недельная сетка и экзамены преподавателя.
     async function loadSubjectData() {
+        const seq = ++loadSeq;
         state.loading = true;
         state.error = null;
         refillPagerSlots();
@@ -909,42 +930,67 @@ export async function renderSchedule() {
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
             ]);
-            state.weekType = weekType.type || 'UNKNOWN';
-            state.weekCalendar = Array.isArray(weekCalendar) ? weekCalendar : [];
+            if (seq !== loadSeq) return;
+            // Как у очной группы: сбой не стирает известное, а без типа недели считаем сами –
+            // иначе показались бы пары обоих типов сразу.
+            if (weekCalendar?.length) state.weekCalendar = weekCalendar;
+            const calendarType = weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar);
+            if (calendarType !== 'UNKNOWN') state.weekType = calendarType;
+            else if (weekType.type && weekType.type !== 'UNKNOWN') state.weekType = weekType.type;
+            if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
             if (subject.kind === 'extramural') {
-                state.zaochLessons = await loadZaochLessons(api, ZAOCH_GROUP_SECTIONS, subject.name);
+                const lessons = await loadZaochLessons(api, ZAOCH_GROUP_SECTIONS, subject.name);
+                if (seq !== loadSeq) return;
+                state.zaochLessons = lessons;
             } else {
-                state.zaochLessons = subject.extramuralKey
-                    ? await loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, subject.extramuralKey)
-                    : [];
-                if (Number.isFinite(subject.fullTimeId) && subject.fullTimeName) {
-                    const [week, exams] = await Promise.all([
-                        api.teacherSchedule(subject.fullTimeId, subject.fullTimeName).catch(() => null),
-                        api.teacherExams(subject.fullTimeId, subject.fullTimeName).catch(() => null),
-                    ]);
-                    state.teacherWeek = week;
-                    state.teacherExams = exams?.exams || [];
-                }
+                // Источники независимы: сбой одного не прячет остальные. Без экзаменов расписание
+                // не устаревшее, а вот прежние экзамены на экране – да.
+                let failure = null;
+                const part = p => p.catch(e => { failure = e; return undefined; });
+                const fullTime = Number.isFinite(subject.fullTimeId) && subject.fullTimeName;
+                const [zaoch, week, exams] = await Promise.all([
+                    subject.extramuralKey ? part(loadZaochLessons(api, ZAOCH_TEACHER_SECTIONS, subject.extramuralKey)) : [],
+                    fullTime ? part(api.teacherSchedule(subject.fullTimeId, subject.fullTimeName)) : null,
+                    fullTime ? api.teacherExams(subject.fullTimeId, subject.fullTimeName).catch(e => {
+                        if (state.teacherExams.length) failure = e;
+                        return null;
+                    }) : null,
+                ]);
+                if (seq !== loadSeq) return;
+                if (zaoch) state.zaochLessons = zaoch;
+                // Удачный пустой ответ очищает сетку, сбой – оставляет прежнюю.
+                if (week !== undefined) state.teacherWeek = week;
+                if (exams) state.teacherExams = exams.exams || [];
+                if (failure) throw failure;
             }
+            state.stale = null;
+            loadedAt = Date.now();
         } catch (e) {
+            if (seq !== loadSeq) return;
+            // Как у очной группы: загруженное остаётся с плашкой, пусто – ошибка с «Повторить».
             state.error = errorText(e);
+            if (subjectDataReady()) state.stale = { since: loadedAt || Date.now(), offline: !(e instanceof ApiError) };
         } finally {
-            state.loading = false;
-            refresh();
+            if (seq === loadSeq) {
+                state.loading = false;
+                refresh();
+            }
         }
     }
 
     // Складываем то, что показываем, чтобы следующий заход начался
     // мгновенно и пережил отсутствие сети. Запись не ждём.
     function cacheSchedule() {
-        if (!isGroup || !(state.schedule?.days || []).length) return;
+        if (!isGroup || viewOnly || unnamed() || !(state.schedule?.days || []).length) return;
         store.setJson(CACHE_KEYS.schedule, {
             groupId: selectedGroup.id,
+            groupName: selectedGroup.name,
             schedule: state.schedule,
             weekType: state.weekType,
             weekCalendar: state.weekCalendar,
             examState: state.examState,
             cachedAt: Date.now(),
+            examsAt,
         }).catch(() => {});
     }
 
@@ -959,8 +1005,54 @@ export async function renderSchedule() {
         });
     }
 
+    // Показать вместо чужой группы из ссылки свою: выбор не менялся, экран просто строится заново.
+    function leaveView() {
+        // Уходящий экран живёт ещё на время анимации: просмотр уже сброшен или сменён – не трогаем маршрут.
+        if (appState.viewSubject.get() !== subject) return;
+        appState.viewSubject.set(null);
+        navigate('#/schedule', { replace: true });
+    }
+
+    /** Ссылка принесла только id, и справочник его ещё не назвал. */
+    const unnamed = () => isGroup && subject.name.startsWith('#');
+
+    /** Имя группы из ссылки по справочнику, чужой – и календарь. */
+    function applyLinkName(groups) {
+        const found = !disposed && groupFromLink(groups || [], subject.id, subject.linkName);
+        if (!found?.name) return;
+        if (linkMissed(subject, found)) {
+            if (appState.selectedSubject.get() !== subject) return;
+            appState.selectedSubject.set({ kind: 'group', id: found.id, name: found.name });
+            // Уходящий экран живёт ещё на время анимации: с нового обратно не тянем.
+            if (!['/', '/schedule'].includes(parseHash().path)) return;
+            appState.openDate.set(new Date(pivot));
+            navigate('#/schedule', { replace: true });
+            return;
+        }
+        if (unnamed()) {
+            // Свою могла уже назвать проверка при старте (main.js).
+            if (!viewOnly && appState.selectedSubject.get() === subject) {
+                appState.selectedSubject.set({ kind: 'group', id: subject.id, name: found.name });
+            }
+            subject.name = selectedGroup.name = found.name;
+            titleEl.textContent = found.name;
+            // Расписание могло прийти раньше имени – без имени его не сохраняли.
+            if (loadedAt && !state.stale) cacheSchedule();
+            refresh();
+            autoSetup().catch(() => {});
+        }
+        if (viewOnly && !state.academicCalendar) {
+            findCalendar(found.name).then(c => {
+                if (!c || disposed) return;
+                state.academicCalendar = c.calendar;
+                refresh();
+            }).catch(() => {});
+        }
+    }
+
     async function loadAll(force = false) {
         if (nonGroup) return loadSubjectData();
+        const seq = ++loadSeq;
         state.loading = true;
         state.error = null;
         refillPagerSlots();
@@ -969,38 +1061,54 @@ export async function renderSchedule() {
             store.getJson(CACHE_KEYS.calendar, null),
             getSeenYear(),
         ]);
-        state.academicCalendar = cached?.calendar || null;
+        // В кэше календарь своей группы; чужой ищется ниже, когда известно её имя.
+        if (!viewOnly) state.academicCalendar = cached?.calendar || null;
         state.yearTransitionSeen = seen || null;
 
         // Расписание из кэша показываем сразу, не дожидаясь сети, и
         // обновляем в фоне — как loadFromCacheOrFetch в мобилке. Пустое
         // расписание за кэш не считаем: обычно оно осталось от мёртвого
         // id группы, и чинит его только поход в сеть.
-        const cachedSchedule = await store.getJson(CACHE_KEYS.schedule, null).catch(() => null);
-        const hasUsableCache = !!cachedSchedule
-            && cachedSchedule.groupId === selectedGroup.id
-            && (cachedSchedule.schedule?.days || []).length > 0;
-        if (hasUsableCache) {
+        // Кэш хранит расписание своей группы – у чужой его нет.
+        const cachedSchedule = viewOnly ? null : await cachedScheduleOf(selectedGroup);
+        const hasUsableCache = (cachedSchedule?.schedule?.days || []).length > 0;
+        if (hasUsableCache && seq === loadSeq) {
             state.schedule = cachedSchedule.schedule;
-            state.weekType = cachedSchedule.weekType || 'UNKNOWN';
             state.weekCalendar = cachedSchedule.weekCalendar || [];
+            state.weekType = cachedWeekType(cachedSchedule, today);
             state.examState = cachedSchedule.examState || null;
+            examsAt = cachedSchedule.examsAt || cachedSchedule.cachedAt || 0;
             state.loading = false;
             refresh();
         }
 
+        let groupsError = null;
+        // Сбой экзаменов не прячет и не стирает из кэша уже известные – как в мобилке.
+        const keptExams = state.examState || cachedSchedule?.examState || null;
+        examsAt ||= cachedSchedule?.examsAt || cachedSchedule?.cachedAt || 0;
+        let examsError = null;
         try {
             const [schedule, weekType, weekCalendar, examState, allGroups] = await Promise.all([
-                api.schedule(selectedGroup.id),
+                api.schedule(selectedGroup),
                 api.weekType().catch(() => ({ type: 'UNKNOWN' })),
                 api.weekCalendar().catch(() => []),
-                api.exams(selectedGroup.id).catch(() => null),
-                api.groups().catch(() => []),
+                api.exams(selectedGroup).catch(e => { examsError = e; return keptExams; }),
+                // Имя группы из ссылки – сразу, даже если само расписание не загрузится.
+                api.groups().then(groups => { applyLinkName(groups); return groups; })
+                    .catch(e => {
+                        groupsError = e;
+                        if (unnamed()) setTimeout(() => api.groups().then(applyLinkName).catch(() => {}), 5000);
+                        return [];
+                    }),
             ]);
             // Пока шёл запрос, экран сняли (сменили группу) — не пишем его кэш
             // поверх кэша новой группы и не трогаем её выбор ниже.
             if (disposed) return;
-            const picked = freshOrCachedSchedule(schedule, cachedSchedule, selectedGroup.id);
+            if (seq !== loadSeq) return force ? undefined : autoSetup();
+            // Пусто и без справочника не отличить «нет такой группы» от сбоя МАДИ – это сбой.
+            if (viewOnly && groupsError && !(schedule?.days || []).length) throw groupsError;
+            // У чужой группы кэша нет, но на экране может быть загруженное в этот заход.
+            const picked = freshOrCachedSchedule(schedule, cachedSchedule ?? { schedule: state.schedule, cachedAt: loadedAt });
             state.schedule = picked.schedule;
             // Порядок важен и повторяет ScheduleViewModel.refreshFromNetwork:
             // UNKNOWN от эндпоинта не затирает уже известное (например, из
@@ -1010,93 +1118,133 @@ export async function renderSchedule() {
             // показывает вдвое больше пар, чем есть.
             const fetchedWeekType = weekType.type || 'UNKNOWN';
             if (fetchedWeekType !== 'UNKNOWN') state.weekType = fetchedWeekType;
-            state.weekCalendar = Array.isArray(weekCalendar) ? weekCalendar : [];
+            // Сбой календаря не стирает известный – ни с экрана, ни из кэша.
+            if (weekCalendar?.length) state.weekCalendar = weekCalendar;
             const calendarWeekType = weekTypeForDate(today, today, 'UNKNOWN', state.weekCalendar);
             if (calendarWeekType !== 'UNKNOWN') state.weekType = calendarWeekType;
             if (state.weekType === 'UNKNOWN') state.weekType = fallbackWeekType(today);
-            state.examState = examState;
+            const keepExams = keepsKnownExams(keptExams, examState, isoDate(today));
+            state.examState = keepExams ? keptExams : examState;
             state.allGroups = Array.isArray(allGroups) ? allGroups : [];
-            state.stale = picked.stale;
-            cacheSchedule();
+            if (!examsError && !keepExams) examsAt = Date.now();
+            state.stale = picked.stale || examsStale(examsError || (keepExams && KEPT));
+            if (!picked.stale) loadedAt = Date.now();
+            // Прежний кэш вместо пустого ответа не перезаписываем: он выглядел бы сегодняшним.
+            // Свежие экзамены в нём всё же обновляем.
+            if (!picked.stale) cacheSchedule();
+            else if (cachedSchedule && !examsError && !keepExams) {
+                // Поверх сохранённого сейчас: другая вкладка могла записать и пары новее, и другую группу.
+                store.updateJson(CACHE_KEYS.schedule, (saved = cachedSchedule) => (saved.groupId === cachedSchedule.groupId
+                    && saved.groupName === cachedSchedule.groupName && !keepsKnownExams(saved.examState, examState, isoDate(today))
+                    ? { ...saved, examState, examsAt } : saved)).catch(() => {});
+            }
+            // Id из ссылки, которого нет в справочнике и с пустым расписанием, не показываем –
+            // возвращаем свою группу. Справочник не ответил – имя спросим ещё раз.
+            if (viewOnly && unnamed() && !groupsError && !(state.schedule?.days || []).length) {
+                leaveView();
+                return;
+            }
         } catch (e) {
             // Сеть отвалилась, но кэш уже нарисован — вместо экрана ошибки
             // оставляем его и подписываем плашкой, от какого он числа.
             // ApiError — сервер ответил, но МАДИ нет; иначе не дошёл запрос.
-            if (hasUsableCache) {
-                state.stale = { since: cachedSchedule.cachedAt || Date.now(), offline: !(e instanceof ApiError) };
+            if (seq !== loadSeq) {
+                // Экраном распоряжается более новая загрузка.
+            } else if ((state.schedule?.days || []).length) {
+                const since = cachedSchedule?.cachedAt || loadedAt || Date.now();
+                state.stale = {
+                    since: state.examState?.exams?.length ? Math.min(since, examsAt || since) : since,
+                    offline: !(e instanceof ApiError),
+                };
             } else {
                 state.error = errorText(e);
             }
         } finally {
-            state.loading = false;
-            recomputeYearTransition();
-            noteLoad();
-            refresh();
-        }
-        if (disposed) return;
-
-        // МАДИ каждый учебный год заводит группы заново: id меняются все
-        // разом, а на прошлогодний id отдаёт пустую таблицу, а не ошибку.
-        // Сохранённый id мог протухнуть — ищем свою группу по имени в
-        // свежем списке, иначе человек видит «нет занятий».
-        // Кэш при пустом ответе остаётся на экране, но это тоже повод проверить id.
-        if (isGroup && (!(state.schedule?.days || []).length || state.stale)) {
-            const fresh = state.allGroups.find(g => g.name === selectedGroup.name);
-            if (fresh && fresh.id !== selectedGroup.id) {
-                appState.selectedSubject.set({ kind: 'group', id: fresh.id, name: fresh.name });
-                selectedGroup.id = fresh.id;
-                const renewed = await api.schedule(fresh.id).catch(() => null);
-                if (renewed) {
-                    state.schedule = renewed;
-                    if (renewed.days?.length) state.stale = null;
-                }
-                state.examState = await api.exams(fresh.id).catch(() => null);
-                // Кэш перезаписываем под новый id — иначе следующий холодный
-                // старт снова начнётся с сети, а старая запись останется мусором.
-                cacheSchedule();
+            // Снятый экран не пишет свой итог поверх итога нового.
+            if (seq === loadSeq && !disposed) {
+                state.loading = false;
+                recomputeYearTransition();
                 noteLoad();
                 refresh();
             }
         }
+        if (disposed) return;
 
-        // Авто-настройка при первом запуске: если кэша календаря/учебного плана ещё нет,
-        // пытаемся вывести его из имени группы (та же логика, что у мобильного
-        // CalendarRepository.tryAutoSetup). Работает в фоне — когда
-        // удаётся, перечитываем из store и перерисовываем, чтобы статусные страницы (каникулы
-        // / сессия / практика) начали показываться без участия пользователя.
-        //
-        // Прошлая версия кэшировала пустой placeholder, когда МАДИ не вернул
-        // данных; считаем это тоже "не настроено" и пробуем снова.
+        // МАДИ каждый учебный год заводит группы заново, и id меняются. Расписание сервер нашёл
+        // по имени – здесь запоминаем новый id.
+        // Выбор мог смениться без перерисовки (опоздавшее облако) – чужой не перебиваем.
+        const own = appState.selectedSubject.get();
+        if (!viewOnly && own?.kind === 'group' && own.id === selectedGroup.id && own.name === selectedGroup.name) {
+            const same = state.allGroups.filter(g => g.name === own.name);
+            if (same.length && !same.some(g => g.id === own.id)) {
+                selectedGroup.id = same[0].id;
+                appState.selectedSubject.set({ kind: 'group', id: same[0].id, name: own.name });
+                noteLoad();
+            }
+        }
+
         // Кнопка «Обновить» и pull-to-refresh автонастройку не дёргают —
         // как и мобильный refresh(), он передаёт autoSetupCalendar = false.
-        // Один заход на группу за сессию: если МАДИ данных не отдаёт,
-        // иначе три запроса уходили бы на каждое открытие расписания
-        // (мобилка помнит попытку в autoSetupAttemptedForGroup).
-        if (force || autoSetupTriedFor === selectedGroup.name) return;
-        autoSetupTriedFor = selectedGroup.name;
+        if (!force) await autoSetup();
+    }
+
+    // Авто-настройка при первом запуске: если кэша календаря/учебного плана ещё нет,
+    // пытаемся вывести его из имени группы (та же логика, что у мобильного
+    // CalendarRepository.tryAutoSetup). Работает в фоне – когда
+    // удаётся, перечитываем из store и перерисовываем, чтобы статусные страницы (каникулы
+    // / сессия / практика) начали показываться без участия пользователя.
+    //
+    // Прошлая версия кэшировала пустой placeholder, когда МАДИ не вернул
+    // данных; считаем это тоже "не настроено" и пробуем снова.
+    // Один заход на группу за сессию: если МАДИ данных не отдаёт,
+    // иначе три запроса уходили бы на каждое открытие расписания
+    // (мобилка помнит попытку в autoSetupAttemptedForGroup).
+    async function autoSetup() {
+        // Группу из ссылки настраиваем, когда узнали её имя (applyLinkName).
+        if (viewOnly || unnamed() || autoSetupTriedFor === selectedGroup.name) return;
+        const name = selectedGroup.name;
+        autoSetupTriedFor = name;
+        const isCurrent = () => {
+            if (appState.selectedGroup.get()?.name === name) return true;
+            // Настройку бросили на полпути: вернутся к группе – начнём заново.
+            if (autoSetupTriedFor === name) autoSetupTriedFor = null;
+            return false;
+        };
 
         const builtForGroup = await store.getJson(AUTO_SETUP_GROUP_KEY, null);
-        const groupChanged = builtForGroup !== selectedGroup.name;
+        if (!isCurrent()) return;
+        const groupChanged = builtForGroup !== name;
+        // Прервут посередине – план и график останутся ничьими, и следующий заход соберёт их заново.
+        if (groupChanged) await store.setJson(AUTO_SETUP_GROUP_KEY, '');
+        if (!isCurrent()) return;
+        let calendarReady = null;
         if (groupChanged || !hasUsefulCalendar(state.academicCalendar)) {
             if (state.academicCalendar) await store.remove(CACHE_KEYS.calendar);
             state.academicCalendar = null;
-            tryAutoSetupCalendar(selectedGroup.name).then(async (ok) => {
+            calendarReady = tryAutoSetupCalendar(name, isCurrent).then(async (ok) => {
+                if (!isCurrent()) return false;
                 reportAutoSetup('calendar', ok);
-                if (!ok) return;
+                if (!ok) return false;
                 const fresh = await store.getJson(CACHE_KEYS.calendar, null);
                 state.academicCalendar = fresh?.calendar || null;
                 recomputeYearTransition();
                 refresh();
+                return true;
             });
         }
         // Авто-настройка учебного плана идёт параллельно; обратной связи в UI не нужно, потому что
         // экран учебного плана читает из CloudStorage напрямую.
         const cachedCur = await store.getJson(CACHE_KEYS.curriculum, null);
+        if (!isCurrent()) return;
         if (groupChanged || !hasUsefulCurriculum(cachedCur?.curriculum)) {
             if (cachedCur) await store.remove(CACHE_KEYS.curriculum);
-            tryAutoSetupCurriculum(selectedGroup.name).then(ok => reportAutoSetup('curriculum', ok));
+            tryAutoSetupCurriculum(name, isCurrent)
+                .then(ok => { if (isCurrent()) reportAutoSetup('curriculum', ok); });
         }
-        await store.setJson(AUTO_SETUP_GROUP_KEY, selectedGroup.name);
+        if (!isCurrent()) return;
+        await store.setJson(AUTO_SETUP_GROUP_KEY, name);
+        // После метки: без неё график для бота считается чужим.
+        calendarReady?.then(ok => { if (ok) syncNotifications(); });
     }
 
     // Зеркало reportAutoSetup из ScheduleViewModel: без него в дашборде
@@ -1118,10 +1266,11 @@ export async function renderSchedule() {
 
     weekTypeTextEl = el('span');
     // Числитель/знаменатель — только у очной группы.
+    const titleEl = el('div', null, subjectTitle);
     const titleNode = nonGroup
-        ? el('div', null, el('div', null, subjectTitle))
+        ? el('div', null, titleEl)
         : el('div', null,
-            el('div', null, subjectTitle),
+            titleEl,
             el('div.topbar-title-sub', null, weekTypeTextEl),
         );
     const homeBtn = iconButton({
@@ -1206,6 +1355,8 @@ export async function renderSchedule() {
             // Наступили новые сутки: вчерашний день не должен оставаться «сегодня»
             // с подсветкой идущих пар, а с понедельником меняется и тип недели —
             // его берём заново вместе с остальным.
+            // Известный тип относится к прошлому дню: на новой неделе он другой, а сеть может не ответить.
+            state.weekType = weekTypeForDate(today, now, state.weekType, state.weekCalendar);
             today = now;
             updateHomeBtnVisibility();
             renderDateTabs();
@@ -1218,13 +1369,11 @@ export async function renderSchedule() {
         }
     }, 30_000);
 
-    // Заметки и пины до привязки к группе достаются той, что выбрана сейчас.
-    bootNotesPins()
-        .then(() => claimLegacyNotes(noteOwner(appState.selectedSubject.get())))
-        .then(() => claimLegacyPins(noteOwner(appState.selectedSubject.get())))
-        .then(() => refillPagerSlots());
+    bootNotesPins().then(() => refillPagerSlots());
     const unsubNotes = notesAtom.subscribe(() => refillPagerSlots());
     const unsubEvents = eventsAtom.subscribe(() => refillPagerSlots());
+    // Справочник пришёл проверке при старте, а здешний запрос мог и не дойти.
+    const unsubGroups = appState.linkGroups.subscribe(applyLinkName);
     const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });
 
     let detachPullRefresh = null;
@@ -1237,7 +1386,7 @@ export async function renderSchedule() {
     screen.dispose = () => {
         disposed = true;
         clearInterval(tick);
-        unsubNotes(); unsubPins(); unsubEvents();
+        unsubNotes(); unsubPins(); unsubEvents(); unsubGroups();
         detachPullRefresh?.();
         snow?.dispose();
     };

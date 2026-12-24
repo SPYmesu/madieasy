@@ -59,12 +59,14 @@ async function request(path, { method = 'GET', body, query, headers } = {}) {
 export const api = {
     // Расписание и группы
     groups:          ()        => request('/api/groups'),
-    schedule:        (gid)     => request(`/api/groups/${gid}/schedule`),
-    exams:           (gid)     => request(`/api/groups/${gid}/exams`),
+    // Группа – целиком: прежний id МАДИ отдаёт другой группе, и нынешний сервер находит по имени.
+    // linkName – имя из ссылки, пока его не проверил справочник.
+    schedule:        ({ id, name, linkName }) => request(`/api/groups/${id}/schedule`, { query: { name: linkName || name } }),
+    exams:           ({ id, name, linkName }) => request(`/api/groups/${id}/exams`, { query: { name: linkName || name } }),
     // selection — выбор учебного графика: по нему сервер пропускает праздники
     // и выгружает до конца теории.
-    scheduleIcsUrl:  (gid, n, selection) => `/api/groups/${gid}/schedule.ics?` +
-        new URLSearchParams({ name: n, ...(selection || {}) }),
+    scheduleIcsUrl:  ({ id, name, linkName }, selection) => `/api/groups/${id}/schedule.ics?` +
+        new URLSearchParams({ name: linkName || name, ...(selection || {}) }),
     weekType:        ()        => request('/api/week-type'),
     weekCalendar:    ()        => request('/api/week-calendar'),
 
@@ -101,6 +103,8 @@ export const api = {
     notifications: {
         get:    (initData)        => request('/api/notifications/me', { headers: { 'X-Telegram-Init-Data': initData } }),
         put:    (initData, state) => request('/api/notifications/me', { method: 'PUT', body: state, headers: { 'X-Telegram-Init-Data': initData } }),
+        // Только группа и график включённых уведомлений: выключенные не включает.
+        patch:  (initData, target) => request('/api/notifications/me', { method: 'PATCH', body: target, headers: { 'X-Telegram-Init-Data': initData } }),
     },
 
     // Indoor-навигация. Эндпоинты доступны только если на сервере подключён

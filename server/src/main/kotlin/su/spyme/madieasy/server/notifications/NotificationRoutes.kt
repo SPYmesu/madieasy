@@ -19,6 +19,7 @@ import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.method
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,7 @@ private val log = LoggerFactory.getLogger("NotificationRoutes")
  *  - `GET`    — текущие настройки, 404 если не включены;
  *  - `PUT`    — полное состояние ([NotificationState]); оба выключателя
  *               выключены — строка удаляется;
+ *  - `PATCH`  — только группа и график ([NotificationTarget]), если уведомления включены;
  *  - `DELETE` — выключить всё.
  */
 fun Route.notificationRoutes(store: NotificationStore?, botToken: String?, upstream: String?, client: HttpClient) {
@@ -65,13 +67,19 @@ fun Route.notificationRoutes(store: NotificationStore?, botToken: String?, upstr
                 else io { store.delete(user) }
                 call.respond(HttpStatusCode.NoContent)
             }
+            patch {
+                val user = call.verifiedUser(botToken) ?: return@patch
+                val target = call.receive<NotificationTarget>()
+                io { store.updateTarget(user, target) }
+                call.respond(HttpStatusCode.NoContent)
+            }
             delete {
                 val user = call.verifiedUser(botToken) ?: return@delete
                 io { store.delete(user) }
                 call.respond(HttpStatusCode.NoContent)
             }
         } else if (upstream != null) {
-            for (m in listOf(HttpMethod.Get, HttpMethod.Put, HttpMethod.Delete)) {
+            for (m in listOf(HttpMethod.Get, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete)) {
                 method(m) { handle { call.forwardTo(upstream, client) } }
             }
         }
@@ -86,7 +94,7 @@ private suspend fun RoutingCall.verifiedUser(botToken: String): Long? {
 
 private suspend fun RoutingCall.forwardTo(upstream: String, client: HttpClient) {
     val method = request.httpMethod
-    val body = if (method == HttpMethod.Put) receiveText() else null
+    val body = if (method == HttpMethod.Put || method == HttpMethod.Patch) receiveText() else null
     val response = runCatching {
         client.request("$upstream$PATH") {
             this.method = method
