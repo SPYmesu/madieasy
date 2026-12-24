@@ -26,6 +26,10 @@ import { icons } from '../icons.js';
 import { AUTO_SETUP_GROUP_KEY, findCalendar, tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
 import { syncNotifications } from '../notifications.js';
 import { event as analyticsEvent } from '../analytics.js';
+import {
+    rollcallChats, rollcallHistory, loadRollcallHistory, chatOfSubject, lessonRollcall, hasActiveRollcall,
+} from '../rollcall.js';
+import { lessonRollcallRow } from './rollcall.js';
 import { winterEnabled, attachSnow, garlandEl } from '../winter.js';
 import {
     loadZaochLessons, ZAOCH_GROUP_SECTIONS, ZAOCH_TEACHER_SECTIONS,
@@ -440,6 +444,15 @@ export async function renderSchedule() {
         return wrap;
     }
 
+    /** Староста этой группы видит под парой кнопку переклички или её итог. */
+    function rollcallRow(lesson, date) {
+        const chat = chatOfSubject(rollcallChats.get(), subject);
+        const history = chat && rollcallHistory.get()[chat.id];
+        // Пока история не пришла, кнопки нет: перекличка могла быть уже проведена.
+        const shown = history && lessonRollcall(history, lesson, date, today, currentMinutes());
+        return shown ? lessonRollcallRow({ chat, state: shown, lesson, date: isoDate(date) }) : null;
+    }
+
     function renderLessonCard(lesson, date, opts) {
         const { dayMinutesNow, isLessonToday, isFirstUpcoming, conflicts, isPinned, note, previousLesson } = opts;
         const s = currentStrings();
@@ -505,6 +518,8 @@ export async function renderSchedule() {
             ) : null,
             isCurrent && timeHint ? el('div.lesson-left', null, timeHint) : null,
         );
+        const rollcall = rollcallRow(lesson, date);
+        if (rollcall) card.appendChild(rollcall);
 
         const openSheet = () => openLessonSheet({
             lesson, date, conflicts, pins: pinsFor(owner()), owner,
@@ -1039,6 +1054,8 @@ export async function renderSchedule() {
             // Расписание могло прийти раньше имени – без имени его не сохраняли.
             if (loadedAt && !state.stale) cacheSchedule();
             refresh();
+            // Беседа ищется по имени группы, до этого его не было.
+            reloadRollcalls();
             autoSetup().catch(() => {});
         }
         if (viewOnly && !state.academicCalendar) {
@@ -1367,6 +1384,9 @@ export async function renderSchedule() {
         if (isSameDate(pivot, today)) {
             slotCenter.replaceChildren(renderPageContent(pivot));
         }
+        // Пока перекличка идёт, счётчики под парой меняются.
+        const chat = chatOfSubject(rollcallChats.get(), subject);
+        if (chat && hasActiveRollcall(rollcallHistory.get()[chat.id])) reloadRollcalls();
     }, 30_000);
 
     bootNotesPins().then(() => refillPagerSlots());
@@ -1374,6 +1394,12 @@ export async function renderSchedule() {
     const unsubEvents = eventsAtom.subscribe(() => refillPagerSlots());
     // Справочник пришёл проверке при старте, а здешний запрос мог и не дойти.
     const unsubGroups = appState.linkGroups.subscribe(applyLinkName);
+    function reloadRollcalls() {
+        const chat = chatOfSubject(rollcallChats.get(), subject);
+        if (chat) loadRollcallHistory(chat.id).catch(() => {});
+    }
+    const unsubRollcallChats = rollcallChats.subscribe(reloadRollcalls);
+    const unsubRollcalls = rollcallHistory.subscribe(() => refillPagerSlots());
     const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });
 
     let detachPullRefresh = null;
@@ -1386,7 +1412,7 @@ export async function renderSchedule() {
     screen.dispose = () => {
         disposed = true;
         clearInterval(tick);
-        unsubNotes(); unsubPins(); unsubEvents(); unsubGroups();
+        unsubNotes(); unsubPins(); unsubEvents(); unsubGroups(); unsubRollcallChats(); unsubRollcalls();
         detachPullRefresh?.();
         snow?.dispose();
     };

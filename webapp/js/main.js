@@ -33,6 +33,10 @@ import { renderNewsList, renderNewsArticle } from './screens/news.js';
 import { renderRatings } from './screens/ratings.js';
 import { renderMaterials } from './screens/materials.js';
 import { renderKnowledge, renderKnowledgeEntry, kbHashFromQuery } from './screens/knowledge.js';
+import {
+    renderRollcallChats, renderRollcallChat, renderRollcallStudents, renderRollcallHistory, renderRollcallDetail,
+} from './screens/rollcall.js';
+import { loadRollcallChats } from './rollcall.js';
 import { startNotificationSync } from './notifications.js';
 import { initTabBar } from './tab-bar.js';
 
@@ -113,6 +117,11 @@ function registerScreens() {
     registerScreen('/materials',            renderMaterials,         'Materials');
     registerScreen('/kb',                   renderKnowledge,         'Knowledge');
     registerScreen('/kb/{id}',              renderKnowledgeEntry,    'KnowledgeEntry');
+    registerScreen('/rollcall',             renderRollcallChats,     'Rollcall');
+    registerScreen('/rollcall/{chat}',      renderRollcallChat,      'RollcallChat');
+    registerScreen('/rollcall/{chat}/students', renderRollcallStudents, 'RollcallStudents');
+    registerScreen('/rollcall/{chat}/history', renderRollcallHistory, 'RollcallHistory');
+    registerScreen('/rollcall/{chat}/history/{id}', renderRollcallDetail, 'RollcallDetail');
     registerScreen('/nav',                  renderNavigation,        'Navigation');
 }
 
@@ -374,6 +383,12 @@ async function main() {
         if (Number.isFinite(id) && !appState.selectedSubject.get()) selectTeacherById(id);
     }
 
+    // Кнопка бота «Открыть настройки»: `rollcall` или `rollcall-<id беседы>` (id отрицательный).
+    const rollcall = /^rollcall(?:-(-?\d+))?$/.exec(deepLink || '');
+    if (rollcall) {
+        history.replaceState(null, '', location.pathname + location.search + '#/rollcall' + (rollcall[1] ? '/' + rollcall[1] : ''));
+    }
+
     dbg.step(`${envInfo} — routing…`);
     // Иконка на главном экране, добавленная со страницы выбора группы,
     // каждый раз открывает её же. Если группа уже выбрана — стартуем как
@@ -384,6 +399,8 @@ async function main() {
     registerScreens();
     // Включённые уведомления бота переезжают вместе со сменой группы.
     startNotificationSync();
+    // Управляет ли человек беседами: от этого зависят пункт меню и кнопки у пар.
+    loadRollcallChats().catch(() => {});
     // На карте навигации свайп вниз двигает схему, а не сворачивает Telegram.
     onBeforeRoute(route => setVerticalSwipes(!route.path.startsWith('/nav')));
     // Чужая группа из ссылки живёт, пока открыто расписание; ушёл – вернётся своя.
