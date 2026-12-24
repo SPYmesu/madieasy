@@ -125,7 +125,7 @@ class MadiService(
     }
 
     /** Пустое расписание группы подтвердилось: МАДИ его снял, а не отдаёт страницу техработ. */
-    fun isScheduleRemoved(group: Group): Boolean = cache.emptyForLong(groupKey("schedule", group))
+    fun isScheduleRemoved(group: Group): Boolean = cache.isEmptyConfirmed(groupKey("schedule", group))
 
     suspend fun getExamSchedule(group: Group): ExamScheduleState {
         return cache.getOrLoad(groupKey("exams", group), 30.minutes, serializer()) {

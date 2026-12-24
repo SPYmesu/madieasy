@@ -95,9 +95,9 @@ class RoomIndex(
             delay(pause)
         }
         // Если МАДИ лежал половину обхода, лучше оставить вчерашний индекс. Обход без единого
-        // расписания (пустой список групп, МАДИ не отвечал) не публикуется никогда: он стёр бы
-        // и снимок в памяти, и файл на диске.
-        if (schedules.values.all { it.days.isEmpty() } || (answered * 2 < groups.size && rooms != null)) {
+        // расписания (пустой список групп, МАДИ не отвечал) не публикуется: он стёр бы и снимок
+        // в памяти, и файл на диске. Другое дело, если МАДИ расписания и правда снял.
+        if (schedules.none { (group, week) -> week.days.isNotEmpty() || service.isScheduleRemoved(group) } || (answered * 2 < groups.size && rooms != null)) {
             log.warn("Занятость аудиторий: ответили $answered из ${groups.size} групп, оставляю прежнюю")
             return
         }

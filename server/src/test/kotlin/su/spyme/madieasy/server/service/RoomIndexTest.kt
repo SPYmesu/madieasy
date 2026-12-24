@@ -2,7 +2,9 @@ package su.spyme.madieasy.server.service
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
 import io.ktor.client.engine.mock.respondOk
+import io.ktor.http.HttpStatusCode
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
@@ -187,15 +189,39 @@ class RoomIndexTest {
         val cache = CacheService(SimpleMeterRegistry()) { time }
         cache.getOrLoad("groups", 1000.hours) { listOf(group, other) }
         cache.getOrLoad("schedule:2:Z9_OTHER", 1000.hours) { week("998z") }
-        val api = MadiApi(HttpClient(MockEngine { respondOk("<html>Пусто</html>") }))
+        var up = true
+        val api = MadiApi(HttpClient(MockEngine { if (up) respondOk("<html>Пусто</html>") else respondError(HttpStatusCode.BadGateway) }))
         val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
         rooms.load()
 
         rooms.crawl()
         assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
         time += CacheService.EMPTY_GRACE.inWholeMilliseconds
+        // Срок вышел, но МАДИ лежит: сбой пустоту не подтверждает.
+        up = false
+        rooms.crawl()
+        assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
+        up = true
+        time += CacheService.EMPTY_TTL.inWholeMilliseconds
         rooms.crawl()
         assertEquals(WeekSchedule(emptyList()), rooms.snapshot?.groups?.get(group))
+    }
+
+    @Test
+    fun `сняты расписания всех групп – индекс пустеет`() = runBlocking {
+        index(emptyList()).save(good)
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group) }
+        val api = MadiApi(HttpClient(MockEngine { respondOk("<html>Пусто</html>") }))
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
+        rooms.load()
+        rooms.crawl()
+        assertEquals(good.groups, rooms.snapshot?.groups)
+        time += CacheService.EMPTY_GRACE.inWholeMilliseconds
+        rooms.crawl()
+        assertEquals(mapOf(group to WeekSchedule(emptyList())), rooms.snapshot?.groups)
     }
 
     @Test

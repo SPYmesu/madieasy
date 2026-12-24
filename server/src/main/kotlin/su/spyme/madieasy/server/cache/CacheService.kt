@@ -61,19 +61,26 @@ class CacheService(
 ) {
 
     /**
-     * [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. [emptySince] –
-     * с какого времени МАДИ отвечает по этому ключу пустым; null – последний ответ был непустым.
+     * [value] null — запись поднята из файла и ещё не разобрана: лежит в [json]. [empty] –
+     * МАДИ отвечает по этому ключу пустым; null – последний ответ был непустым.
      */
     private class Entry(
         val value: Any?,
         val expiresAtMillis: Long,
-        val emptySince: Long?,
+        val empty: EmptySpan?,
         val serializer: KSerializer<*>?,
         val json: JsonElement? = null,
     )
 
+    /** Первый и последний из идущих подряд пустых ответов. Сбои между ними ничего не подтверждают. */
     @Serializable
-    private class Saved(val expiresAt: Long, val value: JsonElement, val emptySince: Long? = null)
+    private class EmptySpan(val first: Long, val last: Long) {
+        /** Дольше EMPTY_GRACE: это уже не техработы. */
+        val confirmed get() = last - first >= EMPTY_GRACE.inWholeMilliseconds
+    }
+
+    @Serializable
+    private class Saved(val expiresAt: Long, val value: JsonElement, val empty: EmptySpan? = null)
 
     private val log = LoggerFactory.getLogger(CacheService::class.java)
 
@@ -220,20 +227,18 @@ class CacheService(
                 // попытка — через STALE_RETRY: иначе каждый запрос ждал бы таймаут МАДИ заново.
                 registry.counter("cache_stale_served_total", "prefix", prefix).increment()
                 synchronized(store) {
-                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.emptySince, serializer)
+                    store[key] = Entry(stale.value, now() + minOf(ttl, STALE_RETRY).inWholeMilliseconds, stale.empty, serializer)
                 }
                 @Suppress("UNCHECKED_CAST")
                 return@withLock stale.value as T
             }
             upstreamDownUntil = 0L
-            val empty = isEmpty(loaded)
             // Срок – от первого пустого ответа, а не от последнего удачного: запись могли долго не спрашивать.
-            val emptySince = if (empty) stale?.emptySince ?: now() else null
-            val keep = emptySince != null && stale != null && now() - emptySince < EMPTY_GRACE.inWholeMilliseconds
+            val empty = if (isEmpty(loaded)) EmptySpan(stale?.empty?.first ?: now(), now()) else null
             @Suppress("UNCHECKED_CAST")
-            val value = if (keep) stale!!.value as T else loaded
-            val expiresAt = now() + (if (empty) minOf(ttl, EMPTY_TTL) else ttl).inWholeMilliseconds
-            synchronized(store) { store[key] = Entry(value, expiresAt, emptySince, serializer) }
+            val value = if (empty != null && stale != null && !empty.confirmed) stale.value as T else loaded
+            val expiresAt = now() + (if (empty != null) minOf(ttl, EMPTY_TTL) else ttl).inWholeMilliseconds
+            synchronized(store) { store[key] = Entry(value, expiresAt, empty, serializer) }
             value
         }
     }
@@ -250,7 +255,7 @@ class CacheService(
             store.remove(key)
             return null
         }
-        return Entry(value, entry.expiresAtMillis, entry.emptySince, serializer).also { store[key] = it }
+        return Entry(value, entry.expiresAtMillis, entry.empty, serializer).also { store[key] = it }
     }
 
     /** Последнее известное значение по ключу, даже протухшее; null – нет. */
@@ -258,11 +263,8 @@ class CacheService(
     fun <T : Any> peek(key: String, serializer: KSerializer<T>): T? =
         synchronized(store) { current(key, serializer)?.value as T? }
 
-    /** МАДИ отвечает по ключу пустым дольше EMPTY_GRACE: это уже не техработы. */
-    fun emptyForLong(key: String): Boolean {
-        val since = synchronized(store) { store[key]?.emptySince } ?: return false
-        return now() - since >= EMPTY_GRACE.inWholeMilliseconds
-    }
+    /** По ключу ничего нет, и МАДИ это подтвердил: пустые ответы шли дольше EMPTY_GRACE. */
+    fun isEmptyConfirmed(key: String): Boolean = synchronized(store) { store[key]?.empty?.confirmed == true }
 
     fun invalidate(key: String) {
         val removed = synchronized(store) { store.remove(key) != null }
@@ -280,7 +282,7 @@ class CacheService(
             val value = e.json ?: (e.serializer as KSerializer<Any>?)?.let { s ->
                 runCatching { json.encodeToJsonElement(s, e.value!!) }.getOrNull()
             }
-            value?.let { key to Saved(e.expiresAtMillis, it, e.emptySince) }
+            value?.let { key to Saved(e.expiresAtMillis, it, e.empty) }
         }.toMap()
         runCatching {
             val tmp = File(file.path + ".tmp")
@@ -294,7 +296,7 @@ class CacheService(
         runCatching { json.decodeFromString<Map<String, Saved>>(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
             .onSuccess { saved ->
                 synchronized(store) {
-                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.emptySince, null, s.value) }
+                    saved.forEach { (key, s) -> store[key] = Entry(null, s.expiresAt, s.empty, null, s.value) }
                 }
                 log.info("Кэш: поднял ${saved.size} записей из $file")
             }
