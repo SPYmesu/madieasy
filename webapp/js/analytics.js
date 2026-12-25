@@ -124,6 +124,8 @@ function enqueue(record) {
     if (_queue.length >= FLUSH_THRESHOLD) flush();
 }
 
+const FLUSH_TIMEOUT_MS = 10_000;
+
 export async function flush() {
     if (_queue.length === 0 || _anonymousId === BOOTSTRAP_ID) return;
     const batch = _queue.splice(0, MAX_BATCH);
@@ -136,6 +138,8 @@ export async function flush() {
             // Аналог sendBeacon: не держим страничный спиннер,
             // запрос уходит «вдогонку».
             keepalive: true,
+            // Переключение статистики ждёт этот запрос: зависший не должен держать его вечно.
+            signal: globalThis.AbortSignal?.timeout?.(FLUSH_TIMEOUT_MS),
         });
     } catch {
         // Сеть отвалилась. В очередь не возвращаем — иначе при долгом
@@ -253,6 +257,11 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     _enabled = !optOut && _wanted;
     // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
     if (!_enabled) _queue.length = 0;
+    // Тумблер щёлкнули в другой вкладке. В WebView настройку передаёт приложение.
+    if (!isAppWebView) store.watchJson(STORE_OPT_OUT, (off) => {
+        _wanted = _enabled = !off;
+        if (off) { _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
+    });
 
     // Хранилище или crypto.subtle недоступны — id на одну сессию, иначе
     // очередь так и ждала бы настоящего id.

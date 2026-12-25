@@ -3,18 +3,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const local = new Map();
+let onSet = null;             // вмешаться ровно во время записи настройки
+let onStorage = null;
 const noop = () => {};
 globalThis.location = { search: '', pathname: '/', hash: '' };
 globalThis.history = { replaceState: noop };
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'smoke' }, configurable: true });
 globalThis.localStorage = {
     getItem: (k) => local.get(k) ?? null,
-    setItem: (k, v) => { local.set(k, String(v)); },
+    setItem: (k, v) => { local.set(k, String(v)); onSet?.(k); },
     removeItem: (k) => { local.delete(k); },
     get length() { return local.size; },
     key: (i) => [...local.keys()][i] ?? null,
 };
 globalThis.self = globalThis;
+globalThis.addEventListener = (type, fn) => { if (type === 'storage') onStorage = fn; };
 globalThis.window = { addEventListener: noop, matchMedia: () => ({ matches: false }) };
 globalThis.matchMedia = globalThis.window.matchMedia;
 globalThis.document = { addEventListener: noop, querySelector: () => null, visibilityState: 'visible', location: globalThis.location };
@@ -31,10 +34,14 @@ test('после отказа уходит только сам отказ, да�
     t.after(() => analytics.setShareAnalytics(false));   // снимает таймер отправки
 
     analytics.event('nav_search_abandoned', null, { navQuery: 'до отказа' });
+    let during = 0;
+    onSet = () => { during++; analytics.event('nav_search_abandoned', null, { navQuery: 'во время записи' }); analytics.flush(); };
     const off = analytics.setShareAnalytics(false);
     analytics.event('nav_search_abandoned', null, { navQuery: 'после отказа' });
     await analytics.flush();
     await off;
+    onSet = null;
+    assert.ok(during > 0, 'событие пришло, пока отказ записывался');
     assert.deepEqual(names(), ['share_analytics_changed']);
     assert.equal(analytics.isShareAnalyticsEnabled(), false);
 
@@ -50,4 +57,18 @@ test('после отказа уходит только сам отказ, да�
     analytics.event('nav_search_abandoned', null, { navQuery: 'тир', count: 1 });
     await analytics.flush();
     assert.deepEqual(sent.splice(0).map(e => e.extra), [{ count: 0 }, { navQuery: 'тир', count: 1 }]);
+});
+
+test('отказ в другой вкладке останавливает сбор и здесь', async (t) => {
+    t.after(() => analytics.setShareAnalytics(false));
+    await analytics.setShareAnalytics(true);
+    names();
+    const [key] = [...local.keys()].filter(k => /opt/i.test(k) && k.endsWith('.0'));
+    analytics.event('nav_search_abandoned', null, { navQuery: 'тир' });
+    local.set(key, 'true');
+    await onStorage({ key });
+    analytics.event('nav_search_abandoned', null, { navQuery: 'тир' });
+    await analytics.flush();
+    assert.deepEqual(names(), []);
+    assert.equal(analytics.isShareAnalyticsEnabled(), false);
 });
