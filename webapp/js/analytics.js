@@ -41,10 +41,11 @@ const STORE_OPT_OUT  = 'app.analytics.optOut';
 const STORE_ANON_ID  = 'app.analytics.anonId';
 
 let _enabled = true;
-// Отказ мог лежать в облаке, которое не ответило: тогда набранный текст никуда не пишем, пока тумблер
-// не щёлкнут здесь. Весть из другой вкладки не довод: ею бывает и старое значение, прочитанное из облака.
-let _textAllowed;       // undefined – настройку ещё не прочитали
+// Набранный человеком текст. Если облако, где мог лежать отказ, не отвечает, он никуда не уходит, пока
+// тумблер не щёлкнут здесь. Весть из другой вкладки не довод: ею бывает и старое значение из облака.
 const TYPED = ['navQuery', 'navFrom', 'navTo'];
+let _chosenHere = false;
+const textAllowed = () => _chosenHere || !store.cloudLost(STORE_OPT_OUT);
 // Заглушка до initAnalytics: события, поставленные раньше, ждут в очереди
 // и уходят уже с настоящим id.
 const BOOTSTRAP_ID = 'webapp-bootstrap';
@@ -128,12 +129,11 @@ function enqueue(record) {
     if (_queue.length >= FLUSH_THRESHOLD) flush();
 }
 
-const FLUSH_TIMEOUT_MS = 10_000;
-
 export async function flush() {
     if (_queue.length === 0 || _anonymousId === BOOTSTRAP_ID) return;
     const batch = _queue.splice(0, MAX_BATCH);
     for (const r of batch) if (r.anonymousId === BOOTSTRAP_ID) r.anonymousId = _anonymousId;
+    if (!textAllowed()) for (const { extra } of batch) for (const k of TYPED) delete extra?.[k];
     try {
         await fetch(ENDPOINT, {
             method: 'POST',
@@ -142,8 +142,6 @@ export async function flush() {
             // Аналог sendBeacon: не держим страничный спиннер,
             // запрос уходит «вдогонку».
             keepalive: true,
-            // Переключение статистики ждёт этот запрос: зависший не должен держать его вечно.
-            signal: globalThis.AbortSignal?.timeout?.(FLUSH_TIMEOUT_MS),
         });
     } catch {
         // Сеть отвалилась. В очередь не возвращаем — иначе при долгом
@@ -229,7 +227,6 @@ function filterExtra(extra) {
     if (!extra || typeof extra !== 'object') return undefined;
     const out = {};
     for (const k of Object.keys(extra)) {
-        if (_textAllowed === false && TYPED.includes(k)) continue;
         if (EXTRA_WHITELIST.has(k) && !(extra[k]?.length > MAX_EXTRA_STRING)) out[k] = extra[k];
     }
     return Object.keys(out).length ? out : undefined;
@@ -272,11 +269,6 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     _enabled = !optOut && _wanted !== false;
     // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
     if (!_enabled) _queue.length = 0;
-    // Разрешение в зеркале не довод: отказ могли сохранить с другого устройства.
-    _textAllowed ??= !store.cloudLost(STORE_OPT_OUT);
-    if (!_textAllowed) {
-        for (const { extra } of _queue) for (const k of TYPED) delete extra?.[k];
-    }
 
     // Хранилище или crypto.subtle недоступны — id на одну сессию, иначе
     // очередь так и ждала бы настоящего id.
@@ -374,55 +366,52 @@ async function reportStartup() {
     } catch {}
 }
 
-// Переключения выполняются по очереди: выключение ждёт flush, и включение,
-// пришедшее в это время, иначе перетёрла бы его концовка (_enabled=false при
-// включённом тумблере — молчание до перезапуска).
+// Переключения применяются по очереди: иначе концовка выключения перетёрла бы включение, пришедшее
+// следом (_enabled=false при включённом тумблере — молчание до перезапуска).
 let _toggleChain = Promise.resolve();
 let _wanted;            // последнее положение тумблера, пока не трогали – undefined: включение из очереди не отменяет более поздний отказ
 let _saving = 0;        // сколько положений тумблера ещё не записано
 
 export function setShareAnalytics(enabled) {
     _wanted = enabled;
-    _textAllowed = true;
+    _chosenHere = true;
     // Отказ действует сразу, а не когда запишется: неотправленное удаляется, как обещано в политике.
     if (!enabled) { _enabled = false; _queue.length = 0; }
+    // Пишем тоже сразу, не дожидаясь прежних переключений: страницу могут закрыть.
+    // Включение, которое успели отменить здесь или в другой вкладке, сохранённый отказ не меняет;
+    // решаем в момент записи: до неё была очередь.
     _saving++;
-    _toggleChain = _toggleChain.catch(() => {}).then(() => applyShareAnalytics(enabled));
+    const saved = store.updateJson(STORE_OPT_OUT, old => (enabled && !_wanted ? old : !enabled))
+        .finally(() => { _saving--; });
+    _toggleChain = Promise.all([saved, _toggleChain.catch(() => {})]).then(() => applyShareAnalytics(enabled));
     return _toggleChain;
 }
 
-async function applyShareAnalytics(enabled) {
-    try {
-        // Включение, которое успели отменить здесь или в другой вкладке, сохранённый отказ не меняет.
-        // Решаем в момент записи: до неё была очередь.
-        await store.updateJson(STORE_OPT_OUT, saved => (enabled && !_wanted ? saved : !enabled));
-    } finally { _saving--; }
+/** flush() забирает очередь сразу, ответа сервера не ждём: зависший запрос не держит тумблер. */
+function applyShareAnalytics(enabled) {
     if (enabled) {
         if (!_wanted) return;
         _enabled = true;
-        pointManifestAtId();
         scheduleFlushTimer();
         event('share_analytics_changed', 'Settings', { enabled: true });
-        await flush();
     } else {
         // Уходит только сам отказ: приём открыт ровно на это событие.
         _enabled = true;
         event('share_analytics_changed', 'Settings', { enabled: false });
         _enabled = false;
-        // До отправки: пока она идёт, другая вкладка может включить статистику и завести таймер заново.
         clearFlushTimer();
-        await flush();
-        pointManifestAtId();
     }
+    flush();
+    pointManifestAtId();
 }
 
 export function isShareAnalyticsEnabled() {
     return _enabled;
 }
 
-/** Можно ли серверу записать ввод из запроса. Пока сохранённый отказ не прочитан – нельзя. */
+/** Можно ли серверу записать ввод из запроса. Пока сохранённый отказ не прочитан (id ещё нет) – нельзя. */
 export function mayLogInput() {
-    return _enabled && _textAllowed === true && _anonymousId !== BOOTSTRAP_ID;
+    return _enabled && _anonymousId !== BOOTSTRAP_ID && textAllowed();
 }
 
 /** «0.7.15-BETA (1757148000000)» — то же, что мобилка пишет в настройках. */

@@ -35,7 +35,7 @@ globalThis.fetch = async (_url, { body }) => { sent.push(...JSON.parse(body)); }
 const { store } = await import('../js/cache.js');
 const analytics = await import('../js/analytics.js');
 
-// Первым: дальше облако отказывает и до конца файла считается недоступным.
+// Первые два: дальше облако до конца файла считается недоступным.
 test('отказ из другой вкладки, пришедший, пока облако читается, действует', async () => {
     const key = 'app.analytics.optOut.0';
     const slow = await import('../js/analytics.js?slow');
@@ -51,6 +51,21 @@ test('отказ из другой вкладки, пришедший, пока 
     await ready;
     cloudGet = fail;
     assert.equal(slow.isShareAnalyticsEnabled(), false);
+});
+
+test('облако отказало уже после запуска: набранный текст перестаёт уходить', async (t) => {
+    const late = await import('../js/analytics.js?late');
+    t.after(() => late.setShareAnalytics(false));
+    cloudGet = (k, cb) => cb(null, '');
+    local.clear();
+    await late.initAnalytics();
+    assert.equal(late.mayLogInput(), true);
+    late.event('nav_search_abandoned', null, { navQuery: 'тир', count: 1 });
+    cloudGet = fail;
+    await store.get('app.notes');
+    await late.flush();
+    assert.equal(late.mayLogInput(), false);
+    assert.deepEqual(sent.splice(0).filter(e => e.name === 'nav_search_abandoned').map(e => e.extra), [{ count: 1 }]);
 });
 
 test('облако с возможным отказом не ответило, в зеркале разрешение: набранный текст не уходит, пока выбор не сделан здесь', async (t) => {
