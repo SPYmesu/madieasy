@@ -358,6 +358,8 @@ export function setShareAnalytics(enabled) {
 }
 
 async function applyShareAnalytics(enabled) {
+    // Неотправленное удаляем сразу, как обещано в политике: пока пишется отказ, его мог бы забрать таймер.
+    if (!enabled) _queue.length = 0;
     await store.setJson(STORE_OPT_OUT, !enabled);
     if (enabled) {
         _enabled = true;
@@ -366,6 +368,7 @@ async function applyShareAnalytics(enabled) {
         event('share_analytics_changed', 'Settings', { enabled: true });
         await flush();
     } else {
+        _queue.length = 0;
         event('share_analytics_changed', 'Settings', { enabled: false });
         await flush();
         _enabled = false;

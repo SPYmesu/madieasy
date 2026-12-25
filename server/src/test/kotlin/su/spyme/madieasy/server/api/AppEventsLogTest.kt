@@ -82,6 +82,16 @@ class AppEventsLogTest {
     }
 
     @Test
+    fun `почта на границе длины и вставленный текст в запрос навигатора не попадают`() {
+        fun query(text: String) = log(
+            """{"kind":"event","app":"webapp","anonymousId":"smoke-test","name":"__SMOKE__","extra":{"navQuery":"$text"}}"""
+        ).single().str("navQuery")
+
+        assertEquals("кабинет [почта]", query("кабинет" + " ".repeat(50) + "ivanov@mail.ru"))
+        assertEquals("", query("а".repeat(301)))
+    }
+
+    @Test
     fun `плейсхолдер названия группы заменяется настоящим именем`() {
         val cache = CacheService(SimpleMeterRegistry())
         cache.seed("groups", listOf(Group(9959, "Z9_TEST_NONEXISTENT")))

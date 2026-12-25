@@ -33,6 +33,7 @@ class RestroomNavigationTest {
     fun `closed room is unroutable and the route API reports room_closed`() = testApplication {
         val g = graph(listOf(room("start"), room("closed", "female", true)), listOf(edge("start", "closed", .2)))
         assertIs<RouteOutcome.RoomClosed>(service(g).route("start", "closed"))
+        assertIs<RouteOutcome.RoomClosed>(service(g).route("closed", "nearest:wc-m"))
         assertNull(Pathfinder(g).findPath("start", "closed"))
         assertNull(Pathfinder(g).findPath("closed", "start"))
         application {

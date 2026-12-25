@@ -366,7 +366,8 @@ class AssistantTest : AssistantFixture() {
         assertEquals("([ссылка]),и [ссылка]", scrub("(https://a.ru),и https://b.ru/?token=secret"))
         assertEquals("помоги [ссылка]:когда пары? [ссылка]", scrub("помоги madi.ru:когда пары? vk.com:8080/x"))
         assertEquals("это [ссылка] и [ссылка], [ссылка]. [почта]", scrub("это vk.com/ivanov?w=1 и madi.ru, сайт.рф. ivan.petrov@mail.ru"))
-        for (q in listOf("где Иванов И.А. завтра", "что 16.10 в 2бАС1", "пары с 9.55 до 11.25", "ауд.349")) assertEquals(q, scrub(q))
+        assertEquals("[имя] [ссылка] [ссылка] [ссылка]", scrub("@иванов пример.онлайн/reset?token=secret пример.рф/a?token=b сайт.онлайн"))
+        for (q in listOf("где Иванов И.А. завтра", "что 16.10 в 2бАС1", "пары с 9.55 до 11.25", "ауд.349", "где John.Smith", "где Иванов.Когда пара?")) assertEquals(q, scrub(q))
     }
 
     @Test

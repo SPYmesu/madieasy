@@ -856,7 +856,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     // Для какого запроса построен список: Enter берёт первую подсказку, только если она не от старого ввода.
     let shownFor = '';
     const slot = kind === 'from' ? 'navFrom' : 'navTo';
-    const searchEvent = (name, extra) => analyticsEvent(name, null, { navQuery: typed.slice(0, 64), ...extra });
+    const searchEvent = (name, extra) => analyticsEvent(name, null, { navQuery: typed, ...extra });
     // «Ближайший туалет» считается от точки «откуда» — сам он отправной точкой быть не может.
     const nearest = (r) => r.id.startsWith('nearest:');
     // У преподавателя: «сейчас пара · 403л» или «кафедра · 389а».

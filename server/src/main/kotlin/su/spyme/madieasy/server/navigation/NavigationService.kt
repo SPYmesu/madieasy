@@ -312,6 +312,7 @@ class NavigationService(
         }
 
         val fromNode = resolveOrFail("from", from) ?: return RouteOutcome.InvalidRoom("from", from)
+        if (fromNode.closed) return RouteOutcome.RoomClosed
         // Доступный маршрут без лестниц: этаж меняется только лифтом.
         val avoid = if (accessible) setOf(EdgeKind.STAIRS) else emptySet()
         val toNode = if (to.startsWith(NEAREST_PREFIX)) {
@@ -326,7 +327,7 @@ class NavigationService(
         } else {
             resolveOrFail("to", to) ?: return RouteOutcome.InvalidRoom("to", to)
         }
-        if (fromNode.closed || toNode.closed) return RouteOutcome.RoomClosed
+        if (toNode.closed) return RouteOutcome.RoomClosed
         val path = pathfinder.findPath(fromNode.id, toNode.id, avoid)
             ?: return RouteOutcome.NoPath
 
