@@ -36,8 +36,8 @@ internal fun logQuestion(ask: Ask, reply: Reply, trace: Assistant.Trace) {
     log.info(Markers.appendEntries(fields.filterValues { it != null }), "assistant_question")
 }
 
-/** Дата через пробел после номера – уже не его продолжение. */
-private const val NOT_DATE = """(?!\s\d{1,2}\.(0?[1-9]|1[0-2])\.(19|20)\d\d(?!\.?\d))"""
+/** Дата через пробел после целого номера (от 10 цифр) – уже не его продолжение. */
+private val NOT_DATE = "(?!(?<=" + """\d[\s().-]{0,3}""".repeat(10) + """)\s\d{1,2}\.(0?[1-9]|1[0-2])\.(19|20)\d\d(?!\.?\d))"""
 
 private val PRIVATE = listOf(
     // Имя ящика ограничено, чтобы длинная строка без «@» не перебиралась с каждого места. Адреса бывают и кириллицей.

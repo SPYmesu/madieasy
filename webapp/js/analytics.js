@@ -258,11 +258,12 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
         optOut = true;
         store.setJson(STORE_OPT_OUT, true);
     }
-    _enabled = !optOut && _wanted;
+    _enabled = !optOut && _wanted !== false;
     // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
     if (!_enabled) _queue.length = 0;
-    // Разрешение в зеркале не довод: отказ могли сохранить с другого устройства.
-    if (store.cloudLost(STORE_OPT_OUT)) {
+    // Разрешение в зеркале не довод: отказ могли сохранить с другого устройства. Тумблер, который
+    // щёлкнули, пока мы читали, – довод.
+    if (_wanted === undefined && store.cloudLost(STORE_OPT_OUT)) {
         _textAllowed = false;
         for (const { extra } of _queue) for (const k of TYPED) delete extra?.[k];
     }
@@ -374,7 +375,7 @@ async function reportStartup() {
 // пришедшее в это время, иначе перетёрла бы его концовка (_enabled=false при
 // включённом тумблере — молчание до перезапуска).
 let _toggleChain = Promise.resolve();
-let _wanted = true;     // последнее положение тумблера: включение из очереди не отменяет более поздний отказ
+let _wanted;            // последнее положение тумблера, пока не трогали – undefined: включение из очереди не отменяет более поздний отказ
 let _saving = 0;        // сколько положений тумблера ещё не записано
 
 export function setShareAnalytics(enabled) {

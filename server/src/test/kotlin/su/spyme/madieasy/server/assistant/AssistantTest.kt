@@ -362,6 +362,7 @@ class AssistantTest : AssistantFixture() {
         assertEquals("тир [номер] [номер]", scrub("тир +44.20.7946.0958 +44 (20) 7946-0958"))
         assertEquals("[номер] 16.10.2026", scrub("+44.20.7946.0958 16.10.2026"))
         assertEquals("[номер] 16.10.2026.", scrub("44 20 7946 0958 16.10.2026."))
+        assertEquals("[номер]", scrub("+44 20 12.10.2026"))
         assertEquals("[почта]", scrub("a@b" + ".a".repeat(2046)))
         assertEquals("помоги [ссылка]", scrub("помоги https://user@example.com:8443/reset?token=secret"))
         assertEquals("помоги ([ссылка]),когда пары?", scrub("помоги (https://user@example.com/a(b)c?token=secret),когда пары?"))

@@ -48,3 +48,13 @@ test('облако с возможным отказом не ответило, �
     assert.deepEqual(searches(), [{ navQuery: 'тир', count: 1 }]);
     assert.equal(analytics.mayLogInput(), true);
 });
+
+test('выбор, сделанный, пока облако читалось, запуск не отменяет', async (t) => {
+    const again = await import('../js/analytics.js?again');
+    t.after(() => again.setShareAnalytics(false));
+    const ready = again.initAnalytics();
+    again.setShareAnalytics(false);
+    await Promise.all([ready, again.setShareAnalytics(true)]);
+    assert.equal(again.isShareAnalyticsEnabled(), true);
+    assert.equal(again.mayLogInput(), true);
+});
