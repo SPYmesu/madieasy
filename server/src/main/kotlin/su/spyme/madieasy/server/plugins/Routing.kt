@@ -14,6 +14,7 @@ import io.ktor.server.routing.routing
 import io.ktor.client.HttpClient
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -30,7 +31,14 @@ import su.spyme.madieasy.server.api.roomRoutes
 import su.spyme.madieasy.server.api.scheduleRoutes
 import su.spyme.madieasy.server.service.RoomIndex
 import su.spyme.madieasy.server.api.teacherRoutes
+import su.spyme.madieasy.server.assistant.Assistant
+import su.spyme.madieasy.server.assistant.Embedder
+import su.spyme.madieasy.server.assistant.Weather
+import su.spyme.madieasy.server.bot.AssistantChat
+import su.spyme.madieasy.server.bot.GroupSchedules
 import su.spyme.madieasy.server.bot.botRoutes
+import su.spyme.madieasy.server.bot.maxRoutes
+import su.spyme.madieasy.server.bot.MaxBot
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.kb.knowledgeRoutes
@@ -45,6 +53,16 @@ import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.news.newsRoutes
 import su.spyme.madieasy.server.ratings.RatingsService
 import su.spyme.madieasy.server.ratings.ratingsRoutes
+import su.spyme.madieasy.server.notifications.INIT_DATA_HEADER
+import su.spyme.madieasy.server.notifications.MAX_INIT_DATA_HEADER
+import su.spyme.madieasy.server.rollcall.BotCommands
+import su.spyme.madieasy.server.rollcall.ChatBot
+import su.spyme.madieasy.server.rollcall.MaxChat
+import su.spyme.madieasy.server.rollcall.RollcallBackend
+import su.spyme.madieasy.server.rollcall.TelegramChat
+import su.spyme.madieasy.server.rollcall.RollcallService
+import su.spyme.madieasy.server.rollcall.RollcallStore
+import su.spyme.madieasy.server.rollcall.rollcallRoutes
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.SITE_URL
 import su.spyme.madieasy.server.webapp.schedulePagePaths
@@ -70,6 +88,9 @@ fun Application.configureRouting(
     httpClient: HttpClient,
     materials: MaterialsService = MaterialsService(null),
     knowledge: KnowledgeService = KnowledgeService(null),
+    rollcalls: RollcallStore? = null,
+    maxBot: MaxBot? = null,
+    embedder: Embedder? = null,
 ) {
     val debugLog = LoggerFactory.getLogger("WebAppDebug")
     val cspLog = LoggerFactory.getLogger("CspReport")
@@ -154,6 +175,23 @@ fun Application.configureRouting(
         }
         newsRoutes(news)
         ratingsRoutes(ratings)
+        val groupDays = GroupSchedules(service, snapshot = { rooms.snapshot }, zaoch = zaoch)
+        // Без бота и базы запросы перекличек пересылаются на `NOTIFICATIONS_UPSTREAM`.
+        fun commandsOf(chat: ChatBot, store: RollcallStore): BotCommands {
+            val commands = BotCommands(RollcallService(store, chat, groupDays, this@configureRouting), chat, groupDays)
+            commands.service.startTicking()
+            this@configureRouting.launch { commands.publish() }
+            return commands
+        }
+        val telegramCommands = if (rollcalls != null && bot != null) commandsOf(TelegramChat(bot), rollcalls) else null
+        val maxCommands = if (rollcalls != null && maxBot != null) commandsOf(MaxChat(maxBot), rollcalls.on("max")) else null
+        rollcallRoutes(
+            listOfNotNull(
+                telegramCommands?.let { RollcallBackend(INIT_DATA_HEADER, config.botToken!!, it.service) },
+                maxCommands?.let { RollcallBackend(MAX_INIT_DATA_HEADER, config.maxBotToken!!, it.service) },
+            ),
+            groupDays, config.notificationsUpstream, httpClient,
+        )
         notificationRoutes(notifications, config.botToken, config.notificationsUpstream, httpClient)
         materialsRoutes(materials, config.materialsUpstream, httpClient)
         knowledgeRoutes(knowledge, config.materialsUpstream, httpClient)
@@ -165,8 +203,16 @@ fun Application.configureRouting(
 
         // Webhook телеграм-бота — поднимаем только если задан BOT_TOKEN.
         if (bot != null) {
-            botRoutes(config, bot, service, registry, zaoch)
+            val assistant = Assistant(groupDays, service, knowledge, Weather(httpClient), registry, embedder, snapshot)
+            val chat = AssistantChat(
+                assistant, bot,
+                // Без базы группу не вспомнить – бот попросит назвать её в вопросе.
+                { id -> checkNotNull(telegramCommands).service.io { userGroup(id) } },
+                { id -> checkNotNull(telegramCommands).service.io { chat(id) }?.settings?.group },
+            )
+            botRoutes(config, bot, service, registry, zaoch, telegramCommands, chat)
         }
+        maxRoutes(maxBot, service, registry, config.notificationsUpstream, httpClient, maxCommands, zaoch)
 
         // Короткие ссылки «Поделиться» – главная webapp с превью под ссылку.
         shareLinkRoutes(config.webappDir) { sharePreview(it, service::getTeachers, zaochDir, navigation, knowledge) }

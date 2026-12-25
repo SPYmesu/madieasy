@@ -61,12 +61,17 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.logging)
 
+    // Модель эмбеддингов помощника и поиска по базе знаний
+    implementation(libs.onnxruntime)
+
     // Логирование – JSON-line энкодер, чтобы сборщики логов разбирали структурированные поля
     // без regex.
     implementation(libs.logback.classic)
     implementation(libs.logstash.logback.encoder)
 
     testImplementation(libs.kotlin.test)
+    // Настоящий Postgres без Docker: переклички держатся на блокировках и уникальном индексе, подменой их не проверить.
+    testImplementation(libs.embedded.postgres)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.client.mock)
@@ -117,6 +122,26 @@ tasks.register<JavaExec>("navCheckData") {
     dependsOn(tasks.named("classes"))
     // Чтобы CI мог завалить сборку при невалидных данных.
     isIgnoreExitValue = false
+}
+
+// ---- Помощник: модель эмбеддингов лежит вне git, см. tools/assistant-model ----
+val assistantModel = providers.gradleProperty("assistantModel")
+
+tasks.register<JavaExec>("knowledgeEval") {
+    group = "verification"
+    description = "Сравнивает поиск по базе знаний с моделью и без неё: -Pkb=<каталог> -PassistantModel=<каталог>"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("su.spyme.madieasy.server.tools.KnowledgeEvalKt")
+    val kb = providers.gradleProperty("kb")
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(kb.orNull ?: throw GradleException("Укажи -Pkb"), assistantModel.orNull ?: throw GradleException("Укажи -PassistantModel"))
+    })
+    dependsOn(tasks.named("classes"))
+}
+
+tasks.test {
+    // Без модели тесты смысла пропускаются, остальное проверяется всегда.
+    systemProperty("assistant.model", assistantModel.getOrElse(""))
 }
 
 tasks.named("run") {

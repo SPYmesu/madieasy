@@ -13,12 +13,12 @@
  *   - при opt-out очередь сразу сбрасывается.
  *
  * Анонимный идентификатор (детали среды — в platform.js):
- *   - в Telegram / VK — SHA-256 от id пользователя (`initDataUnsafe`
+ *   - в Telegram / VK / MAX — SHA-256 от id пользователя (`initDataUnsafe`
  *     либо `vk_user_id`), обрезанный до 16 hex-символов. Значение
  *     стабильно между переустановками. Это псевдоним, а не анонимизация:
  *     соль открыта, а id — число до ~2^33, так что перебором он
  *     восстанавливается. Поэтому доступ к Loki — только у владельца.
- *     Префикс `tg-` / `vk-`.
+ *     Префикс `tg-` / `vk-` / `max-`.
  *   - вне мессенджера (обычный браузер) берём UUID из хранилища,
  *     префикс `web-`;
  *   - в WebView приложения — id самого приложения из адреса, а иконка
@@ -295,7 +295,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
  */
 async function reportStartup() {
     try {
-        // tg-<platform> / vk-<platform> / app / direct — детали в platform.js.
+        // tg-<platform> / vk-<platform> / max-<platform> / app / direct — детали в platform.js.
         const source = startupSource();
         // Для direct-заходов: наш ?ref= из внешних ссылок/QR либо хост
         // referrer'а. Даёт разбивку браузерного трафика, который иначе

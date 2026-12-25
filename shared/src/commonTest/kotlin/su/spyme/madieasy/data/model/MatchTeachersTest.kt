@@ -1,6 +1,5 @@
-package su.spyme.madieasy.assistant
+package su.spyme.madieasy.data.model
 
-import su.spyme.madieasy.data.model.ScheduleSubject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

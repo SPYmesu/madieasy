@@ -1,0 +1,196 @@
+package su.spyme.madieasy.server.bot
+
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonArray
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import su.spyme.madieasy.server.assistant.Ask
+import su.spyme.madieasy.server.assistant.Assistant
+import su.spyme.madieasy.server.assistant.Dialog
+import su.spyme.madieasy.server.assistant.Reply
+import su.spyme.madieasy.server.rollcall.GroupRef
+import su.spyme.madieasy.server.rollcall.parseCommand
+
+private fun JsonObject.obj(key: String) = this[key] as? JsonObject
+private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.longOrNull
+
+/**
+ * [Assistant] в Telegram: личка, упоминание в беседе, inline и кнопки вариантов. Здесь живёт
+ * память разговора – своя у каждого человека в каждом чате и только в памяти процесса.
+ */
+class AssistantChat(
+    private val assistant: Assistant,
+    private val bot: TelegramBot,
+    private val userGroup: suspend (Long) -> GroupRef?,
+    private val chatGroup: suspend (Long) -> GroupRef?,
+    private val now: () -> Instant = { Clock.System.now() },
+) {
+    /** Чат и человек → разговор; давние вытесняются. */
+    private val dialogs = object : LinkedHashMap<Pair<Long, Long>, Dialog>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Dialog>) = size > MAX_DIALOGS
+    }
+
+    /** Чат и сообщение с вариантами → вопрос, на который их предложили: нажатый вариант покажет, что имели в виду. */
+    private val offered = object : LinkedHashMap<Pair<Long, Long>, Pair<String, Instant>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Pair<String, Instant>>) = size > MAX_DIALOGS
+    }
+
+    private fun dialog(chatId: Long, userId: Long): Dialog? = synchronized(dialogs) { dialogs[chatId to userId] }
+        ?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
+
+    /** Куда и кому отвечать. */
+    private class Place(val chatId: Long, val userId: Long, val private: Boolean, val threadId: Long?, val messageId: Long?)
+
+    private fun place(message: JsonObject, user: JsonObject?): Place? {
+        val chat = message.obj("chat") ?: return null
+        return Place(
+            chat.long("id") ?: return null, user?.long("id") ?: return null, chat.str("type") == "private",
+            message.long("message_thread_id")?.takeIf { (message["is_topic_message"] as? JsonPrimitive)?.booleanOrNull == true }, message.long("message_id"),
+        )
+    }
+
+    /** Вопрос текстом: не команда («.пв» ответом на перекличку – тоже команда); карточка, отправленная через самого бота, – не вопрос. */
+    private fun question(message: JsonObject): String? = message.str("text")
+        ?.takeIf { message.obj("via_bot") == null && !it.startsWith("/") && parseCommand(it, bot.username) == null }
+
+    /** true – сообщение беседы обращено к боту: упоминание или ответ ему посреди разговора. */
+    suspend fun inGroup(message: JsonObject): Boolean {
+        val place = place(message, message.obj("from"))?.takeIf { !it.private } ?: return false
+        val text = question(message) ?: return false
+        val mention = Regex("@${Regex.escape(bot.username)}(?![A-Za-z0-9_])", RegexOption.IGNORE_CASE)
+        // Ответ без упоминания – только если человек уже говорил с ботом: на перекличку тоже отвечают.
+        val toBot = message.obj("reply_to_message")?.obj("from")?.str("username").equals(bot.username, ignoreCase = true)
+        if (!mention.containsMatchIn(text) && !(toBot && dialog(place.chatId, place.userId) != null)) return false
+        if (!stale(message)) ask(place, mention.replace(text, " "))
+        return true
+    }
+
+    suspend fun inPrivate(message: JsonObject) {
+        val place = place(message, message.obj("from"))?.takeIf { it.private } ?: return
+        val text = question(message) ?: return
+        if (!stale(message)) ask(place, text)
+    }
+
+    /** После простоя Telegram досылает накопившееся: «следующая пара» часовой давности уже не нужна. */
+    private fun stale(message: JsonObject) = message.long("date")?.let { now().epochSeconds - it > STALE_SECONDS } == true
+
+    /** Нажатый вариант – тот же вопрос; false – кнопка не наша. */
+    suspend fun callback(query: JsonObject): Boolean {
+        val text = query.str("data")?.takeIf { it.startsWith(OPTION) }?.removePrefix(OPTION) ?: return false
+        bot.call("answerCallbackQuery", buildJsonObject { put("callback_query_id", query.str("id")) })
+        query.obj("message")?.let { place(it, query.obj("from")) }?.let { ask(it, text, choice = true) }
+        return true
+    }
+
+    private suspend fun ask(place: Place, text: String, choice: Boolean = false) {
+        val key = place.chatId to place.userId
+        val saved = runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
+        val group = saved.getOrNull()
+        val hint = if (saved.isFailure) "Назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
+        else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
+        else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
+        val reply = assistant.reply(Ask(text, group, dialog(place.chatId, place.userId), hint, if (place.private) "private" else "group",
+            choiceOf = place.messageId?.takeIf { choice }?.let { id ->
+                synchronized(dialogs) { offered[place.chatId to id]?.takeIf { now() - it.second <= Assistant.DIALOG_LIFETIME }?.first }
+            }))
+        synchronized(dialogs) {
+            dialogs.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
+            reply.dialog?.let { dialogs[key] = it }
+        }
+        val sent = send(place, reply)
+        if (sent != null && reply.options.isNotEmpty()) synchronized(dialogs) {
+            offered.values.removeAll { now() - it.second > Assistant.DIALOG_LIFETIME }
+            offered[place.chatId to sent] = text to now()
+        }
+    }
+
+    /** Id отправленного сообщения; null – не отправилось. */
+    private suspend fun send(place: Place, reply: Reply): Long? {
+        val result = bot.call(if (reply.rich) "sendRichMessage" else "sendMessage", buildJsonObject {
+            put("chat_id", place.chatId)
+            place.threadId?.let { put("message_thread_id", it) }
+            if (!place.private) place.messageId?.let { id ->
+                putJsonObject("reply_parameters") { put("message_id", id); put("allow_sending_without_reply", true) }
+            }
+            content(reply)
+            keyboard(reply)?.let { put("reply_markup", it) }
+        })
+        return (result.result as? JsonObject)?.long("message_id")
+    }
+
+    private fun JsonObjectBuilder.content(reply: Reply, textKey: String = "text") {
+        if (reply.rich) putJsonObject("rich_message") { put("html", reply.html); put("skip_entity_detection", true) }
+        else {
+            put(textKey, fit(reply.html))
+            put("parse_mode", "HTML")
+            putJsonObject("link_preview_options") { put("is_disabled", true) }
+        }
+    }
+
+    private fun keyboard(reply: Reply): JsonObject? {
+        val options = reply.options.filter { (OPTION + it.ask).toByteArray().size <= MAX_CALLBACK }
+        if (options.isEmpty()) return reply.startParam?.let { openAppKeyboard(bot, it) }
+        return buildJsonObject {
+            putJsonArray("inline_keyboard") {
+                for (o in options) addJsonArray { addJsonObject { put("text", o.text.take(MAX_BUTTON)); put("callback_data", OPTION + o.ask) } }
+            }
+        }
+    }
+
+    class Inline(val article: JsonObject?, val button: Pair<String, String>?)
+
+    /** Карточка с ответом; `null` – это не вопрос, а, например, начало имени группы. */
+    suspend fun inline(text: String, userId: Long?): Inline? {
+        if (userId == null || text.isBlank()) return null
+        // База недоступна – остаётся обычный поиск групп.
+        val group = runCatching { userGroup(userId) }.getOrElse { return null }
+        if (!assistant.recognizes(text, group)) return null
+        val reply = assistant.reply(Ask(text, group, source = "inline"))
+        if (reply.needsGroup) return Inline(null, "Выбрать свою группу" to START_SET_GROUP)
+        // Кнопок-вариантов в чужом чате нет: выбирать некому.
+        if (reply.options.isNotEmpty()) return null
+        return Inline(buildJsonObject {
+            put("type", "article")
+            put("id", "assistant")
+            put("title", text.trim().replaceFirstChar(Char::uppercase) + (group?.let { " – ${it.name}" } ?: ""))
+            put("description", reply.html.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ")
+                .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").trim().take(120))
+            putJsonObject("input_message_content") { content(reply, "message_text") }
+            reply.startParam?.let { put("reply_markup", openAppKeyboard(bot, it)) }
+        }, null)
+    }
+
+    internal companion object {
+        const val OPTION = "ask:"
+        const val MAX_DIALOGS = 5000
+        const val STALE_SECONDS = 600L
+
+        // Пределы Telegram.
+        const val MAX_CALLBACK = 64
+        const val MAX_BUTTON = 100
+        const val MAX_MESSAGE = 4000
+
+        private val TAG = Regex("<(/?)([a-z-]+)[^>]*>")
+
+        /** Лишнее срезаем целыми строками; оставшиеся открытыми теги закрываем – иначе Telegram не примет. */
+        fun fit(html: String): String {
+            if (html.length <= MAX_MESSAGE) return html
+            var size = 0
+            val cut = html.lines().takeWhile { size += it.length + 1; size <= MAX_MESSAGE }.joinToString("\n")
+            val open = ArrayList<String>()
+            for (tag in TAG.findAll(cut)) if (tag.groupValues[1].isEmpty()) open += tag.groupValues[2] else open.removeLastOrNull()
+            return cut + open.asReversed().joinToString("") { "</$it>" } + "\n…"
+        }
+    }
+}

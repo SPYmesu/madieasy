@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -101,6 +102,9 @@ class CacheServiceTest {
         assertEquals("старое", failing())
         assertEquals("старое", failing())
         assertEquals(1, calls.get())
+        // Вместе со значением – что оно старое и с какого времени.
+        val cached = cache.getCached<String>("k", 1.hours) { error("не зовётся") }
+        assertEquals(Triple("старое", 1_000_000L, true), Triple(cached.value, cached.loadedAt, cached.failed))
     }
 
     @Test
@@ -115,6 +119,8 @@ class CacheServiceTest {
         started.await()
         // Ключ уже грузится – остальные не встают в очередь за медленным МАДИ.
         assertEquals("старое", withTimeout(500.milliseconds) { get() })
+        // Обычное обновление в фоне – не сбой.
+        assertEquals(false, cache.getCached("weekType", 1.hours) { "не зовётся" }.failed)
         assertEquals("старое", withTimeout(CacheService.STALE_WAIT + 1.seconds) { first.await() })
 
         release.complete(Unit)
@@ -170,6 +176,18 @@ class CacheServiceTest {
         assertEquals(listOf("старое"), restored.getOrLoad<List<String>>("old", 1.hours, serializer()) {
             throw MadiNetworkException(RuntimeException("таймаут"))
         })
+        // И то, что свежее так и не пришло, перезапуск помнит.
+        restored.save(file)
+        val again = CacheService(SimpleMeterRegistry()) { time.get() }.apply { load(file) }
+        assertTrue(again.getCached<List<String>>("old", 1.hours, serializer()) { listOf("не зовётся") }.failed)
+
+        // Файл прежнего формата, без времени загрузки: срок ещё не вышел, но МАДИ переспрашиваем.
+        java.util.zip.GZIPOutputStream(file.outputStream()).bufferedWriter().use { it.write("""{"a":{"expiresAt":9999999999999,"value":["старое"]}}""") }
+        fun legacy() = CacheService(SimpleMeterRegistry()) { time.get() }.apply { load(file) }
+        assertTrue(legacy().getCached<List<String>>("a", 1.hours, serializer()) { throw MadiNetworkException(RuntimeException("таймаут")) }.undated)
+        with(legacy().getCached<List<String>>("a", 1.hours, serializer()) { listOf("новое") }) {
+            assertEquals(listOf("новое") to false, value to failed)
+        }
     }
 
     @Test

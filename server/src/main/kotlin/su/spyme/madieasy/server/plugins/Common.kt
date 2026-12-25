@@ -72,7 +72,7 @@ private val CSP = listOf(
     "base-uri 'self'",
     // vk.ru — мини-приложение VK на новом домене; Яндекс открывает сайт из поиска во фрейме.
     "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://vk.com https://*.vk.com " +
-        "https://vk.ru https://*.vk.ru https://yandex.ru https://*.yandex.ru",
+        "https://vk.ru https://*.vk.ru https://max.ru https://*.max.ru https://yandex.ru https://*.yandex.ru",
     "report-uri /api/_csp",
 ).joinToString("; ")
 

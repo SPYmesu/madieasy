@@ -20,6 +20,15 @@ SDK VK Mini Apps (`@vkontakte/vk-bridge`, browser-сборка). Подключ�
 методами `send(method, params) -> Promise` и `subscribe/unsubscribe`.
 Обновлять — перекачать тот же файл и заменить.
 
+## max-web-app.js
+
+SDK мини-приложений MAX (MAX Bridge, `window.WebApp`). Подключается всегда,
+обычным `<script>`: данные запуска он берёт из фрагмента адреса, который
+потом переписывает роутер. Вне MAX безвреден, `initData` там пустой.
+
+**Источник:** `https://st.max.ru/js/max-web-app.js` (на момент вендоринга –
+24.12.2026). Обновлять – перекачать тот же файл и заменить.
+
 ## telegram-web-app.js
 
 SDK Telegram Mini Apps (`window.Telegram.WebApp`). Раньше грузился

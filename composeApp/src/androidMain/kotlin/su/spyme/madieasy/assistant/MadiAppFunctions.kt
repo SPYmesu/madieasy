@@ -23,9 +23,8 @@ import kotlinx.datetime.toKotlinLocalDateTime
 import kotlinx.datetime.toLocalDateTime
 import su.spyme.madieasy.MainActivity
 import su.spyme.madieasy.data.model.MadiTimeZone
-import su.spyme.madieasy.data.model.ScheduleSubject
 import su.spyme.madieasy.data.model.madiToday
-import su.spyme.madieasy.data.model.searchMatches
+import su.spyme.madieasy.data.model.matchTeachers
 import su.spyme.madieasy.data.repository.loadAllTeachers
 import su.spyme.madieasy.di.AppDependencies
 import su.spyme.madieasy.widget.WidgetInput
@@ -184,26 +183,3 @@ private fun WidgetLesson.toAssistant(at: Instant) = AssistantLesson(
     teacher = teacher,
     isOngoing = at.toEpochMilliseconds() in startAt until endAt,
 )
-
-/**
- * Преподаватели под запрос ассистента. Широкий [searchMatches] сужается по шагам, пока остаётся
- * хоть кто-то: по фамилии, а не отчеству («Иванов» – не «Иванович»), фамилия целиком
- * («Иванов» раньше «Ивановой»), точное ФИО,
- * преподаватели из расписания своей группы [ownTeachers] (однофамильцы с другой кафедры).
- */
-internal fun matchTeachers(
-    all: List<ScheduleSubject.Teacher>,
-    query: String,
-    ownTeachers: List<String> = emptyList(),
-): List<ScheduleSubject.Teacher> {
-    val q = query.trim()
-    fun surname(s: String) = s.trim().substringBefore(' ').lowercase().replace('ё', 'е')
-    val own = ownTeachers.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
-    return all.filter { searchMatches(it.displayName, q) }
-        .narrow { surname(it.displayName).startsWith(surname(q)) }
-        .narrow { surname(it.displayName) == surname(q) }
-        .narrow { it.displayName.equals(q, ignoreCase = true) }
-        .narrow { t -> own.any { searchMatches(t.displayName, it) } }
-}
-
-private fun <T> List<T>.narrow(keep: (T) -> Boolean): List<T> = filter(keep).ifEmpty { this }

@@ -22,12 +22,14 @@ import javax.net.ssl.X509ExtendedTrustManager
 /**
  * URL Telegram Bot API несёт токен бота прямо в пути, а плагин Logging
  * печатает URL целиком. Логи собираются и читаются сторонними
- * инструментами, поэтому токен вырезается до записи строки.
+ * инструментами, поэтому токен вырезается до записи строки. MAX принимает
+ * в адресе номера людей, их в логах тоже быть не должно.
  */
 private val TELEGRAM_TOKEN = Regex("""bot\d+:[A-Za-z0-9_-]+""")
+private val PEOPLE_IDS = Regex("""\b(user_ids?|chat_id)=[^&\s,\]]+(?:(?:,|%2C)\d+)*""")
 
-internal fun redactTelegramToken(message: String): String =
-    TELEGRAM_TOKEN.replace(message, "bot<токен>")
+internal fun redactSecrets(message: String): String =
+    message.replace(TELEGRAM_TOKEN, "bot<токен>").replace(PEOPLE_IDS, "$1=<id>")
 
 /**
  * Дополнительные trust anchors для raspisanie.madi.ru — пути к PEM в ресурсах.
@@ -119,7 +121,7 @@ object HttpClientFactory {
                 level = LogLevel.INFO
                 logger = object : Logger {
                     private val delegate = LoggerFactory.getLogger("io.ktor.client.HttpClient")
-                    override fun log(message: String) = delegate.info(redactTelegramToken(message))
+                    override fun log(message: String) = delegate.info(redactSecrets(message))
                 }
             }
             expectSuccess = false

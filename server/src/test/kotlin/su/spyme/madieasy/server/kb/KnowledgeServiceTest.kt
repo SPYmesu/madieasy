@@ -1,5 +1,7 @@
 package su.spyme.madieasy.server.kb
 
+import su.spyme.madieasy.server.assistant.Embedder
+import su.spyme.madieasy.server.assistant.dot
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -63,5 +65,29 @@ class KnowledgeServiceTest {
     fun `адрес ссылки в ответе не находится поиском`() {
         assertTrue(service.search("settings exams").isEmpty())
         assertEquals(4, service.search("расписание сессии").first().id)
+    }
+
+    /** Смысл как набор тем: близость – доля общих. */
+    private object Topics : Embedder {
+        private val topics = listOf(setOf("общежит", "жить"), setOf("болезни", "температур"), setOf("военную", "офицер"), setOf("пересда"))
+        override fun query(text: String): FloatArray {
+            val v = FloatArray(topics.size) { i -> if (topics[i].any { it in text.lowercase() }) 1f else 0f }
+            val norm = kotlin.math.sqrt(v dot v)
+            return if (norm == 0f) v else FloatArray(v.size) { v[it] / norm }
+        }
+        override fun document(text: String) = query(text)
+    }
+
+    @Test
+    fun `со смыслом находит запись без общих слов, а поиск по словам остаётся`() {
+        val before = service.search("где жить")
+        val smart = KnowledgeService(dir).apply { index(Topics) }
+        assertTrue(before.isEmpty())
+        assertEquals(listOf(1), smart.search("где жить").map { it.id })
+        assertEquals(3, smart.search("стану ли офицером").first().id)
+        // Темы запроса модель не знает – остаётся совпадение по словам.
+        assertEquals(1, smart.search("медосмотр").first().id)
+        assertTrue(smart.search("квантовая хромодинамика").isEmpty())
+        assertFalse(smart.search("где жить", exclude = 1).any { it.id == 1 })
     }
 }

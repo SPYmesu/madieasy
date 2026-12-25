@@ -8,7 +8,7 @@ import { appState } from '../main.js';
 // В топе первые 10 строк и все, у кого столько же, сколько у десятой.
 const TOP_ROWS = 10;
 const DEVICES = ['pc', 'android', 'ios'];
-const SOURCES = { web: 'ratingsBrowser', telegram: 'Telegram', vk: 'VK', app: 'ratingsApp' };
+const SOURCES = { web: 'ratingsBrowser', telegram: 'Telegram', vk: 'VK', max: 'MAX', app: 'ratingsApp' };
 const deviceName = (key) => ({ pc: t('ratingsPc'), android: 'Android', ios: 'iOS' })[key] || key;
 const sourceName = (key) => SOURCES[key]?.startsWith('ratings') ? t(SOURCES[key]) : (SOURCES[key] || key);
 

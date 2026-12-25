@@ -19,7 +19,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Свой appender и свой уровень логгера на время [block]: результат не
  * зависит ни от `LOG_LEVEL`, ни от того, куда настроен вывод.
  */
-fun captureLog(loggerName: String, block: () -> Unit): List<JsonObject> {
+inline fun captureLog(loggerName: String, block: () -> Unit): List<JsonObject> {
     val logger = LoggerFactory.getLogger(loggerName) as Logger
     val root = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as Logger
     @Suppress("UNCHECKED_CAST")

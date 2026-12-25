@@ -24,6 +24,8 @@
  *   #/news/{slug}
  *   #/ratings
  *   #/materials?kafedra=...
+ *   #/rollcall                      ← только в соцсети с ботом, в приложении нет
+ *   #/rollcall/{chat}[/students|/history|/history/{id}]
  */
 
 import { event as analyticsEvent } from './analytics.js';
