@@ -146,7 +146,7 @@ private suspend fun handleUpdate(
         when (type) {
             "message" -> {
                 // Вопрос в беседе – раньше команд: они забирают всё, что написано в беседах.
-                val done = assistant?.inGroup(payload) == true || commands?.telegramMessage(payload) == true || handleMessage(payload, bot)
+                val done = assistant?.start(payload) == true || assistant?.inGroup(payload) == true || commands?.telegramMessage(payload) == true || handleMessage(payload, bot)
                 if (!done) assistant?.inPrivate(payload)
             }
             "callback_query" -> if (assistant?.callback(payload) != true) commands?.telegramCallback(payload, bot)

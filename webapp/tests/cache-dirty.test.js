@@ -839,15 +839,21 @@ test('облако отказало на избранных группах – �
     }
 });
 
-test('правка дошла до облака, пока другая вкладка читала прежнее, – зеркало не откатывается', async () => {
+for (const full of [false, true]) test(`правка дошла до облака, пока другая вкладка читала прежнее, – зеркало не откатывается${full ? ', даже если хранилище полно' : ''}`, async () => {
     const cs = globalThis.window.Telegram.WebApp.CloudStorage;
     const { getItem } = cs;
     cloudFails = false;
     cloudData.clear();
     local = new Map();
-    const writer = await session('stale-read-writer');
+    const writer = await session(`stale-read-writer-${full}`);
     await writer.store.setJson('app.analytics.optOut', false);
-    const reader = await session('stale-read-reader');
+    const reader = await session(`stale-read-reader-${full}`);
+    const { setItem } = globalThis.localStorage;
+    // Номер правки влезает только на место снятой отметки.
+    if (full) globalThis.localStorage.setItem = (k, v) => {
+        if (k.startsWith('app.cloudEdit') && [...local.keys()].some(x => x.startsWith('app.cloudDirty'))) throw new Error('quota');
+        setItem(k, v);
+    };
     let once = true;
     cs.getItem = async (k, cb) => {
         const old = cloudData.get(k) ?? '';
@@ -859,7 +865,7 @@ test('правка дошла до облака, пока другая вкла�
     };
     try {
         assert.equal(await reader.store.getJson('app.analytics.optOut'), true);
-    } finally { cs.getItem = getItem; }
+    } finally { cs.getItem = getItem; globalThis.localStorage.setItem = setItem; }
     assert.equal(local.get('app.analytics.optOut.0'), 'true');
     assert.equal(cloudData.get('app.analytics.optOut.0'), 'true');
 });

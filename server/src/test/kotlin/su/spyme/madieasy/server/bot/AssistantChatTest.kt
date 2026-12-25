@@ -28,8 +28,10 @@ import su.spyme.madieasy.server.testConfig
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -193,16 +195,16 @@ class AssistantChatTest : AssistantFixture() {
         say(chosen("assistant-ask", "что завтра", message = "f1"))
         assertEquals(next().text, next().text)
 
-        for (codes in listOf(listOf(markup), listOf(busy, markup))) {
+        for ((i, codes) in listOf(listOf(markup), listOf(busy, markup), listOf(busy, busy)).withIndex()) {
             failures += codes
-            say(chosen("assistant-ask", "что завтра", message = "f${codes.size + 1}"))
+            say(chosen("assistant-ask", "что завтра", message = "f${i + 2}"))
             repeat(codes.size) { next() }
             assertContains(next().text, "Не получилось ответить")
         }
 
         // Ответ уже в сообщении.
         failures += HttpStatusCode.BadRequest to "Bad Request: message is not modified"
-        say(chosen("assistant-ask", "что завтра", message = "f4"))
+        say(chosen("assistant-ask", "что завтра", message = "f5"))
         assertContains(next().text, "115л")
         silence()
     }
@@ -229,20 +231,21 @@ class AssistantChatTest : AssistantFixture() {
     }
 
     @Test
-    fun `inline – событие об отправке не пришло, и ответ достаётся кнопкой`() = test { say ->
+    fun `inline – событие об отправке не пришло, и ответ достаётся в личке`() = test { say ->
         val log = captureLog("AssistantQuestions") {
             say(inline("как получить справку"))
             val card = next().second["results"]!!.jsonArray.single().jsonObject
-            val button = card["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
-            say(pressed(button, user = 2))
-            assertNull(next().second["text"])
-            next().let { assertEquals("editMessageText", it.first); assertContains(it.text, "❓ <b>как получить справку</b>") }
+            val button = card["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject
+            val start = button["url"]!!.jsonPrimitive.content.substringAfter("https://t.me/madi_test_bot?start=")
+            assertTrue(Regex("[A-Za-z0-9_-]{1,64}").matches(start), start)
+            say(message("/start $start", user = 2))
+            next().let { assertNotEquals("editMessageText", it.first); assertEquals("2", it.second["chat_id"]!!.jsonPrimitive.content); assertFalse("Привет" in it.text) }
         }
         // Запись одна: набранное, но не отправленное, не сохраняется.
-        assertEquals(bot.askerCode(1), log.single()["asker"]!!.jsonPrimitive.content)
+        assertEquals("как получить справку", log.single()["question"]!!.jsonPrimitive.content)
 
-        say(pressed("show:нет такого"))
-        assertContains(next().second["text"]!!.jsonPrimitive.content, "ещё раз")
+        say(message("/start ask-0"))
+        assertContains(next().text, "ещё раз")
         silence()
     }
 

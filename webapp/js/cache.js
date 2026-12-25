@@ -107,12 +107,18 @@ function setDirty(key, mark) {
     } catch { return false; }
 }
 
-// Номер последней правки документа на этом устройстве. Отметку после отправки в облако снимают, а
+// Номер последней правки документа, дошедшей с этого устройства до облака. Отметки у неё уже нет, а
 // зеркало меняет и чтение: по ним не понять, правили ли документ, пока облако отвечало.
 const EDIT_PREFIX = `${scope}app.cloudEdit.`;
 
 function lastEdit(key) {
     try { return localStorage.getItem(EDIT_PREFIX + key); } catch { return null; }
+}
+
+/** Правка из зеркала дошла до облака. Номер – после отметки: в полном хранилище он займёт её место. */
+function setDelivered(key) {
+    setDirty(key, null);
+    try { localStorage.setItem(EDIT_PREFIX + key, newGen()); } catch {}
 }
 
 /**
@@ -339,7 +345,6 @@ async function stage(key, make, json) {
         setDirty(key, before);
         placed = false;
     }
-    if (placed && hasCloud && cloud != null) try { localStorage.setItem(EDIT_PREFIX + key, newGen()); } catch {}
     return { doc, print, placed, before };
 }
 
@@ -360,7 +365,8 @@ async function deliver(key, doc, print, json, placed, before) {
             // В зеркале уже более новая правка: она дошлётся поверх этой версии.
             setDirty(key, { ...now, bases: [...new Set([...now.bases, print])] });
         } else {
-            setDirty(key, null);
+            // Не поместившейся правки в зеркале нет: чтению незачем верить ему.
+            if (placed) setDelivered(key); else setDirty(key, null);
             await refresh(key, doc, json);
         }
     });
@@ -426,7 +432,7 @@ async function sendDirty(key) {
             setDirty(key, { ...mark, bases: [...new Set([...mark.bases, mark.doc])], prev: undefined });
             await writeDoc(cloudSide, key, local, mark.json);
             // Другая вкладка могла тем временем записать новее – её отметку не снимаем.
-            if (dirtyMark(key)?.doc === mark.doc) setDirty(key, null);
+            if (dirtyMark(key)?.doc === mark.doc) setDelivered(key);
         } else if (remote !== undefined) {
             return await brief(key, async () => {
                 if (!isOurs()) return await readDoc(localSide, key);
