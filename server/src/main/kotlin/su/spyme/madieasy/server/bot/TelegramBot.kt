@@ -227,7 +227,9 @@ class TelegramBot(
                 if (!response.status.isSuccess() && response.status != HttpStatusCode.GatewayTimeout) onErrorCode(null)
                 return null
             }
-            return if ((parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
+            // Правка на то же самое – не отказ: в сообщении уже то, что нужно.
+            val unchanged = (parsed["description"] as? JsonPrimitive)?.contentOrNull?.contains("message is not modified") == true
+            return if (unchanged || (parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
                 parsed
             } else {
                 log.warn("Telegram API $method вернул ошибку: $text")

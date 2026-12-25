@@ -23,6 +23,7 @@ import su.spyme.madieasy.server.assistant.Dialog
 import su.spyme.madieasy.server.assistant.Reply
 import su.spyme.madieasy.server.rollcall.GroupRef
 import su.spyme.madieasy.server.rollcall.parseCommand
+import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -54,7 +55,7 @@ class AssistantChat(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Pair<String, Instant>>) = size > MAX_DIALOGS
     }
 
-    /** Вопрос, отправленный через строку ввода: такое сообщение бот знает только по его inline-id. */
+    /** Вопрос из строки ввода: по коду карточки, пока её не отправили, и по inline-id сообщения – после. */
     private class Asked(val userId: Long, val question: String, val dialog: Dialog?, val at: Instant)
 
     private val asked = object : LinkedHashMap<String, Asked>(64, 0.75f, true) {
@@ -102,6 +103,7 @@ class AssistantChat(
 
     /** Нажатый вариант – тот же вопрос; false – кнопка не наша. */
     suspend fun callback(query: JsonObject): Boolean {
+        query.str("data")?.takeIf { it.startsWith(SHOW) }?.let { showAnswer(query, it); return true }
         val text = query.str("data")?.takeIf { it.startsWith(OPTION) }?.removePrefix(OPTION) ?: return false
         query.str("inline_message_id")?.let { inlineOption(query, it, text); return true }
         bot.call("answerCallbackQuery", buildJsonObject { put("callback_query_id", query.str("id")) })
@@ -190,17 +192,21 @@ class AssistantChat(
         }, null)
     }
 
-    /** Карточка для вопроса, на который сразу ответа нет: отправят – ответ допишет [chosen]. */
-    fun askCard(text: String): JsonObject = buildJsonObject {
+    /**
+     * Карточка для вопроса, на который сразу ответа нет: отправят – ответ допишет [chosen]. Доставку этого
+     * события Telegram не обещает, поэтому ответ можно получить и кнопкой. Без кнопки не было бы и id сообщения.
+     */
+    fun askCard(text: String, userId: Long): JsonObject = buildJsonObject {
+        val key = SHOW + UUID.randomUUID()
+        remember(key, Asked(userId, text, null, now()))
         put("type", "article")
         put("id", ASK)
         put("title", "Задать вопрос")
         put("description", text)
         putJsonObject("input_message_content") { content(Reply("⏳ Ищу ответ…", null), "message_text", text) }
-        // Без кнопки Telegram не пришлёт id сообщения, и дописать ответ было бы некуда.
         putJsonObject("reply_markup") {
             putJsonArray("inline_keyboard") {
-                addJsonArray { addJsonObject { put("text", "Спросить бота в личке"); put("url", "https://t.me/${bot.username}") } }
+                addJsonArray { addJsonObject { put("text", "Показать ответ"); put("callback_data", key) } }
             }
         }
     }
@@ -216,18 +222,35 @@ class AssistantChat(
         return true
     }
 
+    private fun remember(key: String, question: Asked) = synchronized(dialogs) {
+        asked.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
+        asked[key] = question
+    }
+
+    private fun recall(key: String): Asked? = synchronized(dialogs) { asked[key] }?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
+
+    private suspend fun answerCallback(query: JsonObject, refusal: String?) = bot.call("answerCallbackQuery", buildJsonObject {
+        put("callback_query_id", query.str("id"))
+        refusal?.let { put("text", it); put("show_alert", true) }
+    })
+
+    /** Нажать может любой в чате: ответ всё равно на вопрос отправителя. */
+    private suspend fun showAnswer(query: JsonObject, key: String) {
+        val source = recall(key)
+        answerCallback(query, if (source == null) TOO_LATE else null)
+        val messageId = query.str("inline_message_id")
+        if (source != null && messageId != null) complete(messageId, source.userId, source.question) { inlineReply(source.userId, source.question) }
+    }
+
     private suspend fun inlineOption(query: JsonObject, messageId: String, text: String) {
         val userId = query.obj("from")?.long("id")
-        val source = synchronized(dialogs) { asked[messageId] }?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
+        val source = recall(messageId)
         val refusal = when {
-            source == null -> "Прошло много времени. Задайте вопрос ещё раз."
+            source == null -> TOO_LATE
             source.userId != userId -> "Вариант выбирает тот, кто спросил."
             else -> null
         }
-        bot.call("answerCallbackQuery", buildJsonObject {
-            put("callback_query_id", query.str("id"))
-            refusal?.let { put("text", it); put("show_alert", true) }
-        })
+        answerCallback(query, refusal)
         if (refusal != null || source == null) return
         complete(messageId, source.userId, source.question) { inlineReply(source.userId, text, source) }
     }
@@ -246,16 +269,18 @@ class AssistantChat(
             log.warn("Ответ на inline-вопрос не собрался: ${e.javaClass.simpleName}")
             failed
         }
-        if (reply.options.isNotEmpty()) synchronized(dialogs) {
-            asked.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-            asked[messageId] = Asked(userId, question, reply.dialog, now())
+        // Без новых вариантов разговор прежний: по кнопке могли нажать дважды.
+        val shown = Asked(userId, question, if (reply.options.isEmpty()) recall(messageId)?.dialog else reply.dialog, now())
+        remember(messageId, shown)
+        var result = edit(messageId, question, reply)
+        if (result == TelegramBot.SendResult.FAILED || result == TelegramBot.SendResult.UNCLEAR) {
+            delay(retryPause)
+            // За это время выбрали вариант – там уже ответ новее.
+            if (recall(messageId) !== shown) return
+            result = edit(messageId, question, reply)
         }
-        when (edit(messageId, question, reply)) {
-            TelegramBot.SendResult.OK, TelegramBot.SendResult.FORBIDDEN -> return
-            // Telegram не принял разметку ответа.
-            TelegramBot.SendResult.REJECTED -> edit(messageId, question, failed)
-            TelegramBot.SendResult.FAILED, TelegramBot.SendResult.UNCLEAR -> { delay(retryPause); edit(messageId, question, reply) }
-        }
+        // Telegram не принял разметку ответа.
+        if (result == TelegramBot.SendResult.REJECTED) edit(messageId, question, failed)
     }
 
     private suspend fun edit(messageId: String, question: String, reply: Reply) = bot.call("editMessageText", buildJsonObject {
@@ -266,11 +291,13 @@ class AssistantChat(
 
     internal companion object {
         const val OPTION = "ask:"
+        const val SHOW = "show:"
 
         // Id карточек в строке ввода: с готовым ответом и без него.
         const val ANSWERED = "assistant"
         const val ASK = "assistant-ask"
         const val MAX_DIALOGS = 5000
+        private const val TOO_LATE = "Прошло много времени. Задайте вопрос ещё раз."
         private const val NAME_GROUP = "Назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
         const val STALE_SECONDS = 600L
 

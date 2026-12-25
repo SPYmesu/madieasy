@@ -44,18 +44,18 @@ class AssistantChatTest : AssistantFixture() {
 
     private val sent = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
     private var messages = 0
-    private val failures = ArrayDeque<HttpStatusCode>()
+    private val failures = ArrayDeque<Pair<HttpStatusCode, String>>()
     private val telegram = HttpClient(MockEngine { r ->
         val method = r.url.encodedPath.substringAfterLast('/')
         val failure = if (method == "editMessageText") failures.removeFirstOrNull() else null
         if (method != "getMe") sent.send(method to Json.parseToJsonElement(r.body.toByteArray().decodeToString()).jsonObject)
-        failure?.let { return@MockEngine respond("""{"ok":false,"error_code":${it.value}}""", it) }
+        failure?.let { (code, text) -> return@MockEngine respond("""{"ok":false,"error_code":${code.value},"description":"$text"}""", code) }
         respond("""{"ok":true,"result":{"username":"madi_test_bot","message_id":${if (method == "getMe") 0 else ++messages}}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     })
     private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", registry).also { runBlocking { it.resolveUsername() } }
 
     /** Группа есть у человека 1 и у беседы, у человека 2 своей нет. */
-    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) own else null }, { own }, 10.milliseconds) { now }
+    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) own else null }, { own }, 500.milliseconds) { now }
 
     private fun test(block: suspend (say: suspend (String) -> Unit) -> Unit) = testApplication {
         application { routing { botRoutes(testConfig(botToken = TOKEN), bot, offlineMadi(), registry, assistant = chat) } }
@@ -187,14 +187,53 @@ class AssistantChatTest : AssistantFixture() {
 
     @Test
     fun `inline – при сбое Telegram ответ досылается, а непринятый заменяется объяснением`() = test { say ->
-        failures += HttpStatusCode.TooManyRequests
+        val busy = HttpStatusCode.TooManyRequests to "Too Many Requests"
+        val markup = HttpStatusCode.BadRequest to "Bad Request: can't parse entities"
+        failures += busy
         say(chosen("assistant-ask", "что завтра"))
         assertEquals(next().text, next().text)
 
-        failures += HttpStatusCode.BadRequest
+        for (codes in listOf(listOf(markup), listOf(busy, markup))) {
+            failures += codes
+            say(chosen("assistant-ask", "что завтра"))
+            repeat(codes.size) { next() }
+            assertContains(next().text, "Не получилось ответить")
+        }
+
+        // Ответ уже в сообщении.
+        failures += HttpStatusCode.BadRequest to "Bad Request: message is not modified"
         say(chosen("assistant-ask", "что завтра"))
-        next()
-        assertContains(next().text, "Не получилось ответить")
+        assertContains(next().text, "115л")
+        silence()
+    }
+
+    @Test
+    fun `inline – запоздалый повтор не затирает ответ на выбранный вариант`() = test { say ->
+        failures += HttpStatusCode.TooManyRequests to "Too Many Requests"
+        say(chosen("assistant-ask", "расписание 2бас"))
+        val option = next().second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
+        say(pressed(option))
+        assertEquals("answerCallbackQuery", next().first)
+        assertContains(next().text, "2бАС1")
+        assertNull(withTimeoutOrNull(1.seconds) { sent.receive() })
+    }
+
+    @Test
+    fun `inline – событие об отправке не пришло, и ответ достаётся кнопкой`() = test { say ->
+        val log = captureLog("AssistantQuestions") {
+            say(inline("как получить справку"))
+            val card = next().second["results"]!!.jsonArray.single().jsonObject
+            val button = card["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
+            say(pressed(button, user = 2))
+            assertNull(next().second["text"])
+            next().let { assertEquals("editMessageText", it.first); assertContains(it.text, "❓ <b>как получить справку</b>") }
+        }
+        // Запись одна: набранное, но не отправленное, не сохраняется.
+        assertEquals(bot.askerCode(1), log.single()["asker"]!!.jsonPrimitive.content)
+
+        say(pressed("show:нет такого"))
+        assertContains(next().second["text"]!!.jsonPrimitive.content, "ещё раз")
+        silence()
     }
 
     @Test

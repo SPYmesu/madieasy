@@ -275,9 +275,9 @@ private suspend fun handleInlineQuery(
     }
 
     // Не группа и не готовый ответ – предлагаем спросить. «2бас9» – опечатка в группе, а не вопрос.
-    if (assistant != null && matches.isEmpty() && extramural.isEmpty() && name.length >= MIN_QUESTION && (name.none(Char::isDigit) || ' ' in name)) {
+    if (assistant != null && userId != null && matches.isEmpty() && extramural.isEmpty() && name.length >= MIN_QUESTION && (name.none(Char::isDigit) || ' ' in name)) {
         registry.counter("bot_inline_query_results_total", "outcome", "ask").increment()
-        bot.answerInlineQuery(queryId, buildJsonArray { add(assistant.askCard(q)) }, cacheTimeSec = 10, personal = true)
+        bot.answerInlineQuery(queryId, buildJsonArray { add(assistant.askCard(q, userId)) }, cacheTimeSec = 10, personal = true)
         return
     }
 
