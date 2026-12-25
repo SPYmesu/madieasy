@@ -111,6 +111,26 @@ test('старое разрешение из соседней вкладки, п
     assert.equal(early.mayLogInput(), false);
 });
 
+test('без облака после отказа здесь или рядом включение из соседней вкладки запись текста не открывает', async (t) => {
+    const key = 'app.analytics.optOut.0';
+    const tab = await import('../js/analytics.js?tab');
+    t.after(() => tab.setShareAnalytics(false));
+    await tab.initAnalytics();
+    const told = async (off) => { local.set(key, String(off)); await onStorage.at(-1)({ key }); };
+
+    await tab.setShareAnalytics(false);
+    await told(false);
+    assert.equal(tab.isShareAnalyticsEnabled(), true);
+    assert.equal(tab.mayLogInput(), false);
+
+    await tab.setShareAnalytics(true);
+    assert.equal(tab.mayLogInput(), true);
+    await told(true);
+    await told(false);
+    assert.equal(tab.isShareAnalyticsEnabled(), true);
+    assert.equal(tab.mayLogInput(), false);
+});
+
 test('в отчёт об ошибке не попадает набранное в навигаторе', async (t) => {
     const fourth = await import('../js/analytics.js?fourth');
     t.after(() => fourth.setShareAnalytics(false));

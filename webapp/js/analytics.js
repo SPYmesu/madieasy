@@ -42,10 +42,10 @@ const STORE_ANON_ID  = 'app.analytics.anonId';
 
 let _enabled = true;
 // Набранный человеком текст. Если облако, где мог лежать отказ, не отвечает, он никуда не уходит, пока
-// тумблер не щёлкнут здесь. Весть из другой вкладки не довод: ею бывает и старое значение из облака.
+// статистику не включат здесь. Весть из другой вкладки не довод: ею бывает и старое значение из облака.
 const TYPED = ['navQuery', 'navFrom', 'navTo'];
-let _chosenHere = false;
-const textAllowed = () => _chosenHere || !store.cloudLost(STORE_OPT_OUT);
+let _enabledHere = false;
+const textAllowed = () => _enabledHere || !store.cloudLost(STORE_OPT_OUT);
 // Заглушка до initAnalytics: события, поставленные раньше, ждут в очереди
 // и уходят уже с настоящим id.
 const BOOTSTRAP_ID = 'webapp-bootstrap';
@@ -255,7 +255,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     if (!isAppWebView) store.watchJson(STORE_OPT_OUT, (off) => {
         if (!off && _saving) return;   // здесь тумблер щёлкнули позже, его выбор ещё записывается
         _wanted = _enabled = !off;
-        if (off) { _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
+        if (off) { _enabledHere = false; _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
     });
 
     // В WebView приложения своих настроек нет — отказ передаёт приложение.
@@ -374,7 +374,7 @@ let _saving = 0;        // сколько положений тумблера е
 
 export function setShareAnalytics(enabled) {
     _wanted = enabled;
-    _chosenHere = true;
+    _enabledHere = enabled;
     // Отказ действует сразу, а не когда запишется: неотправленное удаляется, как обещано в политике.
     if (!enabled) { _enabled = false; _queue.length = 0; }
     // Пишем тоже сразу, не дожидаясь прежних переключений: страницу могут закрыть.
