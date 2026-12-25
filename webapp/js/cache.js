@@ -23,7 +23,7 @@
  * через JSON, а не отдельные «заведомо большие» ключи.
  */
 
-import { hasCloud, cloud, userId, platformName } from './platform.js';
+import { hasCloud, cloud, userId, platformName, isTelegram, isVk } from './platform.js';
 
 /** Кэши, которые читают несколько экранов. */
 export const CACHE_KEYS = {
@@ -540,8 +540,11 @@ export const store = {
         return put(key, doc => JSON.stringify(change(parseDoc(doc))) ?? 'null', true, onStaged);
     },
 
-    /** Облако есть, но не отвечает: пустой ответ getJson не значит, что значение не сохраняли. */
-    cloudLost(key) { return hasCloud && !cloudUsable(key); },
+    /**
+     * Облако у аккаунта есть, но отсюда не читается: не отвечает или клиент для него старый.
+     * Значение getJson тогда могло устареть: с другого устройства его меняли.
+     */
+    cloudLost(key) { return (isTelegram || isVk) && !cloudUsable(key); },
 
     /** Зовёт `onValue`, когда значение setJson записала другая вкладка. */
     watchJson(key, onValue) {

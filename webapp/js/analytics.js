@@ -41,8 +41,9 @@ const STORE_OPT_OUT  = 'app.analytics.optOut';
 const STORE_ANON_ID  = 'app.analytics.anonId';
 
 let _enabled = true;
-// Отказ мог лежать в облаке, которое не ответило: пока это неясно, набранный текст никуда не пишем.
-let _textAllowed = true;
+// Отказ мог лежать в облаке, которое не ответило: тогда набранный текст никуда не пишем, пока тумблер
+// не щёлкнут здесь. Весть из другой вкладки не довод: ею бывает и старое значение, прочитанное из облака.
+let _textAllowed;       // undefined – настройку ещё не прочитали
 const TYPED = ['navQuery', 'navFrom', 'navTo'];
 // Заглушка до initAnalytics: события, поставленные раньше, ждут в очереди
 // и уходят уже с настоящим id.
@@ -228,7 +229,7 @@ function filterExtra(extra) {
     if (!extra || typeof extra !== 'object') return undefined;
     const out = {};
     for (const k of Object.keys(extra)) {
-        if (!_textAllowed && TYPED.includes(k)) continue;
+        if (_textAllowed === false && TYPED.includes(k)) continue;
         if (EXTRA_WHITELIST.has(k) && !(extra[k]?.length > MAX_EXTRA_STRING)) out[k] = extra[k];
     }
     return Object.keys(out).length ? out : undefined;
@@ -257,7 +258,6 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     if (!isAppWebView) store.watchJson(STORE_OPT_OUT, (off) => {
         if (!off && _saving) return;   // здесь тумблер щёлкнули позже, его выбор ещё записывается
         _wanted = _enabled = !off;
-        _textAllowed = true;
         if (off) { _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
     });
 
@@ -272,10 +272,9 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     _enabled = !optOut && _wanted !== false;
     // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
     if (!_enabled) _queue.length = 0;
-    // Разрешение в зеркале не довод: отказ могли сохранить с другого устройства. Тумблер, который
-    // щёлкнули, пока мы читали, – довод.
-    if (_wanted === undefined && store.cloudLost(STORE_OPT_OUT)) {
-        _textAllowed = false;
+    // Разрешение в зеркале не довод: отказ могли сохранить с другого устройства.
+    _textAllowed ??= !store.cloudLost(STORE_OPT_OUT);
+    if (!_textAllowed) {
         for (const { extra } of _queue) for (const k of TYPED) delete extra?.[k];
     }
 
@@ -423,7 +422,7 @@ export function isShareAnalyticsEnabled() {
 
 /** Можно ли серверу записать ввод из запроса. Пока сохранённый отказ не прочитан – нельзя. */
 export function mayLogInput() {
-    return _enabled && _textAllowed && _anonymousId !== BOOTSTRAP_ID;
+    return _enabled && _textAllowed === true && _anonymousId !== BOOTSTRAP_ID;
 }
 
 /** «0.7.15-BETA (1757148000000)» — то же, что мобилка пишет в настройках. */

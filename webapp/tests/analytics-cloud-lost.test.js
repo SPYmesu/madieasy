@@ -64,6 +64,11 @@ test('облако с возможным отказом не ответило, �
     assert.deepEqual(searches(), [{ count: 0 }, { count: 1 }]);
     assert.equal(analytics.mayLogInput(), false);
 
+    // Соседняя вкладка прочитала из облака старое разрешение и положила его в зеркало.
+    await onStorage.at(-1)({ key: 'app.analytics.optOut.0' });
+    assert.equal(analytics.isShareAnalyticsEnabled(), true);
+    assert.equal(analytics.mayLogInput(), false);
+
     await analytics.setShareAnalytics(true);
     analytics.event('nav_search_abandoned', null, { navQuery: 'тир', count: 1 });
     await analytics.flush();
@@ -79,6 +84,16 @@ test('выбор, сделанный, пока облако читалось, з
     await Promise.all([ready, again.setShareAnalytics(true)]);
     assert.equal(again.isShareAnalyticsEnabled(), true);
     assert.equal(again.mayLogInput(), true);
+});
+
+test('старое разрешение из соседней вкладки, пришедшее до сбоя облака, запись текста не открывает', async (t) => {
+    const early = await import('../js/analytics.js?early');
+    t.after(() => early.setShareAnalytics(false));
+    await store.setJson('app.analytics.optOut', false);
+    const ready = early.initAnalytics();
+    await Promise.all([onStorage.at(-1)({ key: 'app.analytics.optOut.0' }), ready]);
+    assert.equal(early.isShareAnalyticsEnabled(), true);
+    assert.equal(early.mayLogInput(), false);
 });
 
 test('в отчёт об ошибке не попадает набранное в навигаторе', async (t) => {
