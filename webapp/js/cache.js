@@ -540,6 +540,9 @@ export const store = {
         return put(key, doc => JSON.stringify(change(parseDoc(doc))) ?? 'null', true, onStaged);
     },
 
+    /** Облако есть, но не отвечает: пустой ответ getJson не значит, что значение не сохраняли. */
+    cloudLost(key) { return hasCloud && !cloudUsable(key); },
+
     /** Зовёт `onValue`, когда значение setJson записала другая вкладка. */
     watchJson(key, onValue) {
         globalThis.addEventListener?.('storage', async e => {

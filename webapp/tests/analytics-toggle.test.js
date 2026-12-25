@@ -88,6 +88,19 @@ test('включение из другой вкладки не перебива�
     assert.equal(analytics.isShareAnalyticsEnabled(), false);
 });
 
+test('включение, отменённое отказом из другой вкладки, сохранённый отказ не перезаписывает', async () => {
+    await analytics.setShareAnalytics(true);
+    const [key] = [...local.keys()].filter(k => /opt/i.test(k) && k.endsWith('.0'));
+    analytics.setShareAnalytics(false);
+    const on = analytics.setShareAnalytics(true);   // ждёт, пока запишется и уйдёт отказ
+    local.set(key, 'true');
+    await onStorage({ key });
+    await on;
+    names();
+    assert.equal(local.get(key), 'true');
+    assert.equal(analytics.isShareAnalyticsEnabled(), false);
+});
+
 test('включение из другой вкладки во время отправки отказа оставляет таймер', async (t) => {
     t.after(() => analytics.setShareAnalytics(false));
     await analytics.setShareAnalytics(true);

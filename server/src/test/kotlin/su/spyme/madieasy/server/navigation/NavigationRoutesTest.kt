@@ -12,6 +12,9 @@ import io.ktor.server.plugins.ratelimit.RateLimit
 import su.spyme.madieasy.server.plugins.perIp
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -24,6 +27,7 @@ import su.spyme.madieasy.server.navigation.model.Step
 import su.spyme.madieasy.server.plugins.configureSerialization
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -66,6 +70,25 @@ class NavigationRoutesTest {
             assertEquals(HttpStatusCode.NotFound, client.get(path).status, "без client: $path")
             assertEquals(HttpStatusCode.NotFound, client.get("$path${sep}client=android").status, "client=android: $path")
         }
+    }
+
+    @Test
+    fun `поиск не ждёт медленный справочник и не обрывает его загрузку`() = testApplication {
+        val loaded = CompletableDeferred<Unit>()
+        application {
+            configureSerialization()
+            install(RateLimit) { perIp("nav-route") }
+            routing {
+                navigationRoutes(service) {
+                    delay(2_500)
+                    loaded.complete(Unit)
+                    emptyList()
+                }
+            }
+        }
+        assertEquals(HttpStatusCode.OK, client.get("/api/navigation/search?q=${"тестов".encodeURLParameter()}&client=web").status)
+        assertFalse(loaded.isCompleted)
+        withTimeout(5_000) { loaded.await() }
     }
 
     @Test

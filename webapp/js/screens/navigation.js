@@ -644,6 +644,7 @@ async function renderBuilding(params) {
     );
     let layers = [];
     let buildings = [];
+    let showSeq = 0;
 
     function openBuilding(id, floor) {
         const building = buildings.find(b => b.id === id);
@@ -658,17 +659,21 @@ async function renderBuilding(params) {
 
     function show(i) {
         map.setActive(i);
-        const [building, floor] = layers[i].split(':');
+        // Пока грузятся точки, корпус или этаж могли сменить: ответ для прежнего не показываем.
+        const seq = ++showSeq;
+        const layer = layers[i];
+        const [building, floor] = layer.split(':');
         replaceHash(`#/nav?building=${encodeURIComponent(building)}&floor=${floor}`);
         map.hidePopup();
-        poisOf(layers[i]).then(pois => renderer.show({
-            svgUrl: layerSvgUrl(layers[i]),
+        poisOf(layer).then(pois => seq === showSeq && renderer.show({
+            svgUrl: layerSvgUrl(layer),
             pois,
             onTap: (id, at) => onMapTap(map, renderer, id, at, {
                 onFrom: (point) => navigate(`#/nav?from=${encodeURIComponent(point.id)}&src=map`),
                 onTo: (point) => navigate(`#/nav?from=${encodeURIComponent(DEFAULT_NAV_FROM)}&to=${encodeURIComponent(point.id)}&src=map`),
             }),
         })).catch(err => {
+            if (seq !== showSeq) return;
             map.canvas.replaceChildren(emptyState({ title: t('navFloorLoadFailed'), subtitle: err.message || '' }));
         });
     }
@@ -903,7 +908,9 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
             return;
         }
         try {
-            showList(await api.navigation.search(q, 10, from?.() || undefined), q);
+            const found = await api.navigation.search(q, 10, from?.() || undefined);
+            // Поле за это время очистили, дописали или покинули.
+            if (input.value.trim() === q && document.activeElement === input) showList(found, q);
         } catch {
             suggestions.replaceChildren();
         }
@@ -928,7 +935,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
             // «Туалет», «буфет» сами по себе не адрес: берём первую подсказку к этому тексту, но только
             // «ближайший …» или точное имя. Остальное («тир» → 415) – догадка поиска, маршрут по ней не строим.
             const top = q && shownFor === q ? shown[0] : null;
-            const sure = top && (nearest(top) || [top.displayName, top.canonicalName].some(n => n?.toLowerCase() === q.toLowerCase()));
+            const sure = top && (nearest(top) || [top.displayName, top.canonicalName, top.person].some(n => n?.toLowerCase() === q.toLowerCase()));
             // Список могли закрыть Escape-ом: без кнопки идём по тексту, как без подсказки.
             const button = sure && suggestions.querySelector('.nav-suggestion');
             if (button) return button.click();

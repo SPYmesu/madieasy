@@ -13,6 +13,7 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import su.spyme.madieasy.data.export.QrEncoder
 import su.spyme.madieasy.data.export.QrSvgRenderer
@@ -118,7 +119,9 @@ fun Route.navigationRoutes(
             // Расписание людей нужно только поиску по фамилии: не для id точки (тап по плану, «ближайший …»)
             // и не дольше пары секунд, если МАДИ отвечает медленно.
             val people = if (q.count { it.isLetter() } >= 3 && !q.trim().startsWith(NEAREST_PREFIX) && service.graph.node(q.trim()) == null) {
-                withTimeoutOrNull(PEOPLE_TIMEOUT) { schedulePeople() }.orEmpty()
+                // Загрузка идёт сама по себе: прерванная не попала бы в кэш, и следующий поиск ждал бы снова.
+                val loading = call.application.async { schedulePeople() }
+                withTimeoutOrNull(PEOPLE_TIMEOUT) { loading.await() }.orEmpty()
             } else {
                 emptyList()
             }

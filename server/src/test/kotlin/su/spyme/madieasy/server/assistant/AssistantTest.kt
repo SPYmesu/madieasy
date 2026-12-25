@@ -359,6 +359,7 @@ class AssistantTest : AssistantFixture() {
         // Обрезка посреди адреса не должна оставить его начало.
         assertFalse("ivan" in scrub("а".repeat(290) + " ivan.petrov@mail.ru"))
         assertEquals("[почта] [номер] [номер] 2бАС12 16.10.2026", scrub("иван@почта.рф +7.916.123.45.67 916.123.45.67 2бАС12 16.10.2026"))
+        assertEquals("тир [номер] [номер]", scrub("тир +44.20.7946.0958 +44 (20) 7946-0958"))
         assertEquals("[почта]", scrub("a@b" + ".a".repeat(2046)))
         assertEquals("помоги [ссылка]", scrub("помоги https://user@example.com:8443/reset?token=secret"))
         assertEquals("помоги ([ссылка]),когда пары?", scrub("помоги (https://user@example.com/a(b)c?token=secret),когда пары?"))

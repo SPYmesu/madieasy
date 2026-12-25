@@ -41,6 +41,9 @@ const STORE_OPT_OUT  = 'app.analytics.optOut';
 const STORE_ANON_ID  = 'app.analytics.anonId';
 
 let _enabled = true;
+// Отказ мог лежать в облаке, которое не ответило: пока это неясно, набранный текст никуда не пишем.
+let _textAllowed = true;
+const TYPED = ['navQuery', 'navFrom', 'navTo'];
 // Заглушка до initAnalytics: события, поставленные раньше, ждут в очереди
 // и уходят уже с настоящим id.
 const BOOTSTRAP_ID = 'webapp-bootstrap';
@@ -225,6 +228,7 @@ function filterExtra(extra) {
     if (!extra || typeof extra !== 'object') return undefined;
     const out = {};
     for (const k of Object.keys(extra)) {
+        if (!_textAllowed && TYPED.includes(k)) continue;
         if (EXTRA_WHITELIST.has(k) && !(extra[k]?.length > MAX_EXTRA_STRING)) out[k] = extra[k];
     }
     return Object.keys(out).length ? out : undefined;
@@ -257,10 +261,15 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     _enabled = !optOut && _wanted;
     // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
     if (!_enabled) _queue.length = 0;
+    if (optOut == null && store.cloudLost(STORE_OPT_OUT)) {
+        _textAllowed = false;
+        for (const { extra } of _queue) for (const k of TYPED) delete extra?.[k];
+    }
     // Тумблер щёлкнули в другой вкладке. В WebView настройку передаёт приложение.
     if (!isAppWebView) store.watchJson(STORE_OPT_OUT, (off) => {
         if (!off && _saving) return;   // здесь тумблер щёлкнули позже, его выбор ещё записывается
         _wanted = _enabled = !off;
+        _textAllowed = true;
         if (off) { _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
     });
 
@@ -369,6 +378,7 @@ let _saving = 0;        // сколько положений тумблера е
 
 export function setShareAnalytics(enabled) {
     _wanted = enabled;
+    _textAllowed = true;
     // Отказ действует сразу, а не когда запишется: неотправленное удаляется, как обещано в политике.
     if (!enabled) { _enabled = false; _queue.length = 0; }
     _saving++;
@@ -377,7 +387,10 @@ export function setShareAnalytics(enabled) {
 }
 
 async function applyShareAnalytics(enabled) {
-    try { await store.setJson(STORE_OPT_OUT, !enabled); } finally { _saving--; }
+    try {
+        // Включение, которое уже отменили здесь или в другой вкладке, в хранилище не пишем.
+        if (!enabled || _wanted) await store.setJson(STORE_OPT_OUT, !enabled);
+    } finally { _saving--; }
     if (enabled) {
         if (!_wanted) return;
         _enabled = true;
@@ -403,7 +416,7 @@ export function isShareAnalyticsEnabled() {
 
 /** Можно ли серверу записать ввод из запроса. Пока сохранённый отказ не прочитан – нельзя. */
 export function mayLogInput() {
-    return _enabled && _anonymousId !== BOOTSTRAP_ID;
+    return _enabled && _textAllowed && _anonymousId !== BOOTSTRAP_ID;
 }
 
 /** «0.7.15-BETA (1757148000000)» — то же, что мобилка пишет в настройках. */
