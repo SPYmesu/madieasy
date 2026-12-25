@@ -12,6 +12,7 @@ import io.ktor.server.plugins.ratelimit.RateLimit
 import su.spyme.madieasy.server.plugins.perIp
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
@@ -22,14 +23,19 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import su.spyme.madieasy.data.network.MadiNetworkException
+import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.navigation.model.RouteResponse
 import su.spyme.madieasy.server.navigation.model.Step
 import su.spyme.madieasy.server.plugins.configureSerialization
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
 
 class NavigationRoutesTest {
 
@@ -74,21 +80,30 @@ class NavigationRoutesTest {
 
     @Test
     fun `поиск не ждёт медленный справочник и не обрывает его загрузку`() = testApplication {
+        val time = AtomicLong(1_000_000)
+        val cache = CacheService(SimpleMeterRegistry()) { time.get() }
+        // МАДИ не ответил, минута прошла: загрузка из поиска станет пробной.
+        assertFailsWith<MadiNetworkException> {
+            cache.getOrLoad<String>("other", 1.hours) { throw MadiNetworkException(RuntimeException("таймаут")) }
+        }
+        time.addAndGet(61_000)
         val loaded = CompletableDeferred<Unit>()
         application {
             configureSerialization()
             install(RateLimit) { perIp("nav-route") }
             routing {
                 navigationRoutes(service) {
-                    delay(2_500)
-                    loaded.complete(Unit)
-                    emptyList()
+                    cache.getOrLoad("teachers", 1.hours) { delay(2_500); listOf("Тестов П.И.") }
+                        .map { SchedulePerson(it) }.also { loaded.complete(Unit) }
                 }
             }
         }
         assertEquals(HttpStatusCode.OK, client.get("/api/navigation/search?q=${"тестов".encodeURLParameter()}&client=web").status)
         assertFalse(loaded.isCompleted)
         withTimeout(5_000) { loaded.await() }
+        // Справочник остался в кэше, и МАДИ больше не считается лежащим: другой ключ грузится.
+        assertEquals(listOf("Тестов П.И."), cache.getOrLoad("teachers", 1.hours) { error("загрузка повторилась") })
+        assertEquals("неделя", cache.getOrLoad("week", 1.hours) { "неделя" })
     }
 
     @Test
