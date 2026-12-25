@@ -28,9 +28,11 @@ globalThis.matchMedia = globalThis.window.matchMedia;
 globalThis.document = { addEventListener: noop, querySelector: () => null, visibilityState: 'visible', location: globalThis.location };
 const sent = [];
 globalThis.fetch = async (_url, { body }) => { sent.push(...JSON.parse(body)); };
+const { store } = await import('../js/cache.js');
+await store.setJson('app.analytics.optOut', false);   // разрешение осталось с прошлого запуска
 const analytics = await import('../js/analytics.js');
 
-test('облако с возможным отказом не ответило: набранный текст не уходит, пока выбор не сделан здесь', async (t) => {
+test('облако с возможным отказом не ответило, в зеркале разрешение: набранный текст не уходит, пока выбор не сделан здесь', async (t) => {
     t.after(() => analytics.setShareAnalytics(false));
     analytics.event('nav_search_abandoned', null, { navQuery: 'до запуска', count: 0 });
     await analytics.initAnalytics();

@@ -261,7 +261,8 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     _enabled = !optOut && _wanted;
     // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
     if (!_enabled) _queue.length = 0;
-    if (optOut == null && store.cloudLost(STORE_OPT_OUT)) {
+    // Разрешение в зеркале не довод: отказ могли сохранить с другого устройства.
+    if (store.cloudLost(STORE_OPT_OUT)) {
         _textAllowed = false;
         for (const { extra } of _queue) for (const k of TYPED) delete extra?.[k];
     }
@@ -388,8 +389,9 @@ export function setShareAnalytics(enabled) {
 
 async function applyShareAnalytics(enabled) {
     try {
-        // Включение, которое уже отменили здесь или в другой вкладке, в хранилище не пишем.
-        if (!enabled || _wanted) await store.setJson(STORE_OPT_OUT, !enabled);
+        // Включение, которое успели отменить здесь или в другой вкладке, сохранённый отказ не меняет.
+        // Решаем в момент записи: до неё была очередь.
+        await store.updateJson(STORE_OPT_OUT, saved => (enabled && !_wanted ? saved : !enabled));
     } finally { _saving--; }
     if (enabled) {
         if (!_wanted) return;

@@ -25,6 +25,7 @@ const sent = [];
 globalThis.fetch = async (_url, { body }) => { sent.push(...JSON.parse(body)); };
 
 const analytics = await import('../js/analytics.js');
+const { store } = await import('../js/cache.js');
 const names = () => sent.splice(0).map(e => e.name);
 
 test('после отказа уходит только сам отказ, даже если событие пришло, пока он записывался', async (t) => {
@@ -98,6 +99,17 @@ test('включение, отменённое отказом из другой 
     await on;
     names();
     assert.equal(local.get(key), 'true');
+    assert.equal(analytics.isShareAnalyticsEnabled(), false);
+});
+
+test('отказ из другой вкладки отменяет включение, которое уже стоит в очереди на запись', async () => {
+    const key = 'app.analytics.optOut';
+    const ahead = Array.from({ length: 50 }, () => store.setJson(key, true));
+    const on = analytics.setShareAnalytics(true);
+    await onStorage({ key: `${key}.0` });
+    await Promise.all([on, ...ahead]);
+    names();
+    assert.equal(await store.getJson(key), true);
     assert.equal(analytics.isShareAnalyticsEnabled(), false);
 });
 
