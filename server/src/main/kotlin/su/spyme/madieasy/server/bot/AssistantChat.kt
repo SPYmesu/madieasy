@@ -47,17 +47,18 @@ class AssistantChat(
 ) {
     private val log = LoggerFactory.getLogger(AssistantChat::class.java)
 
-    /** Чат и человек → разговор; давние вытесняются. */
-    private val dialogs = object : LinkedHashMap<Pair<Long, Long>, Dialog>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Dialog>) = size > MAX_DIALOGS
+    /** Давние записи вытесняются. */
+    private class Recent<K, V> : LinkedHashMap<K, V>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>) = size > MAX_DIALOGS
     }
+
+    /** Чат и человек → разговор. */
+    private val dialogs = Recent<Pair<Long, Long>, Dialog>()
 
     /** Чат и сообщение с вариантами → вопрос, на который их предложили: нажатый вариант покажет, что имели в виду. */
-    private val offered = object : LinkedHashMap<Pair<Long, Long>, Pair<String, Instant>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Pair<String, Instant>>) = size > MAX_DIALOGS
-    }
+    private val offered = Recent<Pair<Long, Long>, Pair<String, Instant>>()
 
-    /** Вопрос из строки ввода: по коду карточки, пока её не отправили, и по inline-id сообщения – после. */
+    /** Вопрос из строки ввода. */
     private class Asked(val userId: Long, val question: String, @Volatile var at: Instant) {
         /** Правки одного сообщения идут по очереди, иначе запоздалый ответ затёр бы более новый. Остальное меняют под ним. */
         val turn = Mutex()
@@ -67,9 +68,11 @@ class AssistantChat(
         var answered: String? = null
     }
 
-    private val asked = object : LinkedHashMap<String, Asked>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Asked>) = size > MAX_DIALOGS
-    }
+    /** Код карточки → вопрос. Их создаёт каждый набор текста, поэтому отправленные лежат отдельно: эти их вытеснили бы. */
+    private val cards = Recent<String, Asked>()
+
+    /** Inline-id отправленного сообщения → вопрос. */
+    private val asked = Recent<String, Asked>()
 
     private fun dialog(chatId: Long, userId: Long): Dialog? = synchronized(dialogs) { dialogs[chatId to userId] }
         ?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
@@ -111,7 +114,7 @@ class AssistantChat(
     suspend fun start(message: JsonObject): Boolean {
         val key = message.str("text")?.takeIf { it.startsWith("/start $CARD") }?.removePrefix("/start ") ?: return false
         val place = place(message, message.obj("from"))?.takeIf { it.private } ?: return false
-        val question = recall(key)?.question
+        val question = cards.recall(key)?.question
         if (question == null) send(place, Reply(TOO_LATE, null)) else ask(place, question)
         return true
     }
@@ -217,7 +220,7 @@ class AssistantChat(
      */
     fun askCard(text: String, userId: Long): JsonObject = buildJsonObject {
         val key = CARD + UUID.randomUUID()
-        remember(key, userId, text)
+        cards.remember(key, userId, text)
         put("type", "article")
         put("id", ASK)
         put("title", "Задать вопрос")
@@ -237,20 +240,20 @@ class AssistantChat(
         val question = result.str("query")?.trim().orEmpty()
         val messageId = result.str("inline_message_id")
         if (card == ANSWERED || messageId == null) inlineReply(Asked(userId, question, now()))
-        else complete(messageId, remember(messageId, userId, question))
+        else complete(messageId, asked.remember(messageId, userId, question))
         return true
     }
 
-    private fun remember(key: String, userId: Long, question: String): Asked = synchronized(dialogs) {
-        asked.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-        asked.getOrPut(key) { Asked(userId, question, now()) }
+    private fun Recent<String, Asked>.remember(key: String, userId: Long, question: String): Asked = synchronized(dialogs) {
+        values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
+        getOrPut(key) { Asked(userId, question, now()) }
     }
 
-    private fun recall(key: String): Asked? = synchronized(dialogs) { asked[key] }?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
+    private fun Recent<String, Asked>.recall(key: String): Asked? = synchronized(dialogs) { this[key] }?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
 
     private suspend fun inlineOption(query: JsonObject, messageId: String, text: String) {
         val userId = query.obj("from")?.long("id")
-        val source = recall(messageId)
+        val source = asked.recall(messageId)
         val refusal = when {
             source == null -> TOO_LATE
             source.userId != userId -> "Вариант выбирает тот, кто спросил."

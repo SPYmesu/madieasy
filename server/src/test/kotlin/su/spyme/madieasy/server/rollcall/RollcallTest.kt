@@ -843,12 +843,16 @@ class RollcallTest {
     fun `написавший впервые по ссылке за ответом тоже запоминается`() = testApplication {
         val assistant = AssistantChat(AssistantFixture().assistant(), telegramBot, { null }, { null })
         application { routing { botRoutes(testConfig(botToken = TOKEN), telegramBot, offlineMadi(), SimpleMeterRegistry(), commands = commands, assistant = assistant) } }
-        client.post("/bot/webhook") {
-            header("X-Telegram-Bot-Api-Secret-Token", telegramBot.webhookSecret)
-            setBody("""{"update_id":1,"message":{"message_id":1,"date":${now.epochSeconds},"chat":{"id":77,"type":"private"},"from":{"id":77},"text":"/start ask-0"}}""")
+        // Второй раз – после простоя: команды такое давнее молча пропускают.
+        for ((user, age) in listOf(77L to 0, 78L to 3600)) {
+            sent.clear()
+            client.post("/bot/webhook") {
+                header("X-Telegram-Bot-Api-Secret-Token", telegramBot.webhookSecret)
+                setBody("""{"update_id":1,"message":{"message_id":1,"date":${now.epochSeconds - age},"chat":{"id":$user,"type":"private"},"from":{"id":$user},"text":"/start ask-0"}}""")
+            }
+            withTimeout(10.seconds) { while (sent.isEmpty()) delay(20) }
+            assertContains(sent.single().text, "ещё раз")
+            assertTrue(store.knowsUser(user))
         }
-        withTimeout(10.seconds) { while (sent.isEmpty()) delay(20) }
-        assertContains(sent.single().text, "ещё раз")
-        assertTrue(store.knowsUser(77))
     }
 }
