@@ -475,7 +475,8 @@ export const store = {
     async flushDirty() {
         for (const key of dirtyKeys()) {
             if (!cloudUsable()) return;
-            await queued(key, () => sendDirty(key));
+            // Пока ждали очереди, облако могло отказать на этом ключе: отметка дождётся следующего запуска.
+            await queued(key, () => (cloudUsable(key) ? sendDirty(key) : undefined));
         }
         await sweepOnce();
     },

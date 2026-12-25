@@ -141,8 +141,8 @@ data class Edge(
 }
 
 /**
- * Корпус из `buildings.json`. `pxPerMeter` нужен эвристике A* для
- * перевода пиксельных расстояний в метры; в каталог /buildings он не
+ * Корпус из `buildings.json`. `pxPerMeter` переводит пиксельные
+ * расстояния плана в метры; в каталог /buildings он не
  * уходит — там [su.spyme.madieasy.server.navigation.model.BuildingInfo].
  */
 @Serializable

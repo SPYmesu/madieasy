@@ -7,6 +7,7 @@ import su.spyme.madieasy.data.model.WeekType
 import su.spyme.madieasy.data.model.lessonMinutes
 import su.spyme.madieasy.data.model.lessonsOn
 import su.spyme.madieasy.data.model.normalizeTeacherKey
+import su.spyme.madieasy.data.model.occursIn
 import su.spyme.madieasy.server.service.ScheduleSnapshot
 
 /** Преподаватель из расписания: короткое имя («Фомин А.С.») и кабинет пары, которая идёт сейчас. */
@@ -24,6 +25,9 @@ fun schedulePeople(
     val roomByKey = HashMap<String, String>()
     for (schedule in snapshot?.groups?.values.orEmpty()) {
         for (lesson in schedule.lessonsOn(now.date, weekType)) {
+            // Неделя неизвестна – пара по числителю или знаменателю может сейчас и не идти.
+            if (weekType == WeekType.UNKNOWN &&
+                !(lesson.frequency.occursIn(WeekType.NUMERATOR) && lesson.frequency.occursIn(WeekType.DENOMINATOR))) continue
             val (start, end) = lessonMinutes(lesson.time) ?: continue
             if (minute !in start until end || lesson.room.isBlank()) continue
             for (name in lesson.teacher.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }) {

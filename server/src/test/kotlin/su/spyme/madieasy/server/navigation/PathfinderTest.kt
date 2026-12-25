@@ -154,14 +154,32 @@ class PathfinderTest {
         assertEquals(13.0 / Weights.WALK_SPEED_INDOOR, result.totalCost, 1e-6)
     }
 
+    @Test
+    fun `через закрытый дополнительный вход маршрут не начинается`() {
+        fun path(entrance: Node): PathResult? {
+            val nodes = listOf(
+                Node("start", NodeKind.ROOM, "t", 1, 0.0, 0.0),
+                entrance,
+                Node("goal", NodeKind.ROOM, "t", 1, 5.0, 0.0),
+            )
+            val edge = Edge("side", "goal", EdgeKind.CORRIDOR, 5.0, 5.0)
+            return Pathfinder(NavGraph(emptyList(), nodes.associateBy { it.id }, mapOf("side" to listOf(edge), "goal" to listOf(edge)), emptyMap()))
+                .findPath("start", "goal")
+        }
+        val open = Node("side", NodeKind.JUNCTION, "t", 1, 0.0, 0.0, entryOf = "start")
+        assertEquals(listOf("side", "goal"), path(open)?.nodes)
+        assertNull(path(open.copy(closed = true)))
+        assertNull(path(open.copy(navigation = false)))
+    }
+
     /**
-     * Ромб A–D с двумя ветками. Ветка через C лежит на прямой A–D, и эвристика
-     * тянет поиск туда первой, но она дороже: 6.5 + 12 = 18.5 с. Ветка через B
+     * Ромб A–D с двумя ветками. Ветка через C лежит на прямой A–D,
+     * но она дороже: 6.5 + 12 = 18.5 с. Ветка через B
      * в стороне, зато 7 + 7 = 14 с. Поиск обязан доработать до 14, а не остановиться
      * на первой найденной цели.
      */
     @Test
-    fun `A-звезда возвращает кратчайшую ветку ромба`() {
+    fun `из двух веток ромба берётся кратчайшая`() {
         fun junction(id: String, x: Double, y: Double) = Node(id, NodeKind.JUNCTION, "t", 1, x, y)
         fun corridor(a: String, b: String, weight: Double) = Edge(a, b, EdgeKind.CORRIDOR, weight, weight)
 

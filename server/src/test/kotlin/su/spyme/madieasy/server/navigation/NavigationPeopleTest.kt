@@ -61,6 +61,15 @@ class NavigationPeopleTest {
     }
 
     @Test
+    fun `пару не приписываем, если неделя неизвестна или у преподавателя есть двойник`() {
+        val unknownWeek = schedulePeople(teachers, snapshot, WeekType.UNKNOWN, monday)
+        assertEquals(listOf("office"), service.search("тестов", schedule = unknownWeek).mapNotNull { it.personReason })
+
+        val twins = schedulePeople(teachers + Teacher(8, "Тестов П. И."), snapshot, WeekType.NUMERATOR, monday)
+        assertEquals(listOf("office"), service.search("тестов", schedule = twins).mapNotNull { it.personReason })
+    }
+
+    @Test
     fun `кабинет знает, кто в нём сидит, а без room-types берёт его кафедру`() {
         val room = service.roomInfo("room-103-glk")!!.room
         assertEquals(listOf(Occupant("Z9_TEST_NONEXISTENT Иван Иванович", "Зав. кафедрой", "Кафедра «__SMOKE__»")), room.occupants)

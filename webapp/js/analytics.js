@@ -204,7 +204,7 @@ const EXTRA_WHITELIST = new Set([
     'extramural', 'teacher',
     // indoor-навигация
     'navFrom', 'navTo', 'navBuildings', 'navAccessible', 'navVertical',
-    // поиск навигатора: введённый текст и позиция выбранной подсказки (0 – Enter без выбора)
+    // поиск навигатора: введённый текст (личное вырезает сервер) и позиция выбранной подсказки (0 – Enter без выбора)
     'navQuery', 'navRank',
     // новости: slug + заголовок новости и время чтения в мс
     'newsSlug', 'newsTitle', 'readMs',
@@ -248,6 +248,8 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
         store.setJson(STORE_OPT_OUT, true);
     }
     _enabled = !optOut;
+    // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
+    if (!_enabled) _queue.length = 0;
 
     // Хранилище или crypto.subtle недоступны — id на одну сессию, иначе
     // очередь так и ждала бы настоящего id.

@@ -496,7 +496,8 @@ function renderRoute(params) {
             if (state.legs.length > 0) {
                 showLayer(0);
             } else {
-                showEmpty(t('navNoPath'));
+                // Линии нет и тогда, когда «откуда» и «куда» – одно место: зал, где была прошлая пара.
+                showEmpty(t(route.from.id === route.to.id ? 'navAlreadyHere' : 'navNoPath'));
             }
         }).catch(err => {
             if (stale()) return;
@@ -506,6 +507,7 @@ function renderRoute(params) {
             const msg = code === 'invalid_room'
                 ? (input ? t('navRoomNotOnPlans', { room: input }) : t('navInvalidRoom'))
                 : code === 'no_path' ? t('navNoPath')
+                : code === 'room_closed' ? t('navRoomClosed')
                 : t('networkErrorMessage');
             showEmpty(msg);
             // Маршрут не построен, и в полях остались id из ссылки
@@ -848,7 +850,7 @@ export function createSearchInput({ kind, placeholder, value, onPick, onClear, i
     const root = el('div.nav-search-row', { dataset: { kind } }, marker, input, extra, clearBtn, suggestions);
 
     let pickGuard = false;
-    // Текст, который ввели, но ещё не выбрали; брошенный уходит в nav_search_abandoned.
+    // Текст, который ввели, но ещё не выбрали: бросили – событие nav_search_abandoned.
     let typed = '';
     let shown = [];
     // Для какого запроса построен список: Enter берёт первую подсказку, только если она не от старого ввода.

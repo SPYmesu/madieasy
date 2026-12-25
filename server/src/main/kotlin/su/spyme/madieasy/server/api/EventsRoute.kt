@@ -16,6 +16,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import net.logstash.logback.marker.Markers
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.server.assistant.scrub
 import su.spyme.madieasy.server.plugins.clientAddress
 import su.spyme.madieasy.server.service.MadiService
 
@@ -29,10 +30,14 @@ private const val MAX_MSG_BYTES = 1024
 private const val MAX_EXTRA_BYTES = 1024
 private const val MAX_IDS_PER_ADDRESS = 30
 
+// Сюда попадает то, что человек набрал сам.
+private val FREE_TEXT = setOf("navQuery", "navFrom", "navTo")
+private const val MAX_FREE_TEXT = 64
+
 // Разрешённые ключи в поле `extra`. Всё, чего нет в этом множестве,
 // тихо отбрасывается. Список держим коротким — произвольный
 // пользовательский ввод НЕ должен попадать в лейблы Prometheus или
-// поля лога Loki. Единственное исключение – navQuery ниже.
+// поля лога Loki. Исключение – [FREE_TEXT], личное из него вырезается.
 private val EXTRA_WHITELIST = setOf(
     "groupId", "groupName", "teacherId", "teacherName", "source", "ref", "count", "lang",
     "screen", "from", "to", "weekType",
@@ -47,9 +52,7 @@ private val EXTRA_WHITELIST = setOf(
     // вариант смены этажа (stairs / elevator).
     "navFrom", "navTo", "navBuildings", "navAccessible", "navVertical",
     // Поиск навигатора: введённый текст и позиция выбранной подсказки
-    // (0 – Enter без выбора). Текст нужен, чтобы видеть, что ищут и не
-    // находят: ищут кабинеты, места и фамилии преподавателей с сайта МАДИ.
-    // Клиент режет его до 64 символов, в лейблы Prometheus он не идёт.
+    // (0 – Enter без выбора). Текст нужен, чтобы видеть, что ищут и не находят.
     "navQuery", "navRank",
     // Новости: slug + заголовок новости и время чтения в миллисекундах.
     "newsSlug", "newsTitle", "readMs",
@@ -342,7 +345,9 @@ private fun cleanedCopy(raw: JsonObject, app: String, hasStack: Boolean): JsonOb
     }
     raw["extra"]?.let { extra ->
         val obj = extra as? JsonObject ?: return@let
-        val filtered = obj.filterKeys { it in EXTRA_WHITELIST }
+        val filtered = obj.filterKeys { it in EXTRA_WHITELIST }.mapValues { (key, value) ->
+            if (key in FREE_TEXT) clipString(JsonPrimitive(scrub(clipString(value, MAX_MSG_BYTES).content)), MAX_FREE_TEXT) else value
+        }
         if (filtered.isNotEmpty()) {
             // Дополнительно ограничиваем общий размер `extra` в байтах —
             // на всякий случай, чтобы один большой JSON в поле не

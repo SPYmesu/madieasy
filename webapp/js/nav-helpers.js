@@ -27,7 +27,7 @@ export const mapLinks = (lat, lon) => [
 
 /** Плашка «Как пройти» у пары физкультуры: спортзалы – маршрутом, стадионы – ссылкой на карты. */
 export function peBadge(from) {
-    const badge = el('span.lesson-room.lesson-room-nav', { role: 'button', title: t('navHowToGet') }, icons.icFootprints(), t('navHowToGet'));
+    const badge = el('button.lesson-room.lesson-room-nav', { type: 'button', title: t('navHowToGet') }, icons.icFootprints(), t('navHowToGet'));
     badge.addEventListener('click', (e) => { e.stopPropagation(); openPeSheet(from); });
     return badge;
 }

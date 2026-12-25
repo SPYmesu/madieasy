@@ -479,6 +479,8 @@ fun stringsRu() = Strings(
         "periodInternship" to "практика",
         "navSwap" to "Поменять местами",
         "navRoomNotOnPlans" to "Кабинета {room} пока нет на схемах",
+        "navAlreadyHere" to "Вы уже на месте",
+        "navRoomClosed" to "Помещение закрыто, маршрут к нему не строится",
         "noteOnce" to "Только {date}",
         "noteEveryWeek" to "Каждую неделю",
         "dayEventAdd" to "Добавить событие",
@@ -809,7 +811,7 @@ fun stringsRu() = Strings(
     appVersion = "Версия",
     privacySection = "Конфиденциальность",
     shareAnalyticsTitle = "Делиться статистикой и отчётами об ошибках",
-    shareAnalyticsDescription = "Анонимно сообщает нам о сбоях и о том, какими экранами пользуются, — так мы быстрее чиним ошибки. Ничего личного: только версия приложения и экран. Можно отключить в любой момент.",
+    shareAnalyticsDescription = "Анонимно сообщает нам о сбоях и о том, какими экранами пользуются, — так мы быстрее чиним ошибки. Ничего личного: только версия приложения, экраны и запросы в навигаторе. Можно отключить в любой момент.",
 
     nothingFound = "Ничего не найдено",
 
@@ -1026,6 +1028,8 @@ fun stringsEn() = Strings(
         "periodInternship" to "internship",
         "navSwap" to "Swap",
         "navRoomNotOnPlans" to "Room {room} isn’t on the maps yet",
+        "navAlreadyHere" to "You’re already there",
+        "navRoomClosed" to "This room is closed, so there’s no route to it",
         "noteOnce" to "Only {date}",
         "noteEveryWeek" to "Every week",
         "dayEventAdd" to "Add event",
@@ -1355,7 +1359,7 @@ fun stringsEn() = Strings(
     supportAuthor = "Support the author",
     privacySection = "Privacy",
     shareAnalyticsTitle = "Share usage statistics and error reports",
-    shareAnalyticsDescription = "Anonymously tells us about crashes and which screens are used, so we can fix bugs faster. Nothing personal: only the app version and the screen. You can turn it off at any time.",
+    shareAnalyticsDescription = "Anonymously tells us about crashes and which screens are used, so we can fix bugs faster. Nothing personal: only the app version, the screens and navigator searches. You can turn it off at any time.",
 
     nothingFound = "Nothing found",
 
@@ -1573,6 +1577,8 @@ fun stringsAr() = Strings(
         "periodInternship" to "التدريب",
         "navSwap" to "تبديل",
         "navRoomNotOnPlans" to "القاعة {room} غير موجودة على المخططات بعد",
+        "navAlreadyHere" to "أنت في المكان بالفعل",
+        "navRoomClosed" to "هذه القاعة مغلقة، لا يمكن إنشاء مسار إليها",
         "noteOnce" to "فقط {date}",
         "noteEveryWeek" to "كل أسبوع",
         "dayEventAdd" to "إضافة حدث",
@@ -1902,7 +1908,7 @@ fun stringsAr() = Strings(
     supportAuthor = "دعم المطور",
     privacySection = "الخصوصية",
     shareAnalyticsTitle = "مشاركة إحصاءات الاستخدام وتقارير الأخطاء",
-    shareAnalyticsDescription = "يخبرنا بشكل مجهول عن الأعطال والشاشات المستخدمة، لنصلح الأخطاء أسرع. لا شيء شخصي: فقط إصدار التطبيق والشاشة. يمكنك إيقافه في أي وقت.",
+    shareAnalyticsDescription = "يخبرنا بشكل مجهول عن الأعطال والشاشات المستخدمة، لنصلح الأخطاء أسرع. لا شيء شخصي: فقط إصدار التطبيق والشاشات وعمليات البحث في الملاح. يمكنك إيقافه في أي وقت.",
 
     nothingFound = "لا توجد نتائج",
 
@@ -2120,6 +2126,8 @@ fun stringsFr() = Strings(
         "periodInternship" to "stage",
         "navSwap" to "Inverser",
         "navRoomNotOnPlans" to "La salle {room} n’est pas encore sur les plans",
+        "navAlreadyHere" to "Vous y êtes déjà",
+        "navRoomClosed" to "Cette salle est fermée, aucun itinéraire n’y mène",
         "noteOnce" to "Seulement le {date}",
         "noteEveryWeek" to "Chaque semaine",
         "dayEventAdd" to "Ajouter un événement",
@@ -2449,7 +2457,7 @@ fun stringsFr() = Strings(
     supportAuthor = "Soutenir l'auteur",
     privacySection = "Confidentialité",
     shareAnalyticsTitle = "Partager les statistiques d'usage et les rapports d'erreur",
-    shareAnalyticsDescription = "Nous signale anonymement les plantages et les écrans utilisés, pour corriger les bugs plus vite. Rien de personnel : seulement la version de l’app et l’écran. Désactivable à tout moment.",
+    shareAnalyticsDescription = "Nous signale anonymement les plantages et les écrans utilisés, pour corriger les bugs plus vite. Rien de personnel : seulement la version de l’app, les écrans et les recherches dans le navigateur de plans. Désactivable à tout moment.",
 
     nothingFound = "Aucun résultat",
 
@@ -2673,6 +2681,8 @@ fun stringsPt() = Strings(
         "periodInternship" to "estágio",
         "navSwap" to "Trocar",
         "navRoomNotOnPlans" to "A sala {room} ainda não está nos mapas",
+        "navAlreadyHere" to "Já está no local",
+        "navRoomClosed" to "Esta sala está fechada, não há percurso até ela",
         "noteOnce" to "Só a {date}",
         "noteEveryWeek" to "Todas as semanas",
         "dayEventAdd" to "Adicionar evento",
@@ -3002,7 +3012,7 @@ fun stringsPt() = Strings(
     supportAuthor = "Apoiar o autor",
     privacySection = "Privacidade",
     shareAnalyticsTitle = "Partilhar estatísticas de utilização e relatórios de erros",
-    shareAnalyticsDescription = "Informa-nos de forma anónima sobre falhas e os ecrãs usados, para corrigirmos erros mais depressa. Nada pessoal: apenas a versão da aplicação e o ecrã. Pode desativar a qualquer momento.",
+    shareAnalyticsDescription = "Informa-nos de forma anónima sobre falhas e os ecrãs usados, para corrigirmos erros mais depressa. Nada pessoal: apenas a versão da aplicação, os ecrãs e as pesquisas no navegador de mapas. Pode desativar a qualquer momento.",
 
     nothingFound = "Nada encontrado",
 

@@ -1,24 +1,13 @@
 package su.spyme.madieasy.server.navigation
 
 import java.util.PriorityQueue
-import kotlin.math.sqrt
 
 /**
- * Поиск кратчайшего маршрута по [NavGraph]. Алгоритм — A*,
- * эвристика — евклидово расстояние в метрах (по `pxPerMeter` корпуса).
- *
- * Эвристика безопасна (admissible — никогда не переоценивает реальную
- * стоимость пути): между двумя точками в одном корпусе евклид ≤ путь
- * по коридорам, а множитель «коридор» в стоимости — 1.0. Если узлы
- * лежат в разных корпусах или в кампусном слое, эвристика обнуляется.
- * При межкорпусных переходах используется Dijkstra: короткий путь
- * может выйти из корпуса и вернуться в него.
+ * Поиск кратчайшего маршрута по [NavGraph]. Алгоритм — Dijkstra: прямая до цели
+ * не годится нижней оценкой пути. Маршрут может выйти в соседний корпус и вернуться,
+ * а координаты лестниц и лифтов на этажах разные.
  */
 class Pathfinder(private val graph: NavGraph) {
-
-    private val pxPerMeterByBuilding: Map<String, Double> =
-        graph.buildings.associate { it.id to it.pxPerMeter }
-    private val hasBridges = graph.allNodes().any { it.kind == NodeKind.BRIDGE }
 
     /** [avoid] — виды рёбер, которыми маршрут не пользуется (второй вариант «без лифта»). */
     fun findPath(from: NodeId, to: NodeId, avoid: Set<EdgeKind> = emptySet()): PathResult? {
@@ -40,21 +29,19 @@ class Pathfinder(private val graph: NavGraph) {
     private fun search(from: NodeId, targets: Collection<NodeId>, avoid: Set<EdgeKind>): PathResult? {
         // У кабинета может быть несколько дверей: путь начинается у любой
         // двери кабинета отправления и кончается у ближайшей двери кабинета
-        // назначения. Эвристика — до ближайшей из них, так она остаётся
-        // нижней оценкой.
-        val goals = targets.flatMap { graph.entrancesOf(it) }.mapNotNull { graph.node(it) }
-        if (goals.isEmpty()) return null
-        val goalIds = goals.mapTo(HashSet()) { it.id }
-        fun estimate(n: Node) = goals.minOf { heuristic(n, it) }
+        // назначения.
+        val goalIds = targets.flatMapTo(HashSet()) { graph.entrancesOf(it) }
+        if (goalIds.isEmpty()) return null
 
         val gScore = HashMap<NodeId, Double>()
         val cameFrom = HashMap<NodeId, NodeId>()
         val edgeUsed = HashMap<NodeId, Edge>()
-        val open = PriorityQueue<ScoredNode>(compareBy { it.fScore })
+        val open = PriorityQueue<ScoredNode>(compareBy { it.cost })
         for (id in graph.entrancesOf(from)) {
             val node = graph.node(id) ?: continue
+            if (node.closed || !node.navigation) continue
             gScore[id] = 0.0
-            open += ScoredNode(id, estimate(node))
+            open += ScoredNode(id, 0.0)
         }
         val closed = HashSet<NodeId>()
 
@@ -78,7 +65,7 @@ class Pathfinder(private val graph: NavGraph) {
                     gScore[neighbor] = tentative
                     cameFrom[neighbor] = current.id
                     edgeUsed[neighbor] = edge
-                    open += ScoredNode(neighbor, tentative + estimate(nNode))
+                    open += ScoredNode(neighbor, tentative)
                 }
             }
         }
@@ -103,24 +90,7 @@ class Pathfinder(private val graph: NavGraph) {
         return PathResult(nodes.toList(), edges.toList(), totalCost)
     }
 
-    private fun heuristic(a: Node, b: Node): Double {
-        // Прямая внутри корпуса может быть длиннее обхода через соседний корпус.
-        if (hasBridges) return 0.0
-        // Стоимость рёбер измеряется в секундах. Эвристика — нижняя
-        // оценка времени по прямой, со скоростью внутри здания. Для
-        // узлов разных корпусов или кампусного слоя возвращаем 0
-        // (A* вырождается в Dijkstra на этих переходах, остаётся
-        // корректным).
-        if (a.building == null || b.building == null) return 0.0
-        if (a.building != b.building) return 0.0
-        val pxPerMeter = pxPerMeterByBuilding[a.building] ?: return 0.0
-        val dx = a.x - b.x
-        val dy = a.y - b.y
-        val meters = sqrt(dx * dx + dy * dy) / pxPerMeter
-        return meters / Weights.WALK_SPEED_INDOOR
-    }
-
-    private data class ScoredNode(val id: NodeId, val fScore: Double)
+    private data class ScoredNode(val id: NodeId, val cost: Double)
 }
 
 /**

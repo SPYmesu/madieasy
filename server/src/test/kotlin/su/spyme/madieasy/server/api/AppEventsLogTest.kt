@@ -71,6 +71,17 @@ class AppEventsLogTest {
     }
 
     @Test
+    fun `из запроса навигатора вырезаются телефон, почта и ссылка`() {
+        val line = log(
+            """{"kind":"event","app":"webapp","anonymousId":"smoke-test","name":"__SMOKE__",""" +
+                """"extra":{"navQuery":"тир +7 (916) 123-45-67 ivan@mail.ru vk.com/ivanov","navTo":"room-101-glk"}}"""
+        ).single()
+
+        assertEquals("тир [номер] [почта] [ссылка]", line.str("navQuery"))
+        assertEquals("room-101-glk", line.str("navTo"))
+    }
+
+    @Test
     fun `плейсхолдер названия группы заменяется настоящим именем`() {
         val cache = CacheService(SimpleMeterRegistry())
         cache.seed("groups", listOf(Group(9959, "Z9_TEST_NONEXISTENT")))

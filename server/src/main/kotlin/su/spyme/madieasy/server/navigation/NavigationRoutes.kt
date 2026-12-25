@@ -114,9 +114,9 @@ fun Route.navigationRoutes(
             val limit = call.request.queryParameters["limit"]?.toIntOrNull()
                 ?.coerceIn(1, SEARCH_LIMIT_MAX)
                 ?: SEARCH_LIMIT_DEFAULT
-            // Расписание людей нужно только поиску по фамилии: не для id точки (тап по плану)
+            // Расписание людей нужно только поиску по фамилии: не для id точки (тап по плану, «ближайший …»)
             // и не дольше пары секунд, если МАДИ отвечает медленно.
-            val people = if (q.count { it.isLetter() } >= 3 && service.graph.node(q.trim()) == null) {
+            val people = if (q.count { it.isLetter() } >= 3 && !q.trim().startsWith(NEAREST_PREFIX) && service.graph.node(q.trim()) == null) {
                 withTimeoutOrNull(PEOPLE_TIMEOUT) { schedulePeople() }.orEmpty()
             } else {
                 emptyList()

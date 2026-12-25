@@ -245,7 +245,9 @@ class NavigationService(
      */
     private fun searchPeople(needle: String, schedule: List<SchedulePerson>): List<NavRoom> {
         if (needle.count { it.isLetter() } < 3) return emptyList()
-        val nowByKey = schedule.filter { it.nowRoom != null }
+        // Однофамильцы с одинаковыми инициалами в расписании неразличимы – чья пара, неизвестно.
+        val scheduleKeys = schedule.groupingBy { normalizeTeacherKey(it.name) }.eachCount()
+        val nowByKey = schedule.filter { it.nowRoom != null && scheduleKeys[normalizeTeacherKey(it.name)] == 1 }
             .groupBy({ normalizeTeacherKey(it.name) }, { it.nowRoom!! })
             .mapValues { it.value.first() }
         val staff = departments.flatMap { d -> d.people.map { it to d } }
@@ -274,8 +276,6 @@ class NavigationService(
 
         // Остальные преподаватели расписания – только «сейчас пара».
         val known = byName.keys.mapTo(mutableSetOf()) { normalizeTeacherKey(it) }
-        // Однофамильцы с одинаковыми инициалами в расписании неразличимы – их пропускаем.
-        val scheduleKeys = schedule.groupingBy { normalizeTeacherKey(it.name) }.eachCount()
         for (p in schedule) {
             val key = normalizeTeacherKey(p.name)
             if (normalize(p.name).startsWith(needle) && key !in known && scheduleKeys[key] == 1) {

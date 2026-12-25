@@ -105,7 +105,7 @@ private fun checkConnectivity(
     warnings: MutableList<String>,
 ) {
     val mainEntrances = graph.allNodes()
-        .filter { it.kind == NodeKind.ENTRANCE && it.isMain }
+        .filter { it.kind == NodeKind.ENTRANCE && it.isMain && !it.closed && it.navigation }
         .map { it.id }
     if (mainEntrances.isEmpty()) {
         if (graph.rooms().isNotEmpty()) {
@@ -181,6 +181,9 @@ private fun bfs(startIds: List<NodeId>, graph: NavGraph): Set<NodeId> {
         for (edge in graph.edgesFrom(current)) {
             if (!edge.passableFrom(current)) continue
             val next = edge.other(current)
+            // Как в Pathfinder: через закрытое маршрут не идёт.
+            val node = graph.node(next) ?: continue
+            if (node.closed || !node.navigation) continue
             if (visited.add(next)) queue.add(next)
         }
     }
