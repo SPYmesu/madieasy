@@ -288,7 +288,9 @@ class AssistantChat(
         var result = edit(messageId, question, reply)
         if (result == TelegramBot.SendResult.FAILED || result == TelegramBot.SendResult.UNCLEAR) {
             delay(retryPause)
-            result = edit(messageId, question, reply)
+            val retried = edit(messageId, question, reply)
+            // Отказ повтору не значит, что не дошла и первая правка.
+            if (result == TelegramBot.SendResult.FAILED || retried != TelegramBot.SendResult.FAILED) result = retried
         }
         when (result) {
             TelegramBot.SendResult.OK -> if (reply !== failed) asked.answered = option.orEmpty()

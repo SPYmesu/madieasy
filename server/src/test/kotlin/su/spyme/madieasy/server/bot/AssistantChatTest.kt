@@ -51,7 +51,7 @@ class AssistantChatTest : AssistantFixture() {
         val method = r.url.encodedPath.substringAfterLast('/')
         val failure = if (method == "editMessageText") failures.removeFirstOrNull() else null
         if (method != "getMe") sent.send(method to Json.parseToJsonElement(r.body.toByteArray().decodeToString()).jsonObject)
-        failure?.let { (code, text) -> return@MockEngine respond("""{"ok":false,"error_code":${code.value},"description":"$text"}""", code) }
+        failure?.let { (code, text) -> return@MockEngine respond(if (text.isEmpty()) "" else """{"ok":false,"error_code":${code.value},"description":"$text"}""", code) }
         respond("""{"ok":true,"result":{"username":"madi_test_bot","message_id":${if (method == "getMe") 0 else ++messages}}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     })
     private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", registry).also { runBlocking { it.resolveUsername() } }
@@ -201,6 +201,12 @@ class AssistantChatTest : AssistantFixture() {
             repeat(codes.size) { next() }
             assertContains(next().text, "Не получилось ответить")
         }
+
+        // Ответ на первую правку потерялся: она могла и дойти, объяснение сбоя её затёрло бы.
+        failures += listOf(HttpStatusCode.GatewayTimeout to "", busy)
+        say(chosen("assistant-ask", "что завтра", message = "f6"))
+        repeat(2) { assertContains(next().text, "115л") }
+        silence()
 
         // Ответ уже в сообщении.
         failures += HttpStatusCode.BadRequest to "Bad Request: message is not modified"
