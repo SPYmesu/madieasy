@@ -44,15 +44,18 @@ class AssistantChatTest : AssistantFixture() {
 
     private val sent = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
     private var messages = 0
+    private val failures = ArrayDeque<HttpStatusCode>()
     private val telegram = HttpClient(MockEngine { r ->
         val method = r.url.encodedPath.substringAfterLast('/')
+        val failure = if (method == "editMessageText") failures.removeFirstOrNull() else null
         if (method != "getMe") sent.send(method to Json.parseToJsonElement(r.body.toByteArray().decodeToString()).jsonObject)
+        failure?.let { return@MockEngine respond("""{"ok":false,"error_code":${it.value}}""", it) }
         respond("""{"ok":true,"result":{"username":"madi_test_bot","message_id":${if (method == "getMe") 0 else ++messages}}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     })
     private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", registry).also { runBlocking { it.resolveUsername() } }
 
     /** Группа есть у человека 1 и у беседы, у человека 2 своей нет. */
-    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) own else null }, { own }) { now }
+    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) own else null }, { own }, 10.milliseconds) { now }
 
     private fun test(block: suspend (say: suspend (String) -> Unit) -> Unit) = testApplication {
         application { routing { botRoutes(testConfig(botToken = TOKEN), bot, offlineMadi(), registry, assistant = chat) } }
@@ -180,6 +183,18 @@ class AssistantChatTest : AssistantFixture() {
         val asker = log["asker"]!!.jsonPrimitive.content
         assertEquals(bot.askerCode(1), asker)
         assertNotEquals(bot.askerCode(2), asker)
+    }
+
+    @Test
+    fun `inline – при сбое Telegram ответ досылается, а непринятый заменяется объяснением`() = test { say ->
+        failures += HttpStatusCode.TooManyRequests
+        say(chosen("assistant-ask", "что завтра"))
+        assertEquals(next().text, next().text)
+
+        failures += HttpStatusCode.BadRequest
+        say(chosen("assistant-ask", "что завтра"))
+        next()
+        assertContains(next().text, "Не получилось ответить")
     }
 
     @Test

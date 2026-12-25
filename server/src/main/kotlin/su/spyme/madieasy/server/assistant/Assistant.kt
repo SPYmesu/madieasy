@@ -135,7 +135,8 @@ class Assistant(
     private fun count(ask: Ask, trace: Trace, intent: String, by: String) {
         trace.intent = intent
         trace.by = by
-        registry.counter("assistant_requests_total", "source", ask.source, "intent", intent, "by", by).increment()
+        // Набранное, но не отправленное, – ещё не вопрос.
+        if (!ask.preview) registry.counter("assistant_requests_total", "source", ask.source, "intent", intent, "by", by).increment()
     }
 
     private fun today() = now().toLocalDateTime(TimeZone.of("Europe/Moscow")).date

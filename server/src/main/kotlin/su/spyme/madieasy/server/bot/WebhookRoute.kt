@@ -81,10 +81,10 @@ private const val MAX_INLINE_GROUPS = 8
 /** `/start setgroup` – сюда ведёт кнопка inline-ответа, когда группа человека неизвестна. */
 internal const val START_SET_GROUP = "setgroup"
 
-// Те же типы, что бот запрашивает в allowed_updates при setWebhook.
 /** Короче – ещё не вопрос, а начало слова. */
 private const val MIN_QUESTION = 3
 
+// Те же типы, что бот запрашивает в allowed_updates при setWebhook.
 private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result", "callback_query", "my_chat_member", "chat_member")
 
 // Бот пишет только по-русски.

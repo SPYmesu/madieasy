@@ -1,5 +1,7 @@
 package su.spyme.madieasy.server.bot
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.serialization.json.JsonObject
@@ -14,12 +16,15 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import org.slf4j.LoggerFactory
 import su.spyme.madieasy.server.assistant.Ask
 import su.spyme.madieasy.server.assistant.Assistant
 import su.spyme.madieasy.server.assistant.Dialog
 import su.spyme.madieasy.server.assistant.Reply
 import su.spyme.madieasy.server.rollcall.GroupRef
 import su.spyme.madieasy.server.rollcall.parseCommand
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private fun JsonObject.obj(key: String) = this[key] as? JsonObject
 private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -34,8 +39,11 @@ class AssistantChat(
     private val bot: TelegramBot,
     private val userGroup: suspend (Long) -> GroupRef?,
     private val chatGroup: suspend (Long) -> GroupRef?,
+    private val retryPause: Duration = 5.seconds,
     private val now: () -> Instant = { Clock.System.now() },
 ) {
+    private val log = LoggerFactory.getLogger(AssistantChat::class.java)
+
     /** Чат и человек → разговор; давние вытесняются. */
     private val dialogs = object : LinkedHashMap<Pair<Long, Long>, Dialog>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Dialog>) = size > MAX_DIALOGS
@@ -202,8 +210,9 @@ class AssistantChat(
         val card = result.str("result_id")?.takeIf { it == ANSWERED || it == ASK } ?: return false
         val userId = result.obj("from")?.long("id") ?: return true
         val question = result.str("query")?.trim().orEmpty()
-        val reply = inlineReply(userId, question)
-        if (card == ASK) result.str("inline_message_id")?.let { complete(it, userId, question, reply) }
+        val messageId = result.str("inline_message_id")
+        if (card == ANSWERED || messageId == null) inlineReply(userId, question)
+        else complete(messageId, userId, question) { inlineReply(userId, question) }
         return true
     }
 
@@ -220,7 +229,7 @@ class AssistantChat(
             refusal?.let { put("text", it); put("show_alert", true) }
         })
         if (refusal != null || source == null) return
-        complete(messageId, source.userId, source.question, inlineReply(source.userId, text, source))
+        complete(messageId, source.userId, source.question) { inlineReply(source.userId, text, source) }
     }
 
     private suspend fun inlineReply(userId: Long, text: String, source: Asked? = null): Reply {
@@ -229,18 +238,31 @@ class AssistantChat(
         return assistant.reply(Ask(text, saved.getOrNull(), source?.dialog, hint, "inline", source?.question, bot.askerCode(userId)))
     }
 
-    /** Дописывает ответ в сообщение с вопросом. */
-    private suspend fun complete(messageId: String, userId: Long, question: String, reply: Reply) {
+    /** Дописывает ответ в сообщение с вопросом. Сбой тоже надо показать: иначе в чате навсегда осталось бы «Ищу ответ…». */
+    private suspend fun complete(messageId: String, userId: Long, question: String, answer: suspend () -> Reply) {
+        val failed = Reply("Не получилось ответить. Задайте вопрос ещё раз чуть позже.", null)
+        val reply = runCatching { answer() }.getOrElse { e ->
+            if (e is CancellationException) throw e
+            log.warn("Ответ на inline-вопрос не собрался: ${e.javaClass.simpleName}")
+            failed
+        }
         if (reply.options.isNotEmpty()) synchronized(dialogs) {
             asked.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
             asked[messageId] = Asked(userId, question, reply.dialog, now())
         }
-        bot.call("editMessageText", buildJsonObject {
-            put("inline_message_id", messageId)
-            content(reply, question = question)
-            keyboard(reply)?.let { put("reply_markup", it) }
-        })
+        when (edit(messageId, question, reply)) {
+            TelegramBot.SendResult.OK, TelegramBot.SendResult.FORBIDDEN -> return
+            // Telegram не принял разметку ответа.
+            TelegramBot.SendResult.REJECTED -> edit(messageId, question, failed)
+            TelegramBot.SendResult.FAILED, TelegramBot.SendResult.UNCLEAR -> { delay(retryPause); edit(messageId, question, reply) }
+        }
     }
+
+    private suspend fun edit(messageId: String, question: String, reply: Reply) = bot.call("editMessageText", buildJsonObject {
+        put("inline_message_id", messageId)
+        content(reply, question = question)
+        keyboard(reply)?.let { put("reply_markup", it) }
+    }).outcome
 
     internal companion object {
         const val OPTION = "ask:"
