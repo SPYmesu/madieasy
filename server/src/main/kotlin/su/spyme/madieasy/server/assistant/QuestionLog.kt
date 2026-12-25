@@ -52,7 +52,7 @@ private const val ZONES = "ru|su|com|net|org|info|biz|io|me|app|dev|online|site|
 private val LINK = Regex(
     """(?iu)(https?://|www\.|t\.me/)\S*|""" +
         """(?<![\p{L}\d.@-])[a-zа-яё\d][a-zа-яё\d.-]{0,250}\.""" +
-        """(\p{L}{2,24}(:\d{1,5})?(/|[?#][\p{L}\d])\S*|($ZONES)(?![\p{L}\d@-]|\.[\p{L}\d])(:\d{1,5})?([/?#]\S*)?)""",
+        """(\p{L}{2,24}(:\d{1,5})?(/|#!|[?#][^\s?!.,;:)»"])\S*|($ZONES)(?![\p{L}\d@-]|\.[\p{L}\d])(:\d{1,5})?([/?#]\S*)?)""",
 )
 private val AFTER_LINK = Regex("""\)[,.;:!?]*([а-яёА-ЯЁ]|$)""")
 

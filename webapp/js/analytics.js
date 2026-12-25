@@ -214,11 +214,14 @@ const EXTRA_WHITELIST = new Set([
     'contact',
 ]);
 
+/** Длиннее – вставленный в поиск текст: сервер его не примет, а раздутый пакет отклонит целиком. */
+const MAX_EXTRA_STRING = 300;
+
 function filterExtra(extra) {
     if (!extra || typeof extra !== 'object') return undefined;
     const out = {};
     for (const k of Object.keys(extra)) {
-        if (EXTRA_WHITELIST.has(k)) out[k] = extra[k];
+        if (EXTRA_WHITELIST.has(k) && !(extra[k]?.length > MAX_EXTRA_STRING)) out[k] = extra[k];
     }
     return Object.keys(out).length ? out : undefined;
 }
@@ -247,7 +250,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
         optOut = true;
         store.setJson(STORE_OPT_OUT, true);
     }
-    _enabled = !optOut;
+    _enabled = !optOut && _wanted;
     // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
     if (!_enabled) _queue.length = 0;
 
@@ -351,30 +354,33 @@ async function reportStartup() {
 // пришедшее в это время, иначе перетёрла бы его концовка (_enabled=false при
 // включённом тумблере — молчание до перезапуска).
 let _toggleChain = Promise.resolve();
+let _wanted = true;     // последнее положение тумблера: включение из очереди не отменяет более поздний отказ
 
 export function setShareAnalytics(enabled) {
+    _wanted = enabled;
+    // Отказ действует сразу, а не когда запишется: неотправленное удаляется, как обещано в политике.
+    if (!enabled) { _enabled = false; _queue.length = 0; }
     _toggleChain = _toggleChain.catch(() => {}).then(() => applyShareAnalytics(enabled));
     return _toggleChain;
 }
 
 async function applyShareAnalytics(enabled) {
-    // Неотправленное удаляем сразу, как обещано в политике: пока пишется отказ, его мог бы забрать таймер.
-    if (!enabled) _queue.length = 0;
     await store.setJson(STORE_OPT_OUT, !enabled);
     if (enabled) {
+        if (!_wanted) return;
         _enabled = true;
         pointManifestAtId();
         scheduleFlushTimer();
         event('share_analytics_changed', 'Settings', { enabled: true });
         await flush();
     } else {
-        _queue.length = 0;
+        // Уходит только сам отказ: приём открыт ровно на это событие.
+        _enabled = true;
         event('share_analytics_changed', 'Settings', { enabled: false });
-        await flush();
         _enabled = false;
+        await flush();
         pointManifestAtId();
         clearFlushTimer();
-        _queue.length = 0;
     }
 }
 
