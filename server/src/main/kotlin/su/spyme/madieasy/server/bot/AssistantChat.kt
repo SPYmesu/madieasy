@@ -131,6 +131,7 @@ class AssistantChat(
     private suspend fun ask(place: Place, text: String, choice: Boolean = false) {
         val key = place.chatId to place.userId
         val saved = runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
+            .onFailure { if (it is CancellationException) throw it }
         val group = saved.getOrNull()
         val hint = if (saved.isFailure) NAME_GROUP
         else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
