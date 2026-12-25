@@ -115,7 +115,7 @@ function lastEdit(key) {
     try { return localStorage.getItem(EDIT_PREFIX + key); } catch { return null; }
 }
 
-/** Правка из зеркала дошла до облака. Номер – после отметки: в полном хранилище он займёт её место. */
+/** Правка дошла до облака. Номер – после отметки: в полном хранилище он займёт её место. */
 function setDelivered(key) {
     setDirty(key, null);
     try { localStorage.setItem(EDIT_PREFIX + key, newGen()); } catch {}
@@ -365,8 +365,7 @@ async function deliver(key, doc, print, json, placed, before) {
             // В зеркале уже более новая правка: она дошлётся поверх этой версии.
             setDirty(key, { ...now, bases: [...new Set([...now.bases, print])] });
         } else {
-            // Не поместившейся правки в зеркале нет: чтению незачем верить ему.
-            if (placed) setDelivered(key); else setDirty(key, null);
+            setDelivered(key);
             await refresh(key, doc, json);
         }
     });
@@ -384,13 +383,16 @@ async function getDoc(key, json) {
             // Пусто или порвано в облаке – смотрим зеркало: там последняя
             // целая версия или запись, сделанная до учёта офлайн-правок.
             if (doc != null) {
-                return await brief(key, async () => {
+                const latest = await brief(key, async () => {
                     // Пока читали, здесь или в другой вкладке записали правку. Отметки может уже не быть:
                     // правка дошла до облака, а у нас в руках прежняя версия.
-                    if (dirtyMark(key) || lastEdit(key) !== edit) return (await readDoc(localSide, key)) ?? null;
+                    if (dirtyMark(key)) return (await readDoc(localSide, key)) ?? null;
+                    if (lastEdit(key) !== edit) return (await readDoc(localSide, key)) ?? undefined;
                     await refresh(key, doc, json);
                     return doc;
                 });
+                // Правка есть только в облаке: её удалили или она не поместилась на устройстве.
+                return latest === undefined ? (await readDoc(cloudSide, key)) ?? null : latest;
             }
         } catch (e) {
             markCloudDead(key, e);

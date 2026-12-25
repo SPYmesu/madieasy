@@ -870,6 +870,37 @@ for (const full of [false, true]) test(`правка дошла до облак�
     assert.equal(cloudData.get('app.analytics.optOut.0'), 'true');
 });
 
+for (const mirrored of [true, false]) test(`отметка не поместилась${mirrored ? '' : ', и сама правка тоже'}, – начатое раньше чтение прежнее не возвращает`, async () => {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    const { setItem } = globalThis.localStorage;
+    cloudFails = false;
+    cloudData.clear();
+    local = new Map();
+    const writer = await session(`no-mark-writer-${mirrored}`);
+    await writer.store.setJson('full', 'A');
+    const reader = await session(`no-mark-reader-${mirrored}`);
+    let once = true;
+    cs.getItem = async (k, cb) => {
+        const old = cloudData.get(k) ?? '';
+        if (k === 'full.0' && once) {
+            once = false;
+            globalThis.localStorage.setItem = (x, v) => {
+                if (x.startsWith('app.cloudDirty') || (!mirrored && x.startsWith('full'))) throw new Error('quota');
+                setItem(x, v);
+            };
+            await writer.store.setJson('full', 'B');
+        }
+        cb(null, old);
+    };
+    try {
+        assert.equal(await reader.store.getJson('full'), 'B');
+    } finally { cs.getItem = getItem; globalThis.localStorage.setItem = setItem; }
+    // Без заголовка копии на устройстве нет, даже если кусок остался.
+    assert.equal(local.has('full.n') ? local.get('full.0') : null, mirrored ? '"B"' : null);
+    assert.equal(cloudData.get('full.0'), '"B"');
+});
+
 test('зеркало обновило другое чтение, а не правка, – побеждает прочитанное из облака', async () => {
     const cs = globalThis.window.Telegram.WebApp.CloudStorage;
     const { getItem } = cs;
