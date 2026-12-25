@@ -2,6 +2,8 @@ package su.spyme.madieasy.server.bot
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.serialization.json.JsonObject
@@ -56,7 +58,17 @@ class AssistantChat(
     }
 
     /** Вопрос из строки ввода: по коду карточки, пока её не отправили, и по inline-id сообщения – после. */
-    private class Asked(val userId: Long, val question: String, val dialog: Dialog?, val at: Instant)
+    private class Asked(val userId: Long, val question: String, @Volatile var at: Instant) {
+        /** Правки одного сообщения идут по очереди, иначе запоздалый ответ затёр бы более новый. Остальное меняют под ним. */
+        val turn = Mutex()
+        var dialog: Dialog? = null
+
+        /** На что уже ответили в сообщении: нажатый вариант, пусто – сам вопрос. */
+        var answered: String? = null
+
+        /** Вопрос уже в статистике. */
+        var counted = false
+    }
 
     private val asked = object : LinkedHashMap<String, Asked>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Asked>) = size > MAX_DIALOGS
@@ -198,7 +210,7 @@ class AssistantChat(
      */
     fun askCard(text: String, userId: Long): JsonObject = buildJsonObject {
         val key = SHOW + UUID.randomUUID()
-        remember(key, Asked(userId, text, null, now()))
+        remember(key, userId, text)
         put("type", "article")
         put("id", ASK)
         put("title", "Задать вопрос")
@@ -217,14 +229,14 @@ class AssistantChat(
         val userId = result.obj("from")?.long("id") ?: return true
         val question = result.str("query")?.trim().orEmpty()
         val messageId = result.str("inline_message_id")
-        if (card == ANSWERED || messageId == null) inlineReply(userId, question)
-        else complete(messageId, userId, question) { inlineReply(userId, question) }
+        if (card == ANSWERED || messageId == null) inlineReply(Asked(userId, question, now()))
+        else complete(messageId, remember(messageId, userId, question))
         return true
     }
 
-    private fun remember(key: String, question: Asked) = synchronized(dialogs) {
+    private fun remember(key: String, userId: Long, question: String): Asked = synchronized(dialogs) {
         asked.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-        asked[key] = question
+        asked.getOrPut(key) { Asked(userId, question, now()) }
     }
 
     private fun recall(key: String): Asked? = synchronized(dialogs) { asked[key] }?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
@@ -239,7 +251,7 @@ class AssistantChat(
         val source = recall(key)
         answerCallback(query, if (source == null) TOO_LATE else null)
         val messageId = query.str("inline_message_id")
-        if (source != null && messageId != null) complete(messageId, source.userId, source.question) { inlineReply(source.userId, source.question) }
+        if (source != null && messageId != null) complete(messageId, remember(messageId, source.userId, source.question))
     }
 
     private suspend fun inlineOption(query: JsonObject, messageId: String, text: String) {
@@ -252,35 +264,40 @@ class AssistantChat(
         }
         answerCallback(query, refusal)
         if (refusal != null || source == null) return
-        complete(messageId, source.userId, source.question) { inlineReply(source.userId, text, source) }
+        complete(messageId, source, text)
     }
 
-    private suspend fun inlineReply(userId: Long, text: String, source: Asked? = null): Reply {
-        val saved = runCatching { userGroup(userId) }
+    private suspend fun inlineReply(source: Asked, option: String? = null): Reply {
+        val saved = runCatching { userGroup(source.userId) }
         val hint = if (saved.isFailure) NAME_GROUP else "Напишите её мне в личку: <code>/setgroup 2бАС1</code>"
-        return assistant.reply(Ask(text, saved.getOrNull(), source?.dialog, hint, "inline", source?.question, bot.askerCode(userId)))
+        return assistant.reply(Ask(
+            option ?: source.question, saved.getOrNull(), source.dialog?.takeIf { option != null }, hint, "inline",
+            source.question.takeIf { option != null }, bot.askerCode(source.userId), preview = option == null && source.counted,
+        ))
     }
 
     /** Дописывает ответ в сообщение с вопросом. Сбой тоже надо показать: иначе в чате навсегда осталось бы «Ищу ответ…». */
-    private suspend fun complete(messageId: String, userId: Long, question: String, answer: suspend () -> Reply) {
+    private suspend fun complete(messageId: String, asked: Asked, option: String? = null) = asked.turn.withLock {
+        // Событие об отправке и кнопка могли прийти оба, и нажать могли дважды.
+        if (if (option == null) asked.answered != null else asked.answered == option) return@withLock
+        val question = asked.question
         val failed = Reply("Не получилось ответить. Задайте вопрос ещё раз чуть позже.", null)
-        val reply = runCatching { answer() }.getOrElse { e ->
+        val reply = runCatching { inlineReply(asked, option) }.getOrElse { e ->
             if (e is CancellationException) throw e
             log.warn("Ответ на inline-вопрос не собрался: ${e.javaClass.simpleName}")
             failed
         }
-        // Без новых вариантов разговор прежний: по кнопке могли нажать дважды.
-        val shown = Asked(userId, question, if (reply.options.isEmpty()) recall(messageId)?.dialog else reply.dialog, now())
-        remember(messageId, shown)
+        if (reply !== failed) asked.counted = true
+        if (reply.options.isNotEmpty()) asked.dialog = reply.dialog
+        asked.at = now()
         var result = edit(messageId, question, reply)
         if (result == TelegramBot.SendResult.FAILED || result == TelegramBot.SendResult.UNCLEAR) {
             delay(retryPause)
-            // За это время выбрали вариант – там уже ответ новее.
-            if (recall(messageId) !== shown) return
             result = edit(messageId, question, reply)
         }
         // Telegram не принял разметку ответа.
         if (result == TelegramBot.SendResult.REJECTED) edit(messageId, question, failed)
+        else if (result == TelegramBot.SendResult.OK && reply !== failed) asked.answered = option.orEmpty()
     }
 
     private suspend fun edit(messageId: String, question: String, reply: Reply) = bot.call("editMessageText", buildJsonObject {

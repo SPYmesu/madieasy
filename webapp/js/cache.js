@@ -107,6 +107,14 @@ function setDirty(key, mark) {
     } catch { return false; }
 }
 
+// Номер последней правки документа на этом устройстве. Отметку после отправки в облако снимают, а
+// зеркало меняет и чтение: по ним не понять, правили ли документ, пока облако отвечало.
+const EDIT_PREFIX = `${scope}app.cloudEdit.`;
+
+function lastEdit(key) {
+    try { return localStorage.getItem(EDIT_PREFIX + key); } catch { return null; }
+}
+
 /**
  * Отметка версии, которая на самом деле лежит в зеркале: последней записи или, если страницу
  * закрыли раньше, чем она туда попала, – предыдущей.
@@ -331,6 +339,7 @@ async function stage(key, make, json) {
         setDirty(key, before);
         placed = false;
     }
+    if (placed && hasCloud && cloud != null) try { localStorage.setItem(EDIT_PREFIX + key, newGen()); } catch {}
     return { doc, print, placed, before };
 }
 
@@ -362,8 +371,9 @@ async function deliver(key, doc, print, json, placed, before) {
 async function getDoc(key, json) {
     if (cloudUsable(key)) {
         try {
+            // До отметки: правка, отправленная между ними, в облаке уже есть.
+            const edit = lastEdit(key);
             if (dirtyMark(key)) return (await sendDirty(key)) ?? null;
-            const before = await readDoc(localSide, key);
             const doc = await readDoc(cloudSide, key);
             // Пусто или порвано в облаке – смотрим зеркало: там последняя
             // целая версия или запись, сделанная до учёта офлайн-правок.
@@ -371,8 +381,7 @@ async function getDoc(key, json) {
                 return await brief(key, async () => {
                     // Пока читали, здесь или в другой вкладке записали правку. Отметки может уже не быть:
                     // правка дошла до облака, а у нас в руках прежняя версия.
-                    const local = await readDoc(localSide, key);
-                    if (dirtyMark(key) || (local != null && local !== before)) return local ?? null;
+                    if (dirtyMark(key) || lastEdit(key) !== edit) return (await readDoc(localSide, key)) ?? null;
                     await refresh(key, doc, json);
                     return doc;
                 });

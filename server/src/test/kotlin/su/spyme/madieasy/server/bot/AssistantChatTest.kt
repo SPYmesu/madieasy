@@ -190,32 +190,42 @@ class AssistantChatTest : AssistantFixture() {
         val busy = HttpStatusCode.TooManyRequests to "Too Many Requests"
         val markup = HttpStatusCode.BadRequest to "Bad Request: can't parse entities"
         failures += busy
-        say(chosen("assistant-ask", "что завтра"))
+        say(chosen("assistant-ask", "что завтра", message = "f1"))
         assertEquals(next().text, next().text)
 
         for (codes in listOf(listOf(markup), listOf(busy, markup))) {
             failures += codes
-            say(chosen("assistant-ask", "что завтра"))
+            say(chosen("assistant-ask", "что завтра", message = "f${codes.size + 1}"))
             repeat(codes.size) { next() }
             assertContains(next().text, "Не получилось ответить")
         }
 
         // Ответ уже в сообщении.
         failures += HttpStatusCode.BadRequest to "Bad Request: message is not modified"
-        say(chosen("assistant-ask", "что завтра"))
+        say(chosen("assistant-ask", "что завтра", message = "f4"))
         assertContains(next().text, "115л")
         silence()
     }
 
     @Test
-    fun `inline – запоздалый повтор не затирает ответ на выбранный вариант`() = test { say ->
-        failures += HttpStatusCode.TooManyRequests to "Too Many Requests"
-        say(chosen("assistant-ask", "расписание 2бас"))
-        val option = next().second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
-        say(pressed(option))
-        assertEquals("answerCallbackQuery", next().first)
-        assertContains(next().text, "2бАС1")
-        assertNull(withTimeoutOrNull(1.seconds) { sent.receive() })
+    fun `inline – запоздалый повтор не затирает ответ на выбранный вариант, а вопрос считается один раз`() = test { say ->
+        val log = captureLog("AssistantQuestions") {
+            failures += HttpStatusCode.TooManyRequests to "Too Many Requests"
+            say(chosen("assistant-ask", "расписание 2бас"))
+            val first = next()
+            val option = first.second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
+            // Нажали дважды, пока первая правка повторялась.
+            repeat(2) { say(pressed(option)) }
+            val answers = List(4) { next() }
+            assertEquals(2, answers.count { it.first == "answerCallbackQuery" })
+            val edits = answers.filter { it.first == "editMessageText" }
+            assertEquals(first.text, edits.first().text)
+            assertContains(edits.last().text, "2бАС1")
+            // Событие об отправке пришло ещё раз: ответ уже есть.
+            say(chosen("assistant-ask", "расписание 2бас"))
+            assertNull(withTimeoutOrNull(1.seconds) { sent.receive() })
+        }
+        assertEquals(listOf(null, "расписание 2бас"), log.map { it["choiceOf"]?.jsonPrimitive?.content })
     }
 
     @Test

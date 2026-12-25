@@ -864,6 +864,31 @@ test('правка дошла до облака, пока другая вкла�
     assert.equal(cloudData.get('app.analytics.optOut.0'), 'true');
 });
 
+test('зеркало обновило другое чтение, а не правка, – побеждает прочитанное из облака', async () => {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    cloudFails = false;
+    cloudData.clear();
+    local = new Map();
+    const slow = await session('two-reads-slow');
+    await slow.store.setJson('two', 'A');
+    const other = await session('two-reads-other');
+    let once = true;
+    cs.getItem = async (k, cb) => {
+        if (k === 'two.0' && once) {
+            once = false;
+            cloudData.set(k, '"B"');
+            assert.equal(await other.store.getJson('two'), 'B');
+            cloudData.set(k, '"C"');
+        }
+        cb(null, cloudData.get(k) ?? '');
+    };
+    try {
+        assert.equal(await slow.store.getJson('two'), 'C');
+    } finally { cs.getItem = getItem; }
+    assert.equal(local.get('two.0'), '"C"');
+});
+
 test('отказ от статистики, сделанный офлайн, сильнее разрешения из облака, а разрешение – нет', async () => {
     for (const optOut of [true, false]) {
         cloudData.clear();
