@@ -42,6 +42,10 @@ let cloudIsDead = false;        // ставим в true при первом та
 const OPTIONAL_KEYS = new Set(['app.favoriteGroups']);
 const deadKeys = new Set();
 
+// Офлайн-правка, которую облачная с другого устройства не вытесняет: отказ от статистики остаётся
+// отказом, пока её не включат снова.
+const KEEPS_LOCAL = { 'app.analytics.optOut': 'true' };
+
 /** Кусок значения для setJson. С запасом под лимит Telegram (~4096 символов на ключ). */
 const CHUNK_SIZE = 3500;
 
@@ -358,13 +362,16 @@ async function getDoc(key, json) {
     if (cloudUsable(key)) {
         try {
             if (dirtyMark(key)) return (await sendDirty(key)) ?? null;
+            const before = await readDoc(localSide, key);
             const doc = await readDoc(cloudSide, key);
             // Пусто или порвано в облаке – смотрим зеркало: там последняя
             // целая версия или запись, сделанная до учёта офлайн-правок.
             if (doc != null) {
                 return await brief(key, async () => {
-                    // Пока читали, здесь или в другой вкладке записали правку.
-                    if (dirtyMark(key)) return (await readDoc(localSide, key)) ?? null;
+                    // Пока читали, здесь или в другой вкладке записали правку. Отметки может уже не быть:
+                    // правка дошла до облака, а у нас в руках прежняя версия.
+                    const local = await readDoc(localSide, key);
+                    if (dirtyMark(key) || (local != null && local !== before)) return local ?? null;
                     await refresh(key, doc, json);
                     return doc;
                 });
@@ -379,7 +386,7 @@ async function getDoc(key, json) {
 /**
  * Досылает документ, записанный без облака, – целиком. Облако с тех пор
  * менялось (правка с другого устройства) – побеждает оно, офлайн-правка
- * уходит: версий для слияния нет. Возвращает победившую версию – не из зеркала:
+ * уходит: версий для слияния нет. Исключение – KEEPS_LOCAL. Возвращает победившую версию – не из зеркала:
  * в переполненный localStorage она могла не записаться.
  */
 async function sendDirty(key) {
@@ -399,7 +406,7 @@ async function sendDirty(key) {
             ? parseHead(await cloudSide.get(`${key}.n`))?.print
             : fingerprint(remote);
         // Пустое облако своё не затирает: getDoc в этом случае тоже верит зеркалу.
-        const send = mark && (!print || mark.bases.includes(print));
+        const send = mark && (!print || mark.bases.includes(print) || local === KEEPS_LOCAL[key]);
         // До записи: брошенные куски могли занять все ключи, и досылка не прошла бы никогда.
         if (send) await sweepOnce();
         // Пока читали облако, другая вкладка могла записать новее: своя отметка стёрла бы её правку.
