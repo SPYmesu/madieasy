@@ -234,6 +234,9 @@ function filterExtra(extra) {
     return Object.keys(out).length ? out : undefined;
 }
 
+/** Экран без параметров: в адресе маршрута бывает набранный текст. */
+const currentScreen = () => document.location.hash.split('?')[0] || '/';
+
 /**
  * Подключает обработчики window.onerror и unhandledrejection, читает
  * opt-out и версию приложения, потом стартует очередь отправки.
@@ -249,6 +252,14 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     // Адрес чистим до первого await: дальше main.js сам переписывает его (from/to → hash).
     const launch = launchAnalytics(location.search, { native: isAppWebView, standalone: isHomeScreenApp() });
     if (launch.search != null) history.replaceState(null, '', location.pathname + launch.search + location.hash);
+
+    // Тумблер щёлкнули в другой вкладке. Слушаем до чтения: облако может отвечать секунды.
+    if (!isAppWebView) store.watchJson(STORE_OPT_OUT, (off) => {
+        if (!off && _saving) return;   // здесь тумблер щёлкнули позже, его выбор ещё записывается
+        _wanted = _enabled = !off;
+        _textAllowed = true;
+        if (off) { _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
+    });
 
     // В WebView приложения своих настроек нет — отказ передаёт приложение.
     // Иконка iOS наследует выбор Safari, пока не сделает свой.
@@ -267,13 +278,6 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
         _textAllowed = false;
         for (const { extra } of _queue) for (const k of TYPED) delete extra?.[k];
     }
-    // Тумблер щёлкнули в другой вкладке. В WebView настройку передаёт приложение.
-    if (!isAppWebView) store.watchJson(STORE_OPT_OUT, (off) => {
-        if (!off && _saving) return;   // здесь тумблер щёлкнули позже, его выбор ещё записывается
-        _wanted = _enabled = !off;
-        _textAllowed = true;
-        if (off) { _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
-    });
 
     // Хранилище или crypto.subtle недоступны — id на одну сессию, иначе
     // очередь так и ждала бы настоящего id.
@@ -285,7 +289,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     // она нужна форме «Сообщить об ошибке», которая работает всегда.
     window.addEventListener('error', (evt) => {
         const err = evt.error || new Error(evt.message || 'unknown error');
-        error(err, /*screen*/ document.location.hash || '/', {
+        error(err, currentScreen(), {
             source: 'window.error',
         });
     });
@@ -294,7 +298,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
         const err = reason instanceof Error
             ? reason
             : new Error(typeof reason === 'string' ? reason : JSON.stringify(reason));
-        error(err, /*screen*/ document.location.hash || '/', {
+        error(err, currentScreen(), {
             source: 'unhandledrejection',
         });
     });

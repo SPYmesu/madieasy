@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const noop = () => {};
+const onStorage = [];
+globalThis.addEventListener = (type, fn) => { if (type === 'storage') onStorage.push(fn); };
 const local = new Map();
 globalThis.location = { search: '', pathname: '/', hash: '' };
 globalThis.history = { replaceState: noop };
@@ -15,12 +17,14 @@ globalThis.localStorage = {
     key: (i) => [...local.keys()][i] ?? null,
 };
 const fail = (...args) => args.at(-1)('fail');
+let cloudGet = fail;
+const onWindow = {};
 globalThis.window = {
-    addEventListener: noop,
+    addEventListener: (type, fn) => { onWindow[type] = fn; },
     matchMedia: () => ({ matches: false }),
     Telegram: { WebApp: {
         initData: 'query_id=Z9_TEST_NONEXISTENT', initDataUnsafe: { user: { id: 1 } },
-        CloudStorage: { getKeys: fail, getItems: fail, getItem: fail, setItem: fail, removeItem: fail },
+        CloudStorage: { getKeys: fail, getItems: fail, getItem: (...args) => cloudGet(...args), setItem: fail, removeItem: fail },
     } },
 };
 globalThis.self = globalThis;
@@ -29,11 +33,29 @@ globalThis.document = { addEventListener: noop, querySelector: () => null, visib
 const sent = [];
 globalThis.fetch = async (_url, { body }) => { sent.push(...JSON.parse(body)); };
 const { store } = await import('../js/cache.js');
-await store.setJson('app.analytics.optOut', false);   // разрешение осталось с прошлого запуска
 const analytics = await import('../js/analytics.js');
+
+// Первым: дальше облако отказывает и до конца файла считается недоступным.
+test('отказ из другой вкладки, пришедший, пока облако читается, действует', async () => {
+    const key = 'app.analytics.optOut.0';
+    const slow = await import('../js/analytics.js?slow');
+    let asked, answer;
+    const reading = new Promise(res => { asked = res; });
+    const answered = new Promise(res => { answer = res; });
+    cloudGet = async (k, cb) => { asked(); await answered; cb(null, k === key ? 'false' : k === 'app.analytics.optOut.n' ? '1' : ''); };
+    const ready = slow.initAnalytics();
+    await reading;
+    local.set('app.analytics.optOut.n', '1').set(key, 'true');
+    await Promise.all(onStorage.map(fn => fn({ key })));
+    answer();
+    await ready;
+    cloudGet = fail;
+    assert.equal(slow.isShareAnalyticsEnabled(), false);
+});
 
 test('облако с возможным отказом не ответило, в зеркале разрешение: набранный текст не уходит, пока выбор не сделан здесь', async (t) => {
     t.after(() => analytics.setShareAnalytics(false));
+    await store.setJson('app.analytics.optOut', false);   // разрешение осталось с прошлого запуска
     analytics.event('nav_search_abandoned', null, { navQuery: 'до запуска', count: 0 });
     await analytics.initAnalytics();
     analytics.event('nav_search_abandoned', null, { navQuery: 'тир', count: 1 });
@@ -57,4 +79,16 @@ test('выбор, сделанный, пока облако читалось, з
     await Promise.all([ready, again.setShareAnalytics(true)]);
     assert.equal(again.isShareAnalyticsEnabled(), true);
     assert.equal(again.mayLogInput(), true);
+});
+
+test('в отчёт об ошибке не попадает набранное в навигаторе', async (t) => {
+    const fourth = await import('../js/analytics.js?fourth');
+    t.after(() => fourth.setShareAnalytics(false));
+    await fourth.initAnalytics();
+    await fourth.setShareAnalytics(true);
+    sent.length = 0;
+    globalThis.location.hash = '#/nav?from=ivan@mail.ru';
+    onWindow.error({ error: new Error('__SMOKE__') });
+    await fourth.flush();
+    assert.deepEqual(sent.map(e => e.screen), ['#/nav']);
 });
