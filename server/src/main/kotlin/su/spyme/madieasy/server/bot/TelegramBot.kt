@@ -26,9 +26,15 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
-import su.spyme.madieasy.server.service.redactTelegramToken
+import su.spyme.madieasy.server.service.redactSecrets
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+
+/** Секрет вебхука из токена бота: HMAC-SHA256 в hex. */
+internal fun webhookSecretOf(token: String): String = Mac.getInstance("HmacSHA256")
+    .apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
+    .doFinal("webhook-secret".toByteArray())
+    .joinToString("") { "%02x".format(it) }
 
 /**
  * Минимальная обёртка над Telegram Bot API. Здесь только те методы,
@@ -70,16 +76,14 @@ class TelegramBot(
      * допустимые для Telegram символы), поэтому отдельной настройки не требует,
      * а после каждого старта setWebhook регистрирует тот же секрет.
      */
-    val webhookSecret: String = Mac.getInstance("HmacSHA256")
-        .apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
-        .doFinal("webhook-secret".toByteArray())
-        .joinToString("") { "%02x".format(it) }
+    val webhookSecret: String = webhookSecretOf(token)
 
     suspend fun setWebhook(url: String): Boolean {
         val body = buildJsonObject {
             put("url", JsonPrimitive(url))
             put("secret_token", JsonPrimitive(webhookSecret))
-            put("drop_pending_updates", JsonPrimitive(true))
+            // Накопившееся за рестарт не сбрасываем: в нём нажатия идущих перекличек.
+            put("drop_pending_updates", JsonPrimitive(false))
             // chosen_inline_result в дефолтный allow-list Telegram НЕ входит,
             // поэтому подписываемся явно. Без этого продуктовая панель
             // «inline-режим» никогда не увидит сигнал «пользователь
@@ -89,6 +93,10 @@ class TelegramBot(
                 add(JsonPrimitive("message"))
                 add(JsonPrimitive("inline_query"))
                 add(JsonPrimitive("chosen_inline_result"))
+                add(JsonPrimitive("callback_query"))
+                add(JsonPrimitive("my_chat_member"))
+                // Смена админов беседы; без явной подписки Telegram её не присылает.
+                add(JsonPrimitive("chat_member"))
             })
         }
         return postJson("setWebhook", body)?.let { resp ->
@@ -100,16 +108,25 @@ class TelegramBot(
         send(chatId, text, replyMarkup) == SendResult.OK
 
     /** Как [sendMessage], но отличает «пользователь заблокировал бота» (403) от прочих сбоев. */
-    suspend fun send(chatId: Long, text: String, replyMarkup: JsonElement? = null): SendResult {
-        val body = buildJsonObject {
+    suspend fun send(chatId: Long, text: String, replyMarkup: JsonElement? = null): SendResult =
+        call("sendMessage", buildJsonObject {
             put("chat_id", JsonPrimitive(chatId))
             put("text", JsonPrimitive(text))
             put("parse_mode", JsonPrimitive("HTML"))
             if (replyMarkup != null) put("reply_markup", replyMarkup)
-        }
+        }).outcome
+
+    /** Ответ на [call]: поле `result` Telegram, `null` – метод не выполнен, почему – в [outcome]. */
+    class CallResult(val outcome: SendResult, val result: JsonElement?) {
+        /** id отправленного сообщения. */
+        val messageId: Long? get() = ((result as? JsonObject)?.get("message_id") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+    }
+
+    /** Любой метод Bot API с разбором отказа. */
+    suspend fun call(method: String, body: JsonObject): CallResult {
         // Ответа с кодом не было: сообщение могло и дойти.
         var result = SendResult.UNCLEAR
-        val ok = postJson("sendMessage", body) { code ->
+        val ok = postJson(method, body) { code ->
             result = when {
                 code == 403 -> SendResult.FORBIDDEN
                 // 401 и 404 – не принят токен самого бота, получатель ни при чём.
@@ -117,7 +134,7 @@ class TelegramBot(
                 else -> SendResult.FAILED
             }
         }
-        return if (ok != null) SendResult.OK else result
+        return CallResult(if (ok != null) SendResult.OK else result, ok?.get("result"))
     }
 
     /**
@@ -126,11 +143,28 @@ class TelegramBot(
      */
     enum class SendResult { OK, FORBIDDEN, FAILED, REJECTED, UNCLEAR }
 
-    suspend fun answerInlineQuery(queryId: String, results: JsonElement, cacheTimeSec: Int = 60): Boolean {
+    /**
+     * [personal] – ответ зависит от того, кто спросил: иначе Telegram отдаст его из кэша всем, кто
+     * наберёт то же самое. [button] – кнопка над результатами: текст и параметр `/start` в личке бота.
+     */
+    suspend fun answerInlineQuery(
+        queryId: String,
+        results: JsonElement,
+        cacheTimeSec: Int = 60,
+        personal: Boolean = false,
+        button: Pair<String, String>? = null,
+    ): Boolean {
         val body = buildJsonObject {
             put("inline_query_id", JsonPrimitive(queryId))
             put("results", results)
             put("cache_time", JsonPrimitive(cacheTimeSec))
+            if (personal) put("is_personal", JsonPrimitive(true))
+            button?.let { (text, start) ->
+                put("button", buildJsonObject {
+                    put("text", JsonPrimitive(text))
+                    put("start_parameter", JsonPrimitive(start))
+                })
+            }
         }
         return postJson("answerInlineQuery", body) != null
     }
@@ -153,7 +187,7 @@ class TelegramBot(
             json.parseToJsonElement(response.bodyAsText()).jsonObject
         }.getOrElse {
             if (it is CancellationException) throw it
-            log.warn("Telegram API sendPhoto упал с исключением: ${redactTelegramToken(it.message.orEmpty())}")
+            log.warn("Telegram API sendPhoto упал с исключением: ${redactSecrets(it.message.orEmpty())}")
             return null
         }
         val result = parsed["result"] as? JsonObject
@@ -201,7 +235,7 @@ class TelegramBot(
             throw e
         } catch (e: Throwable) {
             // Сообщения исключений клиента несут URL запроса, а в нём токен бота.
-            log.warn("Telegram API $method упал с исключением: ${redactTelegramToken(e.message.orEmpty())}")
+            log.warn("Telegram API $method упал с исключением: ${redactSecrets(e.message.orEmpty())}")
             outcome = "exception"
             // Соединения не было – запрос точно не ушёл.
             if (e is java.net.ConnectException || e is java.net.NoRouteToHostException || e is java.net.UnknownHostException) onErrorCode(null)

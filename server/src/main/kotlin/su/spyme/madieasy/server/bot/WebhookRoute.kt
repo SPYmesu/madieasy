@@ -49,17 +49,22 @@ import su.spyme.madieasy.data.model.weekTypeForDate
 import su.spyme.madieasy.server.ServerConfig
 import su.spyme.madieasy.ui.strings.dayMonth
 import su.spyme.madieasy.ui.strings.stringsRu
+import su.spyme.madieasy.server.rollcall.BotCommands
+import su.spyme.madieasy.server.rollcall.telegramCallback
+import su.spyme.madieasy.server.rollcall.telegramMembership
+import su.spyme.madieasy.server.rollcall.telegramMessage
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.webapp.ZaochPages
 import su.spyme.madieasy.server.webapp.zaochStartParam
 import java.security.MessageDigest
 import java.util.Base64
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 private val log = LoggerFactory.getLogger("WebhookRoute")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
-private val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
+internal val MOSCOW_TZ = TimeZone.of("Europe/Moscow")
 
 // Слова, по которым в inline-режиме показываем не группы, а промо-карточку.
 // На карточке кнопки на каждую поверхность (Telegram-приложение, RuStore),
@@ -70,10 +75,14 @@ private const val RUSTORE_URL = "https://www.rustore.ru/catalog/app/su.spyme.mad
 // Лендинг лежит в webapp/promo и отдаётся той же статикой, что и приложение.
 private const val LANDING_URL = "https://madieasy.ru/promo/"
 
+/** На очную группу делаем до 2 карточек (сегодня + завтра); лимит Telegram – 50 результатов. */
 private const val MAX_INLINE_GROUPS = 8
 
+/** `/start setgroup` – сюда ведёт кнопка inline-ответа, когда группа человека неизвестна. */
+internal const val START_SET_GROUP = "setgroup"
+
 // Те же типы, что бот запрашивает в allowed_updates при setWebhook.
-private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result")
+private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result", "callback_query", "my_chat_member", "chat_member")
 
 // Бот пишет только по-русски.
 private val RU = stringsRu()
@@ -84,6 +93,8 @@ fun Route.botRoutes(
     service: MadiService,
     registry: MeterRegistry,
     zaoch: () -> ZaochPages = { ZaochPages(emptyMap(), Instant.DISTANT_PAST) },
+    commands: BotCommands? = null,
+    assistant: AssistantChat? = null,
 ) {
     val promoMedia = PromoMedia(
         bot = bot,
@@ -105,7 +116,7 @@ fun Route.botRoutes(
         call.application.launch {
             runCatching {
                 val update = json.parseToJsonElement(raw).jsonObject
-                handleUpdate(update, bot, service, registry, promoMedia, zaoch, call.application)
+                handleUpdate(update, bot, service, registry, promoMedia, zaoch, call.application, commands, assistant)
             }.onFailure {
                 log.warn("Хэндлер update'а упал: ${it.message}", it)
             }
@@ -121,6 +132,8 @@ private suspend fun handleUpdate(
     promoMedia: PromoMedia,
     zaoch: () -> ZaochPages,
     background: CoroutineScope,
+    commands: BotCommands?,
+    assistant: AssistantChat?,
 ) {
     val type = UPDATE_TYPES.firstOrNull { update[it] != null } ?: "unknown"
     registry.counter("bot_updates_total", "type", type).increment()
@@ -128,8 +141,15 @@ private suspend fun handleUpdate(
     val payload = update[type]?.jsonObject ?: return
     timed(registry, type) {
         when (type) {
-            "message" -> handleMessage(payload, bot)
-            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch, background)
+            "message" -> {
+                // Вопрос в беседе – раньше команд: они забирают всё, что написано в беседах.
+                val done = assistant?.inGroup(payload) == true || commands?.telegramMessage(payload) == true || handleMessage(payload, bot)
+                if (!done) assistant?.inPrivate(payload)
+            }
+            "callback_query" -> if (assistant?.callback(payload) != true) commands?.telegramCallback(payload, bot)
+            "my_chat_member" -> commands?.telegramMembership(payload, own = true)
+            "chat_member" -> commands?.telegramMembership(payload, own = false)
+            "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch, background, assistant)
             "chosen_inline_result" -> handleChosenInlineResult(payload, service)
         }
     }
@@ -152,12 +172,16 @@ private inline fun timed(
     }
 }
 
-private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
-    val chat = message["chat"]?.jsonObject ?: return
-    val chatId = (chat["id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
-    val text = (message["text"] as? JsonPrimitive)?.content ?: return
+/** false – это не `/start`. */
+private suspend fun handleMessage(message: JsonObject, bot: TelegramBot): Boolean {
+    val chat = message["chat"]?.jsonObject ?: return false
+    val chatId = (chat["id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return false
+    val text = (message["text"] as? JsonPrimitive)?.content ?: return false
 
-    if (text.startsWith("/start")) {
+    if (!text.startsWith("/start")) return false
+    if (text.substringAfter(' ', "") == START_SET_GROUP) {
+        bot.sendMessage(chatId, "Напишите свою группу после команды: <code>/setgroup 2бАС1</code>")
+    } else {
         // Пишем chat.id в лог — админу удобно сходить в docker logs и
         // вытащить свой ADMIN_CHAT_ID.
         val username = (chat["username"] as? JsonPrimitive)?.content
@@ -175,11 +199,14 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot) {
         bot.sendMessage(
             chatId,
             "Привет! Я бот <b>MadiEasy</b> — открой WebApp кнопкой ниже, чтобы увидеть своё расписание.\n\n" +
+                "Или просто спроси здесь: <i>что завтра</i>, <i>где физика</i>, <i>до скольки сегодня</i>. " +
+                "Группу запомню после команды <code>/setgroup 2бАС1</code>.\n\n" +
                 "В любом чате введи <code>@${bot.username} группа</code> — найду расписание и пришлю на сегодня или завтра. " +
                 "Нужен другой день — допиши дату: <code>@${bot.username} группа 24.10</code>.",
             replyMarkup,
         )
     }
+    return true
 }
 
 private suspend fun handleInlineQuery(
@@ -190,6 +217,7 @@ private suspend fun handleInlineQuery(
     promoMedia: PromoMedia,
     zaoch: () -> ZaochPages,
     background: CoroutineScope,
+    assistant: AssistantChat?,
 ) {
     val queryId = (query["id"] as? JsonPrimitive)?.content ?: return
     val q = (query["query"] as? JsonPrimitive)?.content.orEmpty().trim()
@@ -223,17 +251,23 @@ private suspend fun handleInlineQuery(
     // «1бИТСн3 24.10» — расписание на дату, просто «1бИТСн3» — на сегодня и завтра.
     val (name, date) = parseInlineQuery(q, today)
 
-    // На очную группу делаем до 2 карточек (сегодня + завтра); лимит Telegram — 50 результатов.
-    val matches: List<Group> = if (name.isBlank()) emptyList() else {
-        runCatching { service.getGroups() }.getOrDefault(emptyList())
-            .filter { it.name.contains(name, ignoreCase = true) }
-            .take(MAX_INLINE_GROUPS)
-    }
-    // Заочных групп у МАДИ в списке нет — они из статики скрапера, как на страницах /groups.
-    val extramural = if (name.isBlank()) emptyList() else {
-        runCatching { zaoch().groups }.getOrDefault(emptyMap())
-            .filterKeys { it.contains(name, ignoreCase = true) }
-            .toSortedMap().entries.take(MAX_INLINE_GROUPS - matches.size)
+    // «зав» – расписание своей группы. Ответ личный, групповые карточки идут после него. Долго ждать его
+    // нельзя, запрос протухнет: не успел – догрузится в фоне и прогреет кэш к следующему нажатию.
+    val started = TimeSource.Monotonic.markNow()
+    val userId = (query["from"] as? JsonObject)?.get("id")?.let { (it as? JsonPrimitive)?.content?.toLongOrNull() }
+    val groups = runCatching { service.getGroups() }.getOrDefault(emptyList())
+    val (matches, extramural) = findGroups(name, groups, zaoch, MAX_INLINE_GROUPS)
+    // Группу с номером уже нашли – это точно не вопрос.
+    val pending = assistant?.takeIf { (matches.isEmpty() && extramural.isEmpty()) || name.none(Char::isDigit) }
+        ?.let { background.async { runCatching { it.inline(q, userId) }.getOrNull() } }
+    val days = if (date != null) listOf(date to "d$date") else listOf(today to "today", today.plus(1, DateTimeUnit.DAY) to "tomorrow")
+    val loaded = loadGroupDays(matches, days.map { it.first }, service, background)
+    // Карточки грузились одновременно с ответом, поэтому срок у них общий.
+    val answer = withTimeoutOrNull(maxOf(SESSION_INFO_BUDGET - started.elapsedNow(), 1.milliseconds)) { pending?.await() }
+    if (answer != null && matches.isEmpty() && extramural.isEmpty()) {
+        registry.counter("bot_inline_query_results_total", "outcome", "assistant").increment()
+        bot.answerInlineQuery(queryId, buildJsonArray { answer.article?.let { add(it) } }, cacheTimeSec = 10, personal = true, button = answer.button)
+        return
     }
 
     if (matches.isEmpty() && extramural.isEmpty()) {
@@ -250,14 +284,12 @@ private suspend fun handleInlineQuery(
     // Реальный сигнал «пользователь выбрал группу» приходит отдельно —
     // в chosen_inline_result, см. ниже.
 
-    val days = if (date != null) listOf(date to "d$date") else listOf(today to "today", today.plus(1, DateTimeUnit.DAY) to "tomorrow")
     val weekType = service.weekTypeOrFallback()
     // Для даты через месяц чередование недель от сегодняшней ошибается на переносах — берём календарь МАДИ.
     val weekCalendar = if (matches.isEmpty()) emptyList() else runCatching { service.getWeekCalendar() }.getOrDefault(emptyList())
 
-    val loaded = loadGroupDays(matches, days.map { it.first }, service, background)
-
     val results = buildJsonArray {
+        answer?.article?.let { add(it) }
         matches.zip(loaded).forEach { (group, d) ->
             for (c in fullTimeCards(days, date != null, today, d.calendar, d.exams)) addScheduleArticle(
                 group, c.date, weekTypeForDate(today, c.date, weekType, weekCalendar), d.schedule, c.kind, bot, c.status, d.exams,
@@ -265,7 +297,23 @@ private suspend fun handleInlineQuery(
         }
         extramural.forEach { (groupName, lessons) -> addZaochArticle(groupName, lessons, today, date, bot) }
     }
-    bot.answerInlineQuery(queryId, results, cacheTimeSec = 30)
+    bot.answerInlineQuery(queryId, results, cacheTimeSec = if (answer != null) 10 else 30, personal = answer != null, button = answer?.button)
+}
+
+/** Очные ([groups]) и заочные группы, в имени которых есть [name]; вместе не больше [limit]. */
+internal fun findGroups(
+    name: String,
+    groups: List<Group>,
+    zaoch: () -> ZaochPages,
+    limit: Int,
+): Pair<List<Group>, List<Map.Entry<String, List<ZaochLesson>>>> {
+    if (name.isBlank()) return emptyList<Group>() to emptyList()
+    val matches = groups.filter { it.name.contains(name, ignoreCase = true) }.take(limit)
+    // Заочных групп у МАДИ в списке нет — они из статики скрапера, как на страницах /groups.
+    val extramural = runCatching { zaoch().groups }.getOrDefault(emptyMap())
+        .filterKeys { it.contains(name, ignoreCase = true) }
+        .toSortedMap().entries.take(limit - matches.size)
+    return matches to extramural
 }
 
 internal data class DayCard(val date: LocalDate, val kind: String, val status: DayStatus)
@@ -294,7 +342,7 @@ internal fun fullTimeCards(
 }
 
 /** Пары, график учебного процесса и — если нужны — экзамены очной группы. */
-private class GroupDays(val schedule: WeekSchedule?, val calendar: AcademicCalendar?, val exams: ExamScheduleState?)
+internal class GroupDays(val schedule: WeekSchedule?, val calendar: AcademicCalendar?, val exams: ExamScheduleState?)
 
 /** Сколько inline-запрос ждёт график и экзамены, прежде чем ответить без них. */
 private val SESSION_INFO_BUDGET = 3.seconds
@@ -306,7 +354,7 @@ private val SESSION_INFO_BUDGET = 3.seconds
  * обычную неделю, а загрузка доработает в [background] и прогреет кэш к
  * следующему запросу. Экзамены нужны, только если среди [days] есть сессия.
  */
-private suspend fun loadGroupDays(
+internal suspend fun loadGroupDays(
     groups: List<Group>,
     days: List<LocalDate>,
     service: MadiService,
@@ -598,23 +646,22 @@ private fun JsonArrayBuilder.addPromoArticle(bot: TelegramBot) {
 internal fun datedStartParam(date: LocalDate?, param: String): String =
     if (date == null) param else "d%04d%02d%02d-%s".format(date.year, date.monthNumber, date.dayOfMonth, param)
 
-private fun openAppKeyboard(bot: TelegramBot, startParam: String): JsonObject {
-    // Deep-link, который открывает основной mini app бота с
-    // start_param=group-NNNN (или zgroup-… у заочной). Чтобы это работало, у бота должен быть
-    // настроен «main mini app» через BotFather (/setmainminiapp). Если
-    // клиент пользователя такой deep-link не понимает, откроется
-    // обычным URL.
-    val deepLink = "https://t.me/${bot.username}?startapp=$startParam"
-    return buildJsonObject {
-        put("inline_keyboard", buildJsonArray {
-            add(buildJsonArray {
-                add(buildJsonObject {
-                    put("text", JsonPrimitive("Открыть в приложении"))
-                    put("url", JsonPrimitive(deepLink))
-                })
+/**
+ * Deep-link, который открывает основной mini app бота с start_param=group-NNNN (или zgroup-… у
+ * заочной). Чтобы это работало, у бота должен быть настроен «main mini app» через BotFather
+ * (/setmainminiapp). Если клиент пользователя такой deep-link не понимает, откроется обычным URL.
+ */
+internal fun openAppLink(bot: TelegramBot, startParam: String) = "https://t.me/${bot.username}?startapp=$startParam"
+
+internal fun openAppKeyboard(bot: TelegramBot, startParam: String): JsonObject = buildJsonObject {
+    put("inline_keyboard", buildJsonArray {
+        add(buildJsonArray {
+            add(buildJsonObject {
+                put("text", JsonPrimitive("Открыть в приложении"))
+                put("url", JsonPrimitive(openAppLink(bot, startParam)))
             })
         })
-    }
+    })
 }
 
 // ---- Рендер расписания в HTML для сообщений Telegram ----
@@ -747,7 +794,7 @@ private fun freqLabel(f: Frequency): String = when (f) {
     else -> ""
 }
 
-private fun escape(s: String): String = s
+internal fun escape(s: String): String = s
     .replace("&", "&amp;")
     .replace("<", "&lt;")
     .replace(">", "&gt;")

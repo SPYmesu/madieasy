@@ -13,6 +13,10 @@ import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.minutes
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
+import su.spyme.madieasy.server.bot.MAX_WEBHOOK_PATH
+import su.spyme.madieasy.server.bot.MaxBot
+import su.spyme.madieasy.server.assistant.Embedder
+import su.spyme.madieasy.server.assistant.OnnxEmbedder
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.kb.KnowledgeService
@@ -34,11 +38,21 @@ import su.spyme.madieasy.server.plugins.configureRouting
 import su.spyme.madieasy.server.plugins.configureSerialization
 import su.spyme.madieasy.server.plugins.configureStatusPages
 import su.spyme.madieasy.server.plugins.perIp
+import su.spyme.madieasy.server.rollcall.RollcallStore
 import su.spyme.madieasy.server.service.HttpClientFactory
 import su.spyme.madieasy.server.service.MadiService
 import su.spyme.madieasy.server.service.RoomIndex
 
 private val log = LoggerFactory.getLogger("Main")
+
+/** После перезагрузки хоста Postgres поднимается позже сервера: без повтора функция осталась бы выключенной до рестарта. */
+private fun migrated(what: String, migrate: () -> Unit): Boolean {
+    repeat(10) { attempt ->
+        if (attempt > 0) Thread.sleep(2_000)
+        runCatching(migrate).onSuccess { return true }.onFailure { log.warn("Postgres $what недоступен: ${it.message}") }
+    }
+    return false
+}
 
 fun main() {
     val config = ServerConfig.fromEnv()
@@ -77,19 +91,25 @@ fun main() {
     log.info("Материалы МАДИ: ${if (materials.available) "свой каталог" else config.materialsUpstream?.let { "у $it" } ?: "выключены"}")
 
     val knowledge = KnowledgeService(config.materialsDir)
+    // Одна модель на поиск по базе и на вопросы боту; без файла оба обходятся без неё.
+    val embedder = OnnxEmbedder.load(config.materialsDir?.let { File(it, "model") })
+    log.info("Модель помощника: ${if (embedder != null) "загружена" else "нет, поиск по словам"}")
+    if (embedder != null) CoroutineScope(Dispatchers.Default + SupervisorJob()).launch { knowledge.index(embedder) }
 
     val ratings = RatingsService(httpClient, config.lokiUrl, config.ratingsUpstream, File(config.newsDir, "donors.txt"))
     log.info("Рейтинги: ${config.lokiUrl?.let { "Loki $it" } ?: config.ratingsUpstream?.let { "у $it" } ?: "выключены"}")
 
     // Настройки уведомлений живут рядом с ботом; копии пересылают их туда.
     val notifications = if (config.databaseUrl != null && config.botToken != null) {
-        NotificationStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { store ->
-            runCatching { store.migrate() }
-                .onFailure { log.warn("Postgres уведомлений недоступен: ${it.message}") }
-                .isSuccess
-        }
+        NotificationStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { migrated("уведомлений") { it.migrate() } }
     } else null
     log.info("Уведомления: ${if (notifications != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")
+
+    // Переклички – в той же базе, что уведомления.
+    val rollcalls = if (config.databaseUrl != null && (config.botToken != null || config.maxBotToken != null)) {
+        RollcallStore(config.databaseUrl, config.databaseUser, config.databasePassword).takeIf { migrated("перекличек") { it.migrate() } }
+    } else null
+    log.info("Переклички: ${if (rollcalls != null) "Postgres" else config.notificationsUpstream?.let { "пересылка на $it" } ?: "выключены"}")
 
     val bot = config.botToken?.let { token ->
         val telegramBot = TelegramBot(
@@ -120,8 +140,13 @@ fun main() {
         telegramBot
     }
 
+    // Вебхук MAX – на адресе webapp, а не на WEBHOOK_BASE_URL.
+    val maxBot = config.maxBotToken?.let { MaxBot(httpClient, it, config.maxApiUrl, registry) }
+    log.info("Бот MAX: ${if (maxBot == null) "выключен (MAX_BOT_TOKEN не задан)" else "включён"}")
+    maxBot?.start(config.webappUrl.trimEnd('/') + MAX_WEBHOOK_PATH, CoroutineScope(Dispatchers.IO + SupervisorJob()))
+
     embeddedServer(Netty, port = config.port, host = config.host) {
-        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient, materials, knowledge)
+        module(config, service, navigation, news, ratings, bot, registry, notifications, httpClient, materials, knowledge, rollcalls, maxBot, embedder)
     }.start(wait = true)
 }
 
@@ -137,6 +162,9 @@ fun Application.module(
     httpClient: HttpClient,
     materials: MaterialsService,
     knowledge: KnowledgeService = KnowledgeService(null),
+    rollcalls: RollcallStore? = null,
+    maxBot: MaxBot? = null,
+    embedder: Embedder? = null,
 ) {
     configureCommon()
     configureMetrics(registry)
@@ -150,10 +178,9 @@ fun Application.module(
     configureSerialization()
     configureCors()
     configureStatusPages()
-    // Занятость аудиторий собирает каждый экземпляр: индекс живёт в памяти,
-    // а студентов из России вход в Тольятти приводит и на экземпляр с ботом.
+    // Занятость аудиторий каждый сервер собирает сам: индекс живёт в памяти.
     val rooms = RoomIndex(service, config.stateDir?.let { File(it, "rooms.json.gz") })
     rooms.start(this)
-    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient, materials, knowledge)
+    configureRouting(config, service, navigation, news, ratings, bot, registry, rooms, notifications, httpClient, materials, knowledge, rollcalls, maxBot, embedder)
     if (notifications != null && bot != null) NotificationService(notifications, service, bot, registry).start(this)
 }

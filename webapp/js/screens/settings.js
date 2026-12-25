@@ -12,6 +12,7 @@ import { openLink, requestBotWriteAccess } from '../platform.js';
 import { notificationsAvailable, loadNotificationSettings, saveNotificationSettings } from '../notifications.js';
 import { openBugReportDialog } from '../bug-report.js';
 import { isTabRoot, centerInfo, openCenterActionSheet } from '../tab-bar.js';
+import { rollcallChats, loadRollcallChats } from '../rollcall.js';
 import { subjectDisplayName } from '../subject.js';
 import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
 import { dateFromIso, formatDateDot, exportEnd, periodText, dayMonth, madiNow } from '../dateutil.js';
@@ -84,7 +85,18 @@ export async function renderSettings() {
         : t('curriculumNotConfigured');
     const center = centerInfo();
 
-    return scaffold({
+    // Только старостам: список бесед мог прийти и после открытия меню, а права – смениться.
+    loadRollcallChats().catch(() => {});
+    const rollcallBox = el('div');
+    const unsubRollcall = rollcallChats.subscribe(chats => rollcallBox.replaceChildren(...(chats.length ? [
+        menuTitle(t('rollcallSection')),
+        menuGroup(menuRow({
+            icon: icons.msGroups(), tint: true, title: t('rollcallMenu'), subtitle: t('rollcallMenuHint'),
+            onClick: () => navigate(chats.length === 1 ? `#/rollcall/${chats[0].id}` : '#/rollcall'),
+        })),
+    ] : [])));
+
+    const screen = scaffold({
         topBar: topBar({ title: t('settingsTitle'), onBack: isTabRoot() ? null : back }),
         children: [
             el('button.menu-group-card', { type: 'button', onClick: () => navigate('#/groups') },
@@ -107,6 +119,8 @@ export async function renderSettings() {
                 menuRow({ icon: icons.msDescription(), tint: true, title: t('materialsMenu'), onClick: () => navigate('#/materials') }),
                 menuRow({ icon: icons.msQuiz(), tint: true, title: t('kbMenu'), onClick: () => navigate('#/kb') }),
             ),
+
+            rollcallBox,
 
             menuTitle(t('menuApp')),
             menuGroup(
@@ -143,6 +157,8 @@ export async function renderSettings() {
             el('div.settings-version', null, `MadiEasy ${appVersionName()}`),
         ],
     });
+    screen.dispose = unsubRollcall;
+    return screen;
 }
 
 /** Строка с тумблером: подпись слева, переключатель справа. */

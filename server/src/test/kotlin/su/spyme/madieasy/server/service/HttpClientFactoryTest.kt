@@ -61,7 +61,7 @@ class HttpClientFactoryTest {
     @Test
     fun `токен бота вырезается из строки лога`() {
         val secret = "AAFakeTokenValue_with-dashes"
-        val redacted = redactTelegramToken(
+        val redacted = redactSecrets(
             "REQUEST: https://api.telegram.org/bot123456789:$secret/sendMessage",
         )
         assertFalse(redacted.contains(secret), "токен остался в строке: $redacted")
@@ -69,9 +69,18 @@ class HttpClientFactoryTest {
     }
 
     @Test
+    fun `номера людей в адресах MAX в лог не попадают`() {
+        assertEquals(
+            "REQUEST: https://max.invalid/chats/-5/members?user_ids=<id>&count=2",
+            redactSecrets("REQUEST: https://max.invalid/chats/-5/members?user_ids=11%2C12%2C13&count=2"),
+        )
+        assertEquals("timeout [url=https://max.invalid/messages?user_id=<id>, 30 s]", redactSecrets("timeout [url=https://max.invalid/messages?user_id=42, 30 s]"))
+    }
+
+    @Test
     fun `строки без токена не трогаются`() {
         val line = "REQUEST: https://raspisanie.madi.ru/rasp/rasp_view_pdf.php?group=1bot23"
-        assertEquals(line, redactTelegramToken(line))
+        assertEquals(line, redactSecrets(line))
     }
 
     @Test

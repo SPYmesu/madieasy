@@ -1,0 +1,291 @@
+package su.spyme.madieasy.server.rollcall
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+import org.slf4j.LoggerFactory
+import su.spyme.madieasy.server.bot.GroupSchedules
+import su.spyme.madieasy.server.bot.escape
+
+internal data class Command(val name: String, val args: String)
+
+/** «.п текст», «/setgroup@madieasy_bot 2бАС1»; `null` – не команда или команда другому боту. */
+internal fun parseCommand(text: String, username: String): Command? {
+    if (text.length < 2 || text[0] != '/' && text[0] != '.') return null
+    val head = text.takeWhile { !it.isWhitespace() }
+    val name = head.drop(1).substringBefore('@').lowercase()
+    if (name.isEmpty() || !name[0].isLetter()) return null
+    if ('@' in head && !head.substringAfter('@').equals(username, ignoreCase = true)) return null
+    return Command(name, text.drop(head.length).trim())
+}
+
+/** Дата «дд.мм.гггг» в разумных пределах. */
+internal fun parseBirthdate(raw: String, today: LocalDate): LocalDate? {
+    val (d, m, y) = Regex("""(\d{1,2})\.(\d{1,2})\.(\d{4})""").matchEntire(raw.trim())?.destructured ?: return null
+    return runCatching { LocalDate(y.toInt(), m.toInt(), d.toInt()) }.getOrNull()?.takeIf { it.year >= 1920 && it < today }
+}
+
+/** «Фамилия Имя»: хотя бы два слова, в сообщение и список должно влезать. */
+internal fun validName(raw: String): String? =
+    raw.trim().replace(Regex("\\s+"), " ").takeIf { it.length <= 100 && it.split(' ').size >= 2 }
+
+/** `rollcall--100123` – экран переклички этой беседы в webapp (`main.js`). */
+internal fun rollcallStartParam(chatId: Long? = null) = if (chatId == null) "rollcall" else "rollcall-$chatId"
+
+private val log = LoggerFactory.getLogger(BotCommands::class.java)
+
+/**
+ * Команды бота в беседах и личке и нажатия кнопок ([press]). События своей соцсети переводят сюда
+ * [telegramMessage] и [maxMessage].
+ */
+class BotCommands(internal val service: RollcallService, private val bot: ChatBot, private val days: GroupSchedules) {
+
+    fun help() = HELP.trimIndent() + "\n\n" + bot.commandsHint
+
+    /** false – сообщение не наше, его обработает `/start` и остальной бот. */
+    suspend fun message(m: Incoming): Boolean {
+        // База недоступна – /start и остальное должны отвечать и без этой отметки.
+        if (m.private && m.userId != null) runCatching { service.io { rememberUser(m.userId) } }
+            .onFailure { if (it is CancellationException) throw it else log.warn("Не запомнил написавшего в личку: ${it.message}") }
+        val command = m.text?.let { parseCommand(it, bot.username) } ?: return !m.private
+        // После простоя соцсеть досылает накопившееся: перекличка на вчерашнюю пару никому не нужна.
+        if (m.sentAt != null && (service.now() - m.sentAt).inWholeSeconds > STALE_SECONDS) return true
+        return if (m.private) privateCommand(m.chatId, m.userId ?: return false, command)
+        else {
+            groupCommand(m, command)
+            true
+        }
+    }
+
+    private suspend fun privateCommand(chatId: Long, userId: Long, command: Command): Boolean {
+        when (command.name) {
+            "settings", "настройки" -> reporting(chatId, 0) {
+                val chats = service.chatsOf(userId)
+                if (chats.isEmpty()) service.say(chatId, 0, NO_CHATS)
+                else service.say(
+                    chatId, 0, "Настройки перекличек, список студентов и история – в приложении.",
+                    ChatButton.Open("Открыть настройки", rollcallStartParam(chats.singleOrNull()?.id)),
+                )
+            }
+            "setgroup", "группа" -> chooseGroup(chatId, 0, command.args, "/setgroup") { g -> service.io { setUserGroup(userId, g) } }
+            "tomorrow", "завтра" -> sendTomorrow(chatId, 0, service.io { userGroup(userId) })
+            "help", "помощь" -> service.say(chatId, 0, help())
+            else -> return false
+        }
+        return true
+    }
+
+    private suspend fun groupCommand(message: Incoming, command: Command) {
+        val chatId = message.chatId
+        val thread = message.threadId
+        // Доступно всем в беседе.
+        when (command.name) {
+            "tomorrow", "завтра" -> return sendTomorrow(chatId, thread, service.io { chat(chatId) }?.settings?.group)
+            "help", "помощь", "start" -> { service.say(chatId, thread, help()); return }
+        }
+        if (command.name !in ADMIN_COMMANDS) return
+        // Кто пишет, соцсеть не говорит, итог прислать некому.
+        if (message.anonymous) {
+            service.say(chatId, thread, "Вы пишете анонимно, от имени беседы. Отключите анонимность в правах админа и повторите команду.")
+            return
+        }
+        val userId = message.userId ?: return
+        val saved = service.io { chat(chatId) }
+        // Соцсеть не ответила – верим сохранённому списку: из-за её сбоя староста не должен остаться без
+        // переклички. Но только чтобы начать её и завершить свою, остальное подождёт.
+        val confirmed = service.isAdmin(chatId, userId)
+        if (!(confirmed ?: (saved != null && userId in saved.admins))) return
+        if (confirmed == null && command.name !in START && command.name !in FINISH) {
+            service.say(chatId, thread, "❌ ${bot.title} сейчас не отвечает, попробуйте позже")
+            return
+        }
+        val stale = saved == null || saved.title.isEmpty() || userId !in saved.admins || message.title != null && message.title != saved.title
+        val chat = (if (stale) service.refreshChat(chatId, message.title) else saved) ?: saved ?: return
+        rememberThread(chatId, thread, message.threadName)
+        val messageId = message.messageId
+
+        when (command.name) {
+            in START -> {
+                reporting(chatId, thread) {
+                    val r = service.start(chat, thread, userId, command.args.take(MAX_TEXT), null, confirmed = confirmed != null)
+                    // Тема первой переклички – для запусков из приложения, пока там не выбрали другую.
+                    service.io { updateSettings(chatId) { it.copy(threadId = it.threadId ?: thread) } }
+                    service.linkToCurrentLesson(chat, r)
+                    service.delete(chatId, messageId)
+                }
+            }
+            in FINISH -> {
+                // Опоздавшая команда относится к прежней перекличке, а не к начатой после неё. Время в секундах.
+                val active = service.io { activeRollcall(chatId, thread) }
+                    ?.takeIf { message.sentAt == null || message.sentAt.epochSeconds >= it.startedAt.epochSeconds }
+                if (active == null) service.say(chatId, thread, "Здесь нет активной переклички.")
+                else if (confirmed == null && active.resultChatId != userId) service.say(chatId, thread, "❌ ${bot.title} сейчас не отвечает, попробуйте позже")
+                else {
+                    service.delete(chatId, messageId)
+                    service.finish(active)
+                }
+            }
+            "all", "позвать", "все" -> {
+                val students = service.io { students(chatId) }
+                if (students.isEmpty()) service.say(chatId, thread, NO_STUDENTS)
+                else service.tags(chatId, students.map { it.userId to it.name }).forEach { service.say(chatId, thread, it) }
+            }
+            "ignore", "игнор" -> service.io { activeRollcall(chatId, thread) }?.let {
+                service.delete(chatId, messageId)
+                service.remindSilent(it)
+            }
+            "student", "студент", "с" -> addStudent(chatId, thread, message.replyTo, command.args)
+            "settings", "настройки" -> service.say(
+                chatId, thread, "Настройки, студенты и история перекличек – в приложении. Если раздел не открылся, сначала напишите мне в личку.",
+                ChatButton.Open("Открыть настройки", rollcallStartParam(chatId)),
+            )
+            "setgroup", "группа" -> chooseGroup(chatId, thread, command.args, "/setgroup") { g ->
+                service.io { updateSettings(chatId) { it.copy(group = g) } }
+            }
+            "morning", "утро" -> morning(chat, thread, command.args.lowercase())
+        }
+    }
+
+    /** Темы Telegram не перечисляет, поэтому для выбора в приложении запоминаем те, где пишут команды. */
+    private suspend fun rememberThread(chatId: Long, thread: Long, name: String?) {
+        if (thread == 0L) return
+        service.io {
+            updateSettings(chatId) { s ->
+                s.copy(topics = s.topics + (thread to (name ?: s.topics[thread] ?: "Тема $thread")))
+            }
+        }
+    }
+
+    private suspend fun addStudent(chatId: Long, thread: Long, target: Author?, args: String) {
+        // Дата не обязательна: «.студент Иванов Иван». Начинается с цифры – значит, её хотели указать.
+        val dated = args.firstOrNull()?.isDigit() == true
+        val birthdate = if (dated) parseBirthdate(args.substringBefore(' '), service.today()) else null
+        val name = validName(if (dated) args.substringAfter(' ', "") else args)
+        val reply = when {
+            target == null -> "Отправьте эту команду ответом на сообщение студента."
+            target.isBot -> "Нужно ответить на сообщение студента, а не бота."
+            name == null || dated && birthdate == null ->
+                "Нужны фамилия и имя, дата рождения – по желанию: <code>.студент 01.12.2007 Иванов Иван</code>"
+            else -> {
+                val id = target.id
+                val added = service.io { saveStudent(chatId, Student(id, name, birthdate)) }
+                (if (added) "Студент добавлен: " else "Студент обновлён: ") + escape(name)
+            }
+        }
+        service.say(chatId, thread, reply)
+    }
+
+    private suspend fun morning(chat: Chat, thread: Long, arg: String) {
+        val on = when (arg) {
+            "on", "вкл", "да" -> true
+            "off", "выкл", "нет" -> false
+            else -> null
+        }
+        val reply = when {
+            on == null -> "Включить расписание по утрам – <code>/morning on</code>, выключить – <code>/morning off</code>."
+            on && chat.settings.group == null -> "Сначала укажите группу: <code>/setgroup 2бАС1</code>"
+            else -> {
+                service.io { updateSettings(chat.id) { it.copy(morning = on, morningThreadId = if (on) thread else it.morningThreadId) } }
+                if (on) "Буду присылать сюда расписание на день в 7:30. В дни без пар промолчу." else "Больше не присылаю расписание по утрам."
+            }
+        }
+        service.say(chat.id, thread, reply)
+    }
+
+    private suspend fun chooseGroup(chatId: Long, thread: Long, query: String, command: String, save: suspend (GroupRef) -> Unit) {
+        if (query.isBlank()) {
+            service.say(chatId, thread, "Напишите группу после команды: <code>$command 2бАС1</code>")
+            return
+        }
+        val found = runCatching { days.find(query.take(50)) }.getOrNull()
+        val reply = when {
+            found == null -> "Список групп сейчас не загружается, попробуйте позже."
+            found.isEmpty() -> "Группа не найдена, проверьте название."
+            found.size > 1 -> "Подходит несколько групп, уточните: " + found.take(MAX_SUGGESTED).joinToString(", ") { escape(it.name) } +
+                if (found.size > MAX_SUGGESTED) " и другие" else ""
+            else -> {
+                save(found[0])
+                "Готово, группа – <b>${escape(found[0].name)}</b>. Расписание на завтра: /tomorrow"
+            }
+        }
+        service.say(chatId, thread, reply)
+    }
+
+    private suspend fun sendTomorrow(chatId: Long, thread: Long, group: GroupRef?) {
+        if (group == null) {
+            service.say(chatId, thread, "Сначала укажите группу: <code>/setgroup 2бАС1</code>")
+            return
+        }
+        val today = service.today()
+        val day = runCatching { days.day(group, today.plus(1, DateTimeUnit.DAY), today) }.getOrNull()
+        if (day == null) service.say(chatId, thread, "Расписание сейчас не загружается, попробуйте позже.")
+        else service.sendDay(chatId, thread, day.html, day.startParam)
+    }
+
+    /** Отказ показываем там, где писали команду. */
+    private suspend fun reporting(chatId: Long, thread: Long, block: suspend () -> Unit) = try {
+        block()
+    } catch (e: RollcallError) {
+        service.say(chatId, thread, "❌ ${e.message}")
+        Unit
+    }
+
+    /** Нажатие кнопки под сообщением; возвращает, что показать нажавшему, `null` – кнопка не наша. */
+    suspend fun press(data: String, chatId: Long?, userId: Long?): String? {
+        val (kind, id, name) = data.split(':').takeIf { it.size == 3 } ?: return null
+        val rollcallId = id.toLongOrNull()
+        val answer = Answer.entries.firstOrNull { it.name == name }
+        if (kind != "rc" || rollcallId == null || answer == null || userId == null || chatId == null) return null
+        // Молча погасшая кнопка выглядит как принятый ответ, а повторно соцсеть нажатие не пришлёт.
+        return runCatching { service.answer(rollcallId, chatId, userId, answer) }.getOrElse {
+            if (it is CancellationException) throw it
+            log.warn("Ответ на перекличку $rollcallId не сохранён: ${it.message}")
+            "Не получилось сохранить ответ, нажмите ещё раз"
+        }
+    }
+
+    /** Подсказки команд в клиенте соцсети. */
+    suspend fun publish() = bot.publish(
+        private = listOf(
+            "tomorrow" to "Расписание на завтра", "setgroup" to "Выбрать группу",
+            "settings" to "Настройки перекличек", "help" to "Помощь",
+        ),
+        group = listOf("tomorrow" to "Расписание на завтра", "help" to "Помощь"),
+        admins = listOf(
+            "rollcall" to "Начать перекличку", "rollcallstop" to "Завершить перекличку", "ignore" to "Позвать не ответивших",
+            "all" to "Позвать всех", "student" to "Добавить студента (ответом)", "setgroup" to "Группа беседы",
+            "morning" to "Расписание по утрам: on или off", "tomorrow" to "Расписание на завтра",
+            "settings" to "Настройки и история", "help" to "Помощь",
+        ),
+    )
+
+    private companion object {
+        const val STALE_SECONDS = 600L
+        const val MAX_TEXT = 1000
+        const val MAX_SUGGESTED = 8
+        val START = setOf("rollcall", "перекличка", "п")
+        val FINISH = setOf("rollcallstop", "перекличкавсё", "перекличкавсе", "пв")
+        val ADMIN_COMMANDS = START + FINISH + setOf(
+            "all", "позвать", "все",
+            "ignore", "игнор", "student", "студент", "с", "settings", "настройки", "setgroup", "группа", "morning", "утро",
+        )
+        const val NO_STUDENTS = "❌ В этой беседе нет студентов, добавьте их командой <code>.студент</code>"
+        const val NO_CHATS = "Пока нечего настраивать. Добавьте меня в беседу группы, сделайте админом и напишите там <code>/setgroup 2бАС1</code>. " +
+            "Настройки доступны админам беседы."
+        const val HELP = """
+            <b>Для всех</b>
+            /tomorrow – расписание на завтра
+            /setgroup <code>2бАС1</code> – выбрать группу (в беседе – админам)
+
+            <b>Перекличка, для админов беседы</b>
+            .перекличка (.п) <code>текст</code> – начать, текст не обязателен
+            .перекличкавсё (.пв) – завершить
+            .игнор – позвать тех, кто не ответил
+            .позвать (.все) – позвать всех
+            .студент (.с) <code>01.12.2007 Иванов Иван</code> – добавить студента, ответом на его сообщение; дата не обязательна
+            /morning <code>on</code> – расписание в беседу каждое утро
+            /settings – настройки, студенты и история
+        """
+    }
+}

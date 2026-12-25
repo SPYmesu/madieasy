@@ -1702,3 +1702,38 @@ html.native-embed .nav-screen {
 .room-sheet-person span span { font-size: 12px; color: var(--md-on-surface-variant); }
 .room-sheet-person.is-link b { color: var(--md-primary); }
 .room-sheet-person svg { flex: none; width: 20px; height: 20px; color: var(--md-on-surface-variant); }
+
+/* Переклички старосты: итог или кнопка под парой, списки, поле в шторке. */
+/* Без значка слева: текст вровень с тумблерами той же карточки. */
+.rollcall-row { padding-inline: 16px 12px; }
+.rollcall-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    align-self: flex-start;
+    margin-top: 8px;
+    padding: 0 14px;
+    border-radius: 18px;
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    font-size: 13px;
+    font-weight: 600;
+}
+.rollcall-counts { display: inline-flex; gap: 12px; flex: none; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rollcall-person { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; font-size: 15px; }
+.rollcall-person span { color: var(--md-on-surface-variant); font-size: 13px; }
+.rollcall-head { display: flex; flex-direction: column; gap: 4px; padding: 8px 20px 12px; }
+.rollcall-head b { font-size: 18px; }
+.rollcall-head > span { color: var(--md-on-surface-variant); }
+.rollcall-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 8px; }
+.rollcall-error { padding: 0 20px; color: var(--md-error); font-size: 14px; }
+.rollcall-error:not(:empty) { padding-block: 8px; }
+.rollcall-input {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--md-outline);
+    border-radius: 12px;
+    background: transparent;
+    color: var(--md-on-surface);
+    font-size: 16px;
+}

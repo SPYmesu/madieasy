@@ -27,8 +27,8 @@ private val CACHE_TTL = 10.minutes
 private const val APP_STARTED = """{service="madieasy-bot", logger="AppEvents"} | json | name="app_started" | anonymousId !~ "(smoke.*|bot|e2e.*)""""
 
 // Источник — по префиксу anonymousId: в поле app у webapp одно значение на
-// Telegram, VK и браузер.
-private const val SOURCE = """label_format src=`{{ if hasPrefix "tg-" .anonymousId }}telegram{{ else if hasPrefix "vk-" .anonymousId }}vk{{ else if hasPrefix "web-" .anonymousId }}web{{ else }}app{{ end }}`"""
+// Telegram, VK, MAX и браузер.
+private const val SOURCE = """label_format src=`{{ if hasPrefix "tg-" .anonymousId }}telegram{{ else if hasPrefix "vk-" .anonymousId }}vk{{ else if hasPrefix "max-" .anonymousId }}max{{ else if hasPrefix "web-" .anonymousId }}web{{ else }}app{{ end }}`"""
 
 // Устройство — по полю platform: у мобилки это версия ОС, у webapp начало
 // user-agent. Safari на iPad представляется Mac'ом и попадает в ПК.

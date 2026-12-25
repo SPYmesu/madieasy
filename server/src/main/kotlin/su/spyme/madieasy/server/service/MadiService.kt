@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.Instant
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.serialization.Serializable
@@ -117,9 +118,12 @@ class MadiService(
     // сбое живёт дальше. [group] – из справочника (getGroups, currentGroup), а не из запроса.
     private fun groupKey(kind: String, group: Group) = "$kind:${group.id}:${group.name}"
 
-    suspend fun getSchedule(group: Group): WeekSchedule {
+    suspend fun getSchedule(group: Group): WeekSchedule = getCachedSchedule(group).value
+
+    /** [getSchedule] вместе с тем, когда МАДИ его отдал. */
+    suspend fun getCachedSchedule(group: Group): CacheService.Cached<WeekSchedule> {
         // Настоящее расписание у группы пустым не бывает – так же считают приложение и webapp.
-        return cache.getOrLoad(groupKey("schedule", group), 30.minutes, serializer(), { it.days.isEmpty() }) {
+        return cache.getCached(groupKey("schedule", group), 30.minutes, serializer(), { it.days.isEmpty() }) {
             timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(group.id)) }
         }
     }
@@ -300,12 +304,14 @@ class MadiService(
     // Имя для МАДИ — только из справочника: кэш держится по id, и чужое имя из
     // запроса положило бы под этот id ответ на другого человека. Id не из
     // справочника в МАДИ не ходит вовсе (см. [known]).
-    suspend fun getTeacherSchedule(prId: Int): TeacherSchedule {
+    suspend fun getTeacherSchedule(prId: Int): TeacherSchedule = getCachedTeacherSchedule(prId).value
+
+    suspend fun getCachedTeacherSchedule(prId: Int): CacheService.Cached<TeacherSchedule> {
         val directory = teacherDirectory()
         val term = directory.term
         val name = directory.teachers.firstOrNull { it.id == prId }?.name
-            ?: return TeacherSchedule(days = emptyList())
-        return cache.getOrLoad("teacherSchedule:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer(), { it.days.isEmpty() }) {
+            ?: return CacheService.Cached(TeacherSchedule(days = emptyList()), null, false)
+        return cache.getCached("teacherSchedule:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer(), { it.days.isEmpty() }) {
             timedUpstream("teacherSchedule") {
                 TeacherScheduleParser.parseSchedule(
                     api.getTeacherScheduleHtml(prId, name, term.yearId, term.semNo),
@@ -358,6 +364,13 @@ class MadiService(
         }
     }
 }
+
+/**
+ * С какого времени расписание показывать как сохранённое; null – свежее. Живёт оно в кэше полчаса:
+ * заметно старше – значит, МАДИ не отвечает, даже если сбоя ещё не было.
+ */
+internal fun CacheService.Cached<*>.savedAt(now: Instant): Instant? =
+    loadedAt?.let(Instant::fromEpochMilliseconds)?.takeIf { failed || now - it > 1.hours }
 
 /** Ключ кэша типа недели – понедельник текущей московской недели. */
 internal fun weekTypeCacheKey(): String {

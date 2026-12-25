@@ -10,6 +10,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
+import io.ktor.server.request.uri
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
@@ -31,6 +33,7 @@ private const val PATH = "/api/notifications/me"
 
 /** Заголовок с `Telegram.WebApp.initData`: по нему сервер узнаёт, чьи это настройки. */
 const val INIT_DATA_HEADER = "X-Telegram-Init-Data"
+const val MAX_INIT_DATA_HEADER = "X-Max-Init-Data"
 
 private val log = LoggerFactory.getLogger("NotificationRoutes")
 
@@ -80,32 +83,34 @@ fun Route.notificationRoutes(store: NotificationStore?, botToken: String?, upstr
             }
         } else if (upstream != null) {
             for (m in listOf(HttpMethod.Get, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete)) {
-                method(m) { handle { call.forwardTo(upstream, client) } }
+                method(m) { handle { call.forwardSigned(upstream, client) } }
             }
         }
     }
 }
 
-private suspend fun RoutingCall.verifiedUser(botToken: String): Long? {
-    val user = request.headers[INIT_DATA_HEADER]?.let { InitData.verify(it, botToken, Clock.System.now()) }
+/** Пользователь соцсети из подписанного заголовка [header]; `null` – ответ 401 уже отправлен. */
+internal suspend fun RoutingCall.verifiedUser(botToken: String, header: String = INIT_DATA_HEADER): Long? {
+    val user = request.headers[header]?.let { InitData.verify(it, botToken, Clock.System.now()) }
     if (user == null) respond(HttpStatusCode.Unauthorized)
     return user
 }
 
-private suspend fun RoutingCall.forwardTo(upstream: String, client: HttpClient) {
+/** Пересылает запрос с подписью на экземпляр с ботом как есть. */
+internal suspend fun RoutingCall.forwardSigned(upstream: String, client: HttpClient) {
     val method = request.httpMethod
-    val body = if (method == HttpMethod.Put || method == HttpMethod.Patch) receiveText() else null
+    val body = if (method != HttpMethod.Get && method != HttpMethod.Delete) receiveText() else null
     val response = runCatching {
-        client.request("$upstream$PATH") {
+        client.request(upstream + request.uri) {
             this.method = method
-            request.headers[INIT_DATA_HEADER]?.let { header(INIT_DATA_HEADER, it) }
+            for (name in listOf(INIT_DATA_HEADER, MAX_INIT_DATA_HEADER)) request.headers[name]?.let { header(name, it) }
             if (body != null) {
                 contentType(ContentType.Application.Json)
                 setBody(body)
             }
         }
     }.getOrElse {
-        log.warn("Уведомления: upstream не ответил: ${it.message}")
+        log.warn("${request.path()}: upstream не ответил: ${it.message}")
         return respond(HttpStatusCode.BadGateway)
     }
     respondText(response.bodyAsText(), ContentType.Application.Json, response.status)

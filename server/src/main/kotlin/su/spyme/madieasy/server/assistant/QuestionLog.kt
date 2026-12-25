@@ -1,0 +1,65 @@
+package su.spyme.madieasy.server.assistant
+
+import net.logstash.logback.marker.Markers
+import org.slf4j.LoggerFactory
+import java.util.Locale
+
+private val log = LoggerFactory.getLogger("AssistantQuestions")
+
+/**
+ * Вопрос помощнику строкой лога – по ним считаем статистику в Grafana и находим, чего не хватает базе
+ * знаний и примерам. Ни человека, ни беседы, ни их группы здесь нет, личное из текста вырезано ([scrub]).
+ * Что и на сколько сохраняется, обещано в политике конфиденциальности, раздел 6.
+ */
+internal fun logQuestion(ask: Ask, reply: Reply, trace: Assistant.Trace) {
+    // Inline присылает вопрос на каждую букву: о нём хватает счётчика.
+    if (ask.source == "inline") return
+    val outcome = when {
+        reply.needsGroup -> "no_group"
+        reply.notFound -> "not_found"
+        trace.by == "none" -> "unknown"
+        reply.options.isNotEmpty() && trace.intent != Intent.HELP.name -> "choice"
+        else -> "answered"
+    }
+    val fields = mapOf(
+        // Кнопка записи базы знаний – не текст человека, а её номер.
+        "question" to scrub(ask.text),
+        "choiceOf" to ask.choiceOf?.let(::scrub),
+        "source" to ask.source,
+        "intent" to trace.intent,
+        "foundBy" to trace.by,
+        "outcome" to outcome,
+        "followUp" to (ask.dialog != null).toString(),
+        "closeness" to trace.closeness?.let { "%.2f".format(Locale.ROOT, it) },
+        "entry" to trace.entry?.toString(),
+    )
+    log.info(Markers.appendEntries(fields.filterValues { it != null }), "assistant_question")
+}
+
+private val PRIVATE = listOf(
+    // Имя ящика ограничено, чтобы длинная строка без «@» не перебиралась с каждого места. Адреса бывают и кириллицей.
+    Regex("""[^\s@,;:<>()]{1,100}@[^\s@,;:<>()]+""") to "[почта]",
+    Regex("""@\w+""") to "[имя]",
+    // Телефоны (и с точками), номера зачёток и документов; даты и имена групп короче.
+    Regex("""(\+?\d[\s(.-]{0,3})?\d{3}[\s).-]{0,3}\d{3}[\s.-]{0,3}\d{2}[\s.-]{0,3}\d{2}|\+?\d[\d\s()-]{7,}\d|\d{5,}""") to "[номер]",
+)
+
+private val LINK = Regex("""(?i)(https?://|www\.|t\.me/)\S*""")
+private val AFTER_LINK = Regex("""\)[,.;:!?]*([а-яёА-ЯЁ]|$)""")
+
+/** Ссылка целиком, с парными скобками внутри. Лишняя закрывающая, за которой идёт текст, – уже не она. */
+private fun cutLinks(text: String): String = LINK.replace(text) { link ->
+    var depth = 0
+    val end = link.value.indices.firstOrNull { i ->
+        when (link.value[i]) {
+            '(' -> { depth++; false }
+            ')' -> if (depth > 0) { depth--; false } else AFTER_LINK.matchesAt(link.value, i)
+            else -> false
+        }
+    }
+    "[ссылка]" + end?.let { cutLinks(link.value.substring(it)) }.orEmpty()
+}
+
+/** Вопрос без того, по чему можно узнать человека. Ссылки раньше почты: «@» бывает и внутри них. */
+internal fun scrub(text: String): String =
+    PRIVATE.fold(cutLinks(text.trim())) { s, (regex, stub) -> regex.replace(s, stub) }.replace(Regex("\\s+"), " ").take(300)

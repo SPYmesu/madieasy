@@ -31,7 +31,30 @@ private const val LATIN = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
 private const val CYRILLIC = "йцукенгшщзхъфывапролджэячсмитьбюё"
 
 /** Текст, набранный в английской раскладке вместо русской, — обратно в кириллицу. */
-private fun latinToCyrillic(s: String): String = s.lowercase().map { c ->
+fun latinToCyrillic(s: String): String = s.lowercase().map { c ->
     val i = LATIN.indexOf(c)
     if (i >= 0) CYRILLIC[i] else c
 }.joinToString("")
+
+/**
+ * Преподаватели под запрос ассистента (Gemini, бот). Широкий [searchMatches] сужается по шагам, пока остаётся
+ * хоть кто-то: по фамилии, а не отчеству («Иванов» – не «Иванович»), фамилия целиком
+ * («Иванов» раньше «Ивановой»), точное ФИО,
+ * преподаватели из расписания своей группы [ownTeachers] (однофамильцы с другой кафедры).
+ */
+fun matchTeachers(
+    all: List<ScheduleSubject.Teacher>,
+    query: String,
+    ownTeachers: List<String> = emptyList(),
+): List<ScheduleSubject.Teacher> {
+    val q = query.trim()
+    fun surname(s: String) = s.trim().substringBefore(' ').lowercase().replace('ё', 'е')
+    val own = ownTeachers.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
+    return all.filter { searchMatches(it.displayName, q) }
+        .narrow { surname(it.displayName).startsWith(surname(q)) }
+        .narrow { surname(it.displayName) == surname(q) }
+        .narrow { it.displayName.equals(q, ignoreCase = true) }
+        .narrow { t -> own.any { searchMatches(t.displayName, it) } }
+}
+
+private fun <T> List<T>.narrow(keep: (T) -> Boolean): List<T> = filter(keep).ifEmpty { this }

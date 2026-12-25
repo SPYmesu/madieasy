@@ -1,0 +1,159 @@
+package su.spyme.madieasy.server.bot
+
+import su.spyme.madieasy.server.captureLog
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import su.spyme.madieasy.server.assistant.AssistantFixture
+import su.spyme.madieasy.server.offlineMadi
+import su.spyme.madieasy.server.testConfig
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private const val TOKEN = "123456:Z9_TEST_NONEXISTENT"
+private const val CHAT = -100500L
+
+/** Чья группа не читается: база лежит. */
+private const val BROKEN = 4L
+
+/** Помощник через настоящий вебхук: кому отвечает, кого помнит и что молчит. */
+class AssistantChatTest : AssistantFixture() {
+
+    private val sent = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
+    private var messages = 0
+    private val telegram = HttpClient(MockEngine { r ->
+        val method = r.url.encodedPath.substringAfterLast('/')
+        if (method != "getMe") sent.send(method to Json.parseToJsonElement(r.body.toByteArray().decodeToString()).jsonObject)
+        respond("""{"ok":true,"result":{"username":"madi_test_bot","message_id":${if (method == "getMe") 0 else ++messages}}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+    })
+    private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", registry).also { runBlocking { it.resolveUsername() } }
+
+    /** Группа есть у человека 1 и у беседы, у человека 2 своей нет. */
+    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) own else null }, { own }) { now }
+
+    private fun test(block: suspend (say: suspend (String) -> Unit) -> Unit) = testApplication {
+        application { routing { botRoutes(testConfig(botToken = TOKEN), bot, offlineMadi(), registry, assistant = chat) } }
+        block { update -> client.post("/bot/webhook") { header("X-Telegram-Bot-Api-Secret-Token", bot.webhookSecret); setBody(update) } }
+    }
+
+    private suspend fun next() = withTimeout(10.seconds) { sent.receive() }
+    private suspend fun silence() = assertNull(withTimeoutOrNull(300.milliseconds) { sent.receive() })
+
+    private fun message(text: String, user: Long = 1, chatId: Long = user, extra: String = "") =
+        """{"update_id":1,"message":{"message_id":9,"date":${now.epochSeconds},"from":{"id":$user},"chat":{"id":$chatId,"type":"${if (chatId > 0) "private" else "supergroup"}"},"text":"$text"$extra}}"""
+
+    private val Pair<String, JsonObject>.text get() = (second["text"] ?: second["rich_message"]!!.jsonObject["html"])!!.jsonPrimitive.content
+
+    @Test
+    fun `в личке отвечает на вопрос, а приветствие остаётся прежним`() = test { say ->
+        say(message("что завтра"))
+        next().let { assertEquals("sendRichMessage", it.first); assertContains(it.text, "115л") }
+        say(message("а кто ведёт?"))
+        assertContains(next().text, "Зая П.П.")
+        say(message("/start"))
+        assertContains(next().text, "Привет!")
+        say(message("что завтра", user = 2))
+        assertContains(next().text, "/setgroup")
+        say(message("что завтра", extra = ""","via_bot":{"id":5}"""))
+        silence()
+    }
+
+    @Test
+    fun `база недоступна – просит назвать группу, а inline ищет группы как раньше`() = test { say ->
+        say(message("что завтра", user = BROKEN))
+        assertContains(next().text, "Назовите её в вопросе")
+        say(message("расписание 2бас1 на завтра", user = BROKEN))
+        assertContains(next().text, "115л")
+        say(inline("зав", user = BROKEN))
+        next().let { assertEquals("answerInlineQuery", it.first); assertNull(it.second["is_personal"]) }
+    }
+
+    @Test
+    fun `в беседе отвечает на упоминание, и разговор у каждого свой`() = test { say ->
+        say(message("что завтра", chatId = CHAT))
+        say(message("@madi_test_bot2 что завтра", chatId = CHAT))
+        silence()
+        say(message("@madi_test_bot что завтра?", chatId = CHAT, extra = ""","is_topic_message":true,"message_thread_id":77"""))
+        next().second.let {
+            assertEquals("77", it["message_thread_id"]!!.jsonPrimitive.content)
+            assertEquals("9", it["reply_parameters"]!!.jsonObject["message_id"]!!.jsonPrimitive.content)
+        }
+        say(message("@madi_test_bot некст", user = 2, chatId = CHAT))
+        assertContains(next().text, "Математический анализ")
+
+        // Первый листает дни, второй – пары; ответ боту продолжает разговор и без упоминания.
+        val reply = ""","reply_to_message":{"message_id":3,"from":{"id":7,"username":"madi_test_bot"}}"""
+        say(message("а после?", chatId = CHAT, extra = reply))
+        assertContains(next().text, "14 октября")
+        say(message("а потом?", user = 2, chatId = CHAT, extra = reply))
+        assertContains(next().text, "Потом, завтра")
+        // Команда ответом на сообщение бота – всё равно команда.
+        say(message(".перекличкавсё", chatId = CHAT, extra = reply))
+        silence()
+        // Кто с помощником не говорил, отвечает не ему – например, на перекличку.
+        say(message("я опоздаю", user = 3, chatId = CHAT, extra = reply))
+        silence()
+    }
+
+    @Test
+    fun `кнопка варианта – тот же вопрос`() = test { say ->
+        say(message("расписание 2бас"))
+        val button = next().second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject
+        // Второе сообщение с вариантами не отбирает вопрос у кнопок первого.
+        say(message("как получить справку"))
+        next()
+        val log = captureLog("AssistantQuestions") {
+            say("""{"update_id":2,"callback_query":{"id":"q","from":{"id":1},"data":"${button["callback_data"]!!.jsonPrimitive.content}","message":{"message_id":1,"chat":{"id":1,"type":"private"}}}}""")
+            assertEquals("answerCallbackQuery", next().first)
+            assertContains(next().text, "2бАС1")
+        }
+        assertEquals("расписание 2бас", log.single()["choiceOf"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `длинный ответ режется без незакрытых тегов`() {
+        assertEquals("<b>Вопрос</b>\n…", AssistantChat.fit("<b>Вопрос\n" + "а".repeat(4000) + "</b>"))
+    }
+
+    private fun inline(q: String, user: Long = 1) = """{"update_id":3,"inline_query":{"id":"i","from":{"id":$user},"query":"$q"}}"""
+
+    @Test
+    fun `inline – своя группа только для себя, поиск группы прежний`() = test { say ->
+        say(inline("зав"))
+        next().second.let {
+            assertEquals("true", it["is_personal"]!!.jsonPrimitive.content)
+            assertContains(it["results"].toString(), "115л")
+        }
+        say(inline("зав", user = 2))
+        next().second.let {
+            assertEquals(0, it["results"]!!.jsonArray.size)
+            assertContains(it["button"].toString(), "setgroup")
+        }
+        for (q in listOf("2бас9", "реклама", "как получить справку")) {
+            say(inline(q))
+            assertNull(next().second["is_personal"], q)
+        }
+    }
+}

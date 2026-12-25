@@ -26,6 +26,10 @@ import { icons } from '../icons.js';
 import { AUTO_SETUP_GROUP_KEY, findCalendar, tryAutoSetupCalendar, tryAutoSetupCurriculum } from '../auto-setup.js';
 import { syncNotifications } from '../notifications.js';
 import { event as analyticsEvent } from '../analytics.js';
+import {
+    rollcallChats, rollcallHistory, loadRollcallHistory, chatOfSubject, lessonRollcall, rollcallHistoryStale,
+} from '../rollcall.js';
+import { lessonRollcallRow } from './rollcall.js';
 import { winterEnabled, attachSnow, garlandEl } from '../winter.js';
 import {
     loadZaochLessons, ZAOCH_GROUP_SECTIONS, ZAOCH_TEACHER_SECTIONS,
@@ -443,6 +447,7 @@ async function renderScheduleOf(viewed) {
                     ),
                     el('div.lesson-subject', null, exam.subject),
                     exam.teacher ? el('div.lesson-teacher', null, exam.teacher) : null,
+                    rollcallRow({ time: hhmm(new Date(exam.dateTime)), subject: exam.subject }, date),
                 ));
             }
             return list;
@@ -464,6 +469,15 @@ async function renderScheduleOf(viewed) {
             ));
         }
         return wrap;
+    }
+
+    /** Староста этой группы видит под парой кнопку переклички или её итог. */
+    function rollcallRow(lesson, date) {
+        const chat = chatOfSubject(rollcallChats.get(), subject);
+        const history = chat && rollcallHistory.get()[chat.id];
+        // Пока история не пришла, кнопки нет: перекличка могла быть уже проведена.
+        const shown = history && lessonRollcall(history, lesson, date, today, currentMinutes());
+        return shown ? lessonRollcallRow({ chat, state: shown, lesson, date: isoDate(date) }) : null;
     }
 
     function renderLessonCard(lesson, date, opts) {
@@ -531,6 +545,8 @@ async function renderScheduleOf(viewed) {
             ) : null,
             isCurrent && timeHint ? el('div.lesson-left', null, timeHint) : null,
         );
+        const rollcall = rollcallRow(lesson, date);
+        if (rollcall) card.appendChild(rollcall);
 
         const openSheet = () => openLessonSheet({
             lesson, date, conflicts, pins: pinsFor(owner()), owner,
@@ -1065,6 +1081,8 @@ async function renderScheduleOf(viewed) {
             // Расписание могло прийти раньше имени – без имени его не сохраняли.
             if (loadedAt && !state.stale) cacheSchedule();
             refresh();
+            // Беседа ищется по имени группы, до этого его не было.
+            reloadRollcalls();
             autoSetup().catch(() => {});
             findViewCalendar();
         }
@@ -1404,6 +1422,9 @@ async function renderScheduleOf(viewed) {
         if (isSameDate(pivot, today)) {
             slotCenter.replaceChildren(renderPageContent(pivot));
         }
+        // Пока перекличка идёт, счётчики под парой меняются; не загрузившуюся историю пробуем снова.
+        const chat = chatOfSubject(rollcallChats.get(), subject);
+        if (chat && rollcallHistoryStale(chat.id)) reloadRollcalls();
     }, 30_000);
 
     bootNotesPins().then(() => refillPagerSlots());
@@ -1411,6 +1432,12 @@ async function renderScheduleOf(viewed) {
     const unsubEvents = eventsAtom.subscribe(() => refillPagerSlots());
     // Справочник пришёл проверке при старте, а здешний запрос мог и не дойти.
     const unsubGroups = appState.linkGroups.subscribe(applyLinkName);
+    function reloadRollcalls() {
+        const chat = chatOfSubject(rollcallChats.get(), subject);
+        if (chat) loadRollcallHistory(chat.id).catch(() => {});
+    }
+    const unsubRollcallChats = rollcallChats.subscribe(reloadRollcalls);
+    const unsubRollcalls = rollcallHistory.subscribe(() => refillPagerSlots());
     const unsubPins  = pinsAtom.subscribe(() => { refillPagerSlots(); renderDateTabs(); });
 
     let detachPullRefresh = null;
@@ -1423,7 +1450,7 @@ async function renderScheduleOf(viewed) {
     screen.dispose = () => {
         disposed = true;
         clearInterval(tick);
-        unsubNotes(); unsubPins(); unsubEvents(); unsubGroups();
+        unsubNotes(); unsubPins(); unsubEvents(); unsubGroups(); unsubRollcallChats(); unsubRollcalls();
         detachPullRefresh?.();
         snow?.dispose();
     };

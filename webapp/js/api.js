@@ -124,6 +124,8 @@ export const api = {
         categories: ()                     => request('/api/kb/categories'),
         get:        (id)                   => request(`/api/kb/${encodeURIComponent(id)}`),
     },
+    // Переклички старосты; `headers` – подпись соцсети. Методы – в rollcall.js.
+    rollcall:        (path, headers, opts) => request(`/api/rollcall${path}`, { ...opts, headers }),
     // Занятость аудиторий по всему МАДИ; 503 rooms_not_ready — сервер ещё собирает.
     rooms: {
         search: (q) => request('/api/rooms/search', { query: { q } }),

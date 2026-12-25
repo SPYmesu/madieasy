@@ -143,6 +143,7 @@ private fun sourceName(key: String, s: Strings) = when (key) {
     "web" -> s.text("ratingsBrowser")
     "telegram" -> "Telegram"
     "vk" -> "VK"
+    "max" -> "MAX"
     "app" -> s.text("ratingsApp")
     else -> key
 }
