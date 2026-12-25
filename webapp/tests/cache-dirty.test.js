@@ -838,3 +838,45 @@ test('облако отказало на избранных группах – �
         assert.equal(cloudData.get('app.favoriteGroups.0'), '["1бАБ1"]');
     }
 });
+
+test('правка дошла до облака, пока другая вкладка читала прежнее, – зеркало не откатывается', async () => {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    cloudFails = false;
+    cloudData.clear();
+    local = new Map();
+    const writer = await session('stale-read-writer');
+    await writer.store.setJson('app.analytics.optOut', false);
+    const reader = await session('stale-read-reader');
+    let once = true;
+    cs.getItem = async (k, cb) => {
+        const old = cloudData.get(k) ?? '';
+        if (k === 'app.analytics.optOut.0' && once) {
+            once = false;
+            await writer.store.setJson('app.analytics.optOut', true);
+        }
+        cb(null, old);
+    };
+    try {
+        assert.equal(await reader.store.getJson('app.analytics.optOut'), true);
+    } finally { cs.getItem = getItem; }
+    assert.equal(local.get('app.analytics.optOut.0'), 'true');
+    assert.equal(cloudData.get('app.analytics.optOut.0'), 'true');
+});
+
+test('отказ от статистики, сделанный офлайн, сильнее разрешения из облака, а разрешение – нет', async () => {
+    for (const optOut of [true, false]) {
+        cloudData.clear();
+        local = new Map();
+        cloudFails = false;
+        // Другое устройство сохранило обратное, здесь этого ещё не видели.
+        await (await session(`opt-out-other-${optOut}`)).store.setJson('app.analytics.optOut', !optOut);
+        local = new Map();
+        cloudFails = true;
+        await (await session(`opt-out-offline-${optOut}`)).store.setJson('app.analytics.optOut', optOut);
+        cloudFails = false;
+        const next = await session(`opt-out-next-${optOut}`);
+        assert.equal(await next.store.getJson('app.analytics.optOut'), true);
+        assert.equal(cloudData.get('app.analytics.optOut.0'), 'true');
+    }
+});
