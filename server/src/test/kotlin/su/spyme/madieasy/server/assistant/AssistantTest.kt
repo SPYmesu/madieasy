@@ -359,11 +359,22 @@ class AssistantTest : AssistantFixture() {
         // Обрезка посреди адреса не должна оставить его начало.
         assertFalse("ivan" in scrub("а".repeat(290) + " ivan.petrov@mail.ru"))
         assertEquals("[почта] [номер] [номер] 2бАС12 16.10.2026", scrub("иван@почта.рф +7.916.123.45.67 916.123.45.67 2бАС12 16.10.2026"))
+        assertEquals("тир [номер] [номер]", scrub("тир +44.20.7946.0958 +44 (20) 7946-0958"))
+        assertEquals("[номер] 16.10.2026", scrub("+44.20.7946.0958 16.10.2026"))
+        assertEquals("[номер] 16.10.2026.", scrub("44 20 7946 0958 16.10.2026."))
+        assertEquals("[номер]", scrub("+44 20 12.10.2026"))
         assertEquals("[почта]", scrub("a@b" + ".a".repeat(2046)))
         assertEquals("помоги [ссылка]", scrub("помоги https://user@example.com:8443/reset?token=secret"))
         assertEquals("помоги ([ссылка]),когда пары?", scrub("помоги (https://user@example.com/a(b)c?token=secret),когда пары?"))
         assertEquals("помоги [ссылка]", scrub("помоги https://example.org/a(b)секрет?token=secret"))
         assertEquals("([ссылка]),и [ссылка]", scrub("(https://a.ru),и https://b.ru/?token=secret"))
+        assertEquals("помоги [ссылка]:когда пары? [ссылка]", scrub("помоги madi.ru:когда пары? vk.com:8080/x"))
+        assertEquals("это [ссылка] и [ссылка], [ссылка]. [почта]", scrub("это vk.com/ivanov?w=1 и madi.ru, сайт.рф. ivan.petrov@mail.ru"))
+        assertEquals("[имя] [ссылка] [ссылка] [ссылка]", scrub("@иванов пример.онлайн/reset?token=secret пример.рф/a?token=b сайт.онлайн"))
+        assertEquals("помоги [ссылка] [ссылка] [ссылка]", scrub("помоги example.edu#/reset?token=secret example.edu?%74oken=secret example.edu#!/a"))
+        assertEquals("[ссылка] [ссылка] [ссылка]", scrub("ivan.petrov+example.edu?token=secret@example.com example.edu#?token=secret url=vk.com/ivanov"))
+        assertEquals("[почта]", scrub("ivan.petrov+spam@example.edu"))
+        for (q in listOf("где Иванов И.А. завтра", "что 16.10 в 2бАС1", "пары с 9.55 до 11.25", "ауд.349", "где John.Smith", "где Иванов.Когда пара?", "где Иванов.Когда??")) assertEquals(q, scrub(q))
     }
 
     @Test

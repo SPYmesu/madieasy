@@ -35,8 +35,8 @@ class NavGraph(
      */
     fun rooms(): List<Node> = nodesById.values.filter { it.kind == NodeKind.ROOM }
 
-    /** Полезные точки известных категорий. */
-    val pois: List<Node> = nodesById.values.filter { it.kind == NodeKind.POI && PoiCategory.byId(it.category) != null }
+    /** Полезные точки известных категорий: точки poi-* и помещения с категорией (туалет, гардероб). */
+    val pois: List<Node> = nodesById.values.filter { (it.kind == NodeKind.POI || it.kind == NodeKind.ROOM) && PoiCategory.byId(it.category) != null }
 
     /**
      * Поиск по нормализованной строке (canonicalName или alias).
@@ -111,6 +111,11 @@ data class Node(
     val displayName: String? = null,
     val isMain: Boolean = false,
     val entryOf: NodeId? = null,
+    val roomType: String? = null,
+    val restroomType: String? = null,
+    val closed: Boolean = false,
+    /** false — помещение есть в каталоге, но его вход ещё не подтверждён. */
+    val navigation: Boolean = true,
     /** У полезной точки — id из [PoiCategory]. */
     val category: String? = null,
 )
@@ -136,8 +141,8 @@ data class Edge(
 }
 
 /**
- * Корпус из `buildings.json`. `pxPerMeter` нужен эвристике A* для
- * перевода пиксельных расстояний в метры; в каталог /buildings он не
+ * Корпус из `buildings.json`. `pxPerMeter` переводит пиксельные
+ * расстояния плана в метры; в каталог /buildings он не
  * уходит — там [su.spyme.madieasy.server.navigation.model.BuildingInfo].
  */
 @Serializable

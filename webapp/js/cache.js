@@ -23,7 +23,7 @@
  * через JSON, а не отдельные «заведомо большие» ключи.
  */
 
-import { hasCloud, cloud, userId, platformName } from './platform.js';
+import { hasCloud, cloud, userId, platformName, isTelegram, isVk } from './platform.js';
 
 /** Кэши, которые читают несколько экранов. */
 export const CACHE_KEYS = {
@@ -36,11 +36,17 @@ export const CACHE_KEYS = {
 
 let cloudIsDead = false;        // ставим в true при первом таймауте и больше не снимаем
 
+// Избранные группы читает сам экран сравнения, а без облака они обходятся. Их сбой отключает от облака
+// только их: иначе заметки и события до перезапуска остались бы на устройстве, и правка с другого
+// устройства вытеснила бы их.
+const OPTIONAL_KEYS = new Set(['app.favoriteGroups']);
+const deadKeys = new Set();
+
 /** Кусок значения для setJson. С запасом под лимит Telegram (~4096 символов на ключ). */
 const CHUNK_SIZE = 3500;
 
-function cloudUsable() {
-    return hasCloud && cloud != null && !cloudIsDead;
+function cloudUsable(key) {
+    return hasCloud && cloud != null && !cloudIsDead && !deadKeys.has(key);
 }
 
 // localStorage может быть общим у нескольких аккаунтов мессенджера в одном приложении, а
@@ -222,7 +228,7 @@ async function writeDoc(side, key, doc, json) {
         }
         if (doc != null && !old) await side.remove(key);
     } catch (e) {
-        markCloudDead(e);
+        markCloudDead(key, e);
     }
 }
 
@@ -325,13 +331,13 @@ async function stage(key, make, json) {
 
 /** Отправляет в облако версию, которую `stage` положил в зеркало (`placed`) или не смог. */
 async function deliver(key, doc, print, json, placed, before) {
-    if (!cloudUsable()) return placed;
+    if (!cloudUsable(key)) return placed;
     // Пока ждали очереди, её уже дослали или сменили более новой – та уйдёт своей записью.
     if (placed && dirtyMark(key)?.doc !== print) return true;
     try {
         await writeDoc(cloudSide, key, doc, json);
     } catch (e) {
-        markCloudDead(e);
+        markCloudDead(key, e);
         return placed;
     }
     await brief(key, async () => {
@@ -349,7 +355,7 @@ async function deliver(key, doc, print, json, placed, before) {
 
 /** Чтение документа: облако (с обновлением зеркала), без него – зеркало. */
 async function getDoc(key, json) {
-    if (cloudUsable()) {
+    if (cloudUsable(key)) {
         try {
             if (dirtyMark(key)) return (await sendDirty(key)) ?? null;
             const doc = await readDoc(cloudSide, key);
@@ -364,7 +370,7 @@ async function getDoc(key, json) {
                 });
             }
         } catch (e) {
-            markCloudDead(e);
+            markCloudDead(key, e);
         }
     }
     return (await readDoc(localSide, key)) ?? null;
@@ -414,7 +420,7 @@ async function sendDirty(key) {
             });
         }
     } catch (e) {
-        markCloudDead(e);
+        markCloudDead(key, e);
     }
     return local;
 }
@@ -469,7 +475,8 @@ export const store = {
     async flushDirty() {
         for (const key of dirtyKeys()) {
             if (!cloudUsable()) return;
-            await queued(key, () => sendDirty(key));
+            // Пока ждали очереди, облако могло отказать на этом ключе: отметка дождётся следующего запуска.
+            await queued(key, () => (cloudUsable(key) ? sendDirty(key) : undefined));
         }
         await sweepOnce();
     },
@@ -533,6 +540,12 @@ export const store = {
         return put(key, doc => JSON.stringify(change(parseDoc(doc))) ?? 'null', true, onStaged);
     },
 
+    /**
+     * Облако у аккаунта есть, но отсюда не читается: не отвечает или клиент для него старый.
+     * Значение getJson тогда могло устареть: с другого устройства его меняли.
+     */
+    cloudLost(key) { return (isTelegram || isVk) && !cloudUsable(key); },
+
     /** Зовёт `onValue`, когда значение setJson записала другая вкладка. */
     watchJson(key, onValue) {
         globalThis.addEventListener?.('storage', async e => {
@@ -579,10 +592,13 @@ export async function cachedScheduleOf(group) {
 /**
  * Первый же таймаут/сбой облака помечает его мёртвым на всю сессию —
  * дальше сразу идём в localStorage, чтобы не ждать таймаут на каждом
- * последующем вызове.
+ * последующем вызове. Сбой на ключе из OPTIONAL_KEYS – только для него самого.
  */
-function markCloudDead(e) {
-    if (!cloudIsDead) {
+function markCloudDead(key, e) {
+    if (OPTIONAL_KEYS.has(key)) {
+        deadKeys.add(key);
+        console.warn('Облачное хранилище не ответило, до перезапуска без него:', key, e?.message || e);
+    } else if (!cloudIsDead) {
         cloudIsDead = true;
         console.warn('Облачное хранилище недоступно — используем localStorage:', e?.message || e);
     }

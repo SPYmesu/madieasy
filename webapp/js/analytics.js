@@ -41,6 +41,11 @@ const STORE_OPT_OUT  = 'app.analytics.optOut';
 const STORE_ANON_ID  = 'app.analytics.anonId';
 
 let _enabled = true;
+// Набранный человеком текст. Если облако, где мог лежать отказ, не отвечает, он никуда не уходит, пока
+// статистику не включат здесь. Весть из другой вкладки не довод: ею бывает и старое значение из облака.
+const TYPED = ['navQuery', 'navFrom', 'navTo'];
+let _enabledHere = false;
+const textAllowed = () => _enabledHere || !store.cloudLost(STORE_OPT_OUT);
 // Заглушка до initAnalytics: события, поставленные раньше, ждут в очереди
 // и уходят уже с настоящим id.
 const BOOTSTRAP_ID = 'webapp-bootstrap';
@@ -128,6 +133,7 @@ export async function flush() {
     if (_queue.length === 0 || _anonymousId === BOOTSTRAP_ID) return;
     const batch = _queue.splice(0, MAX_BATCH);
     for (const r of batch) if (r.anonymousId === BOOTSTRAP_ID) r.anonymousId = _anonymousId;
+    if (!textAllowed()) for (const { extra } of batch) for (const k of TYPED) delete extra?.[k];
     try {
         await fetch(ENDPOINT, {
             method: 'POST',
@@ -204,6 +210,8 @@ const EXTRA_WHITELIST = new Set([
     'extramural', 'teacher',
     // indoor-навигация
     'navFrom', 'navTo', 'navBuildings', 'navAccessible', 'navVertical',
+    // поиск навигатора: введённый текст (личное вырезает сервер) и позиция выбранной подсказки (0 – Enter без выбора)
+    'navQuery', 'navRank',
     // новости: slug + заголовок новости и время чтения в мс
     'newsSlug', 'newsTitle', 'readMs',
     // запуск webapp с главного экрана
@@ -212,14 +220,20 @@ const EXTRA_WHITELIST = new Set([
     'contact',
 ]);
 
+/** Длиннее – вставленный в поиск текст: сервер его не примет, а раздутый пакет отклонит целиком. */
+const MAX_EXTRA_STRING = 300;
+
 function filterExtra(extra) {
     if (!extra || typeof extra !== 'object') return undefined;
     const out = {};
     for (const k of Object.keys(extra)) {
-        if (EXTRA_WHITELIST.has(k)) out[k] = extra[k];
+        if (EXTRA_WHITELIST.has(k) && !(extra[k]?.length > MAX_EXTRA_STRING)) out[k] = extra[k];
     }
     return Object.keys(out).length ? out : undefined;
 }
+
+/** Экран без параметров: в адресе маршрута бывает набранный текст. */
+const currentScreen = () => document.location.hash.split('?')[0] || '/';
 
 /**
  * Подключает обработчики window.onerror и unhandledrejection, читает
@@ -237,6 +251,13 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     const launch = launchAnalytics(location.search, { native: isAppWebView, standalone: isHomeScreenApp() });
     if (launch.search != null) history.replaceState(null, '', location.pathname + launch.search + location.hash);
 
+    // Тумблер щёлкнули в другой вкладке. Слушаем до чтения: облако может отвечать секунды.
+    if (!isAppWebView) store.watchJson(STORE_OPT_OUT, (off) => {
+        if (!off && _saving) return;   // здесь тумблер щёлкнули позже, его выбор ещё записывается
+        _wanted = _enabled = !off;
+        if (off) { _enabledHere = false; _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
+    });
+
     // В WebView приложения своих настроек нет — отказ передаёт приложение.
     // Иконка iOS наследует выбор Safari, пока не сделает свой.
     let optOut = await store.getJson(STORE_OPT_OUT, null).catch(() => null);
@@ -245,7 +266,9 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
         optOut = true;
         store.setJson(STORE_OPT_OUT, true);
     }
-    _enabled = !optOut;
+    _enabled = !optOut && _wanted !== false;
+    // Пока читали отказ, события уже могли накопиться: отправлять их нельзя.
+    if (!_enabled) _queue.length = 0;
 
     // Хранилище или crypto.subtle недоступны — id на одну сессию, иначе
     // очередь так и ждала бы настоящего id.
@@ -257,7 +280,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     // она нужна форме «Сообщить об ошибке», которая работает всегда.
     window.addEventListener('error', (evt) => {
         const err = evt.error || new Error(evt.message || 'unknown error');
-        error(err, /*screen*/ document.location.hash || '/', {
+        error(err, currentScreen(), {
             source: 'window.error',
         });
     });
@@ -266,7 +289,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
         const err = reason instanceof Error
             ? reason
             : new Error(typeof reason === 'string' ? reason : JSON.stringify(reason));
-        error(err, /*screen*/ document.location.hash || '/', {
+        error(err, currentScreen(), {
             source: 'unhandledrejection',
         });
     });
@@ -343,36 +366,52 @@ async function reportStartup() {
     } catch {}
 }
 
-// Переключения выполняются по очереди: выключение ждёт flush, и включение,
-// пришедшее в это время, иначе перетёрла бы его концовка (_enabled=false при
-// включённом тумблере — молчание до перезапуска).
+// Переключения применяются по очереди: иначе концовка выключения перетёрла бы включение, пришедшее
+// следом (_enabled=false при включённом тумблере — молчание до перезапуска).
 let _toggleChain = Promise.resolve();
+let _wanted;            // последнее положение тумблера, пока не трогали – undefined: включение из очереди не отменяет более поздний отказ
+let _saving = 0;        // сколько положений тумблера ещё не записано
 
 export function setShareAnalytics(enabled) {
-    _toggleChain = _toggleChain.catch(() => {}).then(() => applyShareAnalytics(enabled));
+    _wanted = enabled;
+    _enabledHere = enabled;
+    // Отказ действует сразу, а не когда запишется: неотправленное удаляется, как обещано в политике.
+    if (!enabled) { _enabled = false; _queue.length = 0; }
+    // Пишем тоже сразу, не дожидаясь прежних переключений: страницу могут закрыть.
+    // Включение, которое успели отменить здесь или в другой вкладке, сохранённый отказ не меняет;
+    // решаем в момент записи: до неё была очередь.
+    _saving++;
+    const saved = store.updateJson(STORE_OPT_OUT, old => (enabled && !_wanted ? old : !enabled))
+        .finally(() => { _saving--; });
+    _toggleChain = Promise.all([saved, _toggleChain.catch(() => {})]).then(() => applyShareAnalytics(enabled));
     return _toggleChain;
 }
 
-async function applyShareAnalytics(enabled) {
-    await store.setJson(STORE_OPT_OUT, !enabled);
+/** flush() забирает очередь сразу, ответа сервера не ждём: зависший запрос не держит тумблер. */
+function applyShareAnalytics(enabled) {
     if (enabled) {
+        if (!_wanted) return;
         _enabled = true;
-        pointManifestAtId();
         scheduleFlushTimer();
         event('share_analytics_changed', 'Settings', { enabled: true });
-        await flush();
     } else {
+        // Уходит только сам отказ: приём открыт ровно на это событие.
+        _enabled = true;
         event('share_analytics_changed', 'Settings', { enabled: false });
-        await flush();
         _enabled = false;
-        pointManifestAtId();
         clearFlushTimer();
-        _queue.length = 0;
     }
+    flush();
+    pointManifestAtId();
 }
 
 export function isShareAnalyticsEnabled() {
     return _enabled;
+}
+
+/** Можно ли серверу записать ввод из запроса. Пока сохранённый отказ не прочитан (id ещё нет) – нельзя. */
+export function mayLogInput() {
+    return _enabled && _anonymousId !== BOOTSTRAP_ID && textAllowed();
 }
 
 /** «0.7.15-BETA (1757148000000)» — то же, что мобилка пишет в настройках. */

@@ -4,7 +4,8 @@
  * держать одинаковыми, оттуда же берутся значения по умолчанию.
  */
 import { parseTimeRange } from './dateutil.js';
-import { el } from './components.js';
+import { el, openSheet } from './components.js';
+import { openLink } from './platform.js';
 import { t } from './i18n.js';
 import { navigate } from './router.js';
 import { appState } from './main.js';
@@ -13,6 +14,40 @@ import { icons } from './icons.js';
 
 /** Главный вход ГК — дефолт `from`, когда предыдущей пары нет или она слишком давно. */
 export const DEFAULT_NAV_FROM = 'main-entrance-glk';
+
+/** Физкультура: кабинета в расписании нет, место студент выбирает сам. Зеркало `PeSheet.kt`. */
+export const isPeLesson = (subject) => /физ\S*\s*культ|физвоспит/i.test(subject || '');
+const PE_GYMS = [['peGymGlk', 'room-sports-hall-glk'], ['peGymLab', 'room-214-lab']];
+const PE_STADIUMS = [['peStadiumOktyabr', 55.792375, 37.449682], ['peStadiumGeraklion', 55.838914, 37.459402]];
+export const mapLinks = (lat, lon) => [
+    ['mapYandex', `https://yandex.ru/maps/?rtext=~${lat},${lon}&rtt=mt`],
+    ['map2gis', `https://2gis.ru/geo/${lon},${lat}`],
+    ['mapGoogle', `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`],
+];
+
+/** Плашка «Как пройти» у пары физкультуры: спортзалы – маршрутом, стадионы – ссылкой на карты. */
+export function peBadge(from) {
+    const badge = el('button.lesson-room.lesson-room-nav', { type: 'button', title: t('navHowToGet') }, icons.icFootprints(), t('navHowToGet'));
+    badge.addEventListener('click', (e) => { e.stopPropagation(); openPeSheet(from); });
+    return badge;
+}
+
+function openPeSheet(from) {
+    const sheet = el('div.bottom-sheet.nav-places-sheet');
+    const close = openSheet(sheet);
+    const gyms = appState.navAvailable.get() ? PE_GYMS.map(([key, id]) =>
+        el('button.nav-recent-row', {
+            type: 'button',
+            onClick: () => { close(); navigate(`#/nav?from=${encodeURIComponent(from || DEFAULT_NAV_FROM)}&to=${id}&src=schedule`); },
+        }, el('span.nav-recent-ic', null, icons.icFootprints()), el('span.nav-recent-text', null, el('b', null, t(key))))) : [];
+    const stadiums = PE_STADIUMS.map(([key, lat, lon]) => el('div.nav-recent-row', null,
+        el('span.nav-recent-ic', null, icons.msLocationOn()),
+        el('span.nav-recent-text', null, el('b', null, t(key)),
+            el('span.pe-map-links', null, ...mapLinks(lat, lon).map(([label, url]) =>
+                el('button.btn.btn-secondary', { type: 'button', onClick: () => openLink(url) }, t(label)))))));
+    sheet.append(el('div.bottom-sheet-handle'), el('div.lesson-sheet-subject', null, t('peWhere')),
+        el('div.nav-recent', null, ...gyms, ...stadiums));
+}
 
 /** Свыше этого разрыва (в минутах) кабинет предыдущей пары перестаёт быть «откуда я иду». */
 export const NAV_PREV_LESSON_MAX_GAP_MIN = 30;
@@ -26,7 +61,7 @@ export function roomBadge(room, from = null) {
     const badge = el('span.lesson-room', null, room);
     const to = appState.navAvailable.get() ? firstRoomToken(room) : null;
     if (!to) return badge;
-    const query = (from ? `from=${encodeURIComponent(from)}&` : '') + `to=${encodeURIComponent(to)}`;
+    const query = (from ? `from=${encodeURIComponent(from)}&` : '') + `to=${encodeURIComponent(to)}&src=schedule`;
     // Стрелку ставим, только когда сервер подтвердил кабинет на схемах:
     // известный рисуется сразу, остальные — когда придёт ответ.
     whenRoutable(to, () => {

@@ -13,10 +13,13 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.client.HttpClient
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import su.spyme.madieasy.data.model.WeekType
+import su.spyme.madieasy.data.model.weekTypeForDate
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.security.MessageDigest
@@ -45,6 +48,7 @@ import su.spyme.madieasy.server.navigation.NavigationService
 import su.spyme.madieasy.server.notifications.NotificationStore
 import su.spyme.madieasy.server.notifications.notificationRoutes
 import su.spyme.madieasy.server.navigation.navigationRoutes
+import su.spyme.madieasy.server.navigation.schedulePeople
 import su.spyme.madieasy.server.news.NewsService
 import su.spyme.madieasy.server.news.newsRoutes
 import su.spyme.madieasy.server.ratings.RatingsService
@@ -159,7 +163,16 @@ fun Application.configureRouting(
         eventsRoutes(registry, service) { zaoch().groups.keys }
         // QR ведёт на основное имя сайта, а не на адрес мини-приложения: у каждого
         // домена своё хранилище, и человек на втором считался бы вторым.
-        navigation?.let { navigationRoutes(it, SITE_URL) }
+        navigation?.let {
+            navigationRoutes(it, SITE_URL) {
+                val today = Clock.System.now().toLocalDateTime(TimeZone.of("Europe/Moscow"))
+                // Сбой МАДИ не должен гасить остальное: неделя по календарю, без преподавателей – пусто.
+                val current = orDefault(WeekType.UNKNOWN) { service.getWeekType() }
+                val calendar = orDefault(emptyList()) { service.getWeekCalendar() }
+                val week = weekTypeForDate(today.date, today.date, current, calendar)
+                schedulePeople(orDefault(emptyList()) { service.getTeachers() }, rooms.snapshot, week, today)
+            }
+        }
         newsRoutes(news)
         ratingsRoutes(ratings)
         val groupDays = GroupSchedules(service, snapshot = { rooms.snapshot }, zaoch = zaoch)
@@ -208,3 +221,13 @@ fun Application.configureRouting(
         webappRoutes(config.webappDir) { schedulePagePaths(snapshot, service::getTeachers, zaoch) }
     }
 }
+
+/** Как runCatching, но отмена (таймаут поиска людей) не глотается. */
+private suspend fun <T> orDefault(default: T, block: suspend () -> T): T =
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        default
+    }

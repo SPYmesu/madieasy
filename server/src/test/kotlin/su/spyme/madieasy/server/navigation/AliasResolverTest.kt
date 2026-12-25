@@ -6,6 +6,31 @@ import kotlin.test.assertIs
 
 class AliasResolverTest {
 
+    @Test
+    fun `явный алиас номера имеет приоритет над существующим номерным узлом`() {
+        val room = Node("room-725k-nk", NodeKind.ROOM, "nk", 7, 0.0, 0.0)
+        val old = room.copy(id = "room-725-nk")
+        val graph = NavGraph(emptyList(), listOf(room, old).associateBy { it.id }, emptyMap(),
+            listOf("725к", "725н", "725кн").associateWith { room })
+        val resolver = AliasResolver(graph)
+        for (name in listOf("725К", "725Н", "725кн")) {
+            val outcome = assertIs<AliasResolver.Outcome.Found>(resolver.resolve(name))
+            assertEquals(room.id, outcome.node.id)
+        }
+    }
+
+    @Test
+    fun `буква корпуса через пробел не срезается до номера ГК`() {
+        val nk = Node("room-510-nk", NodeKind.ROOM, "nk", 5, 0.0, 0.0)
+        val archive = Node("room-507-glk", NodeKind.ROOM, "glk", 5, 0.0, 0.0)
+        val graph = NavGraph(emptyList(), listOf(nk, archive).associateBy { it.id }, emptyMap(),
+            mapOf("510" to archive))
+        for (name in listOf("510 н", "510 Н", "510  н")) {
+            val outcome = assertIs<AliasResolver.Outcome.Found>(AliasResolver(graph).resolve(name))
+            assertEquals(nk.id, outcome.node.id, name)
+        }
+    }
+
     private val data = DataLoader.fromClasspath("nav-fixture")
     private val resolver = AliasResolver(data.graph)
 

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import net.logstash.logback.marker.Markers
 import org.slf4j.LoggerFactory
+import su.spyme.madieasy.server.assistant.scrub
 import su.spyme.madieasy.server.plugins.clientAddress
 import su.spyme.madieasy.server.service.MadiService
 
@@ -29,10 +30,17 @@ private const val MAX_MSG_BYTES = 1024
 private const val MAX_EXTRA_BYTES = 1024
 private const val MAX_IDS_PER_ADDRESS = 30
 
+// Сюда попадает то, что человек набрал сам.
+private val FREE_TEXT = setOf("navQuery", "navFrom", "navTo")
+private const val MAX_FREE_TEXT = 64
+
+/** Длиннее – не запрос, а вставленный текст: не пишем вовсе, обрезок почты или ссылки уже не узнать. */
+internal const val MAX_TYPED = 300
+
 // Разрешённые ключи в поле `extra`. Всё, чего нет в этом множестве,
 // тихо отбрасывается. Список держим коротким — произвольный
 // пользовательский ввод НЕ должен попадать в лейблы Prometheus или
-// поля лога Loki.
+// поля лога Loki. Исключение – [FREE_TEXT], личное из него вырезается.
 private val EXTRA_WHITELIST = setOf(
     "groupId", "groupName", "teacherId", "teacherName", "source", "ref", "count", "lang",
     "screen", "from", "to", "weekType",
@@ -46,6 +54,9 @@ private val EXTRA_WHITELIST = setOf(
     // Indoor-навигация: id точек, пара корпусов маршрута и выбранный
     // вариант смены этажа (stairs / elevator).
     "navFrom", "navTo", "navBuildings", "navAccessible", "navVertical",
+    // Поиск навигатора: введённый текст и позиция выбранной подсказки
+    // (0 – Enter без выбора). Текст нужен, чтобы видеть, что ищут и не находят.
+    "navQuery", "navRank",
     // Новости: slug + заголовок новости и время чтения в миллисекундах.
     "newsSlug", "newsTitle", "readMs",
     // Webapp запущен с главного экрана как отдельное приложение.
@@ -337,7 +348,9 @@ private fun cleanedCopy(raw: JsonObject, app: String, hasStack: Boolean): JsonOb
     }
     raw["extra"]?.let { extra ->
         val obj = extra as? JsonObject ?: return@let
-        val filtered = obj.filterKeys { it in EXTRA_WHITELIST }
+        val filtered = obj.filterKeys { it in EXTRA_WHITELIST }.mapValues { (key, value) ->
+            if (key in FREE_TEXT) JsonPrimitive(typedText((value as? JsonPrimitive)?.contentOrNull.orEmpty())) else value
+        }
         if (filtered.isNotEmpty()) {
             // Дополнительно ограничиваем общий размер `extra` в байтах —
             // на всякий случай, чтобы один большой JSON в поле не
@@ -350,6 +363,10 @@ private fun cleanedCopy(raw: JsonObject, app: String, hasStack: Boolean): JsonOb
     }
     return JsonObject(out)
 }
+
+/** Набранное человеком в том виде, в каком его можно писать в лог. */
+internal fun typedText(text: String): String =
+    text.takeIf { it.length <= MAX_TYPED }?.let(::scrub).orEmpty().take(MAX_FREE_TEXT)
 
 private fun clipString(element: kotlinx.serialization.json.JsonElement, max: Int): JsonPrimitive =
     JsonPrimitive(((element as? JsonPrimitive)?.contentOrNull ?: "").take(max))

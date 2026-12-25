@@ -162,7 +162,7 @@ export async function renderRoomSearch() {
             // (рантайм-гейт) и кабинет есть на схемах.
             const to = appState.navAvailable.get() ? firstRoomToken(room) : null;
             if (to) whenRoutable(to, () => header.appendChild(el('button.btn.btn-secondary.room-card-route', {
-                onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}`),
+                onClick: () => navigate(`#/nav?to=${encodeURIComponent(room)}&src=rooms`),
             }, t('navBuild'))));
             for (const slot of slots) block.appendChild(roomSlotRow(slot));
             listEl.appendChild(block);

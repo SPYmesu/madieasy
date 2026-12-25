@@ -22,7 +22,13 @@ class NavigationPoiTest {
         // С 1 этажа до туалета на своём этаже 61 м, до того, что над кабинетом, — 90 м и лестница.
         assertEquals("poi-wc-m-1-glk-1f", nearestFrom("room-101-glk", "wc-m"))
         assertEquals("poi-wc-m-2-glk-2f", nearestFrom("room-201-glk", "wc-m"))
-        assertEquals("poi-wc-f-1-glk-1f", nearestFrom("room-201-glk", "wc-f"))
+        assertEquals("poi-wc-f-1-glk-1f", nearestFrom("room-101-glk", "wc-f"))
+    }
+
+    @Test
+    fun `туалет-помещение без точки poi сам находится как ближайший`() {
+        // 202 в фикстуре – женский туалет (roomType/restroomType), отдельной точки poi-wc-f у него нет.
+        assertEquals("room-202-glk", nearestFrom("room-201-glk", "wc-f"))
     }
 
     @Test
@@ -56,6 +62,8 @@ class NavigationPoiTest {
         assertEquals(setOf("room-103-glk", "room-201-glk"), ids("йотовые").toSet())
         assertEquals(setOf("room-103-glk", "room-201-glk"), ids("кафедра ЗЙС").toSet())
         assertTrue("room-103-glk" !in ids("кафедра апп"))
+        // Середина слова («товые» в «зеттовые») – не совпадение, как «тир» в «проектирование».
+        assertTrue("room-103-glk" !in ids("товые"))
     }
 
     @Test
@@ -69,14 +77,31 @@ class NavigationPoiTest {
     }
 
     @Test
+    fun `поиск отдаёт тип и подразделение из room-types`() {
+        val room = service.search("102").first { it.id == "room-102-glk" }
+        assertEquals("lab", room.kind)
+        assertEquals("Кафедра «Тест»", room.unit)
+        assertNull(service.search("101").first { it.id == "room-101-glk" }.kind)
+    }
+
+    @Test
     fun `полные ФИО сотрудников — только однозначные`() {
         assertEquals(
             mapOf(
                 "z9_test_nonexistent|ии" to "Z9_TEST_NONEXISTENT Иван Иванович",
                 // Один человек в двух написаниях — одно имя; «ё» в ключе — как «е».
                 "тестов|пи" to "Тестов Пётр Иванович",
+                "елкина|ап" to "Ёлкина Алёна Петровна",
             ),
             service.teacherFullNames,
         )
+    }
+
+    @Test
+    fun `граф двора для инспектора – точки двора и входы в координатах двора`() {
+        val g = service.floorGraph(CAMPUS_LAYER, 0)!!
+        val ids = g.nodes.map { it.id }.toSet()
+        assertTrue("yard-1" in ids && "main-entrance-glk" in ids)
+        assertTrue(g.edges.any { setOf(it.a, it.b) == setOf("main-entrance-glk", "yard-1") })
     }
 }

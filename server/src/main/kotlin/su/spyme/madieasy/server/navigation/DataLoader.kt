@@ -3,6 +3,7 @@ package su.spyme.madieasy.server.navigation
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import su.spyme.madieasy.server.navigation.model.Department
+import su.spyme.madieasy.server.navigation.model.RoomType
 import java.io.File
 
 /**
@@ -41,6 +42,16 @@ internal object Weights {
  */
 class DataLoader private constructor(private val read: (String) -> String?) {
 
+    /**
+     * Источник данных. Передаётся в [load] как набор уже прочитанных
+     * строк — это позволяет одинаково тестировать на classpath
+     * resources и на реальной директории, не таская I/O в Pathfinder.
+     */
+    fun interface Source {
+        /** Содержимое файла по относительному пути (`"graphs/glk.json"`) или `null`, если файла нет. */
+        fun read(relativePath: String): String?
+    }
+
     /** Id нерабочих лестниц и лифтов (без номера этажа): рёбра к ним выбрасываются намеренно. */
     private val removedVertical = HashSet<String>()
 
@@ -57,6 +68,8 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                 if (f.isFile) f.readText(Charsets.UTF_8) else null
             }.load()
         }
+
+        fun fromSource(source: Source): NavData = DataLoader(source::read).load()
 
         fun fromClasspath(basePath: String, loader: ClassLoader = DataLoader::class.java.classLoader): NavData {
             val prefix = basePath.trimEnd('/')
@@ -114,7 +127,10 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         val departments = read("rooms-info.json")
             ?.let { json.decodeFromString<RoomsInfoFile>(it).departments }
             .orEmpty()
-        return NavData(graph, aliases, dangling, departments)
+        val roomTypes = read("room-types.json")
+            ?.let { json.decodeFromString<RoomTypesFile>(it).rooms }
+            .orEmpty()
+        return NavData(graph, aliases, dangling, departments, roomTypes)
     }
 
     private fun collectBuildingGraph(
@@ -155,7 +171,12 @@ class DataLoader private constructor(private val read: (String) -> String?) {
                 y = n.y,
                 isMain = n.isMain,
                 entryOf = n.entryOf,
-                category = n.category,
+                roomType = n.roomType,
+                restroomType = n.restroomType,
+                closed = n.closed,
+                navigation = n.navigation,
+                // Туалет-помещение сам «ближайший туалет»: отдельная точка poi-wc-* ему не нужна.
+                category = n.category ?: if (n.roomType == "restroom") restroomCategory[n.restroomType] else null,
             )
         }
 
@@ -163,16 +184,23 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         for ((id, n) in poEtazhno) {
             val floors = n.floors
                 ?: error("navigation data: у узла $id ($buildingId) типа ${n.kind} нет поля 'floors'")
+            require(n.positions?.keys?.all { it in floors } != false) {
+                "navigation data: координаты $id заданы для этажа, которого нет в floors"
+            }
+            require(n.positions?.values?.all { it.x.isFinite() && it.y.isFinite() } != false) {
+                "navigation data: координаты $id должны быть конечными числами"
+            }
             val kind = n.kind
             for (f in floors) {
                 val instanceId = "$id:$f"
+                val position = n.positions?.get(f)
                 outNodes[instanceId] = Node(
                     id = instanceId,
                     kind = kind,
                     building = buildingId,
                     floor = f,
-                    x = n.x,
-                    y = n.y,
+                    x = position?.x ?: n.x,
+                    y = position?.y ?: n.y,
                 )
             }
             // Между этажами добавляем автогенерённые рёбра. У лестницы —
@@ -210,7 +238,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         for (e in file.edges) {
             val kind = e.kind
             val weight = baseWeight(kind, e.lengthM)
-            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
+            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight, oneWay = e.oneWay)
         }
     }
 
@@ -279,7 +307,7 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         for (e in file.edges) {
             val kind = e.kind
             val weight = baseWeight(kind, e.lengthM)
-            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight)
+            outEdges += Edge(e.a, e.b, kind, e.lengthM, weight, oneWay = e.oneWay)
         }
     }
 
@@ -336,15 +364,15 @@ class DataLoader private constructor(private val read: (String) -> String?) {
             //   room-302-nk  → "302н",  room-501a-nk → "501ан"
             //   room-403-lab → "403л"
             val base = node.id.removePrefix("room-").substringBeforeLast('-')
+            // Подкабинеты в id хранятся латиницей — на выводе возвращаем
+            // кириллицу, как привычно студенту.
+            val letter = ROOM_LETTERS.entries.find { it.value == base.takeLast(1) }
+                ?.takeIf { base.length > 1 && base[base.length - 2].isDigit() }
             val suffix = when (node.building) {
                 "nk" -> "н"
                 "lab" -> "л"
                 else -> ""
             }
-            // Подкабинеты в id хранятся латиницей — на выводе возвращаем
-            // кириллицу, как привычно студенту.
-            val letter = ROOM_LETTERS.entries.find { it.value == base.takeLast(1) }
-                ?.takeIf { base.length > 1 && base[base.length - 2].isDigit() }
             val short = (letter?.let { base.dropLast(1) + it.key } ?: base) + suffix
             node.copy(canonicalName = short, displayName = short)
         }
@@ -376,7 +404,15 @@ class DataLoader private constructor(private val read: (String) -> String?) {
         val out = HashMap<String, Node>()
         for (n in nodes.values) {
             if (n.kind != NodeKind.ROOM) continue
-            n.canonicalName?.let { out[normalize(it)] = n }
+            n.canonicalName?.let { name ->
+                out[normalize(name)] = n
+                // Старые названия подкабинетов НК сохраняются для поиска и ссылок.
+                if (n.building == "nk" && name.takeLast(1) in ROOM_LETTERS &&
+                    name.dropLast(1).all(Char::isDigit)) {
+                    out[normalize(name + "н")] = n
+                    out[normalize(name.dropLast(1) + "н/" + name.last())] = n
+                }
+            }
         }
         // aliases добавляются после кабинетов: если есть конфликт, имя
         // из aliases.json побеждает (это нужно для именных и переопределений).
@@ -412,6 +448,7 @@ data class NavData(
     val aliases: List<AliasEntry>,
     val danglingEdges: List<String> = emptyList(),
     val departments: List<Department> = emptyList(),
+    val roomTypes: Map<NodeId, RoomType> = emptyMap(),
 )
 
 /**
@@ -440,6 +477,9 @@ private data class AliasesFile(val version: Int = 1, val rooms: List<AliasEntry>
 private data class RoomsInfoFile(val version: Int = 1, val departments: List<Department> = emptyList())
 
 @Serializable
+private data class RoomTypesFile(val version: Int = 1, val rooms: Map<NodeId, RoomType> = emptyMap())
+
+@Serializable
 private data class GraphFile(
     val version: Int = 1,
     val buildingId: String,
@@ -460,8 +500,16 @@ private data class NodeDto(
     val entryOf: String? = null,
     val upTo: Int? = null,
     val waitSec: Double? = null,
+    val positions: Map<Int, NodePositionDto>? = null,
+    val roomType: String? = null,
+    val restroomType: String? = null,
+    val closed: Boolean = false,
+    val navigation: Boolean = true,
     val category: String? = null,
 )
+
+@Serializable
+private data class NodePositionDto(val x: Double, val y: Double)
 
 @Serializable
 private data class EdgeDto(
@@ -469,6 +517,8 @@ private data class EdgeDto(
     val b: String,
     val kind: EdgeKind,
     val lengthM: Double = 1.0,
+    /** Проход только из a в b: турникет на вход, дверь «только выход». */
+    val oneWay: Boolean = false,
 )
 
 @Serializable
@@ -492,8 +542,15 @@ private data class CampusNodeDto(
 internal fun normalize(s: String): String =
     s.lowercase()
         .replace('ё', 'е')
+        // Заочное расписание пишет «510 н»: без склейки хвост «н» срезался и находился «510» ГК.
+        .replace(corpusAfterSpace, "$1$2")
         .replace(Regex("\\s+"), " ")
         .trim()
 
+private val corpusAfterSpace = Regex("(\\d)\\s+([нл])(?![а-я])")
+
 /** Буква подкабинета: как её пишет МАДИ → как она хранится в id узла. */
 internal val ROOM_LETTERS = mapOf("а" to "a", "б" to "b", "в" to "v", "г" to "g", "к" to "k")
+
+/** restroomType туалета-помещения → категория «ближайшего» ([PoiCategory]). */
+private val restroomCategory = mapOf("male" to PoiCategory.WC_M.id, "female" to PoiCategory.WC_F.id)

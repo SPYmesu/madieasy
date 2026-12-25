@@ -6,13 +6,14 @@
  *   const renderer = createFloorRenderer(container);
  *   await renderer.show({
  *       svgUrl: '/assets/floors/glk/1.svg',
- *       polyline: [[400, 720], [380, 530], [100, 200]],
+ *       parts: [[[400, 720], [380, 530], [100, 200]]],
  *       highlight: { from: 'main-entrance-glk', to: 'room-403-glk' },
  *   });
  *
  * Все координаты — в системе viewBox того SVG, который грузится:
  * фронту не нужно знать ничего про pxPerMeter, он просто рисует то,
- * что прислал сервер в `polylineByFloor[layer]`.
+ * что прислал сервер для слоя. Маршрут может уйти с этажа и вернуться
+ * на него: тогда частей несколько и рисуются они раздельно.
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -44,7 +45,7 @@ export function createFloorRenderer(container) {
      */
     let showSeq = 0;
 
-    async function show({ svgUrl, polyline, altPolyline = null, highlight, debug = false, onPick = null, onTap = null, pois = [], fit = null }) {
+    async function show({ svgUrl, parts = [], altParts = null, highlight, debug = false, onPick = null, onTap = null, pois = [], fit = null }) {
         // Два быстрых тапа по этажам: медленный ответ первого не должен затереть второй.
         const seq = ++showSeq;
         const text = await fetch(svgUrl).then(r => {
@@ -67,6 +68,8 @@ export function createFloorRenderer(container) {
         tapper = onPick ? null : onTap;
         segments = [];
         picked = null;
+        parts = parts.filter(part => part?.length >= 2);
+        const polyline = parts.flat();
 
 
         // Заворачиваем оригинальное содержимое в <g class="viewport">,
@@ -87,11 +90,12 @@ export function createFloorRenderer(container) {
         // (см. webapp/styles/screens.css). vector-effect нужен, чтобы линия не
         // утолщалась/утончалась при зуме. Второй вариант маршрута (лифтом
         // или лестницей) — серой линией под основной.
-        for (const [line, cls] of [[altPolyline, 'nav-polyline-alt'], [polyline, 'nav-polyline-casing'], [polyline, 'nav-polyline']]) {
-            if (!line || line.length < 2) continue;
+        for (const [lines, cls] of [[altParts, 'nav-polyline-alt'], [parts, 'nav-polyline-casing'], [parts, 'nav-polyline']]) {
+            const d = (lines ?? []).filter(line => line?.length >= 2).map(toPathData).join(' ');
+            if (!d) continue;
             const path = document.createElementNS(SVG_NS, 'path');
             path.setAttribute('class', cls);
-            path.setAttribute('d', toPathData(line));
+            path.setAttribute('d', d);
             path.setAttribute('fill', 'none');
             path.setAttribute('vector-effect', 'non-scaling-stroke');
             viewport.appendChild(path);
@@ -185,7 +189,7 @@ export function createFloorRenderer(container) {
         // Короткий участок не раздуваем: хотя бы 15 м плана по каждой стороне.
         const w = Math.max(maxX - minX, 150);
         const h = Math.max(maxY - minY, 150);
-        scale = clamp(Math.min((b.x - a.x) / w, (b.y - a.y) / h), 1, ZOOM_MAX / 2);
+        scale = clamp(Math.min((b.x - a.x) / w, (b.y - a.y) / h), 1, ZOOM_MAX);
         tx = (a.x + b.x) / 2 - ((minX + maxX) / 2) * scale;
         ty = (a.y + b.y) / 2 - ((minY + maxY) / 2) * scale;
         applyTransform();

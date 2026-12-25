@@ -81,6 +81,22 @@ class PathfinderTest {
     }
 
     @Test
+    fun `ребро oneWay из графа проходится только от a к b`() {
+        // Короткий проход a → b только на вход, обратно – в обход через c.
+        val graph = loadSingleGraph(
+            """{"buildingId":"t","nodes":[
+                {"id":"a","kind":"junction","floor":1},{"id":"b","kind":"junction","floor":1},
+                {"id":"c","kind":"junction","floor":1}],
+              "edges":[
+                {"a":"a","b":"b","kind":"corridor","lengthM":1,"oneWay":true},
+                {"a":"a","b":"c","kind":"corridor","lengthM":5},
+                {"a":"c","b":"b","kind":"corridor","lengthM":5}]}""",
+        ).graph
+        assertEquals(listOf("a", "b"), Pathfinder(graph).findPath("a", "b")?.nodes)
+        assertEquals(listOf("b", "c", "a"), Pathfinder(graph).findPath("b", "a")?.nodes)
+    }
+
+    @Test
     fun `лифт с upTo возит только вверх`() {
         // elev-glk-a в фикстуре — upTo 2: вверх лифтом, вниз только лестницей.
         val up = pathfinder.findPath("elev-glk-a:1", "elev-glk-a:2")
@@ -115,14 +131,55 @@ class PathfinderTest {
         assertNull(pathfinder.findPath("room-101-glk", "room-999-glk"))
     }
 
+    @Test
+    fun `a shorter path can leave and return to the same building`() {
+        val nodes = listOf(
+            Node("start", NodeKind.ROOM, "glk", 1, 0.0, 0.0),
+            Node("goal", NodeKind.ROOM, "glk", 1, 1000.0, 0.0),
+            Node("glk-passage", NodeKind.BRIDGE, "glk", 1, -100.0, 0.0),
+            Node("nk-passage-a", NodeKind.BRIDGE, "nk", 1, 0.0, 0.0),
+            Node("nk-passage-b", NodeKind.BRIDGE, "nk", 1, 10.0, 0.0),
+        )
+        val edges = listOf(
+            Edge("start", "goal", EdgeKind.CORRIDOR, 100.0, 100.0 / Weights.WALK_SPEED_INDOOR),
+            Edge("start", "glk-passage", EdgeKind.CORRIDOR, 10.0, 10.0 / Weights.WALK_SPEED_INDOOR),
+            Edge("glk-passage", "nk-passage-a", EdgeKind.SKYBRIDGE, 1.0, 1.0 / Weights.WALK_SPEED_INDOOR),
+            Edge("nk-passage-a", "nk-passage-b", EdgeKind.CORRIDOR, 1.0, 1.0 / Weights.WALK_SPEED_INDOOR),
+            Edge("nk-passage-b", "goal", EdgeKind.SKYBRIDGE, 1.0, 1.0 / Weights.WALK_SPEED_INDOOR),
+        )
+        val graph = NavGraph(data.graph.buildings, nodes.associateBy { it.id },
+            nodes.associate { node -> node.id to edges.filter { it.a == node.id || it.b == node.id } }, emptyMap())
+        val result = assertNotNull(Pathfinder(graph).findPath("start", "goal"))
+        assertEquals(listOf("start", "glk-passage", "nk-passage-a", "nk-passage-b", "goal"), result.nodes)
+        assertEquals(13.0 / Weights.WALK_SPEED_INDOOR, result.totalCost, 1e-6)
+    }
+
+    @Test
+    fun `через закрытый дополнительный вход маршрут не начинается`() {
+        fun path(entrance: Node): PathResult? {
+            val nodes = listOf(
+                Node("start", NodeKind.ROOM, "t", 1, 0.0, 0.0),
+                entrance,
+                Node("goal", NodeKind.ROOM, "t", 1, 5.0, 0.0),
+            )
+            val edge = Edge("side", "goal", EdgeKind.CORRIDOR, 5.0, 5.0)
+            return Pathfinder(NavGraph(emptyList(), nodes.associateBy { it.id }, mapOf("side" to listOf(edge), "goal" to listOf(edge)), emptyMap()))
+                .findPath("start", "goal")
+        }
+        val open = Node("side", NodeKind.JUNCTION, "t", 1, 0.0, 0.0, entryOf = "start")
+        assertEquals(listOf("side", "goal"), path(open)?.nodes)
+        assertNull(path(open.copy(closed = true)))
+        assertNull(path(open.copy(navigation = false)))
+    }
+
     /**
-     * Ромб A–D с двумя ветками. Ветка через C лежит на прямой A–D, и эвристика
-     * тянет поиск туда первой, но она дороже: 6.5 + 12 = 18.5 с. Ветка через B
+     * Ромб A–D с двумя ветками. Ветка через C лежит на прямой A–D,
+     * но она дороже: 6.5 + 12 = 18.5 с. Ветка через B
      * в стороне, зато 7 + 7 = 14 с. Поиск обязан доработать до 14, а не остановиться
      * на первой найденной цели.
      */
     @Test
-    fun `A-звезда возвращает кратчайшую ветку ромба`() {
+    fun `из двух веток ромба берётся кратчайшая`() {
         fun junction(id: String, x: Double, y: Double) = Node(id, NodeKind.JUNCTION, "t", 1, x, y)
         fun corridor(a: String, b: String, weight: Double) = Edge(a, b, EdgeKind.CORRIDOR, weight, weight)
 

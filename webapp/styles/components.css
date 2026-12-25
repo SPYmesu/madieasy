@@ -183,12 +183,12 @@ button.card { width: calc(100% - 32px); text-align: start; }
 .preset-card:active,
 .preset-own:active,
 .pill-segment:active,
-.nav-building:active,
+.nav-cat:active,
 .nav-recent-row:active { scale: 0.96; }
 .icon-btn, .preset-card, .preset-own, .pill-segment, .nav-recent-row { transition: background-color 150ms ease, scale 150ms ease; }
 @media (prefers-reduced-motion: reduce) {
     .btn:active, .icon-btn:active, .preset-card:active, .preset-own:active, .pill-segment:active,
-    .nav-building:active, .nav-recent-row:active, .week-day:active, .filter-chip:active, .news-card:active,
+    .nav-cat:active, .nav-recent-row:active, .week-day:active, .filter-chip:active, .news-card:active,
     .menu-group-card:active, .nav-variant:active, .nav-rail-btn:active, .qr-copy:active { scale: none; }
     .preset-variants, .bug-sent, .now-progress span, .nav-lesson-card { animation: none; }
 }

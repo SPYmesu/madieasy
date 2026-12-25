@@ -11,7 +11,7 @@ import {
 } from '../dateutil.js';
 import { store, CACHE_KEYS, cachedScheduleOf } from '../cache.js';
 import { freshOrCachedSchedule, keepsKnownExams } from '../schedule-fresh-or-cached.js';
-import { pickNavFrom, pickNavFromForEvent, roomBadge, DEFAULT_NAV_FROM } from '../nav-helpers.js';
+import { pickNavFrom, pickNavFromForEvent, roomBadge, peBadge, isPeLesson, DEFAULT_NAV_FROM } from '../nav-helpers.js';
 import {
     bootNotesPins, notesAtom, pinsAtom, pinsFor, findNote, noteOwner,
     applyPinRotation, isLessonPinned, eventsAtom, eventsFor, eventStartMinutes,
@@ -524,7 +524,8 @@ async function renderScheduleOf(viewed) {
             el('div.lesson-time-row', null,
                 el('span.lesson-time', null, lesson.time),
                 el('span.lesson-time-hint', null, timeHint && !isCurrent ? timeHint : ''),
-                lesson.room ? roomBadge(lesson.room, pickNavFrom(previousLesson, lesson)) : null,
+                lesson.room ? roomBadge(lesson.room, pickNavFrom(previousLesson, lesson))
+                    : isPeLesson(lesson.subject) ? peBadge(pickNavFrom(previousLesson, lesson)) : null,
             ),
             el('div.lesson-subject', null, lesson.subject),
             // Тип пары, преподаватель, закрепление и неделя — одной строкой с переносом.

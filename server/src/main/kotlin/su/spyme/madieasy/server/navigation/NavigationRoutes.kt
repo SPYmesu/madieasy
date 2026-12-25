@@ -13,12 +13,17 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import su.spyme.madieasy.data.export.QrEncoder
 import su.spyme.madieasy.data.export.QrSvgRenderer
+import su.spyme.madieasy.server.api.MAX_TYPED
 import su.spyme.madieasy.server.navigation.model.RouteError
+import kotlin.time.Duration.Companion.seconds
 
 private const val SEARCH_LIMIT_DEFAULT = 10
 private const val SEARCH_LIMIT_MAX = 50
+private val PEOPLE_TIMEOUT = 2.seconds
 
 /** Столько кабинетов проверяет один запрос /known — с запасом на неделю расписания. */
 private const val KNOWN_ROOMS_MAX = 100
@@ -36,6 +41,8 @@ private const val QR_PARAM_MAX_LENGTH = 64
 fun Route.navigationRoutes(
     service: NavigationService,
     publicBaseUrl: String = "https://madieasy.spyme.su",
+    /** Преподаватели расписания с кабинетом текущей пары; зовётся только для запроса с именем. */
+    schedulePeople: suspend () -> List<SchedulePerson> = { emptyList() },
 ) {
     // Полные ФИО преподавателей для списков приложения и webapp. Не за гейтом
     // client=web: нативное приложение берёт их само, а без ответа живёт
@@ -109,15 +116,24 @@ fun Route.navigationRoutes(
             val limit = call.request.queryParameters["limit"]?.toIntOrNull()
                 ?.coerceIn(1, SEARCH_LIMIT_MAX)
                 ?: SEARCH_LIMIT_DEFAULT
-            call.respond(service.search(q, limit, call.request.queryParameters["from"]))
+            // Расписание людей нужно только поиску по фамилии: не для id точки (тап по плану, «ближайший …»)
+            // и не дольше пары секунд, если МАДИ отвечает медленно.
+            val people = if (q.count { it.isLetter() } >= 3 && !q.trim().startsWith(NEAREST_PREFIX) && service.graph.node(q.trim()) == null) {
+                // Загрузка идёт сама по себе: прерванная не попала бы в кэш, и следующий поиск ждал бы снова.
+                val loading = call.application.async { schedulePeople() }
+                withTimeoutOrNull(PEOPLE_TIMEOUT) { loading.await() }.orEmpty()
+            } else {
+                emptyList()
+            }
+            call.respond(service.search(q, limit, call.request.queryParameters["from"], people))
         }
 
         rateLimit(RateLimitName("nav-route")) {
             get("/route") {
                 if (!call.webOnly()) return@get
-                // Как в /qr и /room: ввод уходит в лог неразобранных запросов, длинный не нужен.
-                val from = call.request.queryParameters["from"]?.take(64)
-                val to = call.request.queryParameters["to"]?.take(64)
+                // На символ длиннее предела: такой ввод в лог не попадёт, а обрезок почты попал бы.
+                val from = call.request.queryParameters["from"]?.take(MAX_TYPED + 1)
+                val to = call.request.queryParameters["to"]?.take(MAX_TYPED + 1)
                 val accessible = call.request.queryParameters["accessible"].toBoolean()
                 if (from.isNullOrBlank() || to.isNullOrBlank()) {
                     call.respond(
@@ -126,17 +142,7 @@ fun Route.navigationRoutes(
                     )
                     return@get
                 }
-                when (val out = service.route(from, to, accessible)) {
-                    is RouteOutcome.Success -> call.respond(out.response)
-                    is RouteOutcome.InvalidRoom -> call.respond(
-                        HttpStatusCode.BadRequest,
-                        RouteError("invalid_room", unresolved = out.unresolved, input = out.input),
-                    )
-                    RouteOutcome.NoPath -> call.respond(
-                        HttpStatusCode.NotFound,
-                        RouteError("no_path"),
-                    )
-                }
+                call.respondNavigation(service.route(from, to, accessible, log = call.request.queryParameters["stats"] == "1"))
             }
         }
 
@@ -165,6 +171,16 @@ fun Route.navigationRoutes(
             call.response.header(HttpHeaders.CacheControl, "public, max-age=604800, immutable")
             call.respondText(svg, ContentType.Image.SVG)
         }
+    }
+}
+
+private suspend fun io.ktor.server.application.ApplicationCall.respondNavigation(out: RouteOutcome) {
+    when (out) {
+        is RouteOutcome.Success -> respond(out.response)
+        is RouteOutcome.InvalidRoom -> respond(HttpStatusCode.BadRequest,
+            RouteError("invalid_room", unresolved = out.unresolved, input = out.input))
+        RouteOutcome.NoPath -> respond(HttpStatusCode.NotFound, RouteError("no_path"))
+        RouteOutcome.RoomClosed -> respond(HttpStatusCode.NotFound, RouteError("room_closed"))
     }
 }
 
