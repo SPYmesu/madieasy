@@ -196,10 +196,11 @@ class RollcallService(
     /** false – соцсеть не ответила, стоит повторить. */
     suspend fun delete(chatId: Long, messageId: String?): Boolean = messageId == null || bot.delete(chatId, messageId).settled
 
-    /** Убирает сообщения несостоявшегося запуска. Сначала в очередь: не успеем или не выйдет – удалит [tick]. */
-    private suspend fun retract(messages: List<Pair<Long, String>>) {
-        for ((chat, message) in messages) guarded("отложенное удаление") { io { deleteLater(chat, message, now()) } }
+    /** Убирает несостоявшийся запуск вместе с сообщениями: они сразу в очереди, не успеем или не выйдет – удалит [tick]. */
+    private suspend fun retract(id: Long, messages: List<Pair<Long, String>>): Boolean {
+        if (!io { deleteUnanswered(id, messages, now()) }) return false
         for ((chat, message) in messages) if (delete(chat, message)) guarded("отложенное удаление") { io { forgetDeletion(chat, message) } }
+        return true
     }
 
     // ---- Перекличка ----
@@ -258,10 +259,10 @@ class RollcallService(
         suspend fun save() = io { setMessages(r.id, messageId, tagIds.joinToString(" ").ifEmpty { null }, resultId) }
         // Сообщения убираем только вслед за записью: без карточки в оставшуюся перекличку не ответить. false – база не ответила.
         suspend fun undo(): Boolean {
-            val deleted = guarded("отмена переклички ${r.id}") { io { deleteUnanswered(r.id) } } ?: return false
-            if (deleted) retract(listOfNotNull(messageId?.let { chat.id to it }, privateId?.let { userId to it }) + tagIds.map { chat.id to it })
+            val messages = listOfNotNull(messageId?.let { chat.id to it }, privateId?.let { userId to it }) + tagIds.map { chat.id to it }
+            val deleted = guarded("отмена переклички ${r.id}") { retract(r.id, messages) } ?: return false
             // Вопрос уже увидели и ответили – перекличка остаётся, её можно завершить как обычно.
-            else guarded("сообщения переклички ${r.id}") { save() }
+            if (!deleted) guarded("сообщения переклички ${r.id}") { save() }
             return true
         }
         try {
@@ -439,13 +440,9 @@ class RollcallService(
         if (r.messageId == null) {
             // Сообщения ещё отправляются или процесс остановился посреди запуска.
             if (now - r.startedAt <= STUCK || now - upSince < RESTART_GRACE) return
-            if (io { deleteUnanswered(r.id) }) {
-                retract(
-                    listOfNotNull(r.resultMessageId?.let { r.resultChatId to it }) +
-                        r.tagMessageId?.split(' ').orEmpty().map { r.chatId to it },
-                )
-                return
-            }
+            val messages = listOfNotNull(r.resultMessageId?.let { r.resultChatId to it }) +
+                r.tagMessageId?.split(' ').orEmpty().map { r.chatId to it }
+            if (retract(r.id, messages)) return
             // Кто-то уже ответил, значит вопрос видели: ведём дальше как обычную.
         }
         // После простоя соцсеть ещё досылает ответы, нажатые вовремя: сразу не завершаем.

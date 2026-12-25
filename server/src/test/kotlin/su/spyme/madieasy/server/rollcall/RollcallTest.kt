@@ -654,6 +654,11 @@ class RollcallTest {
         service.finish(store.rollcall(answered)!!)
         assertEquals(1, store.history(CHAT).single().here)
         assertEquals(1, sent.count { it.text.startsWith("🙋 Перекличка завершена") })
+
+        // Процесс остановился сразу после удаления записи: сообщения уже в очереди.
+        val stopped = store.createRollcall(CHAT, 9, ELDER, "текст", null, now, null)!!.id
+        assertTrue(store.deleteUnanswered(stopped, listOf(ELDER to "601"), now))
+        assertEquals(listOf(ELDER to "601"), store.dueDeletions(now))
     }
 
     @Test

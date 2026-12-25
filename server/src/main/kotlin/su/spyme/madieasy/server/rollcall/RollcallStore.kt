@@ -438,15 +438,18 @@ class RollcallStore(private val url: String, private val user: String, private v
         )
     }
 
-    /** false – кто-то уже ответил, перекличка остаётся. */
-    fun deleteUnanswered(id: Long): Boolean = tx { c ->
+    /**
+     * Удаляет перекличку и той же транзакцией ставит её [messages] (беседа и сообщение) в очередь на удаление:
+     * после остановки процесса их id взять уже неоткуда. false – кто-то уже ответил, перекличка остаётся.
+     */
+    fun deleteUnanswered(id: Long, messages: List<Pair<Long, String>>, now: Instant): Boolean = tx { c ->
         // Сначала блокировка: ответ, который сейчас пишется, следующий запрос уже увидит.
         c.query("SELECT 1 FROM rollcalls WHERE platform = ? AND id = ? FOR UPDATE", platform, id) { true }
         c.exec(
             "DELETE FROM rollcalls WHERE platform = ? AND id = ? " +
                 "AND NOT EXISTS (SELECT 1 FROM rollcall_answers WHERE rollcall_id = ? AND answer IS NOT NULL)",
             platform, id, id,
-        ) > 0
+        ) > 0 && messages.forEach { (chat, message) -> c.deleteLater(chat, message, now) }.let { true }
     }
 
     fun rollcall(id: Long): Rollcall? = tx { c ->
@@ -543,12 +546,12 @@ class RollcallStore(private val url: String, private val user: String, private v
 
     // ---- Отложенное и разовое ----
 
-    fun deleteLater(chatId: Long, messageId: String, at: Instant) = tx { c ->
-        c.exec(
-            "INSERT INTO bot_deletions (platform, chat_id, message_id, delete_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            platform, chatId, messageId, at,
-        )
-    }
+    fun deleteLater(chatId: Long, messageId: String, at: Instant) = tx { c -> c.deleteLater(chatId, messageId, at) }
+
+    private fun Connection.deleteLater(chatId: Long, messageId: String, at: Instant) = exec(
+        "INSERT INTO bot_deletions (platform, chat_id, message_id, delete_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        platform, chatId, messageId, at,
+    )
 
     /** Сообщения, которые пора удалить. */
     fun dueDeletions(now: Instant): List<Pair<Long, String>> = tx { c ->
