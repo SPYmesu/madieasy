@@ -3,6 +3,7 @@ package su.spyme.madieasy.server.navigation
 import net.logstash.logback.marker.Markers
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.model.normalizeTeacherKey
+import su.spyme.madieasy.server.api.typedText
 import su.spyme.madieasy.server.navigation.model.BuildingInfo
 import su.spyme.madieasy.server.navigation.model.Department
 import su.spyme.madieasy.server.navigation.model.FloorGraph
@@ -297,16 +298,18 @@ class NavigationService(
      * Главный метод. Резолвит обе точки, ищет путь, превращает узлы
      * в шаги и polyline. Возвращает [RouteOutcome] вместо исключений
      * — у эндпоинта своя проекция в HTTP-коды.
+     *
+     * @param log писать ли неразобранный ввод в статистику: у отказавшихся от неё – нет.
      */
-    fun route(from: String, to: String, accessible: Boolean = false): RouteOutcome {
+    fun route(from: String, to: String, accessible: Boolean = false, log: Boolean = false): RouteOutcome {
         fun resolveOrFail(slot: String, input: String): Node? = when (val out = resolver.resolve(input)) {
             is AliasResolver.Outcome.Found -> out.node
             is AliasResolver.Outcome.Unresolved -> {
-                logResolveFailure("nav_unresolved", slot, input, expectedId = null)
+                if (log) logResolveFailure("nav_unresolved", slot, input, expectedId = null)
                 null
             }
             is AliasResolver.Outcome.PatternMatchedButMissing -> {
-                logResolveFailure("nav_pattern_match_no_graph", slot, input, expectedId = out.expectedId)
+                if (log) logResolveFailure("nav_pattern_match_no_graph", slot, input, expectedId = out.expectedId)
                 null
             }
         }
@@ -533,7 +536,7 @@ class NavigationService(
             put("kind", "event")
             put("app", "server")
             put("name", eventName)
-            if (slot == "from") put("navFrom", input) else put("navTo", input)
+            if (slot == "from") put("navFrom", typedText(input)) else put("navTo", typedText(input))
             if (expectedId != null) put("navExpectedId", expectedId)
         }
         telemetryLog.info(Markers.appendEntries(fields), eventName)

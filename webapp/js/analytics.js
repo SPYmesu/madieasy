@@ -259,6 +259,7 @@ export async function initAnalytics({ appVersion, buildNumber } = {}) {
     if (!_enabled) _queue.length = 0;
     // Тумблер щёлкнули в другой вкладке. В WebView настройку передаёт приложение.
     if (!isAppWebView) store.watchJson(STORE_OPT_OUT, (off) => {
+        if (!off && _saving) return;   // здесь тумблер щёлкнули позже, его выбор ещё записывается
         _wanted = _enabled = !off;
         if (off) { _queue.length = 0; clearFlushTimer(); } else scheduleFlushTimer();
     });
@@ -364,17 +365,19 @@ async function reportStartup() {
 // включённом тумблере — молчание до перезапуска).
 let _toggleChain = Promise.resolve();
 let _wanted = true;     // последнее положение тумблера: включение из очереди не отменяет более поздний отказ
+let _saving = 0;        // сколько положений тумблера ещё не записано
 
 export function setShareAnalytics(enabled) {
     _wanted = enabled;
     // Отказ действует сразу, а не когда запишется: неотправленное удаляется, как обещано в политике.
     if (!enabled) { _enabled = false; _queue.length = 0; }
+    _saving++;
     _toggleChain = _toggleChain.catch(() => {}).then(() => applyShareAnalytics(enabled));
     return _toggleChain;
 }
 
 async function applyShareAnalytics(enabled) {
-    await store.setJson(STORE_OPT_OUT, !enabled);
+    try { await store.setJson(STORE_OPT_OUT, !enabled); } finally { _saving--; }
     if (enabled) {
         if (!_wanted) return;
         _enabled = true;
@@ -387,14 +390,20 @@ async function applyShareAnalytics(enabled) {
         _enabled = true;
         event('share_analytics_changed', 'Settings', { enabled: false });
         _enabled = false;
+        // До отправки: пока она идёт, другая вкладка может включить статистику и завести таймер заново.
+        clearFlushTimer();
         await flush();
         pointManifestAtId();
-        clearFlushTimer();
     }
 }
 
 export function isShareAnalyticsEnabled() {
     return _enabled;
+}
+
+/** Можно ли серверу записать ввод из запроса. Пока сохранённый отказ не прочитан – нельзя. */
+export function mayLogInput() {
+    return _enabled && _anonymousId !== BOOTSTRAP_ID;
 }
 
 /** «0.7.15-BETA (1757148000000)» — то же, что мобилка пишет в настройках. */

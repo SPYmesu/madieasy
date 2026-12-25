@@ -136,7 +136,8 @@ export const api = {
         // Какие из кабинетов есть на схемах: room повторяется, поэтому строку собираем сами.
         known:     (rooms)                           => request('/api/navigation/known?'
             + new URLSearchParams(rooms.map(r => ['room', r])), { query: { client: 'web' } }),
-        route:     (from, to, accessible = false)    => request('/api/navigation/route', { query: { from, to, accessible, client: 'web' } }),
+        // stats=1 – сервер может записать точку, которую не нашёл; без согласия на статистику не шлём.
+        route:     (from, to, stats = false)         => request('/api/navigation/route', { query: { from, to, stats: stats ? 1 : null, client: 'web' } }),
         // Карточка кабинета: имя, этаж, кафедры. id — узел или имя кабинета.
         room:      (id)                              => request('/api/navigation/room', { query: { id, client: 'web' } }),
         // Полезные точки всех корпусов для значков на планах.

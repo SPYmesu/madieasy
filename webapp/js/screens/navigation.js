@@ -5,7 +5,7 @@ import { t } from '../i18n.js';
 import { back, navigate, replaceHash } from '../router.js';
 import { appState } from '../main.js';
 import { createFloorRenderer } from '../floor-renderer.js';
-import { event as analyticsEvent } from '../analytics.js';
+import { event as analyticsEvent, mayLogInput } from '../analytics.js';
 import { icons } from '../icons.js';
 import { openQrSheet } from '../qr-sheet.js';
 import { layerOf, routeLegs } from '../nav-route.js';
@@ -467,7 +467,7 @@ function renderRoute(params) {
         // Ответ устарел, если за это время запросили другой маршрут или ушли
         // с экрана: иначе он перетёр бы новый маршрут или адрес чужой вкладки.
         const stale = () => seq !== routeSeq || disposed;
-        api.navigation.route(state.from, state.to).then(route => {
+        api.navigation.route(state.from, state.to, mayLogInput()).then(route => {
             if (stale()) return;
             sheet.classList.remove('is-loading');
             state.variants = route.alternative ? [route, route.alternative] : [route];

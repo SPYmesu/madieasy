@@ -71,4 +71,40 @@ test('отказ в другой вкладке останавливает сб�
     await analytics.flush();
     assert.deepEqual(names(), []);
     assert.equal(analytics.isShareAnalyticsEnabled(), false);
+    assert.equal(analytics.mayLogInput(), false);
+});
+
+test('включение из другой вкладки не перебивает отказ, который ещё записывается', async () => {
+    await analytics.setShareAnalytics(true);
+    assert.equal(analytics.mayLogInput(), true);
+    names();
+    const [key] = [...local.keys()].filter(k => /opt/i.test(k) && k.endsWith('.0'));
+    const off = analytics.setShareAnalytics(false);
+    local.set(key, 'false');
+    await onStorage({ key });
+    analytics.event('nav_search_abandoned', null, { navQuery: 'тир' });
+    await off;
+    assert.deepEqual(names(), ['share_analytics_changed']);
+    assert.equal(analytics.isShareAnalyticsEnabled(), false);
+});
+
+test('включение из другой вкладки во время отправки отказа оставляет таймер', async (t) => {
+    t.after(() => analytics.setShareAnalytics(false));
+    await analytics.setShareAnalytics(true);
+    const [key] = [...local.keys()].filter(k => /opt/i.test(k) && k.endsWith('.0'));
+    const realFetch = globalThis.fetch, realClear = globalThis.clearInterval;
+    let cleared = 0;
+    globalThis.fetch = async (...args) => {
+        globalThis.fetch = realFetch;
+        cleared = 0;
+        local.set(key, 'false');
+        await onStorage({ key });
+        return realFetch(...args);
+    };
+    globalThis.clearInterval = (id) => { cleared++; realClear(id); };
+    await analytics.setShareAnalytics(false);
+    globalThis.clearInterval = realClear;
+    names();
+    assert.equal(analytics.isShareAnalyticsEnabled(), true);
+    assert.equal(cleared, 0, 'таймер, заведённый во время отправки, не снят');
 });

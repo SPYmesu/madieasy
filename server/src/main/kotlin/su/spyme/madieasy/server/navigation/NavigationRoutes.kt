@@ -16,6 +16,7 @@ import io.ktor.server.routing.route
 import kotlinx.coroutines.withTimeoutOrNull
 import su.spyme.madieasy.data.export.QrEncoder
 import su.spyme.madieasy.data.export.QrSvgRenderer
+import su.spyme.madieasy.server.api.MAX_TYPED
 import su.spyme.madieasy.server.navigation.model.RouteError
 import kotlin.time.Duration.Companion.seconds
 
@@ -127,9 +128,9 @@ fun Route.navigationRoutes(
         rateLimit(RateLimitName("nav-route")) {
             get("/route") {
                 if (!call.webOnly()) return@get
-                // Как в /qr и /room: ввод уходит в лог неразобранных запросов, длинный не нужен.
-                val from = call.request.queryParameters["from"]?.take(64)
-                val to = call.request.queryParameters["to"]?.take(64)
+                // На символ длиннее предела: такой ввод в лог не попадёт, а обрезок почты попал бы.
+                val from = call.request.queryParameters["from"]?.take(MAX_TYPED + 1)
+                val to = call.request.queryParameters["to"]?.take(MAX_TYPED + 1)
                 val accessible = call.request.queryParameters["accessible"].toBoolean()
                 if (from.isNullOrBlank() || to.isNullOrBlank()) {
                     call.respond(
@@ -138,7 +139,7 @@ fun Route.navigationRoutes(
                     )
                     return@get
                 }
-                call.respondNavigation(service.route(from, to, accessible))
+                call.respondNavigation(service.route(from, to, accessible, log = call.request.queryParameters["stats"] == "1"))
             }
         }
 

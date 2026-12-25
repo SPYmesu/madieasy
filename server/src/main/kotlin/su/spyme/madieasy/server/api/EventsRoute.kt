@@ -35,7 +35,7 @@ private val FREE_TEXT = setOf("navQuery", "navFrom", "navTo")
 private const val MAX_FREE_TEXT = 64
 
 /** Длиннее – не запрос, а вставленный текст: не пишем вовсе, обрезок почты или ссылки уже не узнать. */
-private const val MAX_TYPED = 300
+internal const val MAX_TYPED = 300
 
 // Разрешённые ключи в поле `extra`. Всё, чего нет в этом множестве,
 // тихо отбрасывается. Список держим коротким — произвольный
@@ -349,7 +349,7 @@ private fun cleanedCopy(raw: JsonObject, app: String, hasStack: Boolean): JsonOb
     raw["extra"]?.let { extra ->
         val obj = extra as? JsonObject ?: return@let
         val filtered = obj.filterKeys { it in EXTRA_WHITELIST }.mapValues { (key, value) ->
-            if (key in FREE_TEXT) JsonPrimitive(typedText(value)) else value
+            if (key in FREE_TEXT) JsonPrimitive(typedText((value as? JsonPrimitive)?.contentOrNull.orEmpty())) else value
         }
         if (filtered.isNotEmpty()) {
             // Дополнительно ограничиваем общий размер `extra` в байтах —
@@ -364,8 +364,9 @@ private fun cleanedCopy(raw: JsonObject, app: String, hasStack: Boolean): JsonOb
     return JsonObject(out)
 }
 
-private fun typedText(element: kotlinx.serialization.json.JsonElement): String =
-    (element as? JsonPrimitive)?.contentOrNull.orEmpty().takeIf { it.length <= MAX_TYPED }?.let(::scrub).orEmpty().take(MAX_FREE_TEXT)
+/** Набранное человеком в том виде, в каком его можно писать в лог. */
+internal fun typedText(text: String): String =
+    text.takeIf { it.length <= MAX_TYPED }?.let(::scrub).orEmpty().take(MAX_FREE_TEXT)
 
 private fun clipString(element: kotlinx.serialization.json.JsonElement, max: Int): JsonPrimitive =
     JsonPrimitive(((element as? JsonPrimitive)?.contentOrNull ?: "").take(max))

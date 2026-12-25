@@ -5,6 +5,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.server.application.install
 import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.routing.routing
@@ -186,19 +187,28 @@ class AppEventsLogTest {
         assertEquals(standardKeys + setOf("kind", "app", "anonymousId", "name"), line.keys)
     }
 
+    private fun routeLog(to: String, stats: String = "&stats=1"): List<JsonObject> = captureLog("AppEvents") {
+        testApplication {
+            application {
+                configureSerialization()
+                install(RateLimit) { perIp("nav-route") }
+                routing { navigationRoutes(NavigationService.fromClasspath("nav-fixture")) }
+            }
+            client.get("/api/navigation/route?from=room-101-glk&to=${to.encodeURLParameter()}&client=web$stats")
+        }
+    }
+
+    @Test
+    fun `из ненайденной точки маршрута личное вырезается, без согласия она не пишется`() {
+        assertEquals("тир [номер] [почта]", routeLog("тир +7 (916) 123-45-67 ivan@mail.ru").single().str("navTo"))
+        assertEquals("кабинет [почта]", routeLog("кабинет" + " ".repeat(50) + "ivanov@mail.ru").single().str("navTo"))
+        assertEquals("", routeLog("а".repeat(400)).single().str("navTo"))
+        assertEquals(emptyList(), routeLog("тир", stats = ""))
+    }
+
     @Test
     fun `неудачный резолв навигации пишется событием сервера`() {
-        val service = NavigationService.fromClasspath("nav-fixture")
-        val lines = captureLog("AppEvents") {
-            testApplication {
-                application {
-                    configureSerialization()
-                    install(RateLimit) { perIp("nav-route") }
-                    routing { navigationRoutes(service) }
-                }
-                client.get("/api/navigation/route?from=room-101-glk&to=403л&client=web")
-            }
-        }
+        val lines = routeLog("403л")
 
         assertEquals(1, lines.size, lines.toString())
         val line = lines[0]
