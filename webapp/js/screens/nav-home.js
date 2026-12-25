@@ -85,8 +85,13 @@ export function renderNavHome(params) {
     const fromField = fromInput.root.querySelector('input');
     const setFromName = (name) => { fromName = name; fromField.placeholder = name; };
     fromField.addEventListener('focus', () => { fromInput.setValue(''); fromInput.showPresets(); });
-    fromField.addEventListener('blur', () => setTimeout(() => fromInput.setValue(fromName), 200));
+    fromField.addEventListener('blur', () => setTimeout(() => {
+        // За эти 200 мс в поле могли вернуться и начать набирать.
+        if (document.activeElement !== fromField) fromInput.setValue(fromName);
+    }, 200));
+    const initialFrom = from;
     pointName(from).then(name => {
+        if (from !== initialFrom) return; // пока ждали имя, выбрали другую точку
         setFromName(name);
         if (document.activeElement !== fromField) fromInput.setValue(name);
     });

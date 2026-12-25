@@ -958,7 +958,6 @@ html.native-embed .nav-screen {
 }
 @media (prefers-reduced-motion: reduce) {
     .nav-suggestions { animation: none; }
-    .nav-home-bar { transition: none; }
 }
 .nav-suggestion {
     display: flex;
@@ -1196,6 +1195,9 @@ html.native-embed .nav-screen {
     padding: 0 14px;
     /* Назад, к таббару, – с задержкой: иначе подсказка уехала бы из-под пальца раньше click. */
     transition: translate 240ms cubic-bezier(.2, 0, 0, 1), opacity 200ms ease, bottom 0s 200ms;
+}
+@media (prefers-reduced-motion: reduce) {
+    .nav-home-bar { transition: bottom 0s 200ms; }
 }
 body.has-tab-bar .nav-home-bar { bottom: calc(92px + env(safe-area-inset-bottom)); }
 /* При наборе таббара под полем нет: оно встаёт сразу над клавиатурой. */

@@ -23,11 +23,6 @@ import kotlin.math.roundToInt
 // одним и тем же селектором `{logger="AppEvents"}`.
 private val telemetryLog = LoggerFactory.getLogger("AppEvents")
 
-/**
- * Точка входа для HTTP-роутов. Объединяет загруженный граф, резолвер
- * имён и поиск пути в одну операцию: «по строкам from/to отдай
- * `RouteResponse` или внятную ошибку».
- */
 /** Слой двора: так он называется в polylineByFloor и в /graph?building=. */
 const val CAMPUS_LAYER = "campus"
 
