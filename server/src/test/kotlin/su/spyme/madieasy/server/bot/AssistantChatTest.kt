@@ -28,6 +28,7 @@ import su.spyme.madieasy.server.testConfig
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -81,13 +82,13 @@ class AssistantChatTest : AssistantFixture() {
     }
 
     @Test
-    fun `база недоступна – просит назвать группу, а inline ищет группы как раньше`() = test { say ->
+    fun `база недоступна – просит назвать группу, а inline предлагает спросить`() = test { say ->
         say(message("что завтра", user = BROKEN))
         assertContains(next().text, "Назовите её в вопросе")
         say(message("расписание 2бас1 на завтра", user = BROKEN))
         assertContains(next().text, "115л")
         say(inline("зав", user = BROKEN))
-        next().let { assertEquals("answerInlineQuery", it.first); assertNull(it.second["is_personal"]) }
+        next().let { assertEquals("answerInlineQuery", it.first); assertContains(it.second["results"].toString(), "Задать вопрос") }
     }
 
     @Test
@@ -151,9 +152,63 @@ class AssistantChatTest : AssistantFixture() {
             assertEquals(0, it["results"]!!.jsonArray.size)
             assertContains(it["button"].toString(), "setgroup")
         }
-        for (q in listOf("2бас9", "реклама", "как получить справку")) {
+        for (q in listOf("2бас9", "реклама", "ка")) {
             say(inline(q))
             assertNull(next().second["is_personal"], q)
         }
+    }
+
+    private fun chosen(card: String, q: String, user: Long = 1, message: String = "m1") =
+        """{"update_id":4,"chosen_inline_result":{"result_id":"$card","from":{"id":$user},"query":"$q","inline_message_id":"$message"}}"""
+
+    private fun pressed(data: String, user: Long = 1, message: String = "m1") =
+        """{"update_id":5,"callback_query":{"id":"q","from":{"id":$user},"data":"$data","inline_message_id":"$message"}}"""
+
+    @Test
+    fun `inline – готовый ответ виден сразу, а в статистику идёт только отправленный вопрос`() = test { say ->
+        val log = captureLog("AssistantQuestions") {
+            say(inline("во сколько завтра пары"))
+            val card = next().second["results"]!!.jsonArray.single().jsonObject
+            assertEquals("assistant", card["id"]!!.jsonPrimitive.content)
+            assertContains(card["input_message_content"].toString(), "❓ <b>во сколько завтра пары</b>")
+            say(chosen("assistant", "во сколько завтра пары"))
+            // Ответ уже в сообщении, дописывать нечего.
+            silence()
+        }.single()
+        assertEquals("inline", log["source"]!!.jsonPrimitive.content)
+        assertEquals("answered", log["outcome"]!!.jsonPrimitive.content)
+        val asker = log["asker"]!!.jsonPrimitive.content
+        assertEquals(bot.askerCode(1), asker)
+        assertNotEquals(bot.askerCode(2), asker)
+    }
+
+    @Test
+    fun `inline – вопрос без готового ответа отправляется, и бот дописывает ответ в то же сообщение`() = test { say ->
+        say(inline("как получить <справку>"))
+        val card = next().second["results"]!!.jsonArray.single().jsonObject
+        assertEquals("Задать вопрос", card["title"]!!.jsonPrimitive.content)
+        assertContains(card["input_message_content"].toString(), "&lt;справку&gt;")
+        // Без кнопки Telegram не присылает id сообщения.
+        assertEquals(1, card["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray.size)
+
+        say(chosen(card["id"]!!.jsonPrimitive.content, "расписание 2бас"))
+        val answer = next()
+        assertEquals("editMessageText", answer.first)
+        assertEquals("m1", answer.second["inline_message_id"]!!.jsonPrimitive.content)
+        assertContains(answer.text, "❓ <b>расписание 2бас</b>")
+        val option = answer.second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
+
+        say(pressed(option, user = 2))
+        assertContains(next().second["text"]!!.jsonPrimitive.content, "тот, кто спросил")
+        say(pressed(option, message = "m2"))
+        assertContains(next().second["text"]!!.jsonPrimitive.content, "ещё раз")
+        silence()
+
+        val log = captureLog("AssistantQuestions") {
+            say(pressed(option))
+            assertNull(next().second["text"])
+            next().let { assertEquals("editMessageText", it.first); assertContains(it.text, "2бАС1") }
+        }
+        assertEquals("расписание 2бас", log.single()["choiceOf"]!!.jsonPrimitive.content)
     }
 }

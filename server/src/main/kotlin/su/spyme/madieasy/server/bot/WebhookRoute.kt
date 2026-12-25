@@ -82,6 +82,9 @@ private const val MAX_INLINE_GROUPS = 8
 internal const val START_SET_GROUP = "setgroup"
 
 // Те же типы, что бот запрашивает в allowed_updates при setWebhook.
+/** Короче – ещё не вопрос, а начало слова. */
+private const val MIN_QUESTION = 3
+
 private val UPDATE_TYPES = listOf("message", "inline_query", "chosen_inline_result", "callback_query", "my_chat_member", "chat_member")
 
 // Бот пишет только по-русски.
@@ -150,7 +153,7 @@ private suspend fun handleUpdate(
             "my_chat_member" -> commands?.telegramMembership(payload, own = true)
             "chat_member" -> commands?.telegramMembership(payload, own = false)
             "inline_query" -> handleInlineQuery(payload, bot, service, registry, promoMedia, zaoch, background, assistant)
-            "chosen_inline_result" -> handleChosenInlineResult(payload, service)
+            "chosen_inline_result" -> if (assistant?.chosen(payload) != true) handleChosenInlineResult(payload, service)
         }
     }
 }
@@ -201,8 +204,9 @@ private suspend fun handleMessage(message: JsonObject, bot: TelegramBot): Boolea
             "Привет! Я бот <b>MadiEasy</b> — открой WebApp кнопкой ниже, чтобы увидеть своё расписание.\n\n" +
                 "Или просто спроси здесь: <i>что завтра</i>, <i>где физика</i>, <i>до скольки сегодня</i>. " +
                 "Группу запомню после команды <code>/setgroup 2бАС1</code>.\n\n" +
-                "В любом чате введи <code>@${bot.username} группа</code> — найду расписание и пришлю на сегодня или завтра. " +
-                "Нужен другой день — допиши дату: <code>@${bot.username} группа 24.10</code>.",
+                "В любом чате введи <code>@${bot.username} во сколько завтра пары</code> – отвечу прямо там. " +
+                "А по <code>@${bot.username} группа</code> найду расписание и пришлю на сегодня или завтра. " +
+                "Нужен другой день – допиши дату: <code>@${bot.username} группа 24.10</code>.",
             replyMarkup,
         )
     }
@@ -267,6 +271,13 @@ private suspend fun handleInlineQuery(
     if (answer != null && matches.isEmpty() && extramural.isEmpty()) {
         registry.counter("bot_inline_query_results_total", "outcome", "assistant").increment()
         bot.answerInlineQuery(queryId, buildJsonArray { answer.article?.let { add(it) } }, cacheTimeSec = 10, personal = true, button = answer.button)
+        return
+    }
+
+    // Не группа и не готовый ответ – предлагаем спросить. «2бас9» – опечатка в группе, а не вопрос.
+    if (assistant != null && matches.isEmpty() && extramural.isEmpty() && name.length >= MIN_QUESTION && (name.none(Char::isDigit) || ' ' in name)) {
+        registry.counter("bot_inline_query_results_total", "outcome", "ask").increment()
+        bot.answerInlineQuery(queryId, buildJsonArray { add(assistant.askCard(q)) }, cacheTimeSec = 10, personal = true)
         return
     }
 

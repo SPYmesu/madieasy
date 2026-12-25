@@ -143,7 +143,7 @@ android {
         applicationId = "su.spyme.madieasy"
         minSdk = 28
         targetSdk = 35
-        versionCode = 26
+        versionCode = 27
         versionName = appVersionName
     }
 

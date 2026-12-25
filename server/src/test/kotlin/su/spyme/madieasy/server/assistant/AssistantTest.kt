@@ -351,7 +351,10 @@ class AssistantTest : AssistantFixture() {
         assertEquals("choice", line("расписание 2бас").single()["outcome"])
         assertEquals("unknown", line("секретная просьба").single()["outcome"])
         line("kb:7", choiceOf = "нужна бумага, что я учусь").single().let { assertEquals("7" to "нужна бумага, что я учусь", it["entry"] to it["choiceOf"]) }
-        assertEquals(emptyList(), line("что завтра", source = "inline") + line("спасибо"))
+        assertEquals("inline", line("что завтра", source = "inline").single()["source"])
+        // Пока человек набирает вопрос в строке ввода, в лог ничего не идёт.
+        assertEquals(emptyList(), captureLog("AssistantQuestions") { runBlocking { a.reply(Ask("что завтра", own, source = "inline", preview = true)) } })
+        assertEquals(emptyList(), line("спасибо"))
         assertEquals(
             "напиши [имя] на [почта] или [номер], [ссылка] зачётка [номер], 2бАС1 16.10.2026",
             scrub("напиши @ivan_1 на ivan.p@mail.ru или +7 (916) 123-45-67, https://vk.com/id1 зачётка 123456, 2бАС1 16.10.2026"),
