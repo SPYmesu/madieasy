@@ -37,8 +37,6 @@ internal fun logQuestion(ask: Ask, reply: Reply, trace: Assistant.Trace) {
 }
 
 private val PRIVATE = listOf(
-    // Ссылка раньше почты: «@» бывает и внутри неё. Скобка, за которой идёт текст, – уже не ссылка.
-    Regex("""(?i)(https?://|www\.|t\.me/)\S*?(?=\)[,.;:!?]*([а-яёА-ЯЁ\s]|$)|\s|$)""") to "[ссылка]",
     // Имя ящика ограничено, чтобы длинная строка без «@» не перебиралась с каждого места. Адреса бывают и кириллицей.
     Regex("""[^\s@,;:<>()]{1,100}@[^\s@,;:<>()]+""") to "[почта]",
     Regex("""@\w+""") to "[имя]",
@@ -46,6 +44,22 @@ private val PRIVATE = listOf(
     Regex("""(\+?\d[\s(.-]{0,3})?\d{3}[\s).-]{0,3}\d{3}[\s.-]{0,3}\d{2}[\s.-]{0,3}\d{2}|\+?\d[\d\s()-]{7,}\d|\d{5,}""") to "[номер]",
 )
 
-/** Вопрос без того, по чему можно узнать человека. */
+private val LINK = Regex("""(?i)(https?://|www\.|t\.me/)\S*""")
+private val AFTER_LINK = Regex("""\)[,.;:!?]*([а-яёА-ЯЁ]|$)""")
+
+/** Ссылка целиком, с парными скобками внутри. Лишняя закрывающая, за которой идёт текст, – уже не она. */
+private fun cutLinks(text: String): String = LINK.replace(text) { link ->
+    var depth = 0
+    val end = link.value.indices.firstOrNull { i ->
+        when (link.value[i]) {
+            '(' -> { depth++; false }
+            ')' -> if (depth > 0) { depth--; false } else AFTER_LINK.matchesAt(link.value, i)
+            else -> false
+        }
+    }
+    "[ссылка]" + end?.let { cutLinks(link.value.substring(it)) }.orEmpty()
+}
+
+/** Вопрос без того, по чему можно узнать человека. Ссылки раньше почты: «@» бывает и внутри них. */
 internal fun scrub(text: String): String =
-    PRIVATE.fold(text.trim()) { s, (regex, stub) -> regex.replace(s, stub) }.replace(Regex("\\s+"), " ").take(300)
+    PRIVATE.fold(cutLinks(text.trim())) { s, (regex, stub) -> regex.replace(s, stub) }.replace(Regex("\\s+"), " ").take(300)
