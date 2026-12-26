@@ -14,7 +14,7 @@ import su.spyme.madieasy.server.service.ScheduleSnapshot
 import kotlin.time.Duration.Companion.minutes
 
 /** Вопрос и всё, что о спрашивающем известно тому, кто его принёс: бот, inline или приложение. */
-class Ask(
+data class Ask(
     val text: String,
     /** Группа человека или беседы. */
     val group: GroupRef?,

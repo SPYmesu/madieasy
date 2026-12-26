@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -55,24 +56,38 @@ class AssistantChat(
     /** Чат и человек → разговор. */
     private val dialogs = Recent<Pair<Long, Long>, Dialog>()
 
-    /** Чат и сообщение с вариантами → вопрос, на который их предложили: нажатый вариант покажет, что имели в виду. */
-    private val offered = Recent<Pair<Long, Long>, Pair<String, Instant>>()
+    /** Вопрос, на который предложили варианты: нажатый покажет, что имели в виду. [card] – если вопрос с карточки. */
+    private class Offer(val question: String, val card: Card?, val at: Instant)
 
-    /** Вопрос из строки ввода. */
-    private class Asked(val userId: Long, val question: String, @Volatile var at: Instant) {
+    /** Чат и сообщение с вариантами → вопрос. */
+    private val offered = Recent<Pair<Long, Long>, Offer>()
+
+    private interface Aged { val at: Instant }
+
+    /** Вопрос из строки ввода и группа спросившего на тот момент: отвечаем позже, и она может смениться. */
+    private class Card(val userId: Long, val question: String, val group: GroupRef?, override val at: Instant) : Aged {
+        /**
+         * Что уже в статистике: нажатый вариант, пусто – сам вопрос. Ответ собирают не раз: в чате, в личке
+         * для каждого, кто перешёл по ссылке, и снова, если правка не дошла.
+         */
+        val counted = HashSet<String>()
+
+        /** Ответы собираем по одному, иначе вопрос посчитали бы дважды. */
+        val turn = Mutex()
+    }
+
+    /** Карточка, отправленная в чат. */
+    private class Asked(val card: Card, @Volatile override var at: Instant) : Aged {
         /** Правки одного сообщения идут по очереди, иначе запоздалый ответ затёр бы более новый. Остальное меняют под ним. */
         val turn = Mutex()
         var dialog: Dialog? = null
 
-        /** На что уже ответили в сообщении: нажатый вариант, пусто – сам вопрос. */
+        /** На что уже ответили в сообщении, как в [Card.counted]. */
         var answered: String? = null
-
-        /** Что уже в статистике, теми же обозначениями: правка могла не дойти, и нажмут ещё раз. */
-        val counted = HashSet<String>()
     }
 
     /** Код карточки → вопрос. Их создаёт каждый набор текста, поэтому отправленные лежат отдельно: эти их вытеснили бы. */
-    private val cards = Recent<String, Asked>()
+    private val cards = Recent<String, Card>()
 
     /** Inline-id отправленного сообщения → вопрос. */
     private val asked = Recent<String, Asked>()
@@ -117,8 +132,8 @@ class AssistantChat(
     suspend fun start(message: JsonObject): Boolean {
         val key = message.str("text")?.takeIf { it.startsWith("/start $CARD") }?.removePrefix("/start ") ?: return false
         val place = place(message, message.obj("from"))?.takeIf { it.private } ?: return false
-        val question = cards.recall(key)?.question
-        if (question == null) send(place, Reply(TOO_LATE, null)) else ask(place, question)
+        val card = cards.recall(key)?.takeIf { sameDay(it.at) }
+        if (card == null) send(place, Reply(TOO_LATE, null)) else ask(place, card.question, from = card)
         return true
     }
 
@@ -134,27 +149,35 @@ class AssistantChat(
         return true
     }
 
-    private suspend fun ask(place: Place, text: String, choice: Boolean = false) {
+    /** «Завтра» на карточке, пролежавшей до полуночи, – уже другой день. */
+    private fun sameDay(at: Instant) = now().toLocalDateTime(MOSCOW_TZ).date == at.toLocalDateTime(MOSCOW_TZ).date
+
+    /** [from] – перешли по ссылке с карточки: вопрос не этого человека, а её автора, и отвечаем как ему. */
+    private suspend fun ask(place: Place, text: String, choice: Boolean = false, from: Card? = null) {
         val key = place.chatId to place.userId
-        val saved = runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
+        val offer = place.messageId?.takeIf { choice }?.let { id ->
+            synchronized(dialogs) { offered[place.chatId to id]?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME } }
+        }
+        val card = from ?: offer?.card
+        val saved = if (card != null) group(card) else runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
             .onFailure { if (it is CancellationException) throw it }
         val group = saved.getOrNull()
-        val hint = if (saved.isFailure) NAME_GROUP
+        val hint = if (saved.isFailure || (card != null && card.userId != place.userId)) NAME_GROUP
         else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
         else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
-        val reply = assistant.reply(Ask(text, group, dialog(place.chatId, place.userId), hint, if (place.private) "private" else "group",
-            asker = bot.askerCode(place.userId),
-            choiceOf = place.messageId?.takeIf { choice }?.let { id ->
-                synchronized(dialogs) { offered[place.chatId to id]?.takeIf { now() - it.second <= Assistant.DIALOG_LIFETIME }?.first }
-            }))
+        val ask = Ask(text, group, dialog(place.chatId, place.userId).takeIf { card == null }, hint, if (place.private) "private" else "group",
+            asker = bot.askerCode(card?.userId ?: place.userId),
+            choiceOf = offer?.question)
+        val reply = card?.reply(if (choice) text else "", ask) ?: assistant.reply(ask)
         synchronized(dialogs) {
             dialogs.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-            reply.dialog?.let { dialogs[key] = it }
+            // Продолжат – тоже о группе автора карточки.
+            reply.dialog?.let { dialogs[key] = if (card == null) it else it.copy(group = it.group ?: group) }
         }
         val sent = send(place, reply)
         if (sent != null && reply.options.isNotEmpty()) synchronized(dialogs) {
-            offered.values.removeAll { now() - it.second > Assistant.DIALOG_LIFETIME }
-            offered[place.chatId to sent] = text to now()
+            offered.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
+            offered[place.chatId to sent] = Offer(text, card, now())
         }
     }
 
@@ -195,11 +218,15 @@ class AssistantChat(
 
     class Inline(val article: JsonObject?, val button: Pair<String, String>?)
 
+    private suspend fun group(card: Card) = card.group?.let { Result.success(it) } ?: ownGroup(card.userId)
+
+    suspend fun ownGroup(userId: Long): Result<GroupRef?> = runCatching { userGroup(userId) }.onFailure { if (it is CancellationException) throw it }
+
     /** Карточка с ответом; `null` – это не вопрос, а, например, начало имени группы. */
-    suspend fun inline(text: String, userId: Long?): Inline? {
-        if (userId == null || text.isBlank()) return null
+    suspend fun inline(text: String, own: Result<GroupRef?>): Inline? {
+        if (text.isBlank()) return null
         // База недоступна – остаётся обычный поиск групп.
-        val group = runCatching { userGroup(userId) }.getOrElse { return null }
+        val group = own.getOrElse { return null }
         if (!assistant.recognizes(text, group)) return null
         val reply = assistant.reply(Ask(text, group, source = "inline", preview = true))
         if (reply.needsGroup) return Inline(null, "Выбрать свою группу" to START_SET_GROUP)
@@ -220,12 +247,14 @@ class AssistantChat(
      * Карточка для вопроса, на который сразу ответа нет: отправят – ответ допишет [chosen]. Доставку этого
      * события Telegram не обещает, поэтому ответ можно получить и в личке. Дописывать его по нажатию нельзя:
      * чья это кнопка, не проверить, и ею правили бы чужие сообщения. Без кнопки не было бы и id сообщения.
+     * [group] – группа спросившего; `null` – нет или пока не известна.
      */
-    fun askCard(text: String, userId: Long): JsonObject = buildJsonObject {
-        val key = CARD + UUID.randomUUID()
-        cards.remember(key, userId, text)
+    fun askCard(text: String, userId: Long, group: GroupRef?): JsonObject = buildJsonObject {
+        val at = now()
+        val key = "$CARD${at.epochSeconds}-${UUID.randomUUID()}"
+        cards.remember(key) { Card(userId, text, group, at) }
         put("type", "article")
-        put("id", ASK)
+        put("id", key)
         put("title", "Задать вопрос")
         put("description", text)
         putJsonObject("input_message_content") { content(Reply("⏳ Ищу ответ…", null), "message_text", text) }
@@ -238,28 +267,37 @@ class AssistantChat(
 
     /** Карточку отправили в чат: вопрос – в статистику, на заданный через [askCard] – ответ. false – карточка не наша. */
     suspend fun chosen(result: JsonObject): Boolean {
-        val card = result.str("result_id")?.takeIf { it == ANSWERED || it == ASK } ?: return false
+        val id = result.str("result_id")?.takeIf { it == ANSWERED || it.startsWith(CARD) } ?: return false
         val userId = result.obj("from")?.long("id") ?: return true
         val question = result.str("query")?.trim().orEmpty()
         val messageId = result.str("inline_message_id")
-        if (card == ANSWERED || messageId == null) inlineReply(Asked(userId, question, now()))
-        else complete(messageId, asked.remember(messageId, userId, question))
+        if (id == ANSWERED || messageId == null) {
+            inlineReply(Asked(Card(userId, question, null, now()), now()))
+            return true
+        }
+        val source = asked.recall(messageId) ?: run {
+            // После перезапуска карточки в памяти нет, но когда её набрали, видно по коду.
+            val at = id.removePrefix(CARD).substringBefore('-').toLongOrNull()?.let(Instant::fromEpochSeconds)
+                ?.takeIf { now() - it <= Assistant.DIALOG_LIFETIME && sameDay(it) }
+            at?.let { asked.remember(messageId) { Asked(cards.recall(id) ?: Card(userId, question, null, it), now()) } }
+        }
+        if (source == null) edit(messageId, question, Reply(TOO_LATE, null)) else complete(messageId, source)
         return true
     }
 
-    private fun Recent<String, Asked>.remember(key: String, userId: Long, question: String): Asked = synchronized(dialogs) {
+    private fun <V : Aged> Recent<String, V>.remember(key: String, create: () -> V): V = synchronized(dialogs) {
         values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-        getOrPut(key) { Asked(userId, question, now()) }
+        getOrPut(key, create)
     }
 
-    private fun Recent<String, Asked>.recall(key: String): Asked? = synchronized(dialogs) { this[key] }?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
+    private fun <V : Aged> Recent<String, V>.recall(key: String): V? = synchronized(dialogs) { this[key] }?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
 
     private suspend fun inlineOption(query: JsonObject, messageId: String, text: String) {
         val userId = query.obj("from")?.long("id")
         val source = asked.recall(messageId)
         val refusal = when {
             source == null -> TOO_LATE
-            source.userId != userId -> "Вариант выбирает тот, кто спросил."
+            source.card.userId != userId -> "Вариант выбирает тот, кто спросил."
             else -> null
         }
         bot.call("answerCallbackQuery", buildJsonObject {
@@ -271,27 +309,31 @@ class AssistantChat(
     }
 
     private suspend fun inlineReply(source: Asked, option: String? = null): Reply {
-        val saved = runCatching { userGroup(source.userId) }.onFailure { if (it is CancellationException) throw it }
+        val card = source.card
+        val saved = group(card)
         val hint = if (saved.isFailure) NAME_GROUP else "Напишите её мне в личку: <code>/setgroup 2бАС1</code>"
-        return assistant.reply(Ask(
-            option ?: source.question, saved.getOrNull(), source.dialog?.takeIf { option != null }, hint, "inline",
-            source.question.takeIf { option != null }, bot.askerCode(source.userId),
-            preview = option.orEmpty() in source.counted,
+        return card.reply(option.orEmpty(), Ask(
+            option ?: card.question, saved.getOrNull(), source.dialog?.takeIf { option != null }, hint, "inline",
+            card.question.takeIf { option != null }, bot.askerCode(card.userId),
         ))
+    }
+
+    /** Ответ, который попадёт в статистику один раз на карточку; [key] – как в [Card.counted]. */
+    private suspend fun Card.reply(key: String, ask: Ask): Reply = turn.withLock {
+        assistant.reply(ask.copy(preview = key in counted)).also { counted += key }
     }
 
     /** Дописывает ответ в сообщение с вопросом. Сбой тоже надо показать: иначе в чате навсегда осталось бы «Ищу ответ…». */
     private suspend fun complete(messageId: String, asked: Asked, option: String? = null) = asked.turn.withLock {
         // Нажать могли дважды.
         if (if (option == null) asked.answered != null else asked.answered == option) return@withLock
-        val question = asked.question
+        val question = asked.card.question
         val failed = Reply("Не получилось ответить. Задайте вопрос ещё раз чуть позже.", null)
         val reply = runCatching { inlineReply(asked, option) }.getOrElse { e ->
             if (e is CancellationException) throw e
             log.warn("Ответ на inline-вопрос не собрался: ${e.javaClass.simpleName}")
             failed
         }
-        if (reply !== failed) asked.counted += option.orEmpty()
         if (reply.options.isNotEmpty()) asked.dialog = reply.dialog
         asked.at = now()
         var result = edit(messageId, question, reply)
@@ -318,14 +360,13 @@ class AssistantChat(
 
     internal companion object {
         const val OPTION = "ask:"
-        /** Код карточки в параметре `/start`: там можно только буквы, цифры, `_` и `-`. */
+        /** Начало кода карточки. Он же параметр `/start`: там можно только буквы, цифры, `_` и `-`. */
         const val CARD = "ask-"
 
-        // Id карточек в строке ввода: с готовым ответом и без него.
+        /** Id карточки с готовым ответом; у карточки с вопросом это её код. */
         const val ANSWERED = "assistant"
-        const val ASK = "assistant-ask"
         const val MAX_DIALOGS = 5000
-        private const val TOO_LATE = "Прошло много времени. Задайте вопрос ещё раз."
+        private const val TOO_LATE = "Этот вопрос устарел. Задайте его ещё раз."
         private const val NAME_GROUP = "Назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
         const val STALE_SECONDS = 600L
 

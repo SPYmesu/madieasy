@@ -265,8 +265,9 @@ private suspend fun handleInlineQuery(
     val groups = runCatching { service.getGroups() }.getOrDefault(emptyList())
     val (matches, extramural) = findGroups(name, groups, zaoch, MAX_INLINE_GROUPS)
     // Группу с номером уже нашли – это точно не вопрос.
-    val pending = assistant?.takeIf { (matches.isEmpty() && extramural.isEmpty()) || name.none(Char::isDigit) }
-        ?.let { background.async { runCatching { it.inline(q, userId) }.getOrNull() } }
+    val own = assistant?.takeIf { userId != null && q.isNotEmpty() && ((matches.isEmpty() && extramural.isEmpty()) || name.none(Char::isDigit)) }
+        ?.let { background.async { it.ownGroup(userId!!) } }
+    val pending = own?.let { background.async { runCatching { assistant.inline(q, it.await()) }.getOrNull() } }
     val days = if (date != null) listOf(date to "d$date") else listOf(today to "today", today.plus(1, DateTimeUnit.DAY) to "tomorrow")
     val loaded = loadGroupDays(matches, days.map { it.first }, service, background)
     // Карточки грузились одновременно с ответом, поэтому срок у них общий.
@@ -280,7 +281,9 @@ private suspend fun handleInlineQuery(
     // Не группа и не готовый ответ – предлагаем спросить. «2бас9» – опечатка в группе, а не вопрос.
     if (assistant != null && userId != null && matches.isEmpty() && extramural.isEmpty() && name.length >= MIN_QUESTION && (name.none(Char::isDigit) || ' ' in name)) {
         registry.counter("bot_inline_query_results_total", "outcome", "ask").increment()
-        bot.answerInlineQuery(queryId, buildJsonArray { add(assistant.askCard(q, userId)) }, cacheTimeSec = 10, personal = true)
+        // Группа не успела прочитаться – узнаем её, когда карточку отправят.
+        val group = own?.takeIf { it.isCompleted }?.await()?.getOrNull()
+        bot.answerInlineQuery(queryId, buildJsonArray { add(assistant.askCard(q, userId, group)) }, cacheTimeSec = 10, personal = true)
         return
     }
 
