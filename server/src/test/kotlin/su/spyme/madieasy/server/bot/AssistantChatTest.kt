@@ -176,6 +176,13 @@ class AssistantChatTest : AssistantFixture() {
     /** Код карточки «Задать вопрос», которую человек 1 увидел в строке ввода. */
     private fun card(q: String) = chat.askCard(q, 1, mine)["id"]!!.jsonPrimitive.content
 
+    /** Переход по ссылке мимо вебхука: тот отвечает раньше, чем запомнятся варианты. Возвращает id ответа. */
+    private suspend fun open(card: String, user: Long): Int {
+        chat.start(Json.parseToJsonElement(message("/start $card", user)).jsonObject["message"]!!.jsonObject)
+        next()
+        return messages
+    }
+
     private fun pressed(data: String, user: Long = 1, message: String = "m1") =
         """{"update_id":5,"callback_query":{"id":"q","from":{"id":$user},"data":"$data","inline_message_id":"$message"}}"""
 
@@ -339,9 +346,7 @@ class AssistantChatTest : AssistantFixture() {
         assertContains(next().text, "2бАС1")
 
         val log = captureLog("AssistantQuestions") {
-            say(message("/start ${card("абракадабра")}", user = OTHER))
-            next()
-            val offer = messages
+            val offer = open(card("абракадабра"), OTHER)
             repeat(2) {
                 say("""{"update_id":2,"callback_query":{"id":"q","from":{"id":$OTHER},"data":"ask:что завтра","message":{"message_id":$offer,"chat":{"id":$OTHER,"type":"private"}}}}""")
                 assertEquals("answerCallbackQuery", next().first)
@@ -377,9 +382,7 @@ class AssistantChatTest : AssistantFixture() {
         val late = card("что завтра")
         say(chosen(card("расписание 2бас"), "расписание 2бас", message = "d4"))
         next()
-        say(message("/start ${card("расписание 2бас")}", user = 2))
-        next()
-        val offer = messages
+        val offer = open(card("расписание 2бас"), 2)
         now += 10.minutes
         say(pressed("ask:что завтра", message = "d4"))
         assertContains(next().second["text"]!!.jsonPrimitive.content, "устарел")
