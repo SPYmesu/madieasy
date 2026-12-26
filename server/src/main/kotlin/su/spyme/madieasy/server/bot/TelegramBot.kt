@@ -30,11 +30,13 @@ import su.spyme.madieasy.server.service.redactSecrets
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-/** Секрет вебхука из токена бота: HMAC-SHA256 в hex. */
-internal fun webhookSecretOf(token: String): String = Mac.getInstance("HmacSHA256")
+private fun hmac(token: String, text: String): String = Mac.getInstance("HmacSHA256")
     .apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
-    .doFinal("webhook-secret".toByteArray())
+    .doFinal(text.toByteArray())
     .joinToString("") { "%02x".format(it) }
+
+/** Секрет вебхука из токена бота: HMAC-SHA256 в hex. */
+internal fun webhookSecretOf(token: String): String = hmac(token, "webhook-secret")
 
 /**
  * Минимальная обёртка над Telegram Bot API. Здесь только те методы,
@@ -77,6 +79,9 @@ class TelegramBot(
      * а после каждого старта setWebhook регистрирует тот же секрет.
      */
     val webhookSecret: String = webhookSecretOf(token)
+
+    /** Код человека для статистики: у одного всегда один, а узнать по нему человека без токена бота нельзя. */
+    fun askerCode(userId: Long): String = hmac(token, "asker:$userId").take(12)
 
     suspend fun setWebhook(url: String): Boolean {
         val body = buildJsonObject {
@@ -222,7 +227,9 @@ class TelegramBot(
                 if (!response.status.isSuccess() && response.status != HttpStatusCode.GatewayTimeout) onErrorCode(null)
                 return null
             }
-            return if ((parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
+            // Правка на то же самое – не отказ: в сообщении уже то, что нужно.
+            val unchanged = (parsed["description"] as? JsonPrimitive)?.contentOrNull?.contains("message is not modified") == true
+            return if (unchanged || (parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
                 parsed
             } else {
                 log.warn("Telegram API $method вернул ошибку: $text")

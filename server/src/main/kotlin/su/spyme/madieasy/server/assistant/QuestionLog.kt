@@ -8,12 +8,13 @@ private val log = LoggerFactory.getLogger("AssistantQuestions")
 
 /**
  * Вопрос помощнику строкой лога – по ним считаем статистику в Grafana и находим, чего не хватает базе
- * знаний и примерам. Ни человека, ни беседы, ни их группы здесь нет, личное из текста вырезано ([scrub]).
+ * знаний и примерам. Вместо человека – код, по которому его не узнать ([Ask.asker]); беседы и группы нет, личное
+ * из текста вырезано ([scrub]).
  * Что и на сколько сохраняется, обещано в политике конфиденциальности, раздел 6.
  */
 internal fun logQuestion(ask: Ask, reply: Reply, trace: Assistant.Trace) {
-    // Inline присылает вопрос на каждую букву: о нём хватает счётчика.
-    if (ask.source == "inline") return
+    // Inline присылает вопрос на каждую букву, а в лог идёт отправленный.
+    if (ask.preview) return
     val outcome = when {
         reply.needsGroup -> "no_group"
         reply.notFound -> "not_found"
@@ -26,6 +27,7 @@ internal fun logQuestion(ask: Ask, reply: Reply, trace: Assistant.Trace) {
         "question" to scrub(ask.text),
         "choiceOf" to ask.choiceOf?.let(::scrub),
         "source" to ask.source,
+        "asker" to ask.asker,
         "intent" to trace.intent,
         "foundBy" to trace.by,
         "outcome" to outcome,

@@ -10,7 +10,7 @@ package su.spyme.madieasy.ui.about
 
 val PRIVACY_POLICY_RU = """
 Политика конфиденциальности MadiEasy
-Последнее обновление: 24 декабря 2026 г.
+Последнее обновление: 25 декабря 2026 г.
 
 1. Общие положения
 Настоящая Политика конфиденциальности описывает, как сервис MadiEasy (далее — «Сервис») обрабатывает данные пользователей. Под Сервисом понимаются все его формы: мобильное приложение для Android, веб-версия на madieasy.spyme.su и мини-приложения в Telegram (@madieasy_bot) и MAX. Используя любую из них, вы соглашаетесь с условиями данной Политики.
@@ -35,6 +35,7 @@ val PRIVACY_POLICY_RU = """
 Что отправляется:
 • Отчёты об ошибках — тип ошибки, текст сообщения и трассировка стека вызовов, а также экран, на котором произошёл сбой
 • События использования — какие экраны и функции открываются (например, открытие расписания, поиск преподавателя, выбор группы)
+• Запросы в навигаторе: что вы искали на схемах корпусов, даже если ничего не нашли или не выбрали. Так мы узнаём, каких кабинетов и мест не хватает. Перед записью сервер автоматически вырезает то, что похоже на телефоны, адреса почты, ссылки, @имена и длинные номера. Остальной текст сохраняется как есть, поэтому не вводите в поиск личные данные
 • Технический контекст — версия и номер сборки приложения, тип платформы (устройство/браузер), язык и тема оформления, идентификатор выбранной группы или преподавателя, параметры уведомлений
 • Анонимный идентификатор — случайная строка (или необратимый хэш, не позволяющий восстановить ваш профиль Telegram или MAX), нужная лишь для того, чтобы отличать сессии друг от друга
 
@@ -44,7 +45,7 @@ val PRIVACY_POLICY_RU = """
 
 Данные обрабатываются и хранятся на собственной инфраструктуре разработчика (системы мониторинга Grafana, Prometheus и Loki на сервере Сервиса) и не передаются сторонним сервисам. Срок хранения — до 90 дней, после чего записи автоматически удаляются.
 
-Сбор статистики можно отключить в любой момент в настройках приложения — пункт «Делиться статистикой и отчётами об ошибках». После отключения новые данные не отправляются, а ещё не отправленные — удаляются.
+Сбор статистики можно отключить в любой момент в настройках приложения — пункт «Делиться статистикой и отчётами об ошибках». После отключения новые данные не отправляются, а ещё не отправленные — удаляются. В Telegram и VK этот выбор переносится и на другие ваши устройства через облако мессенджера: когда он там сохранится, то подействует при следующем запуске Сервиса. В приложении, браузере и MAX его нужно сделать на каждом устройстве.
 
 5. Передача данных третьим лицам
 Сервис не передаёт, не продаёт и не предоставляет ваши персональные данные третьим лицам. Сервис не содержит рекламы и не использует сторонние рекламные или аналитические SDK (такие как Google Analytics, Firebase, AppMetrica и т. п.). Анонимная статистика собирается и обрабатывается силами собственной инфраструктуры разработчика (см. раздел 4).
@@ -63,7 +64,7 @@ val PRIVACY_POLICY_RU = """
 
 Выбор группы и уведомления. Если вы выбрали группу командой бота или включили уведомления о парах, на сервере хранятся ваш идентификатор в мессенджере, группа и настройки уведомлений. Бот также помнит идентификаторы тех, кто писал ему в личные сообщения: без этого он не может показать старосте его раздел. Выбор группы и эта отметка удаляются, когда вы блокируете бота, настройки уведомлений – когда вы их выключаете.
 
-Вопросы боту. Бот отвечает на вопросы, которые вы пишете ему в личные сообщения, через упоминание в беседе или в строке ввода после его имени. Вопрос обрабатывается на сервере разработчика, сторонним сервисам, в том числе внешним нейросетям, не передаётся. Вопросы, заданные в личных сообщениях и через упоминание, сохраняются на 90 дней вместе с тем, удалось ли на них ответить: по ним разработчик видит, чего бот не знает, и дополняет его. Кто и в какой беседе спросил, не сохраняется, а имена пользователей (@имя), ссылки, адреса почты и длинные номера из текста вырезаются. Не пишите в вопросе личных сведений. По вопросам из строки ввода ведётся только счётчик. Чтобы понять продолжение («а потом?»), бот держит в оперативной памяти и 15 минут учитывает, о чём был последний ответ: вид вопроса, день, предмет, преподавателя, группу. Прогноз погоды сервер берёт у Open-Meteo одним общим запросом о погоде у здания МАДИ: данных о вас и вашего вопроса в нём нет.
+Вопросы боту. Бот отвечает на вопросы, которые вы пишете ему в личные сообщения, через упоминание в беседе или в строке ввода после его имени. Вопрос обрабатывается на сервере разработчика, сторонним сервисам, в том числе внешним нейросетям, не передаётся. Заданные вопросы сохраняются на 90 дней вместе с тем, удалось ли на них ответить: по ним разработчик видит, чего бот не знает, и дополняет его. Вместо имени и идентификатора спросившего записывается обезличенный код: по нему видно, что вопросы задал один и тот же человек, но не кто он. В какой беседе спросили, не сохраняется, а имена пользователей (@имя), ссылки, адреса почты и длинные номера из текста вырезаются. Не пишите в вопросе личных сведений. Вопрос из строки ввода сохраняется, только когда вы отправили его в чат. До этого бот временно держит его и ваш идентификатор в оперативной памяти, чтобы было на что ответить после отправки, а в статистику идёт лишь счётчик. Чтобы понять продолжение («а потом?»), бот держит в оперативной памяти и 15 минут учитывает, о чём был последний ответ: вид вопроса, день, предмет, преподавателя, группу. Прогноз погоды сервер берёт у Open-Meteo одним общим запросом о погоде у здания МАДИ: данных о вас и вашего вопроса в нём нет.
 
 7. Разрешения
 В зависимости от формы использования Сервис может запрашивать следующие разрешения:
@@ -99,7 +100,7 @@ val PRIVACY_POLICY_RU = """
 
 val PRIVACY_POLICY_EN = """
 MadiEasy Privacy Policy
-Last updated: 24 December 2026
+Last updated: 25 December 2026
 
 1. General
 This Privacy Policy describes how the MadiEasy service (the "Service") handles user data. The Service means all of its forms: the Android application, the web version at madieasy.spyme.su and the mini apps in Telegram (@madieasy_bot) and MAX. By using any of them you agree to this Policy.
@@ -124,6 +125,7 @@ To find and fix failures and to make the Service better, the app sends the devel
 What is sent:
 • Error reports — the error type, its message and stack trace, and the screen where the failure happened
 • Usage events — which screens and features are opened (for example opening the schedule, searching for a teacher, selecting a group)
+• Navigator searches: what you looked for on the building plans, even if you found or picked nothing. This tells us which rooms and places are missing. Before saving, the server automatically cuts out anything that looks like a phone number, email address, link, @name or long number. The rest of the text is stored as is, so please do not enter personal details in the search
 • Technical context — app version and build number, platform type (device/browser), language and theme, the identifier of the selected group or teacher, notification settings
 • An anonymous identifier — a random string (or an irreversible hash that cannot be turned back into your Telegram or MAX profile), used only to tell sessions apart
 
@@ -133,7 +135,7 @@ What is not sent: your name, contact details, precise location, the contents of 
 
 The data is processed and stored on the developer's own infrastructure (Grafana, Prometheus and Loki monitoring on the Service's server) and is not shared with third-party services. It is kept for up to 90 days and then deleted automatically.
 
-Statistics collection can be turned off at any time in the app settings — the "Share usage statistics and error reports" item. After turning it off no new data is sent, and anything not yet sent is discarded.
+Statistics collection can be turned off at any time in the app settings — the "Share usage statistics and error reports" item. After turning it off no new data is sent, and anything not yet sent is discarded. In Telegram and VK this choice also carries over to your other devices through the messenger's cloud: once saved there, it takes effect the next time the Service starts. In the app, browser and MAX it has to be made on each device.
 
 5. Sharing data with third parties
 The Service does not share, sell or disclose your personal data to third parties. The Service contains no advertising and uses no third-party advertising or analytics SDKs (such as Google Analytics, Firebase or AppMetrica). Anonymous statistics are collected and processed by the developer's own infrastructure (see section 4).
@@ -152,7 +154,7 @@ Retention: the roll call history is deleted on August 1, after the academic year
 
 Group choice and notifications. If you chose a group with a bot command or turned on class notifications, the server stores your messenger identifier, the group and the notification settings. The bot also remembers the identifiers of people who have sent it private messages: without this it cannot show group leaders their section. The group choice and this record are deleted when you block the bot, the notification settings when you turn them off.
 
-Questions to the bot. The bot answers questions you send it in private messages, by mentioning it in a chat or in the input field after its name. The question is processed on the developer's server, is not passed to third-party services, including external neural networks. Questions asked in private messages and by mentioning the bot are stored for 90 days together with whether they were answered: this shows the developer what the bot does not know so that it can be improved. Who asked and in which chat is not stored, and usernames (@name), links, email addresses and long numbers are cut out of the text. Please do not include personal details in your question. For questions typed in the input field only a counter is kept. To understand a follow-up ("and then?"), the bot keeps in memory and takes into account for 15 minutes what its last answer was about: the kind of question, day, subject, teacher and group. The server gets the weather forecast from Open-Meteo with a single shared request about the weather at the MADI building: it contains no data about you or your question.
+Questions to the bot. The bot answers questions you send it in private messages, by mentioning it in a chat or in the input field after its name. The question is processed on the developer's server, is not passed to third-party services, including external neural networks. Questions you ask are stored for 90 days together with whether they were answered: this shows the developer what the bot does not know so that it can be improved. Instead of your name and identifier, an anonymised code is recorded: it shows that questions came from the same person, but not who that person is. The chat is not stored, and usernames (@name), links, email addresses and long numbers are cut out of the text. Please do not include personal details in your question. A question from the input field is stored only once you send it to the chat. Before that the bot temporarily keeps it and your identifier in memory so that it can answer after you send it, and only a counter goes into the statistics. To understand a follow-up ("and then?"), the bot keeps in memory and takes into account for 15 minutes what its last answer was about: the kind of question, day, subject, teacher and group. The server gets the weather forecast from Open-Meteo with a single shared request about the weather at the MADI building: it contains no data about you or your question.
 
 7. Permissions
 Depending on the form of use, the Service may request the following permissions:

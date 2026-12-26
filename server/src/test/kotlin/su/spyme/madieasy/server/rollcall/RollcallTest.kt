@@ -5,6 +5,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.header
+import io.ktor.client.request.post
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -55,6 +56,10 @@ import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.notifications.INIT_DATA_HEADER
 import su.spyme.madieasy.server.notifications.InitData
 import su.spyme.madieasy.server.offlineMadi
+import su.spyme.madieasy.server.assistant.AssistantFixture
+import su.spyme.madieasy.server.bot.AssistantChat
+import su.spyme.madieasy.server.bot.botRoutes
+import su.spyme.madieasy.server.testConfig
 import su.spyme.madieasy.server.plugins.configureSerialization
 import su.spyme.madieasy.server.seed
 import su.spyme.madieasy.server.service.MadiService
@@ -71,6 +76,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertContains
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -831,5 +837,22 @@ class RollcallTest {
         assertTrue(LessonRef(monday, "9:00", "Экзамен").isPast(at(11, 0)))
         assertEquals("🙋 Кто был на паре «Физика» во вторник, 29 сентября, с 9:00 по 10:30?",
             pastQuestion(LessonRef(LocalDate(2026, 9, 29), "9:00 - 10:30", "Физика"), monday))
+    }
+
+    @Test
+    fun `написавший впервые по ссылке за ответом тоже запоминается`() = testApplication {
+        val assistant = AssistantChat(AssistantFixture().assistant(), telegramBot, { null }, { null })
+        application { routing { botRoutes(testConfig(botToken = TOKEN), telegramBot, offlineMadi(), SimpleMeterRegistry(), commands = commands, assistant = assistant) } }
+        // Второй раз – после простоя: команды такое давнее молча пропускают.
+        for ((user, age) in listOf(77L to 0, 78L to 3600)) {
+            sent.clear()
+            client.post("/bot/webhook") {
+                header("X-Telegram-Bot-Api-Secret-Token", telegramBot.webhookSecret)
+                setBody("""{"update_id":1,"message":{"message_id":1,"date":${now.epochSeconds - age},"chat":{"id":$user,"type":"private"},"from":{"id":$user},"text":"/start ask-0"}}""")
+            }
+            withTimeout(10.seconds) { while (sent.isEmpty()) delay(20) }
+            assertContains(sent.single().text, "ещё раз")
+            assertTrue(store.knowsUser(user))
+        }
     }
 }

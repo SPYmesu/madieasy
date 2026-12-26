@@ -1,5 +1,9 @@
 package su.spyme.madieasy.server.bot
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.serialization.json.JsonObject
@@ -14,12 +18,16 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import org.slf4j.LoggerFactory
 import su.spyme.madieasy.server.assistant.Ask
 import su.spyme.madieasy.server.assistant.Assistant
 import su.spyme.madieasy.server.assistant.Dialog
 import su.spyme.madieasy.server.assistant.Reply
 import su.spyme.madieasy.server.rollcall.GroupRef
 import su.spyme.madieasy.server.rollcall.parseCommand
+import java.util.UUID
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private fun JsonObject.obj(key: String) = this[key] as? JsonObject
 private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -34,17 +42,40 @@ class AssistantChat(
     private val bot: TelegramBot,
     private val userGroup: suspend (Long) -> GroupRef?,
     private val chatGroup: suspend (Long) -> GroupRef?,
+    private val retryPause: Duration = 5.seconds,
     private val now: () -> Instant = { Clock.System.now() },
 ) {
-    /** Чат и человек → разговор; давние вытесняются. */
-    private val dialogs = object : LinkedHashMap<Pair<Long, Long>, Dialog>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Dialog>) = size > MAX_DIALOGS
+    private val log = LoggerFactory.getLogger(AssistantChat::class.java)
+
+    /** Давние записи вытесняются. */
+    private class Recent<K, V> : LinkedHashMap<K, V>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>) = size > MAX_DIALOGS
     }
 
+    /** Чат и человек → разговор. */
+    private val dialogs = Recent<Pair<Long, Long>, Dialog>()
+
     /** Чат и сообщение с вариантами → вопрос, на который их предложили: нажатый вариант покажет, что имели в виду. */
-    private val offered = object : LinkedHashMap<Pair<Long, Long>, Pair<String, Instant>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Long, Long>, Pair<String, Instant>>) = size > MAX_DIALOGS
+    private val offered = Recent<Pair<Long, Long>, Pair<String, Instant>>()
+
+    /** Вопрос из строки ввода. */
+    private class Asked(val userId: Long, val question: String, @Volatile var at: Instant) {
+        /** Правки одного сообщения идут по очереди, иначе запоздалый ответ затёр бы более новый. Остальное меняют под ним. */
+        val turn = Mutex()
+        var dialog: Dialog? = null
+
+        /** На что уже ответили в сообщении: нажатый вариант, пусто – сам вопрос. */
+        var answered: String? = null
+
+        /** Что уже в статистике, теми же обозначениями: правка могла не дойти, и нажмут ещё раз. */
+        val counted = HashSet<String>()
     }
+
+    /** Код карточки → вопрос. Их создаёт каждый набор текста, поэтому отправленные лежат отдельно: эти их вытеснили бы. */
+    private val cards = Recent<String, Asked>()
+
+    /** Inline-id отправленного сообщения → вопрос. */
+    private val asked = Recent<String, Asked>()
 
     private fun dialog(chatId: Long, userId: Long): Dialog? = synchronized(dialogs) { dialogs[chatId to userId] }
         ?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
@@ -82,12 +113,22 @@ class AssistantChat(
         if (!stale(message)) ask(place, text)
     }
 
+    /** Кнопка [askCard]: человек перешёл по ней в личку, и ответ приходит сюда. false – `/start` без вопроса. */
+    suspend fun start(message: JsonObject): Boolean {
+        val key = message.str("text")?.takeIf { it.startsWith("/start $CARD") }?.removePrefix("/start ") ?: return false
+        val place = place(message, message.obj("from"))?.takeIf { it.private } ?: return false
+        val question = cards.recall(key)?.question
+        if (question == null) send(place, Reply(TOO_LATE, null)) else ask(place, question)
+        return true
+    }
+
     /** После простоя Telegram досылает накопившееся: «следующая пара» часовой давности уже не нужна. */
     private fun stale(message: JsonObject) = message.long("date")?.let { now().epochSeconds - it > STALE_SECONDS } == true
 
     /** Нажатый вариант – тот же вопрос; false – кнопка не наша. */
     suspend fun callback(query: JsonObject): Boolean {
         val text = query.str("data")?.takeIf { it.startsWith(OPTION) }?.removePrefix(OPTION) ?: return false
+        query.str("inline_message_id")?.let { inlineOption(query, it, text); return true }
         bot.call("answerCallbackQuery", buildJsonObject { put("callback_query_id", query.str("id")) })
         query.obj("message")?.let { place(it, query.obj("from")) }?.let { ask(it, text, choice = true) }
         return true
@@ -96,11 +137,13 @@ class AssistantChat(
     private suspend fun ask(place: Place, text: String, choice: Boolean = false) {
         val key = place.chatId to place.userId
         val saved = runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
+            .onFailure { if (it is CancellationException) throw it }
         val group = saved.getOrNull()
-        val hint = if (saved.isFailure) "Назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
+        val hint = if (saved.isFailure) NAME_GROUP
         else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
         else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
         val reply = assistant.reply(Ask(text, group, dialog(place.chatId, place.userId), hint, if (place.private) "private" else "group",
+            asker = bot.askerCode(place.userId),
             choiceOf = place.messageId?.takeIf { choice }?.let { id ->
                 synchronized(dialogs) { offered[place.chatId to id]?.takeIf { now() - it.second <= Assistant.DIALOG_LIFETIME }?.first }
             }))
@@ -129,10 +172,12 @@ class AssistantChat(
         return (result.result as? JsonObject)?.long("message_id")
     }
 
-    private fun JsonObjectBuilder.content(reply: Reply, textKey: String = "text") {
-        if (reply.rich) putJsonObject("rich_message") { put("html", reply.html); put("skip_entity_detection", true) }
+    /** [question] – повторить вопрос над ответом: в чужом чате иначе не видно, на что бот отвечает. */
+    private fun JsonObjectBuilder.content(reply: Reply, textKey: String = "text", question: String? = null) {
+        val asked = question?.let { "❓ <b>${escape(it)}</b>" }
+        if (reply.rich) putJsonObject("rich_message") { put("html", asked?.let { "<p>$it</p>" }.orEmpty() + reply.html); put("skip_entity_detection", true) }
         else {
-            put(textKey, fit(reply.html))
+            put(textKey, fit(listOfNotNull(asked, reply.html).joinToString("\n\n")))
             put("parse_mode", "HTML")
             putJsonObject("link_preview_options") { put("is_disabled", true) }
         }
@@ -156,24 +201,132 @@ class AssistantChat(
         // База недоступна – остаётся обычный поиск групп.
         val group = runCatching { userGroup(userId) }.getOrElse { return null }
         if (!assistant.recognizes(text, group)) return null
-        val reply = assistant.reply(Ask(text, group, source = "inline"))
+        val reply = assistant.reply(Ask(text, group, source = "inline", preview = true))
         if (reply.needsGroup) return Inline(null, "Выбрать свою группу" to START_SET_GROUP)
         // Кнопок-вариантов в чужом чате нет: выбирать некому.
         if (reply.options.isNotEmpty()) return null
         return Inline(buildJsonObject {
             put("type", "article")
-            put("id", "assistant")
+            put("id", ANSWERED)
             put("title", text.trim().replaceFirstChar(Char::uppercase) + (group?.let { " – ${it.name}" } ?: ""))
             put("description", reply.html.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ")
                 .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").trim().take(120))
-            putJsonObject("input_message_content") { content(reply, "message_text") }
+            putJsonObject("input_message_content") { content(reply, "message_text", text.trim()) }
             reply.startParam?.let { put("reply_markup", openAppKeyboard(bot, it)) }
         }, null)
     }
 
+    /**
+     * Карточка для вопроса, на который сразу ответа нет: отправят – ответ допишет [chosen]. Доставку этого
+     * события Telegram не обещает, поэтому ответ можно получить и в личке. Дописывать его по нажатию нельзя:
+     * чья это кнопка, не проверить, и ею правили бы чужие сообщения. Без кнопки не было бы и id сообщения.
+     */
+    fun askCard(text: String, userId: Long): JsonObject = buildJsonObject {
+        val key = CARD + UUID.randomUUID()
+        cards.remember(key, userId, text)
+        put("type", "article")
+        put("id", ASK)
+        put("title", "Задать вопрос")
+        put("description", text)
+        putJsonObject("input_message_content") { content(Reply("⏳ Ищу ответ…", null), "message_text", text) }
+        putJsonObject("reply_markup") {
+            putJsonArray("inline_keyboard") {
+                addJsonArray { addJsonObject { put("text", "Ответ в личке"); put("url", "https://t.me/${bot.username}?start=$key") } }
+            }
+        }
+    }
+
+    /** Карточку отправили в чат: вопрос – в статистику, на заданный через [askCard] – ответ. false – карточка не наша. */
+    suspend fun chosen(result: JsonObject): Boolean {
+        val card = result.str("result_id")?.takeIf { it == ANSWERED || it == ASK } ?: return false
+        val userId = result.obj("from")?.long("id") ?: return true
+        val question = result.str("query")?.trim().orEmpty()
+        val messageId = result.str("inline_message_id")
+        if (card == ANSWERED || messageId == null) inlineReply(Asked(userId, question, now()))
+        else complete(messageId, asked.remember(messageId, userId, question))
+        return true
+    }
+
+    private fun Recent<String, Asked>.remember(key: String, userId: Long, question: String): Asked = synchronized(dialogs) {
+        values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
+        getOrPut(key) { Asked(userId, question, now()) }
+    }
+
+    private fun Recent<String, Asked>.recall(key: String): Asked? = synchronized(dialogs) { this[key] }?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME }
+
+    private suspend fun inlineOption(query: JsonObject, messageId: String, text: String) {
+        val userId = query.obj("from")?.long("id")
+        val source = asked.recall(messageId)
+        val refusal = when {
+            source == null -> TOO_LATE
+            source.userId != userId -> "Вариант выбирает тот, кто спросил."
+            else -> null
+        }
+        bot.call("answerCallbackQuery", buildJsonObject {
+            put("callback_query_id", query.str("id"))
+            refusal?.let { put("text", it); put("show_alert", true) }
+        })
+        if (refusal != null || source == null) return
+        complete(messageId, source, text)
+    }
+
+    private suspend fun inlineReply(source: Asked, option: String? = null): Reply {
+        val saved = runCatching { userGroup(source.userId) }.onFailure { if (it is CancellationException) throw it }
+        val hint = if (saved.isFailure) NAME_GROUP else "Напишите её мне в личку: <code>/setgroup 2бАС1</code>"
+        return assistant.reply(Ask(
+            option ?: source.question, saved.getOrNull(), source.dialog?.takeIf { option != null }, hint, "inline",
+            source.question.takeIf { option != null }, bot.askerCode(source.userId),
+            preview = option.orEmpty() in source.counted,
+        ))
+    }
+
+    /** Дописывает ответ в сообщение с вопросом. Сбой тоже надо показать: иначе в чате навсегда осталось бы «Ищу ответ…». */
+    private suspend fun complete(messageId: String, asked: Asked, option: String? = null) = asked.turn.withLock {
+        // Нажать могли дважды.
+        if (if (option == null) asked.answered != null else asked.answered == option) return@withLock
+        val question = asked.question
+        val failed = Reply("Не получилось ответить. Задайте вопрос ещё раз чуть позже.", null)
+        val reply = runCatching { inlineReply(asked, option) }.getOrElse { e ->
+            if (e is CancellationException) throw e
+            log.warn("Ответ на inline-вопрос не собрался: ${e.javaClass.simpleName}")
+            failed
+        }
+        if (reply !== failed) asked.counted += option.orEmpty()
+        if (reply.options.isNotEmpty()) asked.dialog = reply.dialog
+        asked.at = now()
+        var result = edit(messageId, question, reply)
+        if (result == TelegramBot.SendResult.FAILED || result == TelegramBot.SendResult.UNCLEAR) {
+            delay(retryPause)
+            val retried = edit(messageId, question, reply)
+            // Отказ повтору не значит, что не дошла и первая правка.
+            if (result == TelegramBot.SendResult.FAILED || retried != TelegramBot.SendResult.FAILED) result = retried
+        }
+        when (result) {
+            TelegramBot.SendResult.OK -> if (reply !== failed) asked.answered = option.orEmpty()
+            // Не принял разметку ответа или так и не ответил на повтор.
+            TelegramBot.SendResult.REJECTED, TelegramBot.SendResult.FAILED -> edit(messageId, question, failed)
+            // Ответ мог и дойти – не затираем.
+            TelegramBot.SendResult.UNCLEAR, TelegramBot.SendResult.FORBIDDEN -> Unit
+        }
+    }
+
+    private suspend fun edit(messageId: String, question: String, reply: Reply) = bot.call("editMessageText", buildJsonObject {
+        put("inline_message_id", messageId)
+        content(reply, question = question)
+        keyboard(reply)?.let { put("reply_markup", it) }
+    }).outcome
+
     internal companion object {
         const val OPTION = "ask:"
+        /** Код карточки в параметре `/start`: там можно только буквы, цифры, `_` и `-`. */
+        const val CARD = "ask-"
+
+        // Id карточек в строке ввода: с готовым ответом и без него.
+        const val ANSWERED = "assistant"
+        const val ASK = "assistant-ask"
         const val MAX_DIALOGS = 5000
+        private const val TOO_LATE = "Прошло много времени. Задайте вопрос ещё раз."
+        private const val NAME_GROUP = "Назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."
         const val STALE_SECONDS = 600L
 
         // Пределы Telegram.

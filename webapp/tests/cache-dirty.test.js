@@ -838,3 +838,122 @@ test('облако отказало на избранных группах – �
         assert.equal(cloudData.get('app.favoriteGroups.0'), '["1бАБ1"]');
     }
 });
+
+for (const full of [false, true]) test(`правка дошла до облака, пока другая вкладка читала прежнее, – зеркало не откатывается${full ? ', даже если хранилище полно' : ''}`, async () => {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    cloudFails = false;
+    cloudData.clear();
+    local = new Map();
+    const writer = await session(`stale-read-writer-${full}`);
+    await writer.store.setJson('app.analytics.optOut', false);
+    const reader = await session(`stale-read-reader-${full}`);
+    const { setItem } = globalThis.localStorage;
+    // Номер правки влезает только на место снятой отметки.
+    if (full) globalThis.localStorage.setItem = (k, v) => {
+        if (k.startsWith('app.cloudEdit') && [...local.keys()].some(x => x.startsWith('app.cloudDirty'))) throw new Error('quota');
+        setItem(k, v);
+    };
+    let once = true;
+    cs.getItem = async (k, cb) => {
+        const old = cloudData.get(k) ?? '';
+        if (k === 'app.analytics.optOut.0' && once) {
+            once = false;
+            await writer.store.setJson('app.analytics.optOut', true);
+        }
+        cb(null, old);
+    };
+    try {
+        assert.equal(await reader.store.getJson('app.analytics.optOut'), true);
+    } finally { cs.getItem = getItem; globalThis.localStorage.setItem = setItem; }
+    assert.equal(local.get('app.analytics.optOut.0'), 'true');
+    assert.equal(cloudData.get('app.analytics.optOut.0'), 'true');
+});
+
+for (const mirrored of [true, false]) test(`отметка не поместилась${mirrored ? '' : ', и сама правка тоже'}, – начатое раньше чтение прежнее не возвращает`, async () => {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    const { setItem } = globalThis.localStorage;
+    cloudFails = false;
+    cloudData.clear();
+    local = new Map();
+    const writer = await session(`no-mark-writer-${mirrored}`);
+    await writer.store.setJson('full', 'A');
+    const reader = await session(`no-mark-reader-${mirrored}`);
+    let once = true;
+    cs.getItem = async (k, cb) => {
+        const old = cloudData.get(k) ?? '';
+        if (k === 'full.0' && once) {
+            once = false;
+            globalThis.localStorage.setItem = (x, v) => {
+                if (x.startsWith('app.cloudDirty') || (!mirrored && x.startsWith('full'))) throw new Error('quota');
+                setItem(x, v);
+            };
+            await writer.store.setJson('full', 'B');
+        }
+        cb(null, old);
+    };
+    try {
+        assert.equal(await reader.store.getJson('full'), 'B');
+    } finally { cs.getItem = getItem; globalThis.localStorage.setItem = setItem; }
+    // Без заголовка копии на устройстве нет, даже если кусок остался.
+    assert.equal(local.has('full.n') ? local.get('full.0') : null, mirrored ? '"B"' : null);
+    assert.equal(cloudData.get('full.0'), '"B"');
+});
+
+test('места хватает на что-то одно – на устройстве остаётся сама правка, а не её номер', async () => {
+    const { setItem } = globalThis.localStorage;
+    cloudFails = false;
+    cloudData.clear();
+    local = new Map();
+    const s = await session('tight');
+    globalThis.localStorage.setItem = (k, v) => {
+        if (k.startsWith('app.cloudDirty') || local.has('app.cloudEdit.app.analytics.optOut')) throw new Error('quota');
+        setItem(k, v);
+    };
+    try { await s.store.setJson('app.analytics.optOut', true); } finally { globalThis.localStorage.setItem = setItem; }
+    cloudFails = true;
+    assert.equal(await (await session('tight-next')).store.getJson('app.analytics.optOut'), true);
+});
+
+test('зеркало обновило другое чтение, а не правка, – побеждает прочитанное из облака', async () => {
+    const cs = globalThis.window.Telegram.WebApp.CloudStorage;
+    const { getItem } = cs;
+    cloudFails = false;
+    cloudData.clear();
+    local = new Map();
+    const slow = await session('two-reads-slow');
+    await slow.store.setJson('two', 'A');
+    const other = await session('two-reads-other');
+    let once = true;
+    cs.getItem = async (k, cb) => {
+        if (k === 'two.0' && once) {
+            once = false;
+            cloudData.set(k, '"B"');
+            assert.equal(await other.store.getJson('two'), 'B');
+            cloudData.set(k, '"C"');
+        }
+        cb(null, cloudData.get(k) ?? '');
+    };
+    try {
+        assert.equal(await slow.store.getJson('two'), 'C');
+    } finally { cs.getItem = getItem; }
+    assert.equal(local.get('two.0'), '"C"');
+});
+
+test('отказ от статистики, сделанный офлайн, сильнее разрешения из облака, а разрешение – нет', async () => {
+    for (const optOut of [true, false]) {
+        cloudData.clear();
+        local = new Map();
+        cloudFails = false;
+        // Другое устройство сохранило обратное, здесь этого ещё не видели.
+        await (await session(`opt-out-other-${optOut}`)).store.setJson('app.analytics.optOut', !optOut);
+        local = new Map();
+        cloudFails = true;
+        await (await session(`opt-out-offline-${optOut}`)).store.setJson('app.analytics.optOut', optOut);
+        cloudFails = false;
+        const next = await session(`opt-out-next-${optOut}`);
+        assert.equal(await next.store.getJson('app.analytics.optOut'), true);
+        assert.equal(cloudData.get('app.analytics.optOut.0'), 'true');
+    }
+});

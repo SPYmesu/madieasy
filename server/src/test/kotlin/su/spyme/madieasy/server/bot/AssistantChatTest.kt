@@ -28,7 +28,10 @@ import su.spyme.madieasy.server.testConfig
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -43,15 +46,18 @@ class AssistantChatTest : AssistantFixture() {
 
     private val sent = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
     private var messages = 0
+    private val failures = ArrayDeque<Pair<HttpStatusCode, String>>()
     private val telegram = HttpClient(MockEngine { r ->
         val method = r.url.encodedPath.substringAfterLast('/')
+        val failure = if (method == "editMessageText") failures.removeFirstOrNull() else null
         if (method != "getMe") sent.send(method to Json.parseToJsonElement(r.body.toByteArray().decodeToString()).jsonObject)
+        failure?.let { (code, text) -> return@MockEngine respond(if (text.isEmpty()) "" else """{"ok":false,"error_code":${code.value},"description":"$text"}""", code) }
         respond("""{"ok":true,"result":{"username":"madi_test_bot","message_id":${if (method == "getMe") 0 else ++messages}}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     })
     private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", registry).also { runBlocking { it.resolveUsername() } }
 
     /** Группа есть у человека 1 и у беседы, у человека 2 своей нет. */
-    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) own else null }, { own }) { now }
+    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) own else null }, { own }, 500.milliseconds) { now }
 
     private fun test(block: suspend (say: suspend (String) -> Unit) -> Unit) = testApplication {
         application { routing { botRoutes(testConfig(botToken = TOKEN), bot, offlineMadi(), registry, assistant = chat) } }
@@ -81,13 +87,13 @@ class AssistantChatTest : AssistantFixture() {
     }
 
     @Test
-    fun `база недоступна – просит назвать группу, а inline ищет группы как раньше`() = test { say ->
+    fun `база недоступна – просит назвать группу, а inline предлагает спросить`() = test { say ->
         say(message("что завтра", user = BROKEN))
         assertContains(next().text, "Назовите её в вопросе")
         say(message("расписание 2бас1 на завтра", user = BROKEN))
         assertContains(next().text, "115л")
         say(inline("зав", user = BROKEN))
-        next().let { assertEquals("answerInlineQuery", it.first); assertNull(it.second["is_personal"]) }
+        next().let { assertEquals("answerInlineQuery", it.first); assertContains(it.second["results"].toString(), "Задать вопрос") }
     }
 
     @Test
@@ -151,9 +157,145 @@ class AssistantChatTest : AssistantFixture() {
             assertEquals(0, it["results"]!!.jsonArray.size)
             assertContains(it["button"].toString(), "setgroup")
         }
-        for (q in listOf("2бас9", "реклама", "как получить справку")) {
+        for (q in listOf("2бас9", "реклама", "ка")) {
             say(inline(q))
             assertNull(next().second["is_personal"], q)
         }
+    }
+
+    private fun chosen(card: String, q: String, user: Long = 1, message: String = "m1") =
+        """{"update_id":4,"chosen_inline_result":{"result_id":"$card","from":{"id":$user},"query":"$q","inline_message_id":"$message"}}"""
+
+    private fun pressed(data: String, user: Long = 1, message: String = "m1") =
+        """{"update_id":5,"callback_query":{"id":"q","from":{"id":$user},"data":"$data","inline_message_id":"$message"}}"""
+
+    @Test
+    fun `inline – готовый ответ виден сразу, а в статистику идёт только отправленный вопрос`() = test { say ->
+        val log = captureLog("AssistantQuestions") {
+            say(inline("во сколько завтра пары"))
+            val card = next().second["results"]!!.jsonArray.single().jsonObject
+            assertEquals("assistant", card["id"]!!.jsonPrimitive.content)
+            assertContains(card["input_message_content"].toString(), "❓ <b>во сколько завтра пары</b>")
+            say(chosen("assistant", "во сколько завтра пары"))
+            // Ответ уже в сообщении, дописывать нечего.
+            silence()
+        }.single()
+        assertEquals("inline", log["source"]!!.jsonPrimitive.content)
+        assertEquals("answered", log["outcome"]!!.jsonPrimitive.content)
+        val asker = log["asker"]!!.jsonPrimitive.content
+        assertEquals(bot.askerCode(1), asker)
+        assertNotEquals(bot.askerCode(2), asker)
+    }
+
+    @Test
+    fun `inline – при сбое Telegram ответ досылается, а непринятый заменяется объяснением`() = test { say ->
+        val busy = HttpStatusCode.TooManyRequests to "Too Many Requests"
+        val markup = HttpStatusCode.BadRequest to "Bad Request: can't parse entities"
+        failures += busy
+        say(chosen("assistant-ask", "что завтра", message = "f1"))
+        assertEquals(next().text, next().text)
+
+        for ((i, codes) in listOf(listOf(markup), listOf(busy, markup), listOf(busy, busy)).withIndex()) {
+            failures += codes
+            say(chosen("assistant-ask", "что завтра", message = "f${i + 2}"))
+            repeat(codes.size) { next() }
+            assertContains(next().text, "Не получилось ответить")
+        }
+
+        // Ответ на первую правку потерялся: она могла и дойти, объяснение сбоя её затёрло бы.
+        failures += listOf(HttpStatusCode.GatewayTimeout to "", busy)
+        say(chosen("assistant-ask", "что завтра", message = "f6"))
+        repeat(2) { assertContains(next().text, "115л") }
+        silence()
+
+        // Ответ уже в сообщении.
+        failures += HttpStatusCode.BadRequest to "Bad Request: message is not modified"
+        say(chosen("assistant-ask", "что завтра", message = "f5"))
+        assertContains(next().text, "115л")
+        silence()
+    }
+
+    @Test
+    fun `inline – запоздалый повтор не затирает ответ на выбранный вариант, а вопрос считается один раз`() = test { say ->
+        val log = captureLog("AssistantQuestions") {
+            failures += HttpStatusCode.TooManyRequests to "Too Many Requests"
+            say(chosen("assistant-ask", "расписание 2бас"))
+            val first = next()
+            val option = first.second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
+            // Нажали дважды, пока первая правка повторялась.
+            repeat(2) { say(pressed(option)) }
+            val answers = List(4) { next() }
+            assertEquals(2, answers.count { it.first == "answerCallbackQuery" })
+            val edits = answers.filter { it.first == "editMessageText" }
+            assertEquals(first.text, edits.first().text)
+            assertContains(edits.last().text, "2бАС1")
+            // Событие об отправке пришло ещё раз: ответ уже есть.
+            say(chosen("assistant-ask", "расписание 2бас"))
+            assertNull(withTimeoutOrNull(1.seconds) { sent.receive() })
+        }
+        assertEquals(listOf(null, "расписание 2бас"), log.map { it["choiceOf"]?.jsonPrimitive?.content })
+    }
+
+    @Test
+    fun `inline – правка не дошла, вариант нажали снова, и он считается один раз`() = test { say ->
+        val log = captureLog("AssistantQuestions") {
+            say(chosen("assistant-ask", "расписание 2бас"))
+            val option = next().second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
+            repeat(2) { failures += HttpStatusCode.GatewayTimeout to "" }
+            repeat(2) { say(pressed(option)) }
+            // Два ответа на нажатия, правка с повтором и правка по второму нажатию.
+            repeat(5) { next() }
+            silence()
+        }
+        assertEquals(listOf(null, "расписание 2бас"), log.map { it["choiceOf"]?.jsonPrimitive?.content })
+    }
+
+    @Test
+    fun `inline – событие об отправке не пришло, и ответ достаётся в личке`() = test { say ->
+        val log = captureLog("AssistantQuestions") {
+            say(inline("как получить справку"))
+            val card = next().second["results"]!!.jsonArray.single().jsonObject
+            val button = card["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject
+            val start = button["url"]!!.jsonPrimitive.content.substringAfter("https://t.me/madi_test_bot?start=")
+            assertTrue(Regex("[A-Za-z0-9_-]{1,64}").matches(start), start)
+            say(message("/start $start", user = 2))
+            next().let { assertNotEquals("editMessageText", it.first); assertEquals("2", it.second["chat_id"]!!.jsonPrimitive.content); assertFalse("Привет" in it.text) }
+        }
+        // Запись одна: набранное, но не отправленное, не сохраняется.
+        assertEquals("как получить справку", log.single()["question"]!!.jsonPrimitive.content)
+
+        say(message("/start ask-0"))
+        assertContains(next().text, "ещё раз")
+        silence()
+    }
+
+    @Test
+    fun `inline – вопрос без готового ответа отправляется, и бот дописывает ответ в то же сообщение`() = test { say ->
+        say(inline("как получить <справку>"))
+        val card = next().second["results"]!!.jsonArray.single().jsonObject
+        assertEquals("Задать вопрос", card["title"]!!.jsonPrimitive.content)
+        assertContains(card["input_message_content"].toString(), "&lt;справку&gt;")
+        // Без кнопки Telegram не присылает id сообщения.
+        assertEquals(1, card["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray.size)
+
+        say(chosen(card["id"]!!.jsonPrimitive.content, "расписание 2бас"))
+        val answer = next()
+        assertEquals("editMessageText", answer.first)
+        assertEquals("m1", answer.second["inline_message_id"]!!.jsonPrimitive.content)
+        assertContains(answer.text, "❓ <b>расписание 2бас</b>")
+        val option = answer.second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
+
+        say(pressed(option, user = 2))
+        assertContains(next().second["text"]!!.jsonPrimitive.content, "тот, кто спросил")
+        say(pressed(option, message = "m2"))
+        assertContains(next().second["text"]!!.jsonPrimitive.content, "ещё раз")
+        silence()
+
+        val log = captureLog("AssistantQuestions") {
+            say(pressed(option))
+            assertNull(next().second["text"])
+            next().let { assertEquals("editMessageText", it.first); assertContains(it.text, "2бАС1") }
+        }
+        assertEquals("расписание 2бас", log.single()["choiceOf"]!!.jsonPrimitive.content)
     }
 }
