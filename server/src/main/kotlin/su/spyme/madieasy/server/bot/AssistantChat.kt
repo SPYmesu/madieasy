@@ -132,7 +132,7 @@ class AssistantChat(
     suspend fun start(message: JsonObject): Boolean {
         val key = message.str("text")?.takeIf { it.startsWith("/start $CARD") }?.removePrefix("/start ") ?: return false
         val place = place(message, message.obj("from"))?.takeIf { it.private } ?: return false
-        val card = cards.recall(key)?.takeIf { sameDay(it.at) }
+        val card = cards.recall(key)
         if (card == null) send(place, Reply(TOO_LATE, null)) else ask(place, card.question, from = card)
         return true
     }
@@ -159,19 +159,25 @@ class AssistantChat(
             synchronized(dialogs) { offered[place.chatId to id]?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME } }
         }
         val card = from ?: offer?.card
+        if (card != null && !sameDay(card.at)) {
+            send(place, Reply(TOO_LATE, null))
+            return
+        }
         val saved = if (card != null) group(card) else runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
             .onFailure { if (it is CancellationException) throw it }
         val group = saved.getOrNull()
         val hint = if (saved.isFailure || (card != null && card.userId != place.userId)) NAME_GROUP
         else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
         else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
-        val ask = Ask(text, group, dialog(place.chatId, place.userId).takeIf { card == null }, hint, if (place.private) "private" else "group",
-            asker = bot.askerCode(card?.userId ?: place.userId),
+        val ask = Ask(text, group, dialog(place.chatId, place.userId).takeIf { from == null }, hint, if (place.private) "private" else "group",
+            // Вариант выбирает уже тот, кто открыл ссылку.
+            asker = bot.askerCode(from?.userId ?: place.userId),
             choiceOf = offer?.question)
-        val reply = card?.reply(if (choice) text else "", ask) ?: assistant.reply(ask)
+        val reply = from?.reply("", ask) ?: assistant.reply(ask)
         synchronized(dialogs) {
             dialogs.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-            // Продолжат – тоже о группе автора карточки.
+            // Прежний разговор вопрос с карточки обрывает, а продолжат новый – тоже о группе её автора.
+            if (card != null) dialogs -= key
             reply.dialog?.let { dialogs[key] = if (card == null) it else it.copy(group = it.group ?: group) }
         }
         val sent = send(place, reply)
@@ -267,7 +273,7 @@ class AssistantChat(
 
     /** Карточку отправили в чат: вопрос – в статистику, на заданный через [askCard] – ответ. false – карточка не наша. */
     suspend fun chosen(result: JsonObject): Boolean {
-        val id = result.str("result_id")?.takeIf { it == ANSWERED || it.startsWith(CARD) } ?: return false
+        val id = result.str("result_id")?.takeIf { it == ANSWERED || it == OLD_ASK || it.startsWith(CARD) } ?: return false
         val userId = result.obj("from")?.long("id") ?: return true
         val question = result.str("query")?.trim().orEmpty()
         val messageId = result.str("inline_message_id")
@@ -296,7 +302,7 @@ class AssistantChat(
         val userId = query.obj("from")?.long("id")
         val source = asked.recall(messageId)
         val refusal = when {
-            source == null -> TOO_LATE
+            source == null || !sameDay(source.card.at) -> TOO_LATE
             source.card.userId != userId -> "Вариант выбирает тот, кто спросил."
             else -> null
         }
@@ -365,6 +371,9 @@ class AssistantChat(
 
         /** Id карточки с готовым ответом; у карточки с вопросом это её код. */
         const val ANSWERED = "assistant"
+
+        /** Такой id был у карточек с вопросом в 1.2.1: отправленной во время обновления ответим, что она устарела. */
+        const val OLD_ASK = "assistant-ask"
         const val MAX_DIALOGS = 5000
         private const val TOO_LATE = "Этот вопрос устарел. Задайте его ещё раз."
         private const val NAME_GROUP = "Назовите её в вопросе: <i>расписание 2бАС1 на завтра</i>."

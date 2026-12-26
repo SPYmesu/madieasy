@@ -348,13 +348,17 @@ class AssistantChatTest : AssistantFixture() {
                 assertContains(next().text, "115л")
             }
         }
-        assertEquals(listOf(null, "абракадабра"), log.map { it["choiceOf"]?.jsonPrimitive?.content })
-        assertEquals(setOf(bot.askerCode(1)), log.map { it["asker"]!!.jsonPrimitive.content }.toSet())
+        assertEquals(listOf(null, "абракадабра", "абракадабра"), log.map { it["choiceOf"]?.jsonPrimitive?.content })
+        // Спросил автор, а варианты выбирал открывший.
+        assertEquals(listOf(1, OTHER, OTHER).map(bot::askerCode), log.map { it["asker"]!!.jsonPrimitive.content })
 
         // Группы нет у самого автора – чужую не подставляем.
         mine = null
         say(message("/start ${chat.askCard("что завтра", 1, null)["id"]!!.jsonPrimitive.content}", user = OTHER))
         assertContains(next().text, "Назовите её в вопросе")
+        // И прежний разговор не продолжаем: он был не об этом.
+        say(message("а кто ведёт?", user = OTHER))
+        assertFalse("Зая П.П." in next().text)
     }
 
     @Test
@@ -371,7 +375,19 @@ class AssistantChatTest : AssistantFixture() {
 
         now = at(23, 55)
         val late = card("что завтра")
+        say(chosen(card("расписание 2бас"), "расписание 2бас", message = "d4"))
+        next()
+        say(message("/start ${card("расписание 2бас")}", user = 2))
+        next()
+        val offer = messages
         now += 10.minutes
+        say(pressed("ask:что завтра", message = "d4"))
+        assertContains(next().second["text"]!!.jsonPrimitive.content, "устарел")
+        say("""{"update_id":2,"callback_query":{"id":"q","from":{"id":2},"data":"ask:что завтра","message":{"message_id":$offer,"chat":{"id":2,"type":"private"}}}}""")
+        assertEquals("answerCallbackQuery", next().first)
+        assertContains(next().text, "устарел")
+        say(chosen("assistant-ask", "что завтра", message = "d5"))
+        next().let { assertEquals("editMessageText", it.first); assertContains(it.text, "устарел") }
         say(chosen(late, "что завтра", message = "d3"))
         next().let { assertEquals("editMessageText", it.first); assertContains(it.text, "устарел") }
         say(message("/start $late", user = 2))
