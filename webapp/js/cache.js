@@ -115,10 +115,14 @@ function lastEdit(key) {
     try { return localStorage.getItem(EDIT_PREFIX + key); } catch { return null; }
 }
 
-/** Правка дошла до облака. Номер – после отметки: в полном хранилище он займёт её место. */
+function markEdit(key) {
+    try { localStorage.setItem(EDIT_PREFIX + key, newGen()); } catch {}
+}
+
+/** Правка из зеркала дошла до облака. Номер – после отметки: в полном хранилище он займёт её место. */
 function setDelivered(key) {
     setDirty(key, null);
-    try { localStorage.setItem(EDIT_PREFIX + key, newGen()); } catch {}
+    markEdit(key);
 }
 
 /**
@@ -365,8 +369,10 @@ async function deliver(key, doc, print, json, placed, before) {
             // В зеркале уже более новая правка: она дошлётся поверх этой версии.
             setDirty(key, { ...now, bases: [...new Set([...now.bases, print])] });
         } else {
-            setDelivered(key);
+            if (placed) setDelivered(key); else setDirty(key, null);
             await refresh(key, doc, json);
+            // Правки в зеркале не было, и места мало: сначала она сама, номер – если останется.
+            if (!placed) markEdit(key);
         }
     });
     return true;

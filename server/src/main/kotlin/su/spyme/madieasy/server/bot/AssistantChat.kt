@@ -66,6 +66,9 @@ class AssistantChat(
 
         /** На что уже ответили в сообщении: нажатый вариант, пусто – сам вопрос. */
         var answered: String? = null
+
+        /** Что уже в статистике, теми же обозначениями: правка могла не дойти, и нажмут ещё раз. */
+        val counted = HashSet<String>()
     }
 
     /** Код карточки → вопрос. Их создаёт каждый набор текста, поэтому отправленные лежат отдельно: эти их вытеснили бы. */
@@ -273,6 +276,7 @@ class AssistantChat(
         return assistant.reply(Ask(
             option ?: source.question, saved.getOrNull(), source.dialog?.takeIf { option != null }, hint, "inline",
             source.question.takeIf { option != null }, bot.askerCode(source.userId),
+            preview = option.orEmpty() in source.counted,
         ))
     }
 
@@ -287,6 +291,7 @@ class AssistantChat(
             log.warn("Ответ на inline-вопрос не собрался: ${e.javaClass.simpleName}")
             failed
         }
+        if (reply !== failed) asked.counted += option.orEmpty()
         if (reply.options.isNotEmpty()) asked.dialog = reply.dialog
         asked.at = now()
         var result = edit(messageId, question, reply)

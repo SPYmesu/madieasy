@@ -237,6 +237,20 @@ class AssistantChatTest : AssistantFixture() {
     }
 
     @Test
+    fun `inline – правка не дошла, вариант нажали снова, и он считается один раз`() = test { say ->
+        val log = captureLog("AssistantQuestions") {
+            say(chosen("assistant-ask", "расписание 2бас"))
+            val option = next().second["reply_markup"]!!.jsonObject["inline_keyboard"]!!.jsonArray[0].jsonArray[0].jsonObject["callback_data"]!!.jsonPrimitive.content
+            repeat(2) { failures += HttpStatusCode.GatewayTimeout to "" }
+            repeat(2) { say(pressed(option)) }
+            // Два ответа на нажатия, правка с повтором и правка по второму нажатию.
+            repeat(5) { next() }
+            silence()
+        }
+        assertEquals(listOf(null, "расписание 2бас"), log.map { it["choiceOf"]?.jsonPrimitive?.content })
+    }
+
+    @Test
     fun `inline – событие об отправке не пришло, и ответ достаётся в личке`() = test { say ->
         val log = captureLog("AssistantQuestions") {
             say(inline("как получить справку"))

@@ -901,6 +901,21 @@ for (const mirrored of [true, false]) test(`отметка не поместил
     assert.equal(cloudData.get('full.0'), '"B"');
 });
 
+test('места хватает на что-то одно – на устройстве остаётся сама правка, а не её номер', async () => {
+    const { setItem } = globalThis.localStorage;
+    cloudFails = false;
+    cloudData.clear();
+    local = new Map();
+    const s = await session('tight');
+    globalThis.localStorage.setItem = (k, v) => {
+        if (k.startsWith('app.cloudDirty') || local.has('app.cloudEdit.app.analytics.optOut')) throw new Error('quota');
+        setItem(k, v);
+    };
+    try { await s.store.setJson('app.analytics.optOut', true); } finally { globalThis.localStorage.setItem = setItem; }
+    cloudFails = true;
+    assert.equal(await (await session('tight-next')).store.getJson('app.analytics.optOut'), true);
+});
+
 test('зеркало обновило другое чтение, а не правка, – побеждает прочитанное из облака', async () => {
     const cs = globalThis.window.Telegram.WebApp.CloudStorage;
     const { getItem } = cs;
