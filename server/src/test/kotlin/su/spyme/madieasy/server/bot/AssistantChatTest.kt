@@ -62,9 +62,10 @@ class AssistantChatTest : AssistantFixture() {
     private val bot = TelegramBot(telegram, TOKEN, "https://webapp.invalid", registry).also { runBlocking { it.resolveUsername() } }
 
     private var mine: GroupRef? = own
+    private var onGroupRead = {}
 
     /** Группа есть у человека 1 и у беседы, у человека 2 своей нет. */
-    private val chat = AssistantChat(assistant(), bot, { if (it == BROKEN) error("база недоступна") else if (it == 1L) mine else if (it == OTHER) GroupRef("2бАС2", 2) else null }, { own }, 500.milliseconds) { now }
+    private val chat = AssistantChat(assistant(), bot, { onGroupRead(); if (it == BROKEN) error("база недоступна") else if (it == 1L) mine else if (it == OTHER) GroupRef("2бАС2", 2) else null }, { own }, 500.milliseconds) { now }
 
     private fun test(block: suspend (say: suspend (String) -> Unit) -> Unit) = testApplication {
         application { routing { botRoutes(testConfig(botToken = TOKEN), bot, offlineMadi(), registry, assistant = chat) } }
@@ -357,8 +358,14 @@ class AssistantChatTest : AssistantFixture() {
         // Спросил автор, а варианты выбирал открывший.
         assertEquals(listOf(1, OTHER, OTHER).map(bot::askerCode), log.map { it["asker"]!!.jsonPrimitive.content })
 
-        // Группы нет у самого автора – чужую не подставляем.
+        // Группы нет у самого автора – чужую не подставляем, даже если читатель успел спросить о другой.
         mine = null
+        val offer = open(chat.askCard("абракадабра", 1, null)["id"]!!.jsonPrimitive.content, 2)
+        say(message("расписание 2бАС1 на завтра", user = 2))
+        assertContains(next().text, "115л")
+        say("""{"update_id":2,"callback_query":{"id":"q","from":{"id":2},"data":"ask:расписание на завтра","message":{"message_id":$offer,"chat":{"id":2,"type":"private"}}}}""")
+        assertEquals("answerCallbackQuery", next().first)
+        assertContains(next().text, "Назовите её в вопросе")
         say(message("/start ${chat.askCard("что завтра", 1, null)["id"]!!.jsonPrimitive.content}", user = OTHER))
         assertContains(next().text, "Назовите её в вопросе")
         // И прежний разговор не продолжаем: он был не об этом.
@@ -395,6 +402,14 @@ class AssistantChatTest : AssistantFixture() {
         next().let { assertEquals("editMessageText", it.first); assertContains(it.text, "устарел") }
         say(message("/start $late", user = 2))
         assertContains(next().text, "устарел")
+
+        // Полночь наступила, пока собирали ответ.
+        onGroupRead = { now += 10.minutes }
+        for (send in listOf<suspend (String) -> Unit>({ say(chosen(it, "что завтра", message = "d6")) }, { say(message("/start $it", user = 2)) })) {
+            now = at(23, 55)
+            send(chat.askCard("что завтра", 1, null)["id"]!!.jsonPrimitive.content)
+            assertContains(next().text, "устарел")
+        }
         silence()
     }
 }

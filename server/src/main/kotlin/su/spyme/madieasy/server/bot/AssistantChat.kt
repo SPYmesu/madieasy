@@ -56,8 +56,8 @@ class AssistantChat(
     /** Чат и человек → разговор. */
     private val dialogs = Recent<Pair<Long, Long>, Dialog>()
 
-    /** Вопрос, на который предложили варианты: нажатый покажет, что имели в виду. [card] – если вопрос с карточки. */
-    private class Offer(val question: String, val card: Card?, val at: Instant)
+    /** Вопрос, на который предложили варианты: нажатый покажет, что имели в виду. [card] и [dialog] – если вопрос с карточки: читатель за это время мог заговорить о своём. */
+    private class Offer(val question: String, val card: Card?, val dialog: Dialog?, val at: Instant)
 
     /** Чат и сообщение с вариантами → вопрос. */
     private val offered = Recent<Pair<Long, Long>, Offer>()
@@ -152,6 +152,10 @@ class AssistantChat(
     /** «Завтра» на карточке, пролежавшей до полуночи, – уже другой день. */
     private fun sameDay(at: Instant) = now().toLocalDateTime(MOSCOW_TZ).date == at.toLocalDateTime(MOSCOW_TZ).date
 
+    /** Ответ на вопрос с карточки, если он ещё о том же дне: полночь могла наступить и пока он собирался. */
+    private suspend fun ifSameDay(card: Card, answer: suspend () -> Reply): Reply =
+        (if (sameDay(card.at)) answer() else null)?.takeIf { sameDay(card.at) } ?: Reply(TOO_LATE, null)
+
     /** [from] – перешли по ссылке с карточки: вопрос не этого человека, а её автора, и отвечаем как ему. */
     private suspend fun ask(place: Place, text: String, choice: Boolean = false, from: Card? = null) {
         val key = place.chatId to place.userId
@@ -159,31 +163,33 @@ class AssistantChat(
             synchronized(dialogs) { offered[place.chatId to id]?.takeIf { now() - it.at <= Assistant.DIALOG_LIFETIME } }
         }
         val card = from ?: offer?.card
-        if (card != null && !sameDay(card.at)) {
-            send(place, Reply(TOO_LATE, null))
-            return
-        }
         val saved = if (card != null) group(card) else runCatching { if (place.private) userGroup(place.userId) else chatGroup(place.chatId) }
             .onFailure { if (it is CancellationException) throw it }
         val group = saved.getOrNull()
         val hint = if (saved.isFailure || (card != null && card.userId != place.userId)) NAME_GROUP
         else if (place.private) "Напишите её после команды, и я запомню: <code>/setgroup 2бАС1</code>"
         else "Её выбирает админ беседы: <code>/setgroup 2бАС1</code>"
-        val ask = Ask(text, group, dialog(place.chatId, place.userId).takeIf { from == null }, hint, if (place.private) "private" else "group",
+        val ask = Ask(text, group, if (card == null) dialog(place.chatId, place.userId) else offer?.dialog, hint, if (place.private) "private" else "group",
             // Вариант выбирает уже тот, кто открыл ссылку.
             asker = bot.askerCode(from?.userId ?: place.userId),
             choiceOf = offer?.question)
-        val reply = from?.reply("", ask) ?: assistant.reply(ask)
+        val reply = when {
+            card == null -> assistant.reply(ask)
+            from == null -> ifSameDay(card) { assistant.reply(ask) }
+            else -> ifSameDay(card) { card.reply("", ask) }
+        }
+        // Продолжат – тоже о группе автора карточки.
+        val next = if (card == null) reply.dialog else reply.dialog?.let { it.copy(group = it.group ?: group) }
         synchronized(dialogs) {
             dialogs.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-            // Прежний разговор вопрос с карточки обрывает, а продолжат новый – тоже о группе её автора.
+            // Прежний разговор вопрос с карточки обрывает.
             if (card != null) dialogs -= key
-            reply.dialog?.let { dialogs[key] = if (card == null) it else it.copy(group = it.group ?: group) }
+            next?.let { dialogs[key] = it }
         }
         val sent = send(place, reply)
         if (sent != null && reply.options.isNotEmpty()) synchronized(dialogs) {
             offered.values.removeAll { now() - it.at > Assistant.DIALOG_LIFETIME }
-            offered[place.chatId to sent] = Offer(text, card, now())
+            offered[place.chatId to sent] = Offer(text, card, next.takeIf { card != null }, now())
         }
     }
 
@@ -335,7 +341,7 @@ class AssistantChat(
         if (if (option == null) asked.answered != null else asked.answered == option) return@withLock
         val question = asked.card.question
         val failed = Reply("Не получилось ответить. Задайте вопрос ещё раз чуть позже.", null)
-        val reply = runCatching { inlineReply(asked, option) }.getOrElse { e ->
+        val reply = runCatching { ifSameDay(asked.card) { inlineReply(asked, option) } }.getOrElse { e ->
             if (e is CancellationException) throw e
             log.warn("Ответ на inline-вопрос не собрался: ${e.javaClass.simpleName}")
             failed
