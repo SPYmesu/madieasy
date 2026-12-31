@@ -5,16 +5,20 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.serializer
 import su.spyme.madieasy.data.model.AcademicCalendar
+import su.spyme.madieasy.data.model.AcademicTerm
 import su.spyme.madieasy.data.model.AcademicYearOption
 import su.spyme.madieasy.data.model.CalendarMeta
 import su.spyme.madieasy.data.model.CalendarSelection
 import su.spyme.madieasy.data.model.CalendarSelectors
 import su.spyme.madieasy.data.model.DaySchedule
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.SpecialtyOption
 import su.spyme.madieasy.data.model.StudyForm
+import su.spyme.madieasy.data.model.Teacher
 import su.spyme.madieasy.data.model.WeekCalendarEntry
 import su.spyme.madieasy.data.model.WeekSchedule
 import su.spyme.madieasy.data.model.WeekType
@@ -134,6 +138,23 @@ class MadiServiceTest {
         time += 13.hours.inWholeMilliseconds
         val madi = MadiService(MadiApi(HttpClient(MockEngine { respondOk("<html>Техработы</html>") })), cache, SimpleMeterRegistry())
         repeat(2) { assertEquals(known, madi.getGroupCalendar("Z9")) }
+    }
+
+    @Test
+    fun `страница техработ не стирает экзамены преподавателя, а прямой ответ об их отсутствии – стирает`() = runBlocking {
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("teachers", 1000.hours) { MadiService.TeacherDirectory(listOf(Teacher(1, "Z9_TEST_NONEXISTENT")), AcademicTerm(1, 1)) }
+        val known = ExamScheduleState.NotYet(LocalDate(2026, 12, 15))
+        cache.seed<ExamScheduleState>("teacherExams:1:1:1", known)
+        var page = "<html>Техработы</html>"
+        val madi = MadiService(MadiApi(HttpClient(MockEngine { respondOk(page) })), cache, SimpleMeterRegistry())
+
+        time += 24.hours.inWholeMilliseconds
+        assertEquals(known, madi.getTeacherExams(1))
+        page = "Информация не найдена"
+        time += CacheService.EMPTY_TTL.inWholeMilliseconds
+        assertEquals(ExamScheduleState.NoData, madi.getTeacherExams(1))
     }
 
     @Test
