@@ -6,9 +6,12 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.client.engine.mock.respondOk
 import io.ktor.http.HttpStatusCode
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
 import su.spyme.madieasy.data.model.DaySchedule
+import su.spyme.madieasy.data.model.ExamScheduleState
 import su.spyme.madieasy.data.model.Frequency
 import su.spyme.madieasy.data.model.Group
 import su.spyme.madieasy.data.model.Lesson
@@ -24,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -222,6 +226,75 @@ class RoomIndexTest {
         time += CacheService.EMPTY_GRACE.inWholeMilliseconds
         rooms.crawl()
         assertEquals(mapOf(group to WeekSchedule(emptyList())), rooms.snapshot?.groups)
+    }
+
+    @Test
+    fun `экзамены из обхода переживают техработы и сбой МАДИ, но не прямой ответ об их отсутствии`() = runBlocking {
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group) }
+        var page: String? = "Информация будет доступна с 15-12-2026"
+        val api = MadiApi(HttpClient(MockEngine { page?.let { respondOk(it) } ?: respondError(HttpStatusCode.BadGateway) }))
+        val madi = MadiService(api, cache, SimpleMeterRegistry())
+        val rooms = RoomIndex(madi, file, pause = 0.seconds)
+        assertEquals(true, rooms.crawlExams())
+
+        val known = ExamScheduleState.NotYet(LocalDate(2026, 12, 15))
+        for ((next, expected) in listOf("<html>Техработы</html>" to known, null to known, "Информация не найдена" to ExamScheduleState.NoData)) {
+            page = next
+            time += 24.hours.inWholeMilliseconds
+            rooms.crawlExams()
+            assertEquals(expected, madi.getExamSchedule(group), next)
+        }
+    }
+
+    @Test
+    fun `группу, на которой МАДИ сорвался, обход экзаменов спрашивает ещё раз`() = runBlocking {
+        val groups = (1..3).map { Group(it, "Z9_$it") }
+        val cache = CacheService(SimpleMeterRegistry())
+        cache.seed("groups", groups)
+        var calls = 0
+        val api = MadiApi(HttpClient(MockEngine {
+            if (++calls == 1) respondError(HttpStatusCode.BadGateway) else respondOk("Информация будет доступна с 15-12-2026")
+        }))
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
+
+        assertEquals(true, rooms.crawlExams())
+        assertEquals(4, calls)
+        // МАДИ лежит, записей нет: попытки кончаются, а не идут до утра.
+        assertEquals(false, index(groups).crawlExams())
+    }
+
+    @Test
+    fun `обход экзаменов повторяет неудачное обновление, даже если прежние экзамены в кэше есть`() = runBlocking {
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        var time = 0L
+        // Каждое чтение часов – минута: к повторному проходу STALE_RETRY уже истёк.
+        val cache = CacheService(SimpleMeterRegistry()) { time += 60_000; time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group) }
+        var date = "15-12-2026"
+        var fail = false
+        var calls = 0
+        val api = MadiApi(HttpClient(MockEngine {
+            calls++
+            if (fail) {
+                fail = false
+                // Дольше STALE_WAIT: пользователю уже отдали бы прежнее, а обход должен дождаться сбоя.
+                delay(CacheService.STALE_WAIT + 500.milliseconds)
+                respondError(HttpStatusCode.BadGateway)
+            } else respondOk("Информация будет доступна с $date")
+        }))
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
+        rooms.crawlExams()
+
+        time += 24.hours.inWholeMilliseconds
+        date = "20-12-2026"
+        fail = true
+        assertEquals(true, rooms.crawlExams())
+        // Первая загрузка, сбой и повтор. Смотрим через peek: getExamSchedule догрузил бы новое сам.
+        assertEquals(3, calls)
+        assertEquals(ExamScheduleState.NotYet(LocalDate(2026, 12, 20)), cache.peek("exams:1:Z9_TEST_NONEXISTENT", ExamScheduleState.serializer()))
     }
 
     @Test
