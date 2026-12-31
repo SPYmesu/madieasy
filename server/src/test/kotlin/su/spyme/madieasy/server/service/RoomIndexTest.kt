@@ -22,6 +22,7 @@ import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.offlineMadi
 import su.spyme.madieasy.server.seed
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -295,6 +296,44 @@ class RoomIndexTest {
         // Первая загрузка, сбой и повтор. Смотрим через peek: getExamSchedule догрузил бы новое сам.
         assertEquals(3, calls)
         assertEquals(ExamScheduleState.NotYet(LocalDate(2026, 12, 20)), cache.peek("exams:1:Z9_TEST_NONEXISTENT", ExamScheduleState.serializer()))
+    }
+
+    @Test
+    fun `обход дожидается медленного МАДИ, даже если прежнее расписание в кэше есть`() = runBlocking {
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group) }
+        cache.seed("schedule:1:Z9_TEST_NONEXISTENT", week("999z"))
+        time += 24.hours.inWholeMilliseconds
+        val running = AtomicInteger()
+        val api = MadiApi(HttpClient(MockEngine {
+            running.incrementAndGet()
+            // Дольше STALE_WAIT: пользователю уже отдали бы прежнее.
+            delay(CacheService.STALE_WAIT + 500.milliseconds)
+            running.decrementAndGet()
+            respondOk("<html>Пусто</html>")
+        }))
+        RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds).crawl()
+
+        assertEquals(0, running.get())
+    }
+
+    @Test
+    fun `прежние расписания из кэша при сбое не публикуются под сегодняшней датой`() = runBlocking {
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        var time = 0L
+        val cache = CacheService(SimpleMeterRegistry()) { time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group) }
+        cache.seed("schedule:1:Z9_TEST_NONEXISTENT", week("999z"))
+        time += 24.hours.inWholeMilliseconds
+        val rooms = RoomIndex(offlineMadi(cache), file, pause = 0.seconds)
+        rooms.save(good)
+        rooms.load()
+
+        rooms.crawl()
+
+        assertEquals(good.builtAt, rooms.snapshot?.builtAt)
     }
 
     @Test

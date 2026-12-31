@@ -120,10 +120,10 @@ class MadiService(
 
     suspend fun getSchedule(group: Group): WeekSchedule = getCachedSchedule(group).value
 
-    /** [getSchedule] вместе с тем, когда МАДИ его отдал. */
-    suspend fun getCachedSchedule(group: Group): CacheService.Cached<WeekSchedule> {
+    /** [getSchedule] вместе с тем, когда МАДИ его отдал. [awaitFresh] – как в [CacheService.getCached]. */
+    suspend fun getCachedSchedule(group: Group, awaitFresh: Boolean = false): CacheService.Cached<WeekSchedule> {
         // Настоящее расписание у группы пустым не бывает – так же считают приложение и webapp.
-        return cache.getCached(groupKey("schedule", group), 30.minutes, serializer(), { it.days.isEmpty() }) {
+        return cache.getCached(groupKey("schedule", group), 30.minutes, serializer(), { it.days.isEmpty() }, awaitFresh) {
             timedUpstream("schedule") { ScheduleParser.parseSchedule(api.getScheduleHtml(group.id)) }
         }
     }
@@ -134,15 +134,24 @@ class MadiService(
     suspend fun getExamSchedule(group: Group): ExamScheduleState = getCachedExams(group).value
 
     /** [getExamSchedule] вместе с тем, удалось ли обновить: при сбое значение прежнее. [awaitFresh] – как в [CacheService.getCached]. */
-    suspend fun getCachedExams(group: Group, awaitFresh: Boolean = false): CacheService.Cached<ExamScheduleState> {
-        // «Нет данных» выходит и из страницы техработ: ночной обход стёр бы ею экзамены всех групп.
+    suspend fun getCachedExams(group: Group, awaitFresh: Boolean = false): CacheService.Cached<ExamScheduleState> =
+        cachedExams(groupKey("exams", group), "exams", awaitFresh = awaitFresh) { api.getExamScheduleHtml(group.id) }
+
+    private suspend fun cachedExams(
+        key: String,
+        task: String,
+        teacherLayout: Boolean = false,
+        awaitFresh: Boolean = false,
+        html: suspend () -> String,
+    ): CacheService.Cached<ExamScheduleState> {
+        // «Нет данных» выходит и из страницы техработ: она стёрла бы известные экзамены.
         // Прямому ответу «информация не найдена» верим сразу – экзамены сняли.
         var notFound = false
-        return cache.getCached(groupKey("exams", group), 30.minutes, serializer(), { it is ExamScheduleState.NoData && !notFound }, awaitFresh) {
-            timedUpstream("exams") {
-                val html = api.getExamScheduleHtml(group.id)
-                notFound = html.contains("информация не найдена", ignoreCase = true)
-                ExamScheduleParser.parse(html)
+        return cache.getCached(key, 30.minutes, serializer(), { it is ExamScheduleState.NoData && !notFound }, awaitFresh) {
+            timedUpstream(task) {
+                val page = html()
+                notFound = page.contains("информация не найдена", ignoreCase = true)
+                ExamScheduleParser.parse(page, teacherLayout)
             }
         }
     }
@@ -296,7 +305,7 @@ class MadiService(
     // Список преподавателей и текущий год/семестр приходят одной формой,
     // поэтому и кэшируются одной записью.
     @Serializable
-    private data class TeacherDirectory(val teachers: List<Teacher>, val term: AcademicTerm)
+    internal data class TeacherDirectory(val teachers: List<Teacher>, val term: AcademicTerm)
 
     private suspend fun teacherDirectory(): TeacherDirectory =
         cache.getOrLoad("teachers", 12.hours, serializer(), { it.teachers.isEmpty() }) {
@@ -335,16 +344,10 @@ class MadiService(
         val term = directory.term
         val name = directory.teachers.firstOrNull { it.id == prId }?.name
             ?: return ExamScheduleState.NoData
-        return cache.getOrLoad("teacherExams:$prId:${term.yearId}:${term.semNo}", 30.minutes, serializer()) {
-            timedUpstream("teacherExams") {
-                // У преподавательской таблицы своя раскладка колонок:
-                // без флага в «дисциплину» попадает группа.
-                ExamScheduleParser.parse(
-                    api.getTeacherExamScheduleHtml(prId, name, term.yearId, term.semNo),
-                    teacherLayout = true,
-                )
-            }
-        }
+        // У преподавательской таблицы своя раскладка колонок: без флага в «дисциплину» попадает группа.
+        return cachedExams("teacherExams:$prId:${term.yearId}:${term.semNo}", "teacherExams", teacherLayout = true) {
+            api.getTeacherExamScheduleHtml(prId, name, term.yearId, term.semNo)
+        }.value
     }
 
     /**

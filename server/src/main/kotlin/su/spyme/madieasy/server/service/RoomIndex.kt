@@ -91,13 +91,16 @@ class RoomIndex(
         val removed = mutableSetOf<Group>()
         var answered = 0
         for (group in groups) {
-            runCatching { service.getSchedule(group) }
-                .onSuccess {
+            // Ждём сам ответ: иначе медленному МАДИ уходило бы по нескольку запросов сразу, а в индекс – вчерашнее.
+            runCatching { service.getCachedSchedule(group, awaitFresh = true) }
+                .onSuccess { cached ->
+                    val week = cached.value
                     if (service.isScheduleRemoved(group)) removed += group
                     // Пустое – возможно, техработы, а в кэше группы нет: прежнее держим, пока пустота не подтвердится.
-                    val known = previous[group]?.takeIf { _ -> it.days.isEmpty() && group !in removed }
-                    schedules[group] = known ?: it
-                    answered++
+                    val known = previous[group]?.takeIf { week.days.isEmpty() && group !in removed }
+                    schedules[group] = known ?: week
+                    // Прежняя запись из кэша при сбое – не ответ: иначе старое вышло бы под сегодняшней датой.
+                    if (!cached.failed) answered++
                 }
                 // Не ответившая группа остаётся с прежним расписанием, а не пропадает из индекса.
                 .onFailure { previous[group]?.let { old -> schedules[group] = old } }
