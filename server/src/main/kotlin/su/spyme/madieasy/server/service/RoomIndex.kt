@@ -120,14 +120,14 @@ class RoomIndex(
     /**
      * Экзамены в снимок не входят: обход кладёт их в кэш, а тот переживает и сбой МАДИ, и
      * перезапуск. Иначе группа, которую на этом экземпляре не открывали, при сбое получала 502.
-     * true – есть по всем группам.
+     * true – обновлены по всем группам.
      */
     internal suspend fun crawlExams(): Boolean {
         val groups = service.getGroups()
         var left = groups
         for (attempt in 1..EXAM_ATTEMPTS) {
             left = left.filter { group ->
-                val failed = runCatching { service.getExamSchedule(group) }.isFailure
+                val failed = runCatching { service.getCachedExams(group).failed }.getOrDefault(true)
                 delay(pause)
                 failed
             }
@@ -135,7 +135,7 @@ class RoomIndex(
             // После одного таймаута кэш минуту отказывает всем ключам без записи (STALE_RETRY).
             delay(pause * 60)
         }
-        log.info("Экзамены: в кэше ${groups.size - left.size} из ${groups.size} групп")
+        log.info("Экзамены: обновил ${groups.size - left.size} из ${groups.size} групп")
         return left.isEmpty()
     }
 

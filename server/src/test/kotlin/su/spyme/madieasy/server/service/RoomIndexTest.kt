@@ -265,6 +265,29 @@ class RoomIndexTest {
     }
 
     @Test
+    fun `обход экзаменов повторяет неудачное обновление, даже если прежние экзамены в кэше есть`() = runBlocking {
+        val group = Group(1, "Z9_TEST_NONEXISTENT")
+        var time = 0L
+        // Каждое чтение часов – минута: к повторному проходу STALE_RETRY уже истёк.
+        val cache = CacheService(SimpleMeterRegistry()) { time += 60_000; time }
+        cache.getOrLoad("groups", 1000.hours) { listOf(group) }
+        var date = "15-12-2026"
+        var fail = false
+        val api = MadiApi(HttpClient(MockEngine {
+            if (fail) respondError(HttpStatusCode.BadGateway).also { fail = false } else respondOk("Информация будет доступна с $date")
+        }))
+        val madi = MadiService(api, cache, SimpleMeterRegistry())
+        val rooms = RoomIndex(madi, file, pause = 0.seconds)
+        rooms.crawlExams()
+
+        time += 24.hours.inWholeMilliseconds
+        date = "20-12-2026"
+        fail = true
+        assertEquals(true, rooms.crawlExams())
+        assertEquals(ExamScheduleState.NotYet(LocalDate(2026, 12, 20)), madi.getExamSchedule(group))
+    }
+
+    @Test
     fun `подтверждённое снятие переживает вытеснение записи из кэша за время обхода`() = runBlocking {
         index(emptyList()).save(good)
         val group = Group(1, "Z9_TEST_NONEXISTENT")

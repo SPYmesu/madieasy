@@ -131,11 +131,14 @@ class MadiService(
     /** Пустое расписание группы подтвердилось: МАДИ его снял, а не отдаёт страницу техработ. */
     fun isScheduleRemoved(group: Group): Boolean = cache.isEmptyConfirmed(groupKey("schedule", group))
 
-    suspend fun getExamSchedule(group: Group): ExamScheduleState {
+    suspend fun getExamSchedule(group: Group): ExamScheduleState = getCachedExams(group).value
+
+    /** [getExamSchedule] вместе с тем, удалось ли обновить: при сбое значение прежнее. */
+    suspend fun getCachedExams(group: Group): CacheService.Cached<ExamScheduleState> {
         // «Нет данных» выходит и из страницы техработ: ночной обход стёр бы ею экзамены всех групп.
         // Прямому ответу «информация не найдена» верим сразу – экзамены сняли.
         var notFound = false
-        return cache.getOrLoad(groupKey("exams", group), 30.minutes, serializer(), { it is ExamScheduleState.NoData && !notFound }) {
+        return cache.getCached(groupKey("exams", group), 30.minutes, serializer(), { it is ExamScheduleState.NoData && !notFound }) {
             timedUpstream("exams") {
                 val html = api.getExamScheduleHtml(group.id)
                 notFound = html.contains("информация не найдена", ignoreCase = true)
