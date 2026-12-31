@@ -127,7 +127,7 @@ class RoomIndex(
         var left = groups
         for (attempt in 1..EXAM_ATTEMPTS) {
             left = left.filter { group ->
-                val failed = runCatching { service.getCachedExams(group).failed }.getOrDefault(true)
+                val failed = runCatching { service.getCachedExams(group, awaitFresh = true).failed }.getOrDefault(true)
                 delay(pause)
                 failed
             }

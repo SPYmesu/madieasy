@@ -6,6 +6,7 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.client.engine.mock.respondOk
 import io.ktor.http.HttpStatusCode
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
@@ -26,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -274,7 +276,12 @@ class RoomIndexTest {
         var date = "15-12-2026"
         var fail = false
         val api = MadiApi(HttpClient(MockEngine {
-            if (fail) respondError(HttpStatusCode.BadGateway).also { fail = false } else respondOk("Информация будет доступна с $date")
+            if (fail) {
+                fail = false
+                // Дольше STALE_WAIT: пользователю уже отдали бы прежнее, а обход должен дождаться сбоя.
+                delay(CacheService.STALE_WAIT + 500.milliseconds)
+                respondError(HttpStatusCode.BadGateway)
+            } else respondOk("Информация будет доступна с $date")
         }))
         val madi = MadiService(api, cache, SimpleMeterRegistry())
         val rooms = RoomIndex(madi, file, pause = 0.seconds)

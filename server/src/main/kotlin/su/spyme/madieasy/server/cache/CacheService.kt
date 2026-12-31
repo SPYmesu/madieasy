@@ -136,14 +136,18 @@ class CacheService(
         serializer: KSerializer<T>? = null,
         isEmpty: (T) -> Boolean = { false },
         loader: suspend () -> T,
-    ): T = getCached(key, ttl, serializer, isEmpty, loader).value
+    ): T = getCached(key, ttl, serializer, isEmpty, loader = loader).value
 
-    /** [getOrLoad] вместе с временем загрузки: отдельное чтение могло бы взять его уже от новой записи. */
+    /**
+     * [getOrLoad] вместе с временем загрузки: отдельное чтение могло бы взять его уже от новой записи.
+     * [awaitFresh] – ждать МАДИ до конца, а не STALE_WAIT: для обходов, которым важен исход обновления.
+     */
     suspend fun <T : Any> getCached(
         key: String,
         ttl: Duration,
         serializer: KSerializer<T>? = null,
         isEmpty: (T) -> Boolean = { false },
+        awaitFresh: Boolean = false,
         loader: suspend () -> T,
     ): Cached<T> {
         val prefix = key.substringBefore(':')
@@ -162,7 +166,7 @@ class CacheService(
         val mutex = globalMutex.withLock {
             keyMutexes.getOrPut(key) { Mutex() }
         }
-        if (stale == null) return load(key, ttl, prefix, serializer, mutex, isEmpty, loader)
+        if (stale == null || awaitFresh) return load(key, ttl, prefix, serializer, mutex, isEmpty, loader)
         // Есть протухшая запись: медленный МАДИ не должен держать запрос. Пока ключ уже
         // грузится, отдаём старое сразу; сами ждём загрузку не дольше STALE_WAIT, дальше
         // она идёт в фоне и обновит кэш, когда МАДИ наконец ответит.

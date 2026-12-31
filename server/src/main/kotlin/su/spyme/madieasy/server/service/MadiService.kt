@@ -133,12 +133,12 @@ class MadiService(
 
     suspend fun getExamSchedule(group: Group): ExamScheduleState = getCachedExams(group).value
 
-    /** [getExamSchedule] вместе с тем, удалось ли обновить: при сбое значение прежнее. */
-    suspend fun getCachedExams(group: Group): CacheService.Cached<ExamScheduleState> {
+    /** [getExamSchedule] вместе с тем, удалось ли обновить: при сбое значение прежнее. [awaitFresh] – как в [CacheService.getCached]. */
+    suspend fun getCachedExams(group: Group, awaitFresh: Boolean = false): CacheService.Cached<ExamScheduleState> {
         // «Нет данных» выходит и из страницы техработ: ночной обход стёр бы ею экзамены всех групп.
         // Прямому ответу «информация не найдена» верим сразу – экзамены сняли.
         var notFound = false
-        return cache.getCached(groupKey("exams", group), 30.minutes, serializer(), { it is ExamScheduleState.NoData && !notFound }) {
+        return cache.getCached(groupKey("exams", group), 30.minutes, serializer(), { it is ExamScheduleState.NoData && !notFound }, awaitFresh) {
             timedUpstream("exams") {
                 val html = api.getExamScheduleHtml(group.id)
                 notFound = html.contains("информация не найдена", ignoreCase = true)
