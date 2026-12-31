@@ -36,7 +36,8 @@ import kotlin.time.Duration.Companion.seconds
  * Занятость всех кабинетов МАДИ. Своего задания «расписание аудитории» у
  * МАДИ нет, поэтому собираем его сами из расписаний всех очных групп: через
  * минуту после старта и дальше каждую ночь. Обход идёт минут десять, и
- * прежний индекс отвечает, пока новый не собран целиком.
+ * прежний индекс отвечает, пока новый не собран целиком. Следом так же
+ * обходятся экзамены – чтобы они были в кэше, когда МАДИ ляжет.
  *
  * Сами расписания тоже остаются в памяти — из них строятся публичные
  * страницы групп и преподавателей, не обращаясь к МАДИ на каждый заход.
@@ -67,8 +68,14 @@ class RoomIndex(
     fun start(scope: CoroutineScope): Job = scope.launch {
         load()
         delay(1.minutes)
+        var examsFrom = Instant.DISTANT_PAST
         while (isActive) {
             runCatching { crawl() }.onFailure { log.warn("Не собрал занятость аудиторий: ${it.message}") }
+            // Отдельно от расписаний: те МАДИ мог снять на сессию, и их обход ничего не опубликует.
+            if (Clock.System.now() >= examsFrom) {
+                val done = runCatching { crawlExams() }.onFailure { log.warn("Не обошёл экзамены: ${it.message}") }.getOrDefault(false)
+                if (done) examsFrom = Clock.System.now().let { it + untilNight(it) }
+            }
             // Индекса нет вовсе (пустой том, МАДИ лежал при старте) — не ждём до ночи:
             // до неё поиск аудиторий отвечал бы 503, а страницы групп были бы пусты.
             delay(if (rooms == null) RETRY_EMPTY else untilNight(Clock.System.now()))
@@ -110,6 +117,28 @@ class RoomIndex(
         save(s)
     }
 
+    /**
+     * Экзамены в снимок не входят: обход кладёт их в кэш, а тот переживает и сбой МАДИ, и
+     * перезапуск. Иначе группа, которую на этом экземпляре не открывали, при сбое получала 502.
+     * true – есть по всем группам.
+     */
+    internal suspend fun crawlExams(): Boolean {
+        val groups = service.getGroups()
+        var left = groups
+        for (attempt in 1..EXAM_ATTEMPTS) {
+            left = left.filter { group ->
+                val failed = runCatching { service.getExamSchedule(group) }.isFailure
+                delay(pause)
+                failed
+            }
+            if (left.isEmpty() || attempt == EXAM_ATTEMPTS) break
+            // После одного таймаута кэш минуту отказывает всем ключам без записи (STALE_RETRY).
+            delay(pause * 60)
+        }
+        log.info("Экзамены: в кэше ${groups.size - left.size} из ${groups.size} групп")
+        return left.isEmpty()
+    }
+
     private fun publish(s: ScheduleSnapshot) {
         rooms = buildRoomOccupancy(s.groups.mapKeys { it.key.name })
         snapshot = s
@@ -141,6 +170,7 @@ class RoomIndex(
         private val MOSCOW = TimeZone.of("Europe/Moscow")
         private val NIGHT = LocalTime(3, 30)
         private val RETRY_EMPTY = 15.minutes
+        private const val EXAM_ATTEMPTS = 3
 
         /** Сколько ждать до ближайших 03:30 по Москве — ночью МАДИ свободен. */
         internal fun untilNight(now: Instant): Duration {
