@@ -97,10 +97,10 @@ class RoomIndex(
                     val week = cached.value
                     if (service.isScheduleRemoved(group)) removed += group
                     // Пустое – возможно, техработы, а в кэше группы нет: прежнее держим, пока пустота не подтвердится.
-                    val known = previous[group]?.takeIf { week.days.isEmpty() && group !in removed }
+                    val known = previous[group]?.takeIf { it.days.isNotEmpty() && week.days.isEmpty() && group !in removed }
                     schedules[group] = known ?: week
-                    // Прежняя запись из кэша при сбое – не ответ: иначе старое вышло бы под сегодняшней датой.
-                    if (!cached.failed) answered++
+                    // Прежнее вместо ответа (сбой или техработы) – не ответ: иначе старое вышло бы под сегодняшней датой.
+                    if (!cached.failed && known == null) answered++
                 }
                 // Не ответившая группа остаётся с прежним расписанием, а не пропадает из индекса.
                 .onFailure { previous[group]?.let { old -> schedules[group] = old } }

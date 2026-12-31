@@ -170,6 +170,7 @@ class RoomIndexTest {
         rooms.load()
         rooms.crawl()
         assertEquals(good.groups[group], rooms.snapshot?.groups?.get(group))
+        assertEquals(good.builtAt, rooms.snapshot?.builtAt)
 
         // Остальные ответили – группа без записи в кэше всё равно не пропадает.
         val other = Group(2, "Z9_OTHER")
