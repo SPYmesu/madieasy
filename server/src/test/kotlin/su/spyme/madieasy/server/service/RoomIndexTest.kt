@@ -275,7 +275,9 @@ class RoomIndexTest {
         cache.getOrLoad("groups", 1000.hours) { listOf(group) }
         var date = "15-12-2026"
         var fail = false
+        var calls = 0
         val api = MadiApi(HttpClient(MockEngine {
+            calls++
             if (fail) {
                 fail = false
                 // Дольше STALE_WAIT: пользователю уже отдали бы прежнее, а обход должен дождаться сбоя.
@@ -283,15 +285,16 @@ class RoomIndexTest {
                 respondError(HttpStatusCode.BadGateway)
             } else respondOk("Информация будет доступна с $date")
         }))
-        val madi = MadiService(api, cache, SimpleMeterRegistry())
-        val rooms = RoomIndex(madi, file, pause = 0.seconds)
+        val rooms = RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds)
         rooms.crawlExams()
 
         time += 24.hours.inWholeMilliseconds
         date = "20-12-2026"
         fail = true
         assertEquals(true, rooms.crawlExams())
-        assertEquals(ExamScheduleState.NotYet(LocalDate(2026, 12, 20)), madi.getExamSchedule(group))
+        // Первая загрузка, сбой и повтор. Смотрим через peek: getExamSchedule догрузил бы новое сам.
+        assertEquals(3, calls)
+        assertEquals(ExamScheduleState.NotYet(LocalDate(2026, 12, 20)), cache.peek("exams:1:Z9_TEST_NONEXISTENT", ExamScheduleState.serializer()))
     }
 
     @Test
