@@ -307,17 +307,17 @@ class RoomIndexTest {
         cache.getOrLoad("groups", 1000.hours) { listOf(group) }
         cache.seed("schedule:1:Z9_TEST_NONEXISTENT", week("999z"))
         time += 24.hours.inWholeMilliseconds
-        val running = AtomicInteger()
+        val finished = AtomicInteger()
         val api = MadiApi(HttpClient(MockEngine {
-            running.incrementAndGet()
             // Дольше STALE_WAIT: пользователю уже отдали бы прежнее.
             delay(CacheService.STALE_WAIT + 500.milliseconds)
-            running.decrementAndGet()
+            finished.incrementAndGet()
             respondOk("<html>Пусто</html>")
         }))
         RoomIndex(MadiService(api, cache, SimpleMeterRegistry()), file, pause = 0.seconds).crawl()
 
-        assertEquals(0, running.get())
+        // Запрос ушёл, и обход вернулся уже после ответа.
+        assertEquals(1, finished.get())
     }
 
     @Test
