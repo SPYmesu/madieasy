@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.minutes
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
@@ -18,6 +19,8 @@ import su.spyme.madieasy.server.bot.MaxBot
 import su.spyme.madieasy.server.assistant.Embedder
 import su.spyme.madieasy.server.assistant.OnnxEmbedder
 import su.spyme.madieasy.server.bot.TelegramBot
+import su.spyme.madieasy.server.bot.asCopyOf
+import su.spyme.madieasy.server.bot.foreignOwner
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.materials.MaterialsService
@@ -55,14 +58,20 @@ private fun migrated(what: String, migrate: () -> Unit): Boolean {
 }
 
 fun main() {
-    val config = ServerConfig.fromEnv()
+    val env = ServerConfig.fromEnv()
+    val registry = buildMeterRegistry()
+    val httpClient = HttpClientFactory.create()
+    // Бота уже ведёт другой экземпляр: свой не поднимаем, иначе сообщения ушли бы дважды.
+    val owner = env.botToken?.takeIf { env.webhookGuard }?.let { token ->
+        runBlocking { TelegramBot(httpClient, token, env.webappUrl, registry).foreignOwner(env.webhookBaseUrl) }
+    }
+    if (owner != null) log.warn("Бота ведёт $owner: работаю копией")
+    val config = if (owner != null) env.asCopyOf(owner) else env
     log.info("Стартую MadiEasy на ${config.host}:${config.port}")
     log.info("Папка webapp: ${config.webappDir.absolutePath} (есть=${config.webappDir.isDirectory})")
     log.info("BOT_TOKEN: ${if (config.botToken == null) "не задан" else "задан"}")
     log.info("WEBAPP_URL: ${config.webappUrl}")
 
-    val registry = buildMeterRegistry()
-    val httpClient = HttpClientFactory.create()
     val cache = CacheService(registry)
     // Кэш на диске: после рестарта, пока МАДИ лежит, отвечаем вчерашними данными, а не 502.
     config.stateDir?.let { File(it, "cache.json.gz") }?.let { file ->
@@ -119,7 +128,15 @@ fun main() {
             registry = registry,
         )
         val webhookUrl = config.webhookBaseUrl.trimEnd('/') + config.webhookPath
+        // Бота перевели на другой экземпляр, пока этот работал: после перезапуска он поднимется копией.
+        suspend fun exitIfMoved() {
+            if (!config.webhookGuard) return
+            val newOwner = telegramBot.foreignOwner(config.webhookBaseUrl) ?: return
+            log.warn("Бота забрал $newOwner: перезапускаюсь копией")
+            exitProcess(1)
+        }
         suspend fun register(): Boolean {
+            exitIfMoved()
             val username = telegramBot.resolveUsername()
             log.info("Username бота: ${username ?: "неизвестен"}")
             val ok = telegramBot.setWebhook(webhookUrl)
@@ -135,6 +152,12 @@ fun main() {
                     delay(1.minutes)
                     if (runCatching { register() }.getOrDefault(false)) return@launch
                 }
+            }
+        }
+        if (config.webhookGuard) CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            while (true) {
+                delay(1.minutes)
+                exitIfMoved()
             }
         }
         telegramBot

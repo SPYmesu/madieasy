@@ -15,6 +15,13 @@ data class ServerConfig(
      * на другом хосте и под своим именем.
      */
     val webhookBaseUrl: String,
+    /**
+     * Токен бота есть у нескольких экземпляров (`WEBHOOK_GUARD=1`), а ведёт
+     * бота тот, на кого смотрит вебхук. Остальные вебхук не перехватывают и
+     * работают копиями. Чтобы перевести бота, вебхук сначала снимают
+     * (deleteWebhook), потом запускают нового владельца.
+     */
+    val webhookGuard: Boolean = false,
     val webappDir: File,
     /** Токен для /metrics. Если null — эндпоинт возвращает 503. */
     val metricsToken: String?,
@@ -103,6 +110,7 @@ data class ServerConfig(
                 webappUrl = webappUrl,
                 webhookPath = webhookPath,
                 webhookBaseUrl = webhookBaseUrl,
+                webhookGuard = System.getenv("WEBHOOK_GUARD") == "1",
                 webappDir = webappDir,
                 metricsToken = metricsToken,
                 metricsAllow = metricsAllow,
