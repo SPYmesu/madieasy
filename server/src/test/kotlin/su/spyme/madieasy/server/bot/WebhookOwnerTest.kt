@@ -31,7 +31,9 @@ class WebhookOwnerTest {
     @Test
     fun `свой вебхук, даже со старым путём, и снятый вебхук оставляют бота здесь`() {
         assertEquals(OWNER_SELF, ownerWhen(info("https://own.invalid/bot/old-path")))
-        assertEquals(OWNER_SELF, ownerWhen(info("")))
+        assertEquals(OWNER_NONE, ownerWhen(info("")))
+        assertTrue(ownedHere(OWNER_SELF) && ownedHere(OWNER_NONE))
+        assertFalse(ownedHere(null) || ownedHere("https://other.invalid"))
     }
 
     @Test
@@ -58,16 +60,18 @@ class WebhookOwnerTest {
     }
 
     @Test
-    fun `роль меняет только ответ Telegram, а копия не берёт ничейного бота`() {
+    fun `роль меняет только ответ Telegram, копия берёт свой вебхук, но не снятый`() {
         val a = "https://a.invalid"
         val b = "https://b.invalid"
-        for (started in listOf(null, OWNER_SELF, a)) assertFalse(roleChanged(started, null))
+        for (started in listOf(null, OWNER_SELF, OWNER_NONE, a)) assertFalse(roleChanged(started, null))
         assertTrue(roleChanged(null, OWNER_SELF))
         assertTrue(roleChanged(null, a))
         assertTrue(roleChanged(OWNER_SELF, a))
         assertTrue(roleChanged(a, b))
-        assertFalse(roleChanged(a, OWNER_SELF))
-        assertFalse(roleChanged(OWNER_SELF, OWNER_SELF))
+        assertTrue(roleChanged(a, OWNER_SELF))
+        assertFalse(roleChanged(a, OWNER_NONE))
+        assertFalse(roleChanged(OWNER_NONE, OWNER_SELF))
+        assertFalse(roleChanged(OWNER_SELF, OWNER_NONE))
         assertFalse(roleChanged(a, a))
     }
 }

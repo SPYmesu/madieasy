@@ -18,9 +18,10 @@ import su.spyme.madieasy.server.bot.MAX_WEBHOOK_PATH
 import su.spyme.madieasy.server.bot.MaxBot
 import su.spyme.madieasy.server.assistant.Embedder
 import su.spyme.madieasy.server.assistant.OnnxEmbedder
-import su.spyme.madieasy.server.bot.OWNER_SELF
+import su.spyme.madieasy.server.bot.OWNER_NONE
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.bot.asCopyOf
+import su.spyme.madieasy.server.bot.ownedHere
 import su.spyme.madieasy.server.bot.owner
 import su.spyme.madieasy.server.bot.roleChanged
 import su.spyme.madieasy.server.cache.CacheService
@@ -66,17 +67,17 @@ fun main() {
     // Бота поднимаем, только когда Telegram подтвердил, что он наш: второй экземпляр
     // слал бы всё дважды и со своей базой. Роль сменилась – перезапуск в новой.
     val guard = env.botToken?.takeIf { env.webhookGuard }?.let { TelegramBot(httpClient, it, env.webappUrl, registry) }
-    val owner = if (guard == null) OWNER_SELF else runBlocking { guard.owner(env.webhookBaseUrl) }
-    val config = if (owner == OWNER_SELF) env else env.asCopyOf(owner)
-    if (owner != OWNER_SELF) log.warn(if (owner == null) "Telegram не ответил, чей бот: пока без бота" else "Бота ведёт $owner: работаю копией")
+    val owner = if (guard == null) OWNER_NONE else runBlocking { guard.owner(env.webhookBaseUrl) }
+    val config = if (ownedHere(owner)) env else env.asCopyOf(owner)
+    if (!ownedHere(owner)) log.warn(if (owner == null) "Telegram не ответил, чей бот: пока без Telegram, MAX, перекличек и уведомлений" else "Бота ведёт $owner: работаю копией")
     /** Бот здесь и сейчас наш? `false` – Telegram не ответил, а при смене роли процесс завершается. */
     suspend fun confirmOwner(): Boolean {
         val now = guard?.owner(env.webhookBaseUrl)
         if (roleChanged(owner, now)) {
-            log.warn("Бота теперь ведёт ${now?.ifEmpty { "этот экземпляр" }}: перезапускаюсь")
+            log.warn("Бота теперь ведёт ${if (ownedHere(now)) "этот экземпляр" else now}: перезапускаюсь")
             exitProcess(1)
         }
-        return guard == null || now == OWNER_SELF
+        return guard == null || ownedHere(now)
     }
     if (guard != null) CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
         while (true) {
