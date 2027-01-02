@@ -69,14 +69,19 @@ fun main() {
     val owner = if (guard == null) OWNER_SELF else runBlocking { guard.owner(env.webhookBaseUrl) }
     val config = if (owner == OWNER_SELF) env else env.asCopyOf(owner)
     if (owner != OWNER_SELF) log.warn(if (owner == null) "Telegram не ответил, чей бот: пока без бота" else "Бота ведёт $owner: работаю копией")
+    /** Бот здесь и сейчас наш? `false` – Telegram не ответил, а при смене роли процесс завершается. */
+    suspend fun confirmOwner(): Boolean {
+        val now = guard?.owner(env.webhookBaseUrl)
+        if (roleChanged(owner, now)) {
+            log.warn("Бота теперь ведёт ${now?.ifEmpty { "этот экземпляр" }}: перезапускаюсь")
+            exitProcess(1)
+        }
+        return guard == null || now == OWNER_SELF
+    }
     if (guard != null) CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
         while (true) {
             delay(1.minutes)
-            val now = runCatching { guard.owner(env.webhookBaseUrl) }.getOrNull()
-            if (roleChanged(owner, now)) {
-                log.warn("Бота теперь ведёт ${now?.ifEmpty { "этот экземпляр" }}: перезапускаюсь")
-                exitProcess(1)
-            }
+            runCatching { confirmOwner() }
         }
     }
     log.info("Стартую MadiEasy на ${config.host}:${config.port}")
@@ -142,7 +147,7 @@ fun main() {
         val webhookUrl = config.webhookBaseUrl.trimEnd('/') + config.webhookPath
         suspend fun register(): Boolean {
             // Без подтверждения вебхук не трогаем: его мог занять новый владелец.
-            if (config.webhookGuard && telegramBot.owner(config.webhookBaseUrl) != OWNER_SELF) return false
+            if (!confirmOwner()) return false
             val username = telegramBot.resolveUsername()
             log.info("Username бота: ${username ?: "неизвестен"}")
             val ok = telegramBot.setWebhook(webhookUrl)
