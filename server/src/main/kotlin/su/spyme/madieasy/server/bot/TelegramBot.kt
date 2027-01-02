@@ -109,6 +109,12 @@ class TelegramBot(
         } ?: false
     }
 
+    /** Адрес зарегистрированного вебхука: пусто – не зарегистрирован, `null` – Telegram не ответил. */
+    suspend fun webhookUrl(): String? {
+        val info = postJson("getWebhookInfo", buildJsonObject {})?.get("result") as? JsonObject ?: return null
+        return (info["url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    }
+
     suspend fun sendMessage(chatId: Long, text: String, replyMarkup: JsonElement? = null): Boolean =
         send(chatId, text, replyMarkup) == SendResult.OK
 

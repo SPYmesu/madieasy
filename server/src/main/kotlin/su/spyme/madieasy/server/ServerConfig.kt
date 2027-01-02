@@ -15,6 +15,11 @@ data class ServerConfig(
      * на другом хосте и под своим именем.
      */
     val webhookBaseUrl: String,
+    /**
+     * `WEBHOOK_GUARD=1`: чужой вебхук не перехватывать. Если он смотрит на другой
+     * адрес, бот здесь не поднимается, а запросы уходят туда.
+     */
+    val webhookGuard: Boolean = false,
     val webappDir: File,
     /** Токен для /metrics. Если null — эндпоинт возвращает 503. */
     val metricsToken: String?,
@@ -103,6 +108,7 @@ data class ServerConfig(
                 webappUrl = webappUrl,
                 webhookPath = webhookPath,
                 webhookBaseUrl = webhookBaseUrl,
+                webhookGuard = System.getenv("WEBHOOK_GUARD") == "1",
                 webappDir = webappDir,
                 metricsToken = metricsToken,
                 metricsAllow = metricsAllow,

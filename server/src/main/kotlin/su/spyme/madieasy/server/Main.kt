@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.minutes
 import org.slf4j.LoggerFactory
 import su.spyme.madieasy.data.network.MadiApi
@@ -17,7 +18,12 @@ import su.spyme.madieasy.server.bot.MAX_WEBHOOK_PATH
 import su.spyme.madieasy.server.bot.MaxBot
 import su.spyme.madieasy.server.assistant.Embedder
 import su.spyme.madieasy.server.assistant.OnnxEmbedder
+import su.spyme.madieasy.server.bot.OWNER_NONE
 import su.spyme.madieasy.server.bot.TelegramBot
+import su.spyme.madieasy.server.bot.asCopyOf
+import su.spyme.madieasy.server.bot.ownedHere
+import su.spyme.madieasy.server.bot.owner
+import su.spyme.madieasy.server.bot.roleChanged
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.materials.MaterialsService
@@ -55,14 +61,35 @@ private fun migrated(what: String, migrate: () -> Unit): Boolean {
 }
 
 fun main() {
-    val config = ServerConfig.fromEnv()
+    val env = ServerConfig.fromEnv()
+    val registry = buildMeterRegistry()
+    val httpClient = HttpClientFactory.create()
+    // Бота поднимаем, только когда Telegram подтвердил, что он наш: второй экземпляр
+    // слал бы всё дважды. Роль сменилась – перезапуск в новой.
+    val guard = env.botToken?.takeIf { env.webhookGuard }?.let { TelegramBot(httpClient, it, env.webappUrl, registry) }
+    val owner = if (guard == null) OWNER_NONE else runBlocking { guard.owner(env.webhookBaseUrl) }
+    val config = if (ownedHere(owner)) env else env.asCopyOf(owner)
+    if (!ownedHere(owner)) log.warn(if (owner == null) "Telegram не ответил, чей бот: пока без Telegram, MAX, перекличек и уведомлений" else "Бота ведёт $owner: работаю копией")
+    /** Бот здесь и сейчас наш? `false` – Telegram не ответил, а при смене роли процесс завершается. */
+    suspend fun confirmOwner(): Boolean {
+        val now = guard?.owner(env.webhookBaseUrl)
+        if (roleChanged(owner, now)) {
+            log.warn("Бота теперь ведёт ${if (ownedHere(now)) "этот экземпляр" else now}: перезапускаюсь")
+            exitProcess(1)
+        }
+        return guard == null || ownedHere(now)
+    }
+    if (guard != null) CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+        while (true) {
+            delay(1.minutes)
+            runCatching { confirmOwner() }
+        }
+    }
     log.info("Стартую MadiEasy на ${config.host}:${config.port}")
     log.info("Папка webapp: ${config.webappDir.absolutePath} (есть=${config.webappDir.isDirectory})")
     log.info("BOT_TOKEN: ${if (config.botToken == null) "не задан" else "задан"}")
     log.info("WEBAPP_URL: ${config.webappUrl}")
 
-    val registry = buildMeterRegistry()
-    val httpClient = HttpClientFactory.create()
     val cache = CacheService(registry)
     // Кэш на диске: после рестарта, пока МАДИ лежит, отвечаем вчерашними данными, а не 502.
     config.stateDir?.let { File(it, "cache.json.gz") }?.let { file ->
@@ -120,6 +147,8 @@ fun main() {
         )
         val webhookUrl = config.webhookBaseUrl.trimEnd('/') + config.webhookPath
         suspend fun register(): Boolean {
+            // Без подтверждения вебхук не трогаем: его мог занять новый владелец.
+            if (!confirmOwner()) return false
             val username = telegramBot.resolveUsername()
             log.info("Username бота: ${username ?: "неизвестен"}")
             val ok = telegramBot.setWebhook(webhookUrl)
