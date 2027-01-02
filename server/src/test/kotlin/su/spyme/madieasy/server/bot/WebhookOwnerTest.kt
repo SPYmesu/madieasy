@@ -14,7 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Бота ведёт один экземпляр – тот, на кого смотрит вебхук: два слали бы всё дважды и с разными базами. */
+/** Бота ведёт один экземпляр – тот, на кого смотрит вебхук: два слали бы всё дважды. */
 class WebhookOwnerTest {
 
     private fun ownerWhen(answer: String, status: HttpStatusCode = HttpStatusCode.OK, own: String = "https://own.invalid/"): String? = runBlocking {

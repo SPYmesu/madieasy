@@ -65,7 +65,7 @@ fun main() {
     val registry = buildMeterRegistry()
     val httpClient = HttpClientFactory.create()
     // Бота поднимаем, только когда Telegram подтвердил, что он наш: второй экземпляр
-    // слал бы всё дважды и со своей базой. Роль сменилась – перезапуск в новой.
+    // слал бы всё дважды. Роль сменилась – перезапуск в новой.
     val guard = env.botToken?.takeIf { env.webhookGuard }?.let { TelegramBot(httpClient, it, env.webappUrl, registry) }
     val owner = if (guard == null) OWNER_NONE else runBlocking { guard.owner(env.webhookBaseUrl) }
     val config = if (ownedHere(owner)) env else env.asCopyOf(owner)

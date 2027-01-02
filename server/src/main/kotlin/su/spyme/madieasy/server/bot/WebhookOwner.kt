@@ -44,8 +44,8 @@ internal fun roleChanged(started: String?, now: String?): Boolean = when {
 
 /**
  * Настройки экземпляра, который бота не ведёт: запросы пересылает владельцу [owner].
- * Владелец ещё неизвестен (`null`) – всё это выключено, пока Telegram не ответит. MAX,
- * переклички и уведомления тоже: база у них общая с ботом, и у второго экземпляра она старая.
+ * Владелец ещё неизвестен (`null`) – всё это выключено, пока Telegram не ответит. Вместе с ботом
+ * выключены MAX, переклички и уведомления: их тоже ведёт только один экземпляр.
  */
 internal fun ServerConfig.asCopyOf(owner: String?): ServerConfig =
     copy(botToken = null, maxBotToken = null, databaseUrl = null, notificationsUpstream = owner ?: notificationsUpstream)
