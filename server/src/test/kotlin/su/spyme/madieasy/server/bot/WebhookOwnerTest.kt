@@ -9,14 +9,17 @@ import kotlinx.coroutines.runBlocking
 import su.spyme.madieasy.server.testConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Бота ведёт один экземпляр – тот, на кого смотрит вебхук: два слали бы всё дважды и с разными базами. */
 class WebhookOwnerTest {
 
-    private fun ownerWhen(answer: String, status: HttpStatusCode = HttpStatusCode.OK): String? = runBlocking {
+    private fun ownerWhen(answer: String, status: HttpStatusCode = HttpStatusCode.OK, own: String = "https://own.invalid/"): String? = runBlocking {
         TelegramBot(HttpClient(MockEngine { respond(answer, status) }), "1:Z9_TEST_NONEXISTENT", "https://webapp.invalid", SimpleMeterRegistry())
-            .foreignOwner("https://own.invalid/")
+            .owner(own)
     }
 
     private fun info(url: String) = """{"ok":true,"result":{"url":"$url","pending_update_count":0}}"""
@@ -27,12 +30,19 @@ class WebhookOwnerTest {
 
     @Test
     fun `свой вебхук, даже со старым путём, и снятый вебхук оставляют бота здесь`() {
-        assertNull(ownerWhen(info("https://own.invalid/bot/old-path")))
-        assertNull(ownerWhen(info("")))
+        assertEquals(OWNER_SELF, ownerWhen(info("https://own.invalid/bot/old-path")))
+        assertEquals(OWNER_SELF, ownerWhen(info("")))
     }
 
     @Test
-    fun `молчание Telegram не гасит бота`() {
+    fun `свой адрес узнаётся в другом написании`() {
+        assertEquals(OWNER_SELF, ownerWhen(info("https://own.invalid/bot/webhook"), own = "https://Own.Invalid:443"))
+        assertEquals("https://own.invalid:8443", ownerWhen(info("https://own.invalid:8443/bot/webhook")))
+        assertFailsWith<IllegalArgumentException> { ownerWhen(info(""), own = "own.invalid") }
+    }
+
+    @Test
+    fun `молчание Telegram не считается ответом`() {
         assertNull(ownerWhen("bad gateway", HttpStatusCode.BadGateway))
         assertNull(ownerWhen("""{"ok":false,"error_code":429,"description":"Too Many Requests"}""", HttpStatusCode.TooManyRequests))
     }
@@ -44,5 +54,20 @@ class WebhookOwnerTest {
         assertNull(copy.maxBotToken)
         assertNull(copy.databaseUrl)
         assertEquals("https://other.invalid", copy.notificationsUpstream)
+        assertEquals("https://preset.invalid", testConfig().copy(notificationsUpstream = "https://preset.invalid").asCopyOf(null).notificationsUpstream)
+    }
+
+    @Test
+    fun `роль меняет только ответ Telegram, а копия не берёт ничейного бота`() {
+        val a = "https://a.invalid"
+        val b = "https://b.invalid"
+        for (started in listOf(null, OWNER_SELF, a)) assertFalse(roleChanged(started, null))
+        assertTrue(roleChanged(null, OWNER_SELF))
+        assertTrue(roleChanged(null, a))
+        assertTrue(roleChanged(OWNER_SELF, a))
+        assertTrue(roleChanged(a, b))
+        assertFalse(roleChanged(a, OWNER_SELF))
+        assertFalse(roleChanged(OWNER_SELF, OWNER_SELF))
+        assertFalse(roleChanged(a, a))
     }
 }

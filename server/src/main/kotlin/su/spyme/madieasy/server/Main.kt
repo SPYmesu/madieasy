@@ -18,9 +18,11 @@ import su.spyme.madieasy.server.bot.MAX_WEBHOOK_PATH
 import su.spyme.madieasy.server.bot.MaxBot
 import su.spyme.madieasy.server.assistant.Embedder
 import su.spyme.madieasy.server.assistant.OnnxEmbedder
+import su.spyme.madieasy.server.bot.OWNER_SELF
 import su.spyme.madieasy.server.bot.TelegramBot
 import su.spyme.madieasy.server.bot.asCopyOf
-import su.spyme.madieasy.server.bot.foreignOwner
+import su.spyme.madieasy.server.bot.owner
+import su.spyme.madieasy.server.bot.roleChanged
 import su.spyme.madieasy.server.cache.CacheService
 import su.spyme.madieasy.server.kb.KnowledgeService
 import su.spyme.madieasy.server.materials.MaterialsService
@@ -61,12 +63,22 @@ fun main() {
     val env = ServerConfig.fromEnv()
     val registry = buildMeterRegistry()
     val httpClient = HttpClientFactory.create()
-    // Бота уже ведёт другой экземпляр: свой не поднимаем, иначе сообщения ушли бы дважды.
-    val owner = env.botToken?.takeIf { env.webhookGuard }?.let { token ->
-        runBlocking { TelegramBot(httpClient, token, env.webappUrl, registry).foreignOwner(env.webhookBaseUrl) }
+    // Бота поднимаем, только когда Telegram подтвердил, что он наш: второй экземпляр
+    // слал бы всё дважды и со своей базой. Роль сменилась – перезапуск в новой.
+    val guard = env.botToken?.takeIf { env.webhookGuard }?.let { TelegramBot(httpClient, it, env.webappUrl, registry) }
+    val owner = if (guard == null) OWNER_SELF else runBlocking { guard.owner(env.webhookBaseUrl) }
+    val config = if (owner == OWNER_SELF) env else env.asCopyOf(owner)
+    if (owner != OWNER_SELF) log.warn(if (owner == null) "Telegram не ответил, чей бот: пока без бота" else "Бота ведёт $owner: работаю копией")
+    if (guard != null) CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+        while (true) {
+            delay(1.minutes)
+            val now = runCatching { guard.owner(env.webhookBaseUrl) }.getOrNull()
+            if (roleChanged(owner, now)) {
+                log.warn("Бота теперь ведёт ${now?.ifEmpty { "этот экземпляр" }}: перезапускаюсь")
+                exitProcess(1)
+            }
+        }
     }
-    if (owner != null) log.warn("Бота ведёт $owner: работаю копией")
-    val config = if (owner != null) env.asCopyOf(owner) else env
     log.info("Стартую MadiEasy на ${config.host}:${config.port}")
     log.info("Папка webapp: ${config.webappDir.absolutePath} (есть=${config.webappDir.isDirectory})")
     log.info("BOT_TOKEN: ${if (config.botToken == null) "не задан" else "задан"}")
@@ -128,15 +140,9 @@ fun main() {
             registry = registry,
         )
         val webhookUrl = config.webhookBaseUrl.trimEnd('/') + config.webhookPath
-        // Бота перевели на другой экземпляр, пока этот работал: после перезапуска он поднимется копией.
-        suspend fun exitIfMoved() {
-            if (!config.webhookGuard) return
-            val newOwner = telegramBot.foreignOwner(config.webhookBaseUrl) ?: return
-            log.warn("Бота забрал $newOwner: перезапускаюсь копией")
-            exitProcess(1)
-        }
         suspend fun register(): Boolean {
-            exitIfMoved()
+            // Без подтверждения вебхук не трогаем: его мог занять новый владелец.
+            if (config.webhookGuard && telegramBot.owner(config.webhookBaseUrl) != OWNER_SELF) return false
             val username = telegramBot.resolveUsername()
             log.info("Username бота: ${username ?: "неизвестен"}")
             val ok = telegramBot.setWebhook(webhookUrl)
@@ -152,12 +158,6 @@ fun main() {
                     delay(1.minutes)
                     if (runCatching { register() }.getOrDefault(false)) return@launch
                 }
-            }
-        }
-        if (config.webhookGuard) CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-            while (true) {
-                delay(1.minutes)
-                exitIfMoved()
             }
         }
         telegramBot
